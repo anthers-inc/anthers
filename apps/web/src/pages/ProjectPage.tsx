@@ -2,6 +2,7 @@
 
 import { useAuth } from "@anthers/web-shared/auth";
 import { RecordLinkButton } from "@anthers/web-shared/content/RecordLink";
+import ComboAvatar from "@anthers/web-shared/creator/ComboAvatar";
 import { usePageTitle } from "@anthers/web-shared/page-title";
 import { postUrl } from "@anthers/web-shared/postUrl";
 import { creatorProjectUrl, profileUrl } from "@anthers/web-shared/profile";
@@ -9,6 +10,7 @@ import { Link, useParams } from "@anthers/web-shared/router";
 import { client } from "@anthers/web-shared/rpc";
 import type { Project } from "@anthers/web-shared/types";
 import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
+import { hasSeveralOwners, ownerNames } from "@anthers/web-shared/work-owners";
 import { useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -64,7 +66,10 @@ export default function ProjectPage() {
 	 * mode (Parker, 2026-11-07), the same place it takes on a Work. It stays put across
 	 * the editor/preview branch because both are this one page.
 	 */
-	const isOwner = !!project && !!user && user.id === project.creatorId;
+	const isOwner =
+		!!project &&
+		!!user &&
+		(project.creatorId === user.id || (project.owners ?? []).some((owner) => owner.id === user.id));
 	useTopBarViewAs("Project", isOwner);
 
 	if (loading) {
@@ -143,14 +148,21 @@ export default function ProjectPage() {
 							<h1 className="text-3xl font-bold">{project.title}</h1>
 						</div>
 						{project.creator && (
-							<p className="text-sm text-base-content/70 mb-3">
+							<p className="flex items-center gap-2 text-sm text-base-content/70 mb-3">
 								by{" "}
-								<Link
-									to={profileUrl(project.creator.handle)}
-									className="link link-hover font-medium"
-								>
-									{project.creator.displayName || project.creator.handle}
-								</Link>
+								{hasSeveralOwners(project.owners) ? (
+									<>
+										<ComboAvatar owners={project.owners ?? []} size={20} />
+										<span className="font-medium">{ownerNames(project.owners)}</span>
+									</>
+								) : (
+									<Link
+										to={profileUrl(project.creator.handle)}
+										className="link link-hover font-medium"
+									>
+										{project.creator.displayName || project.creator.handle}
+									</Link>
+								)}
 							</p>
 						)}
 						{project.description && (
@@ -228,14 +240,21 @@ export default function ProjectPage() {
 							title={project.title}
 							cover={project.thumbnail || works.find((w) => w.thumbnail)?.thumbnail || null}
 							creator={
-								project.creator && (
-									<Link
-										to={profileUrl(project.creator.handle)}
-										className="hover:text-primary hover:underline"
-									>
-										{project.creator.displayName || project.creator.handle}
-									</Link>
-								)
+								project.creator ? (
+									hasSeveralOwners(project.owners) ? (
+										<span className="inline-flex items-center gap-2">
+											<ComboAvatar owners={project.owners ?? []} size={18} />
+											<span>{ownerNames(project.owners)}</span>
+										</span>
+									) : (
+										<Link
+											to={profileUrl(project.creator.handle)}
+											className="hover:text-primary hover:underline"
+										>
+											{project.creator.displayName || project.creator.handle}
+										</Link>
+									)
+								) : null
 							}
 							tracks={tracksFrom(works, {
 								id: project.creatorId,

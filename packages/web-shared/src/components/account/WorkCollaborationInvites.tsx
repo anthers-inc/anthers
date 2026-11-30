@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "../../lib/router";
-import { apiBaseUrl } from "../../lib/rpc";
+import { apiFetch } from "../../lib/rpc";
 import { keyToPreview } from "../post/mediaUpload";
 
 interface WorkSummary {
@@ -66,9 +66,7 @@ export default function WorkCollaborationInvites({
 	const [error, setError] = useState<string | null>(null);
 
 	const load = useCallback(async () => {
-		const res = await fetch(`${apiBaseUrl()}/api/content/work-collaborations`, {
-			credentials: "include",
-		});
+		const res = await apiFetch("/api/content/work-collaborations");
 		if (!res.ok) throw new Error("Couldn't read your Work collaboration invitations.");
 		setData((await res.json()) as WorkCollaborationsResponse);
 	}, []);
@@ -83,11 +81,11 @@ export default function WorkCollaborationInvites({
 		};
 	}, [load]);
 
-	const act = async (key: string, url: string) => {
+	const act = async (key: string, path: string) => {
 		setBusy(key);
 		setError(null);
 		try {
-			const res = await fetch(url, { method: "POST", credentials: "include" });
+			const res = await apiFetch(path, { method: "POST" });
 			if (!res.ok) {
 				const body = (await res.json().catch(() => null)) as { error?: string } | null;
 				throw new Error(body?.error ?? "Couldn't answer the invitation.");
@@ -157,7 +155,7 @@ export default function WorkCollaborationInvites({
 										onClick={() =>
 											void act(
 												`accept-${invite.work.id}`,
-												`${apiBaseUrl()}/api/content/works/${invite.work.id}/collaborators/accept`,
+												`/api/content/works/${invite.work.id}/collaborators/accept`,
 											)
 										}
 									>
@@ -170,7 +168,7 @@ export default function WorkCollaborationInvites({
 										onClick={() =>
 											void act(
 												`decline-${invite.work.id}`,
-												`${apiBaseUrl()}/api/content/works/${invite.work.id}/collaborators/decline`,
+												`/api/content/works/${invite.work.id}/collaborators/decline`,
 											)
 										}
 									>
@@ -206,7 +204,7 @@ export default function WorkCollaborationInvites({
 										onClick={() =>
 											void act(
 												`publisher-accept-${handover.work.id}`,
-												`${apiBaseUrl()}/api/content/works/${handover.work.id}/publisher/accept`,
+												`/api/content/works/${handover.work.id}/publisher/accept`,
 											)
 										}
 									>
@@ -219,7 +217,7 @@ export default function WorkCollaborationInvites({
 										onClick={() =>
 											void act(
 												`publisher-decline-${handover.work.id}`,
-												`${apiBaseUrl()}/api/content/works/${handover.work.id}/publisher/decline`,
+												`/api/content/works/${handover.work.id}/publisher/decline`,
 											)
 										}
 									>

@@ -61,6 +61,7 @@
 		"./content/RecordLink": "./src/components/content/RecordLink.tsx",
 		"./content/ProjectWorks": "./src/components/content/ProjectWorks.tsx",
 		"./content/ProjectPosts": "./src/components/content/ProjectPosts.tsx",
+		"./project/ProjectCollaboratorsPanel": "./src/components/project/ProjectCollaboratorsPanel.tsx",
 		"./creator/CreatorCard": "./src/components/creator/CreatorCard.tsx",
 		"./account/SignedInAccountCard": "./src/components/account/SignedInAccountCard.tsx",
 		"./account/DiscordCard": "./src/components/account/DiscordCard.tsx",

@@ -33,6 +33,7 @@ import {
 	normalizeDisplayImage,
 } from "../../services/image-framing.js";
 import { mediaMutabilityRefusal } from "../../services/media-mutability.js";
+import { projectOwnedBy } from "../../services/project-owners.js";
 import { scanInlineUpload } from "../../services/safety-scan.js";
 import {
 	aclForMediaType,
@@ -277,7 +278,7 @@ const uploadsRoutes = new Hono()
 				const [row] = await db
 					.select({ id: projects.id, creatorId: projects.creatorId })
 					.from(projects)
-					.where(and(eq(projects.id, projectId), eq(projects.creatorId, user.id)))
+					.where(and(eq(projects.id, projectId), projectOwnedBy(user.id)))
 					.limit(1);
 				if (!row) return c.json({ error: "Project not found" }, 404);
 				project = row;
@@ -500,7 +501,7 @@ const uploadsRoutes = new Hono()
 				const [row] = await db
 					.select({ id: projects.id, creatorId: projects.creatorId })
 					.from(projects)
-					.where(and(eq(projects.id, projectId), eq(projects.creatorId, user.id)))
+					.where(and(eq(projects.id, projectId), projectOwnedBy(user.id)))
 					.limit(1);
 				if (!row) return c.json({ error: "Project not found" }, 404);
 				project = row;

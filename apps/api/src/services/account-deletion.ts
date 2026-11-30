@@ -66,6 +66,7 @@ import {
 	badges,
 	comments,
 	posts,
+	projectCollaborators,
 	projects,
 	purchases,
 	reviews,
@@ -90,6 +91,8 @@ import {
 } from "./media-purge.js";
 import { notifyMany } from "./notifications.js";
 import { hasPreservedVersion } from "./preservation.js";
+import { removeProjectListing } from "./project-publisher.js";
+import { queueRecordSync } from "./record-sync.js";
 import { queueWorkListingSync, takeDownCreatorRecords } from "./work-listing.js";
 import { removeWorkListing } from "./work-publisher.js";
 
@@ -136,6 +139,9 @@ export interface DeletionPreview {
 	worksWithdrawn: number;
 	/** Co-owned Works whose publisher role moves to another owner instead. */
 	worksHandedOver: number;
+	/** Projects that go with the account, and co-owned ones that move to another owner. */
+	projectsDeleted: number;
+	projectsHandedOver: number;
 	/** Kept with the buyer detached, for tax records. */
 	purchases: number;
 	/**
@@ -200,6 +206,42 @@ async function workHandoversFor<T extends { id: number }>(
 }
 
 /**
+ * The co-owned Projects this account publishes, and the owner each would move to.
+ *
+ * The Project counterpart of {@link workHandoversFor}, and the same target rule: the oldest
+ * accepted co-owner takes the publisher role, so the Project stays one object with one
+ * listing home and its co-owner keeps editing it. A Project with no other owner goes with
+ * the account; unlike a Work there is no buyer or preservation class to withdraw it into.
+ */
+async function projectHandoversFor<T extends { id: number }>(
+	published: T[],
+): Promise<Array<{ project: T; newPublisherId: number }>> {
+	if (published.length === 0) return [];
+	const rows = await db
+		.select({
+			projectId: projectCollaborators.projectId,
+			creatorId: projectCollaborators.creatorId,
+		})
+		.from(projectCollaborators)
+		.where(
+			and(
+				inArray(
+					projectCollaborators.projectId,
+					published.map((project) => project.id),
+				),
+				eq(projectCollaborators.status, "accepted"),
+			),
+		)
+		.orderBy(projectCollaborators.createdAt, projectCollaborators.id);
+	const out: Array<{ project: T; newPublisherId: number }> = [];
+	for (const project of published) {
+		const next = rows.find((row) => row.projectId === project.id);
+		if (next) out.push({ project, newPublisherId: next.creatorId });
+	}
+	return out;
+}
+
+/**
  * Real counts from this account, for the confirmation screen.
  *
  * The point of consent being *informed* is that the numbers are theirs. "Your content
@@ -222,6 +264,12 @@ export async function deletionPreview(userId: number): Promise<DeletionPreview> 
 	const handovers = await workHandoversFor(publishedWorkIds.map((id) => ({ id })));
 	const handedOver = new Set(handovers.map((handover) => handover.work.id));
 	const workIds = publishedWorkIds.filter((id) => !handedOver.has(id));
+
+	const publishedProjectIds = (
+		await db.select({ id: projects.id }).from(projects).where(eq(projects.creatorId, userId))
+	).map((p) => p.id);
+	const projectHandovers = await projectHandoversFor(publishedProjectIds.map((id) => ({ id })));
+	const projectsDeleted = publishedProjectIds.length - projectHandovers.length;
 
 	const keptWorkIds = await keptAmong(workIds);
 
@@ -271,6 +319,8 @@ export async function deletionPreview(userId: number): Promise<DeletionPreview> 
 		worksDeleted: workIds.length - keptWorkIds.length,
 		worksWithdrawn: keptWorkIds.length,
 		worksHandedOver: handovers.length,
+		projectsDeleted,
+		projectsHandedOver: projectHandovers.length,
 		purchases: purchases_,
 		hostedHandles: handles,
 		spaces: spaces_,
@@ -594,6 +644,23 @@ export async function eraseAccount(
 	const keptWorkIds = await keptAmong(workIds);
 	const unkept = workIds.filter((id) => !keptWorkIds.includes(id));
 
+	// The co-owned Projects survive their publisher exactly as the co-owned Works do: the
+	// role moves to the oldest accepted owner, the listing goes with the old identity, and
+	// the image namespace is the Project's own so nothing moves. A Project with no other
+	// owner is a solo Project and cascades with the account.
+	const publishedProjects = await db
+		.select({ id: projects.id, creatorId: projects.creatorId, atprotoUri: projects.atprotoUri })
+		.from(projects)
+		.where(eq(projects.creatorId, userId));
+	const projectHandovers = await projectHandoversFor(publishedProjects);
+	for (const handover of projectHandovers) {
+		await removeProjectListing(handover.project);
+	}
+	const handedOverProjects = new Set(projectHandovers.map((handover) => handover.project.id));
+	const projectIdsToDelete = publishedProjects
+		.filter((project) => !handedOverProjects.has(project.id))
+		.map((project) => project.id);
+
 	// Enumerated BEFORE the wipe, for the same reason the buyer list is: this reads
 	// `works`, `work_assets` and `work_transcoding_jobs`, and the transaction is about to delete
 	// them — run it after and it finds nothing and silently sweeps nothing, which is
@@ -607,15 +674,12 @@ export async function eraseAccount(
 	// survives the creator leaving.
 	const mediaToSweep = addUserImages(await collectWorkMedia(unkept), user);
 
-	// The account's Projects go with it through the `projects.creator_id` cascade, so their
-	// images are enumerated here while the rows still name them. A Project-scoped prefix
-	// belongs to the Project rather than to the uploader, which is why the creator-prefix
-	// sweep above would never reach it. A co-owned Project handed to another owner is
-	// filtered out of this list rather than given a second sweep shape.
-	const ownedProjectIds = (
-		await db.select({ id: projects.id }).from(projects).where(eq(projects.creatorId, userId))
-	).map((row) => row.id);
-	const projectMedia = await collectProjectMedia(ownedProjectIds);
+	// The account's owned Projects go with it through the `projects.creator_id` cascade, so
+	// their images are enumerated here while the rows still name them. A Project-scoped
+	// prefix belongs to the Project rather than to the uploader, which is why the
+	// creator-prefix sweep above would never reach it. A co-owned Project handed to another
+	// owner is excluded, because its images survive with it.
+	const projectMedia = await collectProjectMedia(projectIdsToDelete);
 	for (const key of projectMedia.keys) mediaToSweep.keys.add(key);
 	for (const prefix of projectMedia.prefixes) mediaToSweep.prefixes.add(prefix);
 
@@ -729,6 +793,39 @@ export async function eraseAccount(
 				);
 		}
 
+		// And the Project half, the same shape and for the same reason. The images stay put
+		// because they live under `projects/{projectId}/`; only the listing home moves.
+		for (const handover of projectHandovers) {
+			await tx
+				.update(projects)
+				.set({
+					creatorId: handover.newPublisherId,
+					atprotoUri: null,
+					updatedAt: new Date(),
+				})
+				.where(eq(projects.id, handover.project.id));
+			await tx
+				.delete(projectCollaborators)
+				.where(
+					and(
+						eq(projectCollaborators.projectId, handover.project.id),
+						eq(projectCollaborators.creatorId, handover.newPublisherId),
+					),
+				);
+		}
+
+		// A parent is not deleted out from under its subprojects, and the `parent_id` restrict
+		// foreign key would otherwise block the account cascade. The Projects this account
+		// publishes and does not hand over are about to go, so their children move to the
+		// root; a child this account owns then goes with the account as its own row, never as
+		// a side effect of deleting something above it.
+		if (projectIdsToDelete.length > 0) {
+			await tx
+				.update(projects)
+				.set({ parentId: null })
+				.where(inArray(projects.parentId, projectIdsToDelete));
+		}
+
 		// And the account. Sessions, ATProto tokens, follows, saved items, blocks,
 		// attention rows, accounts/cycles and seed allocations all cascade from here;
 		// moderation reports and actions do not, by design.
@@ -739,6 +836,7 @@ export async function eraseAccount(
 	// buyer notices are: the sync is a network side effect, and an unfinishable write
 	// against a rolled-back move would advertise a Work that still belongs to the leaver.
 	for (const handover of workHandovers) queueWorkListingSync(handover.work.id);
+	for (const handover of projectHandovers) void queueRecordSync("project", handover.project.id);
 
 	// Told AFTER the transaction commits, never inside it. A notification is an
 	// unsendable-back side effect: emailing "your purchase was withdrawn" and then
