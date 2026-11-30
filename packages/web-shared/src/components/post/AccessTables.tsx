@@ -99,6 +99,23 @@ function serializeRows(rows: AccessRowDraft[]): AccessRowDraft[] {
 	})) as AccessRowDraft[];
 }
 
+/**
+ * The editor rows before the creator's ladder has loaded.
+ *
+ * 🚨 **This must preserve every stored row, not run it through `buildAccessRows` with an
+ * empty ladder.** That merge keeps only the Everyone baseline when it has no rungs, so a
+ * Work with a Badge gate mounted before the ladder fetch would lose the gate and the save
+ * would write the loss back. The baseline carries its name here; a Badge row keeps its id
+ * and threshold, and the ladder merge supplies its label when the rungs arrive.
+ */
+export function storedAccessRows(access: AccessRow[] | null | undefined): AccessRowDraft[] {
+	return (access ?? []).map((row) => ({
+		...row,
+		badgeId: row.badgeId ?? null,
+		label: row.threshold === 0 ? "Everyone" : "",
+	}));
+}
+
 export function serializeAccessRows(rows: AccessRowDraft[]): AccessRow[] {
 	return serializeRows(rows).map(({ badgeId, threshold, allow, price }) => ({
 		badgeId,
