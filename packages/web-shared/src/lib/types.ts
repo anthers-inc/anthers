@@ -623,11 +623,11 @@ export interface Work {
 	downloadEnabled?: boolean;
 	access?: AccessRow[] | null | AccessResult;
 	/**
-	 * The sale as configured — owner-facing, so the editor can load a window that has not
-	 * opened or has already ended. A buyer's surface reads the sale in force from
-	 * `access.sale` instead, because only that one is a price they can be charged.
+	 * The sale schedule as configured — owner-facing, so the editor can load windows that
+	 * have not opened yet or have already ended. A buyer's surface reads the sale in force
+	 * from `access.sale` instead, because only that one is a price they can be charged.
 	 */
-	sale?: WorkSale | null;
+	sales?: WorkSale[];
 	/**
 	 * Ungated, streaming, free to everyone — the commons. Derived server-side from the
 	 * access table, never stored and never a creator-set flag: a Work with nothing on it
@@ -789,8 +789,8 @@ export interface WorkInput {
 	streamEnabled?: boolean;
 	downloadEnabled?: boolean;
 	access?: AccessRow[];
-	/** A temporary sale on the table; null clears it, omitted leaves it as it is. */
-	sale?: WorkSale | null;
+	/** The sale schedule; an empty array clears it, omitted leaves it as it is. */
+	sales?: WorkSale[];
 	isPinned?: boolean;
 	tags?: string[];
 	websiteUrl?: string;

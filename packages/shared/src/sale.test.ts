@@ -8,17 +8,25 @@
  */
 import { describe, expect, it } from "bun:test";
 import {
+	activeSale,
 	isSalePercent,
 	SALE_PERCENT_MAX,
 	SALE_PERCENT_MIN,
+	SALE_SCHEDULE_MAX,
 	saleIsActive,
 	salePrice,
 	salePriceCents,
 	saleProblem,
+	salesProblem,
+	type WorkSale,
 } from "./sale";
 
 const NOW = Date.parse("2026-11-30T12:00:00.000Z");
 const HOUR = 60 * 60 * 1000;
+
+function window(percent: number, start: number, end: number): WorkSale {
+	return { percent, startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString() };
+}
 
 describe("salePrice", () => {
 	it("takes a whole percentage off and rounds to the cent", () => {
@@ -94,5 +102,53 @@ describe("saleProblem", () => {
 
 	it("refuses a sale that discounts nothing", () => {
 		expect(saleProblem(window, ["0", "0.00"])).toBe("Set a price above $0 before running a sale.");
+	});
+});
+
+describe("activeSale", () => {
+	const first = window(20, NOW - 2 * HOUR, NOW);
+	const second = window(35, NOW, NOW + 2 * HOUR);
+
+	it("picks the one window containing now out of a schedule", () => {
+		expect(activeSale([first, second], NOW - HOUR)?.percent).toBe(20);
+		expect(activeSale([first, second], NOW + HOUR)?.percent).toBe(35);
+	});
+
+	it("treats an end as exclusive, so back-to-back sales switch at the boundary", () => {
+		expect(activeSale([first, second], NOW)?.percent).toBe(35);
+	});
+
+	it("returns null between windows and on an empty schedule", () => {
+		expect(activeSale([], NOW)).toBeNull();
+		expect(activeSale(null, NOW)).toBeNull();
+		expect(activeSale([first], NOW + HOUR)).toBeNull();
+	});
+});
+
+describe("salesProblem", () => {
+	const first = window(20, NOW, NOW + HOUR);
+	const second = window(35, NOW + HOUR, NOW + 2 * HOUR);
+
+	it("accepts an empty schedule, and one sale after another", () => {
+		expect(salesProblem([], ["20.00"])).toBeNull();
+		expect(salesProblem([first, second], ["20.00"])).toBeNull();
+	});
+
+	it("refuses overlapping windows", () => {
+		const overlap = window(30, NOW + HOUR / 2, NOW + 2 * HOUR);
+		expect(salesProblem([first, overlap], ["20.00"])).toContain("can't overlap");
+	});
+
+	it("refuses a schedule longer than the cap", () => {
+		const many = Array.from({ length: SALE_SCHEDULE_MAX + 1 }, (_, i) =>
+			window(25, NOW + i * 2 * HOUR, NOW + (i * 2 + 1) * HOUR),
+		);
+		expect(salesProblem(many, ["20.00"])).toContain(`at most ${SALE_SCHEDULE_MAX}`);
+	});
+
+	it("applies the floor to every entry, not only the first", () => {
+		const legal = window(25, NOW, NOW + HOUR);
+		const undercut = window(60, NOW + HOUR, NOW + 2 * HOUR);
+		expect(salesProblem([legal, undercut], ["1.00"])).toContain("$0.40");
 	});
 });
