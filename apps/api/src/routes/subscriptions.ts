@@ -3586,6 +3586,8 @@ const subscriptionRoutes = new Hono()
 			reason: result.reason,
 			requiresPurchase: result.requiresPurchase,
 			price: result.price,
+			listPrice: result.listPrice,
+			sale: result.sale,
 			isEntitled: result.isEntitled,
 			isFree: result.isFree,
 			streamEnabled: result.streamEnabled,

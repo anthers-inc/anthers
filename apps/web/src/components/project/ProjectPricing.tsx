@@ -191,6 +191,8 @@ export default function ProjectPricing({
 	// The listed price arrives as a string in dollars — no client-side money arithmetic
 	// happens here; `toFixed(2)` formats, it never computes.
 	const price = Number(access?.price ?? "0");
+	const listPrice = Number(access?.listPrice ?? access?.price ?? "0");
+	const onSale = Boolean(access?.sale) && listPrice > price;
 	const cartProps = {
 		workId,
 		slug,
@@ -214,6 +216,19 @@ export default function ProjectPricing({
 					{/* The listed price arrives as a string in dollars — no client-side money
 					    arithmetic happens here; `toFixed(2)` formats, it never computes. */}
 					<p className="text-3xl font-bold leading-none tabular-nums">${price.toFixed(2)}</p>
+					{onSale && access?.sale && (
+						<p className="mt-1 text-sm text-base-content/60">
+							<s className="tabular-nums">${listPrice.toFixed(2)}</s>{" "}
+							<span className="font-medium text-success">{access.sale.percent}% off</span>{" "}
+							<span>
+								until{" "}
+								{new Date(access.sale.endsAt).toLocaleDateString("en-US", {
+									month: "short",
+									day: "numeric",
+								})}
+							</span>
+						</p>
+					)}
 				</div>
 
 				{access?.canAccess ? (
