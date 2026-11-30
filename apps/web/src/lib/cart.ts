@@ -75,7 +75,32 @@ export interface CartBadgeItem {
 	creatorHandle: string;
 }
 
-export type CartItem = CartWorkItem | CartBadgeItem;
+/**
+ * A Project bundle line — the collection and the completion price the server computed
+ * for this buyer. `price` is what completing costs, not the whole bundle; `bundle`
+ * carries the counts the cart page explains it with. Never held in the scratch cart: a
+ * bundle's contents and price depend on the account's purchases, so a signed-out visitor
+ * is asked to sign in instead.
+ */
+export interface CartProjectItem {
+	kind: "project";
+	projectId: number;
+	title: string;
+	price: string;
+	creatorHandle: string;
+	thumbnail?: string | null;
+	bundle: {
+		workCount: number;
+		ownedCount: number;
+		remainingCount: number;
+		value: string;
+		saving: string;
+		/** What completing saves against the missing Works bought on their own. */
+		completionSaving: string;
+	};
+}
+
+export type CartItem = CartWorkItem | CartBadgeItem | CartProjectItem;
 
 /**
  * The cart's CONTENT identity — every line's id, kind-tagged, sorted, plus a physical
@@ -93,6 +118,11 @@ export function cartContentKey(items: CartItem[]): string {
 	return items
 		.map((i) => {
 			if (i.kind === "badge") return `b${i.badgeId}`;
+			// The completion price is part of a bundle's identity: a buyer who purchased
+			// a Work in another tab has a different bundle to buy, even though the
+			// Project id did not move, and the checkout must build a session for the new
+			// price rather than hand back the old one.
+			if (i.kind === "project") return `p${i.projectId}:${i.price}`;
 			const quantity = i.quantity ?? 1;
 			const picks = (i.options ?? [])
 				.map((option) => `${option.name}=${option.label}`)
@@ -162,6 +192,15 @@ type ServerItem =
 			price: string;
 			recurring: string | null;
 			creatorHandle: string;
+	  }
+	| {
+			kind: "project";
+			projectId: number;
+			title: string | null;
+			price: string;
+			creatorHandle: string;
+			thumbnail: string | null;
+			bundle: CartProjectItem["bundle"];
 	  };
 interface ServerCart {
 	items: ServerItem[];
@@ -365,17 +404,27 @@ export function useCart(): CartApi {
 						recurring: i.recurring ?? i.price,
 						creatorHandle: i.creatorHandle,
 					}
-				: {
-						kind: "work" as const,
-						workId: i.workId,
-						slug: i.slug,
-						title: i.title ?? "Untitled",
-						price: i.price,
-						creatorHandle: i.creatorHandle,
-						thumbnail: i.thumbnail,
-						quantity: i.quantity ?? 1,
-						options: i.options ?? null,
-					},
+				: i.kind === "project"
+					? {
+							kind: "project" as const,
+							projectId: i.projectId,
+							title: i.title ?? "A Project",
+							price: i.price,
+							creatorHandle: i.creatorHandle,
+							thumbnail: i.thumbnail,
+							bundle: i.bundle,
+						}
+					: {
+							kind: "work" as const,
+							workId: i.workId,
+							slug: i.slug,
+							title: i.title ?? "Untitled",
+							price: i.price,
+							creatorHandle: i.creatorHandle,
+							thumbnail: i.thumbnail,
+							quantity: i.quantity ?? 1,
+							options: i.options ?? null,
+						},
 		);
 		return {
 			items,
@@ -386,6 +435,8 @@ export function useCart(): CartApi {
 			clear: SERVER_API.clear,
 			has: (workId: number) => items.some((i) => i.kind === "work" && i.workId === workId),
 			hasBadge: (badgeId: number) => items.some((i) => i.kind === "badge" && i.badgeId === badgeId),
+			hasProject: (projectId: number) =>
+				items.some((i) => i.kind === "project" && i.projectId === projectId),
 		} satisfies CartApi;
 	}
 	return scratchApi(scratchItems);
@@ -394,11 +445,28 @@ export function useCart(): CartApi {
 /** The verbs over the server-backed store. Stable identities at module scope. */
 const SERVER_API = {
 	async add(item: CartItem) {
-		// A Badge add skips the optimistic half on purpose: the first transaction's price
-		// is the server's resolution (a delta, known nowhere on the client), and the POST
-		// answers with the resolved cart anyway — showing a guessed price for the half
-		// second the POST takes would be a wrong number, which is worse than a spinner.
+		// A Badge or Project add skips the optimistic half on purpose: a Badge's first
+		// transaction is the server's resolution (a delta, known nowhere on the client),
+		// and a Project's completion price depends on what the account already purchased —
+		// guessing either would show a wrong number for the half second the POST takes,
+		// which is worse than a spinner.
 		beginServerWrite();
+		if (item.kind === "project") {
+			try {
+				const res = await client.api.payments.cart.items.$post({
+					json: { projectId: item.projectId },
+				});
+				if (!res.ok) {
+					const body = (await res.json().catch(() => null)) as { error?: string } | null;
+					return { ok: false as const, error: body?.error ?? "Couldn't add the bundle." };
+				}
+				const body = (await res.json()) as unknown as { items: ServerItem[] };
+				publishServer({ items: body.items });
+				return { ok: true as const };
+			} catch {
+				return { ok: false as const, error: "Couldn't add the bundle." };
+			}
+		}
 		if (item.kind === "badge") {
 			try {
 				const res = await client.api.payments.cart.items.$post({
@@ -498,21 +566,30 @@ const SERVER_API = {
 			return { ok: false as const, error: "Couldn't change that." };
 		}
 	},
-	async remove(id: { kind: "work"; workId: number } | { kind: "badge"; badgeId: number }) {
+	async remove(
+		id:
+			| { kind: "work"; workId: number }
+			| { kind: "badge"; badgeId: number }
+			| { kind: "project"; projectId: number },
+	) {
 		beginServerWrite();
 		const prev = serverCurrent;
 		if (prev)
 			publishServer({
-				items: prev.items.filter((i) =>
-					i.kind === "badge"
-						? !(id.kind === "badge" && i.badgeId === id.badgeId)
-						: !(id.kind === "work" && i.workId === id.workId),
-				),
+				items: prev.items.filter((i) => {
+					if (i.kind === "badge") return !(id.kind === "badge" && i.badgeId === id.badgeId);
+					if (i.kind === "project") return !(id.kind === "project" && i.projectId === id.projectId);
+					return !(id.kind === "work" && i.workId === id.workId);
+				}),
 			});
 		try {
 			if (id.kind === "badge") {
 				await client.api.payments.cart.badges[":badgeId"].$delete({
 					param: { badgeId: String(id.badgeId) },
+				});
+			} else if (id.kind === "project") {
+				await client.api.payments.cart.projects[":projectId"].$delete({
+					param: { projectId: String(id.projectId) },
 				});
 			} else {
 				await client.api.payments.cart.items[":workId"].$delete({
@@ -543,10 +620,13 @@ function scratchApi(scratchItems: CartWorkItem[]): CartApi {
 		items: scratchItems,
 		count: scratchItems.length,
 		add: (item: CartItem) => {
-			// A scratch add is a Work add: a visitor picking a Badge rung is detoured
-			// through sign-in/up before anything is held, so no Badge line exists in the
-			// anonymous half (and this cast is never a lie).
-			const work = item as CartWorkItem;
+			// A scratch add is a Work add: a visitor picking a Badge rung or a Project
+			// bundle is detoured through sign-in/up before anything is held, so neither
+			// line exists in the anonymous half.
+			if (item.kind !== "work") {
+				return { ok: false as const, error: "Sign in to buy this." };
+			}
+			const work = item;
 			const current = read();
 			if (current.some((i) => i.workId === work.workId)) return { ok: true as const };
 			// A cart carries any number of creators (2026-10-15) — the shared charge is
@@ -571,14 +651,15 @@ function scratchApi(scratchItems: CartWorkItem[]): CartApi {
 			return { ok: true as const };
 		},
 		remove: (id) => {
-			// The scratchpad is works-only (a Badge remove names nothing that was ever
-			// scratchable — the anonymous flow detours before anything is held).
-			if (id.kind === "badge") return;
+			// The scratchpad is works-only (a Badge or Project remove names nothing that
+			// was ever scratchable — the anonymous flow detours before anything is held).
+			if (id.kind !== "work") return;
 			write(read().filter((i) => i.workId !== id.workId));
 		},
 		clear: () => write([]),
 		has: (workId: number) => scratchItems.some((i) => i.workId === workId),
 		hasBadge: () => false,
+		hasProject: () => false,
 	};
 }
 
@@ -592,7 +673,10 @@ export interface CartApi {
 		| { ok: false; error: string }
 		| Promise<{ ok: true } | { ok: false; error: string }>;
 	remove: (
-		id: { kind: "work"; workId: number } | { kind: "badge"; badgeId: number },
+		id:
+			| { kind: "work"; workId: number }
+			| { kind: "badge"; badgeId: number }
+			| { kind: "project"; projectId: number },
 	) => void | Promise<void>;
 	/** Change a Work line's count or chosen values — the cart page's own controls. */
 	update: (item: {
@@ -607,6 +691,8 @@ export interface CartApi {
 	has: (workId: number) => boolean;
 	/** Whether the rung is already in the cart — signed-in mode only; false while anonymous. */
 	hasBadge: (badgeId: number) => boolean;
+	/** Whether the Project is already in the cart — signed-in mode only; false while anonymous. */
+	hasProject: (projectId: number) => boolean;
 }
 
 /**

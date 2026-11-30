@@ -21,7 +21,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { adminAccounts } from "./admin.js";
 import { users } from "./auth.js";
-import { works } from "./content.js";
+import { projects, works } from "./content.js";
 import { badges, creatorCredits, invoices } from "./subscriptions.js";
 
 // org — a creator's Stripe Connect account. Money; org-only.
@@ -81,6 +81,19 @@ export const purchases = pgTable(
 		workTitle: text("work_title"),
 		workType: text("work_type"),
 		workPublicId: bigint("work_public_id", { mode: "number" }),
+		/**
+		 * **The Project bundle this row was bought through**, or null for a Work bought on
+		 * its own. A bundle writes one row per granted Work, all sharing this id and the
+		 * Stripe charge, because access, the Library, refunds and creator earnings are all
+		 * per Work and must stay that way.
+		 *
+		 * ⚠️ This is a grouping stamp, not an entitlement. `resolveAccess` still reads the
+		 * row's `work_id` and nothing else; deleting the Project leaves every granted Work
+		 * owned. `projectTitle` is the receipt's snapshot of what the collection was
+		 * called, the same way `workTitle` survives the Work.
+		 */
+		projectId: integer("project_id").references(() => projects.id, { onDelete: "set null" }),
+		projectTitle: text("project_title"),
 		type: text("type").notNull().default("digital"), // digital | physical | service
 		amount: numeric("amount").notNull(),
 		processingFee: numeric("processing_fee").notNull(),
@@ -230,6 +243,9 @@ export const purchases = pgTable(
 		// Replaces the UNIQUE constraint the column carried until `0033`. The lookup is
 		// hot on both webhook branches and on every refund, and it now returns a SET.
 		index("idx_purchases_payment_intent").on(table.stripePaymentIntentId),
+		// A bundle's rows are read together by Project — the receipt, the buyer's history
+		// grouping, and a bundle refund — so the stamp is indexed like the Work it grants.
+		index("idx_purchases_project").on(table.projectId),
 	],
 );
 
@@ -488,6 +504,11 @@ export const cartItems = pgTable(
 		// as `work_id`: a cart entry is scratch, and a rung its creator deleted was
 		// never bought. The money's record lives in `badge_charges`, not here.
 		badgeId: integer("badge_id").references(() => badges.id, { onDelete: "cascade" }),
+		// A Project bundle — the collection the buyer wants, priced live from the Works
+		// still missing. Cascade like the other two kinds: a deleted Project is not a
+		// bundle anybody can buy, and the entitlement it would have written lives in
+		// `purchases` once the money moves.
+		projectId: integer("project_id").references(() => projects.id, { onDelete: "cascade" }),
 		// Insertion order is the cart's display order — the client's old array order —
 		// and no column reorders it: newest item at the end, like a physical cart.
 		addedAt: timestamp("added_at", { withTimezone: true }).defaultNow().notNull(),
@@ -510,27 +531,32 @@ export const cartItems = pgTable(
 		options: jsonb("options").$type<Array<{ name: string; label: string }>>(),
 	},
 	(table) => [
-		// Exactly one item kind per row — a cart line names a Work or a Badge, never
-		// both and never neither. A CHECK, because the service cannot defend a shape the
+		// Exactly one item kind per row — a cart line names a Work, a Badge or a Project,
+		// never two and never none. A CHECK, because the service cannot defend a shape the
 		// table itself tolerates (the sign-in merge and the buy-now clear both write).
 		check(
 			"cart_items_exactly_one_kind",
-			sql`(${table.workId} IS NOT NULL) <> (${table.badgeId} IS NOT NULL)`,
+			sql`num_nonnulls(${table.workId}, ${table.badgeId}, ${table.projectId}) = 1`,
 		),
-		// An item sits in an account's cart once. Both uniques are PARTIAL (the plain
+		// An item sits in an account's cart once. All three uniques are PARTIAL (the plain
 		// forms would let two NULLs collide the wrong way): a given Work may appear once,
-		// and a given Badge rung once — adding a different rung from the same issuer is
-		// the service-level replacement (the pick replaces, one holding per issuer).
+		// a given Badge rung once, and a given Project once — adding a different rung from
+		// the same issuer is the service-level replacement (the pick replaces, one holding
+		// per issuer).
 		uniqueIndex("uq_cart_items_user_work")
 			.on(table.userId, table.workId)
 			.where(sql`${table.workId} IS NOT NULL`),
 		uniqueIndex("uq_cart_items_user_badge")
 			.on(table.userId, table.badgeId)
 			.where(sql`${table.badgeId} IS NOT NULL`),
-		// The cascades' read side: deleting a Work or a Badge finds its cart rows here.
-		// The user list is covered by the uniques' leading column.
+		uniqueIndex("uq_cart_items_user_project")
+			.on(table.userId, table.projectId)
+			.where(sql`${table.projectId} IS NOT NULL`),
+		// The cascades' read side: deleting a Work, a Badge or a Project finds its cart
+		// rows here. The user list is covered by the uniques' leading column.
 		index("idx_cart_items_work").on(table.workId),
 		index("idx_cart_items_badge").on(table.badgeId),
+		index("idx_cart_items_project").on(table.projectId),
 	],
 );
 

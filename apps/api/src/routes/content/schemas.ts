@@ -487,6 +487,17 @@ export const createProjectSchema = z.object({
 	worksSortDirection: z.enum(PROJECT_SORT_DIRECTIONS).optional(),
 	postsSortMode: z.enum(PROJECT_SORT_MODES).optional(),
 	postsSortDirection: z.enum(PROJECT_SORT_DIRECTIONS).optional(),
+	/**
+	 * The Project's bundle price, or null for "not for sale". The floor is the processor's,
+	 * because this is what a buyer is charged; the ceiling — the sum of the members'
+	 * Everyone prices — is checked in the route, where the Works are known.
+	 */
+	price: z
+		.string()
+		.regex(MONEY)
+		.refine((v) => isChargeableAmount(Number(v)), { message: CHARGEABLE_AMOUNT_MESSAGE })
+		.nullable()
+		.optional(),
 	isPublished: z.boolean().optional().default(false),
 });
 

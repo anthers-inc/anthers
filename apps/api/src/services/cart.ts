@@ -22,11 +22,19 @@
  * same cart the same way; its money never transfers at all (support settles through
  * the cycle distribution), and one rung per issuer replaces the last, the pick's own
  * shape.
+ *
+ * **A Project bundle is the third line kind, and it supersedes its member Works.** Adding
+ * the bundle removes those Works' individual lines, because the bundle already contains
+ * them; adding a Work that a bundle in the cart would grant is refused rather than
+ * silently making one of the two disappear. The table still holds only ids — the bundle's
+ * contents and its completion price are resolved at quote and checkout by
+ * `services/project-bundles.ts`, never read off `cart_items`.
  */
 
-import { badges, cartItems, db, users, works } from "@anthers/db";
+import { badges, cartItems, db, projects, users, works } from "@anthers/db";
 import { MAX_CART_ITEMS } from "@anthers/shared/constants";
 import { and, asc, eq, inArray, ne, or } from "drizzle-orm";
+import { bundleRefusalMessage, loadProjectBundle } from "./project-bundles.js";
 
 /**
  * The cart's rows, discriminated by what the line names. A Badges line is the rung the
@@ -66,18 +74,31 @@ export interface CartBadgeRow {
 	rowId: number;
 }
 
+export interface CartProjectRow {
+	kind: "project";
+	projectId: number;
+	title: string;
+	slug: string;
+	thumbnail: string | null;
+	creatorId: number;
+	creatorHandle: string | null;
+	addedAt: Date;
+	/** Internal ordering only — not part of the answered shape's meaning. */
+	rowId: number;
+}
+
 /**
  * The buyer's cart, oldest first — the order they built it in, which is the order the
  * receipt reads in.
  *
- * Deliberately TWO inner joins built from two queries rather than one left-join maze: a
- * cart carry-anything table left-joining the users table twice (work creator and Badge
- * issuer) pays for a merged shape with alias plumbing everywhere, when each kind is a
- * plain join its own query already answers. A Work row deleted out from under the cart
- * removes the cart row by cascade in the same statement, so an inner join's missing row
- * names a cascade race that the next read heals (the same argument as before the split —
- * it covers the Badge rung identically). The badge counting a ghost is the defect; this
- * cannot.
+ * Deliberately one plain query per kind rather than one left-join maze: a cart
+ * carry-anything table left-joining the users table several times (work creator, Badge
+ * issuer, Project creator) pays for a merged shape with alias plumbing everywhere, when
+ * each kind is a plain join its own query already answers. A row deleted out from under
+ * the cart removes the cart row by cascade in the same statement, so an inner join's
+ * missing row names a cascade race that the next read heals (the same argument as before
+ * the split — it covers the Badge rung and the Project identically). A line counting a
+ * ghost is the defect; this cannot.
  */
 export async function listCart(userId: number): Promise<CartRow[]> {
 	const workRows = await db
@@ -123,18 +144,47 @@ export async function listCart(userId: number): Promise<CartRow[]> {
 		// here and nowhere else repeats the cast.
 		creatorId: r.creatorId as number,
 	}));
+	const projectRows = await db
+		.select({
+			projectId: projects.id,
+			title: projects.title,
+			slug: projects.slug,
+			thumbnail: projects.thumbnail,
+			creatorId: projects.creatorId,
+			creatorHandle: users.atprotoHandle,
+			addedAt: cartItems.addedAt,
+			rowId: cartItems.id,
+		})
+		.from(cartItems)
+		.innerJoin(projects, eq(cartItems.projectId, projects.id))
+		.innerJoin(users, eq(projects.creatorId, users.id))
+		.where(eq(cartItems.userId, userId))
+		.orderBy(asc(cartItems.addedAt), asc(cartItems.id));
+
 	const badges$: CartRow[] = badgeRows.map((r) => ({ ...r, kind: "badge" as const }));
-	return [...works$, ...badges$].sort(
+	const projects$: CartRow[] = projectRows.map((r) => ({
+		...r,
+		kind: "project" as const,
+		creatorId: r.creatorId,
+	}));
+	return [...works$, ...badges$, ...projects$].sort(
 		(a, b) => a.addedAt.getTime() - b.addedAt.getTime() || a.rowId - b.rowId,
 	);
 }
 
-export type CartRow = CartWorkRow | CartBadgeRow;
+export type CartRow = CartWorkRow | CartBadgeRow | CartProjectRow;
 
 /** Why an add did not land. */
-export type CartAddRefusal = "not_found" | "at_capacity";
+export type CartAddRefusal = "not_found" | "at_capacity" | "in_bundle";
 /** Why an Badge add specifically did not land. */
 export type CartAddBadgeRefusal = CartAddRefusal | "own_ladder";
+/** Why a Project add did not land. */
+export type CartAddProjectRefusal =
+	| "not_found"
+	| "at_capacity"
+	| "own_project"
+	| "not_published"
+	| "unavailable";
 
 /**
  * Add one Work to the buyer's cart. Any creator's — the cart carries as many
@@ -182,6 +232,33 @@ export async function addCartItem(
 				.where(and(eq(cartItems.userId, userId), eq(cartItems.workId, workId)));
 		}
 		return { ok: true };
+	}
+
+	// 🚨 **A Work a bundle in this cart already grants is refused, not added.** Carrying
+	// both would charge the bundle and the Work for the same access; silently dropping
+	// either would change a purchase the buyer had already assembled. The refusal names
+	// the bundle so the buyer can remove it and buy the Work alone if that is what they
+	// meant.
+	for (const line of current) {
+		if (line.kind !== "project") continue;
+		const [project] = await db
+			.select()
+			.from(projects)
+			.where(eq(projects.id, line.projectId))
+			.limit(1);
+		if (!project) continue;
+		const bundle = await loadProjectBundle(project, userId);
+		// A bundle that stopped resolving is not a bundle the cart page will show, so it
+		// must not block a Work the buyer can plainly buy — heal the dead line instead.
+		if (bundle.refusal !== null) {
+			await db
+				.delete(cartItems)
+				.where(and(eq(cartItems.userId, userId), eq(cartItems.projectId, line.projectId)));
+			continue;
+		}
+		if (bundle.members.some((member) => member.work.id === workId)) {
+			return { ok: false, reason: "in_bundle" };
+		}
 	}
 
 	// 🚨 The item cap, from the same constant `resolveCart` enforces — the add is where a
@@ -282,6 +359,61 @@ export async function addCartBadge(
 	return { ok: true };
 }
 
+/**
+ * Add one Project bundle to the buyer's cart.
+ *
+ * The bundle **supersedes its member Works**: any of them already in the cart are removed
+ * in the same act, because the bundle contains them and carrying both would charge twice
+ * for the same access. The add refuses a Project the buyer cannot buy as a bundle right
+ * now rather than parking a line the cart read would drop a moment later — a dead line is
+ * a worse answer than the sentence explaining why.
+ */
+export async function addCartProject(
+	userId: number,
+	projectId: number,
+): Promise<{ ok: true } | { ok: false; reason: CartAddProjectRefusal; message?: string }> {
+	const [project] = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1);
+	if (!project) return { ok: false, reason: "not_found" };
+	if (!project.isPublished) return { ok: false, reason: "not_published" };
+	// A creator buying their own bundle is a no-op dressed as a sale; the Project page
+	// offers no button, and the route's answer says why.
+	if (project.creatorId === userId) return { ok: false, reason: "own_project" };
+
+	const current = await listCart(userId);
+	if (current.some((row) => row.kind === "project" && row.projectId === projectId)) {
+		return { ok: true };
+	}
+
+	const bundle = await loadProjectBundle(project, userId);
+	if (bundle.refusal !== null)
+		return {
+			ok: false,
+			reason: "unavailable",
+			message: bundleRefusalMessage(bundle.refusal),
+		};
+
+	const memberIds = new Set(bundle.members.map((member) => member.work.id));
+	const withoutMembers = current.filter(
+		(row) => !(row.kind === "work" && memberIds.has(row.workId)),
+	);
+	if (withoutMembers.length >= MAX_CART_ITEMS) return { ok: false, reason: "at_capacity" };
+
+	if (memberIds.size > 0) {
+		await db
+			.delete(cartItems)
+			.where(and(eq(cartItems.userId, userId), inArray(cartItems.workId, [...memberIds])));
+	}
+	await db.insert(cartItems).values({ userId, projectId });
+	return { ok: true };
+}
+
+/** Remove one Project from the buyer's cart — the same idempotent remove as a Work's. */
+export async function removeCartProject(userId: number, projectId: number): Promise<void> {
+	await db
+		.delete(cartItems)
+		.where(and(eq(cartItems.userId, userId), eq(cartItems.projectId, projectId)));
+}
+
 /** Remove one Work from the buyer's cart. Idempotent — absence is already the goal. */
 export async function removeCartItem(userId: number, workId: number): Promise<void> {
 	await db.delete(cartItems).where(and(eq(cartItems.userId, userId), eq(cartItems.workId, workId)));
@@ -318,10 +450,12 @@ export async function clearPurchasedCartItems(
 	userId: number,
 	workIds: number[],
 	badgeIds: number[],
+	projectIds: number[] = [],
 ): Promise<void> {
 	const bought = [
 		...(workIds.length > 0 ? [inArray(cartItems.workId, workIds)] : []),
 		...(badgeIds.length > 0 ? [inArray(cartItems.badgeId, badgeIds)] : []),
+		...(projectIds.length > 0 ? [inArray(cartItems.projectId, projectIds)] : []),
 	];
 	if (bought.length === 0) return;
 	await db.delete(cartItems).where(and(eq(cartItems.userId, userId), or(...bought)));
