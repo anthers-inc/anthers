@@ -42,9 +42,14 @@ export function studioEditPostUrl(slug: string): string {
 	return studioUrl(`/posts/${slug}/edit`);
 }
 
-/** Path to the Studio's "new project" page. */
-export function studioNewProjectUrl(): string {
-	return studioUrl("/projects/new");
+/**
+ * Path to the Studio's "new project" page, optionally created inside an existing Project.
+ * The parent is carried as a slug because that is the address a Project page has; the
+ * form resolves it to the row once its own shelf has loaded.
+ */
+export function studioNewProjectUrl(parentSlug?: string): string {
+	const path = studioUrl("/projects/new");
+	return parentSlug ? `${path}?parent=${encodeURIComponent(parentSlug)}` : path;
 }
 
 /** Path to the Studio's "new Work" page. */

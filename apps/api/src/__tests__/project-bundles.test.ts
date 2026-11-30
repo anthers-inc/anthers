@@ -28,37 +28,68 @@ const row = (over: Partial<AccessRow> = {}): AccessRow => ({
 
 describe("everyonePrice", () => {
 	it("reads the Everyone row's positive price as the Work's individual value", () => {
-		expect(everyonePrice([row({ price: "12" })])).toBe("12.00");
+		expect(everyonePrice({ access: [row({ price: "12" })] })).toBe("12.00");
 	});
 
 	it("treats a free Everyone row as no bundle value — the Work is already open", () => {
-		expect(everyonePrice([row({ price: "0" })])).toBeNull();
+		expect(everyonePrice({ access: [row({ price: "0" })] })).toBeNull();
 	});
 
 	it("ignores a priced Badge rung when Everyone is not allowed", () => {
 		expect(
-			everyonePrice([
-				row({ threshold: 0, allow: false, price: "0" }),
-				row({ threshold: 6, badgeId: 2, allow: true, price: "10" }),
-			]),
+			everyonePrice({
+				access: [
+					row({ threshold: 0, allow: false, price: "0" }),
+					row({ threshold: 6, badgeId: 2, allow: true, price: "10" }),
+				],
+			}),
 		).toBeNull();
 	});
 
 	it("ignores a priced Everyone row that is not allowed", () => {
-		expect(everyonePrice([row({ allow: false, price: "10" })])).toBeNull();
+		expect(everyonePrice({ access: [row({ allow: false, price: "10" })] })).toBeNull();
 	});
 
 	it("reads a positive Everyone row even when a cheaper Badge rung exists — the bundle is the same collection for everyone", () => {
 		expect(
-			everyonePrice([
-				row({ price: "12" }),
-				row({ threshold: 6, badgeId: 2, allow: true, price: "9" }),
-			]),
+			everyonePrice({
+				access: [row({ price: "12" }), row({ threshold: 6, badgeId: 2, allow: true, price: "9" })],
+			}),
 		).toBe("12.00");
 	});
 
 	it("normalizes a stored price to cents", () => {
-		expect(everyonePrice([row({ price: "12.5" })])).toBe("12.50");
+		expect(everyonePrice({ access: [row({ price: "12.5" })] })).toBe("12.50");
+	});
+
+	it("uses the sale price in force, so a sale lowers the bundle's value and share", () => {
+		const now = Date.now();
+		expect(
+			everyonePrice(
+				{
+					access: [row({ price: "20" })],
+					salePercent: 50,
+					saleStartsAt: new Date(now - 60_000),
+					saleEndsAt: new Date(now + 60_000),
+				},
+				now,
+			),
+		).toBe("10.00");
+	});
+
+	it("uses the list price outside the sale window", () => {
+		const now = Date.now();
+		expect(
+			everyonePrice(
+				{
+					access: [row({ price: "20" })],
+					salePercent: 50,
+					saleStartsAt: new Date(now - 120_000),
+					saleEndsAt: new Date(now - 60_000),
+				},
+				now,
+			),
+		).toBe("20.00");
 	});
 });
 

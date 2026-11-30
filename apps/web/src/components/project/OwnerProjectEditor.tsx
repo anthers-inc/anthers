@@ -25,25 +25,30 @@ import type { ImageCrop } from "@anthers/shared/image-frame";
 import ProjectPosts from "@anthers/web-shared/content/ProjectPosts";
 import ProjectWorks from "@anthers/web-shared/content/ProjectWorks";
 import { RecordLinkButton } from "@anthers/web-shared/content/RecordLink";
+import ComboAvatar from "@anthers/web-shared/creator/ComboAvatar";
 import { usePayoutsReady } from "@anthers/web-shared/payouts";
 import {
 	frameImageFile,
 	keyToPreview,
 	uploadImageSource,
 } from "@anthers/web-shared/post/mediaUpload";
+import ProjectCollaboratorsPanel from "@anthers/web-shared/project/ProjectCollaboratorsPanel";
 import { publishingPermissionMissing, usePublishingState } from "@anthers/web-shared/publishing";
-import { Link } from "@anthers/web-shared/router";
+import { Link, useNavigate } from "@anthers/web-shared/router";
 import { client } from "@anthers/web-shared/rpc";
 import { studioUrl } from "@anthers/web-shared/studio";
-import type { Project } from "@anthers/web-shared/types";
+import type { Project, ProjectChild } from "@anthers/web-shared/types";
 import ImageEditMenu from "@anthers/web-shared/ui/ImageEditMenu";
 import ImageFrameModal from "@anthers/web-shared/ui/ImageFrameModal";
 import Modal from "@anthers/web-shared/ui/Modal";
+import { hasSeveralOwners, ownerNames } from "@anthers/web-shared/work-owners";
 import { PhotoIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { InlineField } from "../work/Editing";
+import ProjectBreadcrumb from "./ProjectBreadcrumb";
+import ProjectChildren from "./ProjectChildren";
 
 export default function OwnerProjectEditor({
 	project,
@@ -74,15 +79,39 @@ export default function OwnerProjectEditor({
 	} | null>(null);
 	const thumbnailInput = useRef<HTMLInputElement>(null);
 
+	/** The Projects inside this one, owned here so the page's copy follows a change. */
+	const [children, setChildren] = useState<ProjectChild[]>(project.children ?? []);
+	/**
+	 * The creator's whole shelf. The parent picker needs it to offer legal destinations,
+	 * and the cycle rule — a Project cannot move inside itself or below itself — is read
+	 * from the same list rather than guessed at from titles.
+	 */
+	const [allProjects, setAllProjects] = useState<Project[] | null>(null);
+	useEffect(() => {
+		let live = true;
+		client.api.content.projects
+			.$get({ query: { mine: "true" } })
+			.then((res) => res.json())
+			.then((data) => {
+				if (live) setAllProjects((data as { projects: Project[] }).projects ?? []);
+			})
+			.catch(() => live && setAllProjects([]));
+		return () => {
+			live = false;
+		};
+	}, []);
+
 	const payoutsReady = usePayoutsReady();
 	const publishing = usePublishingState();
 	const permissionMissing = publishingPermissionMissing(publishing);
+	const navigate = useNavigate();
 
 	type ProjectRow = Omit<Project, "works" | "posts" | "creator">;
 
 	const patchFields = async (fields: {
 		title?: string;
 		description?: string;
+		parentId?: number | null;
 		thumbnail?: string;
 		thumbnailSource?: string;
 		thumbnailCrop?: ImageCrop | null;
@@ -144,10 +173,17 @@ export default function OwnerProjectEditor({
 		setThumbnailBusy(true);
 		try {
 			const source = framing.file
-				? (await uploadImageSource(framing.file, "thumbnail")).url
+				? (await uploadImageSource(framing.file, "thumbnail", undefined, undefined, project.id)).url
 				: framing.source;
 			if (!source) throw new Error("That image isn't available any more. Upload it again.");
-			const framed = await frameImageFile(source, "thumbnail", crop);
+			const framed = await frameImageFile(
+				source,
+				"thumbnail",
+				crop,
+				undefined,
+				undefined,
+				project.id,
+			);
 			// A framed upload is the other way to choose an image, so it retires any Work
 			// reference in the same act.
 			const updated = await patchFields({
@@ -223,8 +259,49 @@ export default function OwnerProjectEditor({
 
 	const thumbnailWork = (project.works ?? []).find((work) => work.id === thumbnailWorkId);
 
+	/**
+	 * The legal parents: the creator's own Projects except this one and everything below it.
+	 * An ancestor stays eligible — moving a grandchild up beside its parent is a legal move
+	 * — while a descendant is not, because that would close the tree into a loop.
+	 */
+	const descendantIds = (() => {
+		const found = new Set<number>();
+		if (!allProjects) return found;
+		const byParent = new Map<number, Project[]>();
+		for (const candidate of allProjects) {
+			if (candidate.parentId == null) continue;
+			const siblings = byParent.get(candidate.parentId) ?? [];
+			siblings.push(candidate);
+			byParent.set(candidate.parentId, siblings);
+		}
+		const walk = (id: number) => {
+			for (const child of byParent.get(id) ?? []) {
+				if (found.has(child.id)) continue;
+				found.add(child.id);
+				walk(child.id);
+			}
+		};
+		walk(project.id);
+		return found;
+	})();
+	const parentOptions = (allProjects ?? []).filter(
+		(candidate) => candidate.id !== project.id && !descendantIds.has(candidate.id),
+	);
+
+	const saveParent = async (next: number | null) => {
+		await patchFields({ parentId: next });
+		// A move changes the breadcrumb above this page and the parent's own list, both of
+		// which the server answers. Re-reading is the honest way to show the new place.
+		window.location.reload();
+	};
+
 	return (
 		<div className="container mx-auto px-4 py-8 max-w-5xl">
+			<ProjectBreadcrumb
+				ancestors={project.ancestors}
+				title={project.title}
+				handle={project.creator?.handle}
+			/>
 			{/* The thumbnail — the user's hero, with the acts on it. The blank frame holds the
 			    page's shape while no thumbnail exists, as the Work page's own does. */}
 			{thumbnail ? (
@@ -314,8 +391,16 @@ export default function OwnerProjectEditor({
 					}}
 				/>
 				{project.creator && (
-					<p className="text-sm text-base-content/70">
-						by {project.creator.displayName || project.creator.handle}
+					<p className="flex items-center gap-2 text-sm text-base-content/70">
+						by{" "}
+						{hasSeveralOwners(project.owners) ? (
+							<>
+								<ComboAvatar owners={project.owners ?? []} size={20} />
+								<span>{ownerNames(project.owners)}</span>
+							</>
+						) : (
+							project.creator.displayName || project.creator.handle
+						)}
 					</p>
 				)}
 			</div>
@@ -345,6 +430,40 @@ export default function OwnerProjectEditor({
 						/>
 					)}
 					save={(draft) => saveFields({ description: draft.trim() })}
+				/>
+			</div>
+
+			{/* Where this Project sits. A root reads as top level; the select offers every
+			    Project this one may legally move under — never itself or anything below it. */}
+			<div className="mb-4">
+				<InlineField<number | null>
+					label="Parent Project"
+					saved={project.parentId ?? null}
+					disabledReason={allProjects === null ? "Loading your Projects…" : undefined}
+					renderRead={() => (
+						<p className="text-sm">
+							{project.parent
+								? `Inside ${project.parent.title || "an untitled Project"}.`
+								: "Top level — this Project is not inside another."}
+						</p>
+					)}
+					renderEdit={(draft, setDraft) => (
+						<select
+							aria-label="Parent Project"
+							className="select select-bordered w-full"
+							value={draft ?? ""}
+							disabled={allProjects === null}
+							onChange={(e) => setDraft(e.target.value ? Number(e.target.value) : null)}
+						>
+							<option value="">Top level</option>
+							{parentOptions.map((candidate) => (
+								<option key={candidate.id} value={candidate.id}>
+									{candidate.title || "Untitled"}
+								</option>
+							))}
+						</select>
+					)}
+					save={(draft) => saveParent(draft)}
 				/>
 			</div>
 
@@ -489,6 +608,22 @@ export default function OwnerProjectEditor({
 				/>
 			</div>
 
+			{/* The tree below this Project — the same working-list treatment as Works and
+			    posts, because a structural change saves as it happens rather than on a
+			    page-wide save. */}
+			<div className="mb-8">
+				<h2 className="font-semibold text-sm mb-1">Subprojects</h2>
+				<p className="text-xs text-base-content/50 mb-3">
+					The Projects inside this one. A subproject keeps its own page, Works and posts; this list
+					only decides where it sits.
+				</p>
+				<ProjectChildren
+					project={{ ...project, children }}
+					handle={project.creator?.handle ?? ""}
+					onChange={setChildren}
+				/>
+			</div>
+
 			{/* The two lists — the working lists on the creator's copy of the page. A post's
 			    member list says the same in fewer words; the Works list's docblock
 			    carries the persist-per-act ruling. */}
@@ -507,6 +642,18 @@ export default function OwnerProjectEditor({
 					The posts about this Project, in order — its devlogs, patch notes and announcements.
 				</p>
 				<ProjectPosts projectSlug={project.slug} />
+			</div>
+
+			<div className="mb-8">
+				<h2 className="font-semibold text-sm mb-1">Collaborators</h2>
+				<p className="text-xs text-base-content/50 mb-3">
+					Everyone who owns this Project. Each can edit it and add their own Works and posts.
+				</p>
+				<ProjectCollaboratorsPanel
+					projectSlug={project.slug}
+					projectTitle={project.title}
+					onLeft={() => navigate(studioUrl("/projects"))}
+				/>
 			</div>
 
 			<ImageFrameModal

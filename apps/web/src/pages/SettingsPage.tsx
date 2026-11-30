@@ -2141,6 +2141,8 @@ interface DeletionPreview {
 	worksDeleted: number;
 	worksWithdrawn: number;
 	worksHandedOver: number;
+	projectsDeleted: number;
+	projectsHandedOver: number;
 	purchases: number;
 	hostedHandles: string[];
 	exportedAt: string | null;
@@ -2554,6 +2556,17 @@ function DataSection() {
 													, and {p.worksHandedOver} handed to{" "}
 													{p.worksHandedOver === 1 ? "a co-owner" : "co-owners"} so{" "}
 													{p.worksHandedOver === 1 ? "it stays" : "they stay"} published
+												</>
+											) : null}
+											.
+										</li>
+										<li>
+											<strong>Your Projects:</strong> {p.projectsDeleted} deleted
+											{p.projectsHandedOver > 0 ? (
+												<>
+													, and {p.projectsHandedOver} handed to{" "}
+													{p.projectsHandedOver === 1 ? "a co-owner" : "co-owners"} so{" "}
+													{p.projectsHandedOver === 1 ? "it stays" : "they stay"} published
 												</>
 											) : null}
 											.

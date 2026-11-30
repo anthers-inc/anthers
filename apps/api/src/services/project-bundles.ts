@@ -27,22 +27,25 @@
  * partial owner pays the same fraction of the bundle they are missing and never reverts to
  * the undiscounted sum.
  *
- * ⚠️ **A sale on a member Work belongs in `everyonePrice` when the sale model lands.** The
- * value is the price in force, not the historical list price: an active sale lowers both
- * the sum a bundle is checked against and the share a Work carries. The `work-sales` branch
- * is where that model lives; this service reads the access row directly until it merges.
+ * ⚠️ **The value is the price in force, not the historical list price.** An active sale on
+ * a member Work lowers both the sum a bundle is checked against and the share that Work
+ * carries; `everyonePrice` applies the same sale the Work's own page states, through the
+ * one sale reader (`services/work-sale.ts`).
  */
 
 import { db } from "@anthers/db/client";
 import { type AccessRow, projectItems, type projects, purchases, works } from "@anthers/db/schema";
 import { STRIPE_MIN_CHARGE } from "@anthers/shared/constants";
+import { salePrice as salePriceFor } from "@anthers/shared/sale";
 import Decimal from "decimal.js";
 import { and, asc, eq, inArray, notInArray } from "drizzle-orm";
 import { notSuspendedAccount, notTestAccount } from "./account-visibility.js";
 import { notBlockedBy } from "./blocks.js";
 import { adultVisibility } from "./content-preferences.js";
 import { parentalVisibility } from "./parental-controls.js";
+import { isProjectOwner } from "./project-owners.js";
 import { workOwnerIdsForWorks } from "./work-owners.js";
+import { saleInForce, type WorkSaleColumns } from "./work-sale.js";
 
 /** A bundle of one Work is not a bundle; the Work's own page is the smaller door. */
 export const BUNDLE_MIN_WORKS = 2;
@@ -101,15 +104,21 @@ export interface ProjectBundle {
  *
  * The baseline is `threshold <= 0`; `normalizeAccessRows` keeps exactly one. A stored row
  * can carry a price written before the current validators, so the value is normalized to
- * cents here rather than trusted as a display string.
+ * cents here rather than trusted as a display string. A sale in force is applied through
+ * the Work's own sale columns, so the bundle's value is what the Work's page states today.
  */
-export function everyonePrice(access: AccessRow[] | null | undefined): string | null {
-	const row = (access ?? []).find(
+export function everyonePrice(
+	work: { access: AccessRow[] | null | undefined } & WorkSaleColumns,
+	now: number = Date.now(),
+): string | null {
+	const row = (work.access ?? []).find(
 		(candidate) =>
 			Number(candidate.threshold ?? 0) <= 0 && candidate.allow && Number(candidate.price ?? 0) > 0,
 	);
 	if (!row) return null;
-	const price = new Decimal(row.price);
+	const listPrice = new Decimal(row.price);
+	const sale = saleInForce(work, now);
+	const price = sale ? new Decimal(salePriceFor(listPrice.toFixed(2), sale.percent)) : listPrice;
 	return price.gt(0) ? price.toFixed(2) : null;
 }
 
@@ -192,6 +201,13 @@ export async function loadProjectBundle(
 	 */
 	const preview = opts.preview ?? null;
 	const previewOwned = preview?.owned === true;
+	/**
+	 * A Project's owners are every account on its owner set, not only its publisher. A
+	 * co-owner is as much the seller as the publisher is, so the owner refusal reads the
+	 * owner set; the editor and View As stand it down for the same reasons they always did.
+	 */
+	const viewerIsProjectOwner =
+		!ownerView && preview === null && userId != null && (await isProjectOwner(project.id, userId));
 
 	const conditions = [
 		eq(projectItems.projectId, project.id),
@@ -227,7 +243,7 @@ export async function loadProjectBundle(
 		.orderBy(asc(projectItems.sortOrder), asc(projectItems.createdAt));
 
 	const priced = rows
-		.map(({ work }) => ({ work, listPrice: everyonePrice(work.access) }))
+		.map(({ work }) => ({ work, listPrice: everyonePrice(work) }))
 		.filter(
 			(row): row is { work: typeof works.$inferSelect; listPrice: string } =>
 				row.listPrice !== null,
@@ -255,7 +271,7 @@ export async function loadProjectBundle(
 					)
 					.orderBy(asc(projectItems.sortOrder), asc(projectItems.createdAt));
 				return all
-					.map(({ work }) => ({ work, listPrice: everyonePrice(work.access) }))
+					.map(({ work }) => ({ work, listPrice: everyonePrice(work) }))
 					.filter(
 						(row): row is { work: typeof works.$inferSelect; listPrice: string } =>
 							row.listPrice !== null,
@@ -292,9 +308,9 @@ export async function loadProjectBundle(
 
 	const refusal = bundleRefusal({
 		project,
-		userId,
 		ownerView,
 		preview: preview !== null,
+		viewerIsProjectOwner,
 		memberCount: members.length,
 		allCount: allPriced.length,
 		price,
@@ -318,9 +334,9 @@ export async function loadProjectBundle(
 
 function bundleRefusal(args: {
 	project: typeof projects.$inferSelect;
-	userId: number | null;
 	ownerView: boolean;
 	preview: boolean;
+	viewerIsProjectOwner: boolean;
 	memberCount: number;
 	allCount: number;
 	price: Decimal;
@@ -331,12 +347,7 @@ function bundleRefusal(args: {
 	if (args.project.price == null || args.price.lte(0)) return "not_for_sale";
 	// The owner is refused because selling to yourself is not a sale; View As is the
 	// mode that exists to see the buyer's page, so it stands that refusal down too.
-	if (
-		!args.ownerView &&
-		!args.preview &&
-		args.userId != null &&
-		args.project.creatorId === args.userId
-	) {
+	if (!args.ownerView && !args.preview && args.viewerIsProjectOwner) {
 		return "owner";
 	}
 	if (args.memberCount < BUNDLE_MIN_WORKS) return "too_few_works";

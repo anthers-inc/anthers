@@ -67,6 +67,7 @@ import {
 	ratingFromRows,
 	releaseRatingRefusal,
 } from "@anthers/shared/content-rating";
+import { SALE_PERCENT_MAX, SALE_PERCENT_MIN, salePrice, saleProblem } from "@anthers/shared/sale";
 import { normalizeWorkTags } from "@anthers/shared/tags";
 import { useAuth } from "@anthers/web-shared/auth";
 import RatingAppeal from "@anthers/web-shared/content/RatingAppeal";
@@ -117,6 +118,7 @@ import {
 	type Work,
 	type WorkCredit,
 	type WorkInput,
+	type WorkSale,
 } from "@anthers/web-shared/types";
 import FileUpload from "@anthers/web-shared/ui/FileUpload";
 import ImageEditMenu from "@anthers/web-shared/ui/ImageEditMenu";
@@ -1639,13 +1641,15 @@ export default function OwnerWorkEditor({
 	const accessField = (
 		<OwnerAccessChipEditor
 			rows={accessRows}
+			sale={current.sale ?? null}
 			publicAccess={publicAccessNow}
 			collabWork={collabWork}
-			onSave={async (draft) => {
+			onSave={async (draft, sale) => {
 				await saveFields({
 					streamEnabled,
 					downloadEnabled,
 					access: serializeAccessRows(draft),
+					sale,
 				});
 				setAccessRows(draft);
 			}}
@@ -2624,6 +2628,37 @@ function OwnerKindChipEditor({
 }
 
 /**
+ * The sale form's draft: the `<input type="datetime-local">` strings and the percent as
+ * typed. Converted with the same helpers the release field uses, so a local wall-clock
+ * time means the same thing on both surfaces.
+ */
+interface SaleDraft {
+	percent: string;
+	startsAt: string;
+	endsAt: string;
+}
+
+/** A week is a useful starting window; a creator who wants another changes it. */
+const DEFAULT_SALE_DAYS = 7;
+
+function saleDraftOf(sale: WorkSale | null): SaleDraft {
+	if (sale) {
+		return {
+			percent: String(sale.percent),
+			startsAt: isoToLocalInput(sale.startsAt),
+			endsAt: isoToLocalInput(sale.endsAt),
+		};
+	}
+	const now = new Date();
+	const end = new Date(now.getTime() + DEFAULT_SALE_DAYS * 24 * 60 * 60 * 1000);
+	return {
+		percent: "25",
+		startsAt: isoToLocalInput(now.toISOString()),
+		endsAt: isoToLocalInput(end.toISOString()),
+	};
+}
+
+/**
  * The creator's access chip (Parker, 2026-10-13): the Work's access as a chip in the
  * byline strip, and for the creator the chip is the door — it opens the Access table
  * and the delivery switches in a modal, asked for deliberately. The chip's look comes
@@ -2631,17 +2666,21 @@ function OwnerKindChipEditor({
  */
 function OwnerAccessChipEditor({
 	rows,
+	sale,
 	publicAccess,
 	collabWork,
 	onSave,
 }: {
 	rows: AccessRowDraft[];
+	sale: WorkSale | null;
 	publicAccess: boolean;
 	collabWork: boolean;
-	onSave: (rows: AccessRowDraft[]) => Promise<void>;
+	onSave: (rows: AccessRowDraft[], sale: WorkSale | null) => Promise<void>;
 }) {
 	const [open, setOpen] = useState(false);
 	const [draft, setDraft] = useState<AccessRowDraft[]>(rows);
+	const [saleDraft, setSaleDraft] = useState<SaleDraft>(() => saleDraftOf(sale));
+	const [saleEnabled, setSaleEnabled] = useState(sale != null);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
@@ -2652,11 +2691,50 @@ function OwnerAccessChipEditor({
 		if (open) dialog.current?.showModal();
 	}, [open]);
 
+	/**
+	 * The sale as the form will send it, or null when it is off. `saleProblem` is the same
+	 * predicate the server runs, so the creator meets the floor here rather than as a
+	 * rejected save — and it is passed the rows currently in the table, because a discount
+	 * is only legal against the prices it will actually discount.
+	 */
+	const proposedSale = (): WorkSale | null => {
+		if (!saleEnabled) return null;
+		const startsAt = localInputToIso(saleDraft.startsAt);
+		const endsAt = localInputToIso(saleDraft.endsAt);
+		if (!startsAt || !endsAt) return null;
+		return { percent: Number(saleDraft.percent), startsAt, endsAt };
+	};
+	const proposed = proposedSale();
+	const saleError =
+		saleEnabled && proposed
+			? saleProblem(
+					proposed,
+					draft.filter((row) => row.allow).map((row) => row.price),
+				)
+			: saleEnabled
+				? "Set a percentage and both dates for the sale."
+				: null;
+	/** One row's before-and-after, so the percentage has a figure beside it. */
+	const salePreviewRow = saleEnabled
+		? draft.find((row) => row.allow && Number(row.price) > 0)
+		: undefined;
+	const salePreviewPrice =
+		salePreviewRow &&
+		Number.isInteger(Number(saleDraft.percent)) &&
+		Number(saleDraft.percent) >= SALE_PERCENT_MIN &&
+		Number(saleDraft.percent) <= SALE_PERCENT_MAX
+			? salePrice(salePreviewRow.price, Number(saleDraft.percent))
+			: null;
+
 	const commit = async () => {
+		if (saleError) {
+			setError(saleError);
+			return;
+		}
 		setBusy(true);
 		setError(null);
 		try {
-			await onSave(draft);
+			await onSave(draft, proposed);
 			dialog.current?.close();
 			setOpen(false);
 		} catch (err) {
@@ -2676,6 +2754,8 @@ function OwnerAccessChipEditor({
 				}`}
 				onClick={() => {
 					setDraft(rows);
+					setSaleDraft(saleDraftOf(sale));
+					setSaleEnabled(sale != null);
 					setError(null);
 					setOpen(true);
 				}}
@@ -2713,7 +2793,11 @@ function OwnerAccessChipEditor({
 							)}
 						</div>
 						<div className="mt-4 flex flex-col gap-4">
-							<AccessTables rows={draft} onRowsChange={setDraft} />
+							<AccessTables
+								rows={draft}
+								onRowsChange={setDraft}
+								salePercent={saleEnabled ? Number(saleDraft.percent) || 0 : 0}
+							/>
 							{/* The release section's warning, live here while the rows are being
 							    cut: the dialog is where the creator makes nobody able to open the
 							    Work, so it says so before the save rather than after. */}
@@ -2725,6 +2809,67 @@ function OwnerAccessChipEditor({
 									</span>
 								</div>
 							)}
+							{/* A sale is a temporary reduction on the same table, not a second price
+							    model: it takes a percentage off every positive row, so a supporter's
+							    rung stays proportionally cheaper while it runs. */}
+							<fieldset className="rounded-lg border border-base-300 bg-base-100 p-3">
+								<legend className="px-1 text-sm font-semibold">Sale</legend>
+								<label className="flex cursor-pointer items-center gap-2 text-sm">
+									<input
+										type="checkbox"
+										className="checkbox checkbox-sm checkbox-primary"
+										checked={saleEnabled}
+										onChange={(e) => setSaleEnabled(e.target.checked)}
+									/>
+									Run a sale
+								</label>
+								<p className="mt-1 text-xs text-base-content/60">
+									A sale takes a percentage off every price above $0 in the table, from the moment
+									it starts until it ends. The Work page shows the list price struck through beside
+									the sale price, and the buyer pays the sale price.
+								</p>
+								{saleEnabled && (
+									<div className="mt-3 grid gap-3 sm:grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)]">
+										<label className="flex flex-col gap-1 text-xs text-base-content/60">
+											Discount (%)
+											<input
+												type="number"
+												className="input input-bordered input-sm"
+												min={SALE_PERCENT_MIN}
+												max={SALE_PERCENT_MAX}
+												step="1"
+												value={saleDraft.percent}
+												onChange={(e) => setSaleDraft((d) => ({ ...d, percent: e.target.value }))}
+											/>
+										</label>
+										<label className="flex flex-col gap-1 text-xs text-base-content/60">
+											Starts
+											<input
+												type="datetime-local"
+												className="input input-bordered input-sm"
+												value={saleDraft.startsAt}
+												onChange={(e) => setSaleDraft((d) => ({ ...d, startsAt: e.target.value }))}
+											/>
+										</label>
+										<label className="flex flex-col gap-1 text-xs text-base-content/60">
+											Ends
+											<input
+												type="datetime-local"
+												className="input input-bordered input-sm"
+												value={saleDraft.endsAt}
+												onChange={(e) => setSaleDraft((d) => ({ ...d, endsAt: e.target.value }))}
+											/>
+										</label>
+									</div>
+								)}
+								{salePreviewRow && salePreviewPrice && (
+									<p className="mt-2 text-xs text-base-content/60">
+										A ${salePreviewRow.price} price sells for ${salePreviewPrice} while the sale
+										runs. Every price above $0 in the table is reduced by the same percentage.
+									</p>
+								)}
+								{saleEnabled && saleError && <p className="mt-2 text-xs text-error">{saleError}</p>}
+							</fieldset>
 							{draft.length === 1 && user?.handle && (
 								<p className="text-xs text-base-content/50">
 									Want to gate this by monthly support?{" "}
@@ -2747,7 +2892,7 @@ function OwnerAccessChipEditor({
 							<button
 								type="button"
 								className="btn btn-primary btn-sm"
-								disabled={busy}
+								disabled={busy || Boolean(saleError)}
 								onClick={() => void commit()}
 							>
 								{busy ? "Saving…" : "Save Access"}

@@ -17,7 +17,7 @@ import {
 } from "@anthers/shared/project-sort";
 import { zValidator } from "@hono/zod-validator";
 import Decimal from "decimal.js";
-import { and, asc, desc, eq, inArray, like, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, like, ne, or, type SQL, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { embedCreator } from "../../lib/handles.js";
@@ -33,11 +33,23 @@ import { PROJECT_COLLECTION } from "../../services/atproto-record-plan.js";
 import { queueRecordRemoval } from "../../services/atproto-record-removal.js";
 import { recordUrlFor } from "../../services/atproto-repo.js";
 import { adultVisibility, maturityHiddenFrom } from "../../services/content-preferences.js";
+import { collectProjectMedia, sweepCollected } from "../../services/media-purge.js";
 import { parentalHiddenFrom, parentalVisibility } from "../../services/parental-controls.js";
 import { loadProjectBundle, projectBundleView } from "../../services/project-bundles.js";
+import { adoptProjectImagesAtCreation } from "../../services/project-images.js";
+import {
+	isProjectOwner,
+	projectOwnedBy,
+	projectOwnerProfiles,
+} from "../../services/project-owners.js";
 import { publishRefusal } from "../../services/publish-refusal.js";
 import { queueRecordSync } from "../../services/record-sync.js";
-import { FOREIGN_FILE_REFUSAL, isOwnStorageRef } from "../../services/storage/keys.js";
+import { rowsOf } from "../../services/rows.js";
+import {
+	FOREIGN_FILE_REFUSAL,
+	isOwnProjectStorageRef,
+	isOwnStorageRef,
+} from "../../services/storage/keys.js";
 import { workOwnedBy, workOwnerProfiles } from "../../services/work-owners.js";
 import {
 	allowanceSpent,
@@ -57,9 +69,92 @@ import {
 	updateProjectSchema,
 } from "./schemas.js";
 
+/**
+ * The next position among a Project's siblings, for a new child or a move.
+ *
+ * Appending is the right default for both: a newly nested Project joins the end of its
+ * new parent's list rather than being interleaved by a guess, and a creator who wants
+ * another position drags it there afterwards. `excludeId` keeps the moving Project out of
+ * its own maximum, which matters when it is re-parented under the parent it already has.
+ */
+async function nextProjectSortOrder(
+	creatorId: number,
+	parentId: number | null,
+	excludeId?: number,
+): Promise<number> {
+	const conditions: SQL[] = [
+		eq(projects.creatorId, creatorId),
+		parentId == null
+			? (isNull(projects.parentId) as SQL)
+			: (eq(projects.parentId, parentId) as SQL),
+	];
+	if (excludeId != null) conditions.push(ne(projects.id, excludeId) as SQL);
+	const [row] = await db
+		.select({ max: sql<number>`COALESCE(MAX(sort_order), -1)` })
+		.from(projects)
+		.where(and(...conditions));
+	return Number(row.max) + 1;
+}
+
+/**
+ * The Projects above this one, root first, as far as `maySee` admits.
+ *
+ * A recursive CTE rather than a query per level: depth has no limit, and a detail request
+ * should not become N round trips because a creator made a deep tree. The path array ends
+ * a walk that somehow meets itself, which the API's move refuses to create but a hand-
+ * edited row could still hold.
+ */
+async function projectAncestors(
+	projectId: number,
+	maySee: (row: { isPublished: boolean }) => boolean,
+): Promise<{ id: number; slug: string; title: string }[]> {
+	const result = await db.execute(sql`
+		WITH RECURSIVE chain AS (
+			SELECT p.id, p.parent_id, p.slug, p.title, p.is_published, ARRAY[p.id] AS path, 0 AS depth
+			FROM projects p
+			WHERE p.id = ${projectId}
+			UNION ALL
+			SELECT p.id, p.parent_id, p.slug, p.title, p.is_published, c.path || p.id, c.depth + 1
+			FROM projects p
+			JOIN chain c ON p.id = c.parent_id
+			WHERE NOT p.id = ANY(c.path)
+		)
+		SELECT id, slug, title, is_published FROM chain WHERE depth > 0 ORDER BY depth ASC
+	`);
+	const chain = rowsOf<{ id: number; slug: string; title: string; is_published: boolean }>(result);
+	// Nearest first, so a hidden ancestor ends the visible chain rather than being skipped:
+	// a breadcrumb missing its middle is a wrong path. The answer is reversed to root-first
+	// for the page to read in order.
+	const visible: { id: number; slug: string; title: string }[] = [];
+	for (const row of chain) {
+		if (!maySee({ isPublished: row.is_published })) break;
+		visible.push({ id: Number(row.id), slug: row.slug, title: row.title });
+	}
+	return visible.reverse();
+}
+
+/** Whether `candidateParent` is `projectId` or sits inside it — the move's cycle test. */
+async function parentChainMeets(projectId: number, candidateParent: number): Promise<boolean> {
+	const seen = new Set<number>();
+	let current: number | null = candidateParent;
+	while (current != null && !seen.has(current)) {
+		if (current === projectId) return true;
+		seen.add(current);
+		const [row] = await db
+			.select({ parentId: projects.parentId })
+			.from(projects)
+			.where(eq(projects.id, current))
+			.limit(1);
+		current = row?.parentId ?? null;
+	}
+	// A chain that already loops cannot be extended safely, so treat it as a refusal even
+	// when it never meets this Project.
+	return current != null;
+}
+
 const projectsRoutes = new Hono()
 	// ══════════════════════════════════════════════════════════════════════════
-	// PROJECTS — they group Works and Posts
+	// PROJECTS — they group Works and Posts, and may hold other Projects
 	// ══════════════════════════════════════════════════════════════════════════
 
 	.get("/projects", async (c) => {
@@ -120,9 +215,13 @@ const projectsRoutes = new Hono()
 		if (mine === "true") {
 			const userId = await getOptionalUserId(c);
 			if (!userId) return c.json({ projects: [] });
-			conditions.push(eq(projects.creatorId, userId));
+			conditions.push(projectOwnedBy(userId));
 		} else {
 			conditions.push(eq(projects.isPublished, true));
+			// ⭐ **Browse lists roots only** (Parker, 2026-11-30): a subproject belongs on its
+			// parent's page, and listing it beside the parent would put a tree's every level
+			// in one flat stream. Its own page still answers by slug, so a shared link works.
+			conditions.push(isNull(projects.parentId));
 			// A suspended account's Projects go dark with everything else it made, before
 			// any LIMIT, the same way the feed drops its posts.
 			conditions.push(notSuspendedAccount(projects.creatorId) as SQL);
@@ -166,7 +265,7 @@ const projectsRoutes = new Hono()
 				.where(eq(users.atprotoHandle, creator))
 				.limit(1);
 			if (!user) return c.json({ projects: [] });
-			conditions.push(eq(projects.creatorId, user.id));
+			conditions.push(projectOwnedBy(user.id));
 		}
 
 		if (search) {
@@ -390,6 +489,10 @@ const projectsRoutes = new Hono()
 			result.map((r) => r.project),
 			{ userId: listingUserId, seeAll: mine === "true" },
 		);
+		const ownersByProject = await projectOwnerProfiles(
+			result.map((r) => r.project.id),
+			listingUserId,
+		);
 
 		return c.json({
 			projects: result.map((r) => ({
@@ -403,6 +506,7 @@ const projectsRoutes = new Hono()
 					displayName: r.creatorDisplayName,
 					avatar: r.creatorAvatar,
 				}),
+				owners: ownersByProject.get(r.project.id) ?? [],
 			})),
 		});
 	})
@@ -418,13 +522,15 @@ const projectsRoutes = new Hono()
 			if (refusal) return c.json(refusal.body, refusal.status);
 		}
 
+		// The create form uploads its thumbnail before this row exists, so both references
+		// are the creator's own pre-creation uploads rather than the Project's keys. The
+		// adoption below moves the objects into the Project's namespace.
 		if (!(await isOwnStorageRef(data.thumbnail ?? "", user.id))) {
 			return c.json(FOREIGN_FILE_REFUSAL, 400);
 		}
 		if (!(await isOwnStorageRef(data.thumbnailSource ?? "", user.id))) {
 			return c.json(FOREIGN_FILE_REFUSAL, 400);
 		}
-
 		const [existing] = await db
 			.select({ id: projects.id })
 			.from(projects)
@@ -432,10 +538,30 @@ const projectsRoutes = new Hono()
 			.limit(1);
 		if (existing) return c.json({ error: "A project with this slug already exists" }, 409);
 
-		const [project] = await db
+		// A parent is only ever a Project the creator owns, alone or with others: nesting is
+		// a way to organize a shelf, never a way to file somebody else's. The sibling order
+		// follows the parent's publisher, so a co-owned tree has one order rather than one
+		// per owner.
+		const parentId = data.parentId ?? null;
+		let sortOrder: number;
+		if (parentId != null) {
+			const [parent] = await db
+				.select({ id: projects.id, creatorId: projects.creatorId })
+				.from(projects)
+				.where(and(eq(projects.id, parentId), projectOwnedBy(user.id)))
+				.limit(1);
+			if (!parent) return c.json({ error: "Choose one of your own Projects as the parent." }, 400);
+			sortOrder = await nextProjectSortOrder(parent.creatorId, parentId);
+		} else {
+			sortOrder = await nextProjectSortOrder(user.id, null);
+		}
+
+		const [created] = await db
 			.insert(projects)
 			.values({
 				creatorId: user.id,
+				parentId,
+				sortOrder,
 				title: data.title,
 				slug: data.slug,
 				description: data.description,
@@ -454,6 +580,10 @@ const projectsRoutes = new Hono()
 				isPublished: data.isPublished,
 			})
 			.returning();
+
+		// The answer is the row the page will show, with its images already under the
+		// Project's prefix rather than the creator's.
+		const project = await adoptProjectImagesAtCreation(created);
 
 		void queueRecordSync("project", project.id);
 
@@ -490,14 +620,53 @@ const projectsRoutes = new Hono()
 
 		if (result.length === 0) return c.json({ error: "Project not found" }, 404);
 		const row = result[0];
-		// A draft Project is its creator's business, exactly as a private Work is: it 404s
+		const isOwner = userId != null && (await isProjectOwner(row.project.id, userId));
+		// A draft Project is its owners' business, exactly as a private Work is: it 404s
 		// for everyone else, because the existence of unreleased work is itself not public
 		// information — and this route's member filtering (the drafts of WORKS and posts
-		// below) was never the project's own gate. Drafts reach their owner through the
+		// below) was never the project's own gate. Drafts reach an owner through the
 		// same URL; the editor lives there for published and draft rows alike.
-		if (row.project.isPublished !== true && userId !== row.project.creatorId) {
+		if (row.project.isPublished !== true && !isOwner) {
 			return c.json({ error: "Project not found" }, 404);
 		}
+
+		/**
+		 * A Project's own place in the tree, and the Projects directly inside it.
+		 *
+		 * A draft subproject is its creator's business exactly as a draft Project is, so it
+		 * appears here only to the owner; a published one appears to anyone who can open the
+		 * parent. The ancestors stop at the first one this viewer may not see, so a published
+		 * Project under a draft parent reads as a root to everyone else rather than carrying a
+		 * breadcrumb with a hole in it.
+		 */
+		const [ancestors, childRows] = await Promise.all([
+			projectAncestors(row.project.id, (ancestor) => isOwner || ancestor.isPublished),
+			db
+				.select()
+				.from(projects)
+				.where(
+					and(
+						eq(projects.parentId, row.project.id),
+						isOwner ? undefined : eq(projects.isPublished, true),
+					),
+				)
+				.orderBy(asc(projects.sortOrder), asc(projects.title)),
+		]);
+		const childThumbnails = await resolveProjectThumbnails(childRows, {
+			userId: userId ?? null,
+			seeAll: isOwner,
+		});
+		const parent = ancestors.at(-1) ?? null;
+		const children = childRows.map((child) => ({
+			id: child.id,
+			slug: child.slug,
+			title: child.title,
+			description: child.description,
+			thumbnail: childThumbnails.get(child.id) ?? child.thumbnail,
+			isPublished: child.isPublished,
+			sortOrder: child.sortOrder,
+			createdAt: child.createdAt,
+		}));
 
 		const memberRows = await db
 			.select({
@@ -513,12 +682,12 @@ const projectsRoutes = new Hono()
 			.where(
 				and(
 					eq(projectPosts.projectId, row.project.id),
-					// Draft members are the creator's own business. This route is
+					// Draft members are their authors' business. This route is
 					// unauthenticated and filtered neither the project's `isPublished` nor its
 					// members', so a draft added to a project leaked its title, slug and
 					// thumbnail to anyone holding the project URL. Metadata only — post detail
 					// already 404'd and the delivery routes re-resolve — but a leak all the same.
-					userId === row.project.creatorId ? undefined : eq(posts.isPublished, true),
+					isOwner ? undefined : eq(posts.isPublished, true),
 				),
 			)
 			.orderBy(asc(projectPosts.sortOrder), asc(posts.createdAt));
@@ -532,8 +701,8 @@ const projectsRoutes = new Hono()
 			.where(
 				and(
 					eq(projectItems.projectId, row.project.id),
-					// A creator browsing their own project sees drafts; nobody else does.
-					userId === row.project.creatorId ? undefined : eq(works.visibility, "released"),
+					// An owner browsing their own project sees drafts; nobody else does.
+					isOwner ? undefined : eq(works.visibility, "released"),
 					// A project is a listing like any other, so an Adult member is absent
 					// from it rather than present and locked.
 					(await adultVisibility(userId)).hidden,
@@ -614,10 +783,11 @@ const projectsRoutes = new Hono()
 			}),
 		}));
 
-		// 🚨 The full source is the uncropped upload and never leaves the owner's session: a
+		// 🚨 The full source is the uncropped upload and never leaves an owner's session: a
 		// creator may have framed something out of view, so the public shape carries no
 		// `thumbnailSource` key at all rather than an empty one.
 		const { thumbnailSource, thumbnailCrop, ...publicProject } = row.project;
+		const ownersByProject = await projectOwnerProfiles([row.project.id], userId);
 
 		// The bundle is computed for this viewer: the completion price depends on what
 		// they have bought, and a buyer's view refuses rather than sells a member their
@@ -628,7 +798,7 @@ const projectsRoutes = new Hono()
 			// View As is a user's view, so the owner's editor-only read — the full
 			// collection and no owner refusal — must stand down while the preview is on,
 			// and the owner's own publication ownership is not counted as a purchase.
-			ownerView: userId === row.project.creatorId && !preview,
+			ownerView: isOwner && !preview,
 			preview,
 		});
 
@@ -636,7 +806,7 @@ const projectsRoutes = new Hono()
 			project: {
 				...publicProject,
 				bundle: projectBundleView(bundle),
-				...(userId === row.project.creatorId ? { thumbnailSource, thumbnailCrop } : {}),
+				...(isOwner ? { thumbnailSource, thumbnailCrop } : {}),
 				thumbnail: thumbnailWork?.thumbnail || row.project.thumbnail,
 				/**
 				 * The project's public record link, beside the thing it is (the widening task,
@@ -649,6 +819,13 @@ const projectsRoutes = new Hono()
 					displayName: row.creatorDisplayName,
 					avatar: row.creatorAvatar,
 				}),
+				owners: ownersByProject.get(row.project.id) ?? [],
+				/** The immediate parent, when this viewer may see it; null for a root. */
+				parent,
+				/** Root-first, including `parent` last — what a breadcrumb reads. */
+				ancestors,
+				/** The Projects directly inside this one, in the creator's order. */
+				children,
 				works: sortProjectItems(
 					serializedWorks,
 					asProjectSortMode(row.project.worksSortMode),
@@ -670,7 +847,38 @@ const projectsRoutes = new Hono()
 
 		const [existing] = await db.select().from(projects).where(eq(projects.slug, slug)).limit(1);
 		if (!existing) return c.json({ error: "Project not found" }, 404);
-		if (existing.creatorId !== user.id) return c.json({ error: "Not found" }, 404);
+		if (!(await isProjectOwner(existing.id, user.id))) return c.json({ error: "Not found" }, 404);
+
+		// A move through the tree: the new parent must be the creator's own, and it must not
+		// be this Project or anything below it. A chain cannot be extended into a loop, and
+		// the database's `restrict` foreign key is the backstop rather than the only gate.
+		let movedSortOrder: number | undefined;
+		const nextParentId = data.parentId === undefined ? existing.parentId : (data.parentId ?? null);
+		if (nextParentId !== existing.parentId) {
+			const parentId = nextParentId;
+			if (parentId != null) {
+				const [parent] = await db
+					.select({ id: projects.id, creatorId: projects.creatorId })
+					.from(projects)
+					.where(and(eq(projects.id, parentId), projectOwnedBy(user.id)))
+					.limit(1);
+				if (!parent) {
+					return c.json({ error: "Choose one of your own Projects as the parent." }, 400);
+				}
+				if (await parentChainMeets(existing.id, parentId)) {
+					return c.json(
+						{ error: "A Project cannot be moved inside itself or one of its subprojects." },
+						400,
+					);
+				}
+				// The moved Project joins the end of its new siblings, in the same act as the
+				// move — a position left behind belongs to the old parent's list. The order
+				// belongs to the parent's publisher, so a co-owned tree has one order.
+				movedSortOrder = await nextProjectSortOrder(parent.creatorId, parentId, existing.id);
+			} else {
+				movedSortOrder = await nextProjectSortOrder(existing.creatorId, null, existing.id);
+			}
+		}
 
 		// 🚨 **A bundle may not cost more than its Works bought on their own.** The check
 		// runs against the price being SENT, over the Works the Project holds now, so a
@@ -700,7 +908,9 @@ const projectsRoutes = new Hono()
 			}
 		}
 
-		// Checked on a change only, like a Work's file references; see `storage/keys.ts`.
+		// Checked on a change only, like a Work's file references; see `storage/keys.ts`. A
+		// Project-scoped key is the normal shape; the publisher's creator prefix is accepted
+		// only while the migration has rows it has not moved yet.
 		for (const [sent, stored] of [
 			[data.thumbnail, existing.thumbnail],
 			[data.thumbnailSource, existing.thumbnailSource],
@@ -708,7 +918,7 @@ const projectsRoutes = new Hono()
 			if (
 				sent !== undefined &&
 				sent !== (stored ?? "") &&
-				!(await isOwnStorageRef(sent, user.id))
+				!(await isOwnProjectStorageRef(sent, existing))
 			) {
 				return c.json(FOREIGN_FILE_REFUSAL, 400);
 			}
@@ -738,7 +948,11 @@ const projectsRoutes = new Hono()
 		// Uploading a new image is the other way to choose a thumbnail, so it retires the Work
 		// reference unless the same request names one. Removing the uploaded image leaves a
 		// chosen Work alone: the two choices fall back to each other only in one direction.
-		const patch: typeof data & { updatedAt: Date } = { ...data, updatedAt: new Date() };
+		const patch: typeof data & { updatedAt: Date; sortOrder?: number } = {
+			...data,
+			updatedAt: new Date(),
+		};
+		if (movedSortOrder !== undefined) patch.sortOrder = movedSortOrder;
 		if (data.thumbnail && data.thumbnailWorkId === undefined) patch.thumbnailWorkId = null;
 		// Choosing a Work's image is not the Project's own upload, so the owner's framing of
 		// its own image no longer describes what is shown.
@@ -792,23 +1006,59 @@ const projectsRoutes = new Hono()
 		const user = c.get("user");
 		const { slug } = c.req.param();
 
-		// ⚠️ **Returned rather than looked up first, and it has to carry the URI.** A record whose
-		// row is gone can never be found again — see `queueRecordRemoval` — so the address is read
-		// out of the delete itself, which is the last moment it exists.
-		const deleted = await db
-			.delete(projects)
-			.where(and(eq(projects.slug, slug), eq(projects.creatorId, user.id)))
-			.returning({ id: projects.id, atprotoUri: projects.atprotoUri });
+		// ⚠️ **Read before the delete, and the URI is why.** A record whose row is gone can
+		// never be found again — see `queueRecordRemoval` — so the address is read at the last
+		// moment it exists. The same read names the storage footprint: `collectProjectMedia`
+		// reads the row's two image columns, and after the delete there is nothing left to
+		// enumerate.
+		const [existing] = await db
+			.select({
+				id: projects.id,
+				creatorId: projects.creatorId,
+				atprotoUri: projects.atprotoUri,
+			})
+			.from(projects)
+			.where(and(eq(projects.slug, slug), projectOwnedBy(user.id)))
+			.limit(1);
+		if (!existing) return c.json({ error: "Not found" }, 404);
 
-		if (deleted.length === 0) return c.json({ error: "Not found" }, 404);
+		// 🚨 **A parent is not deleted out from under its subprojects** (Parker, 2026-11-30).
+		// The creator moves or deletes them first, so no grouping, page or published record
+		// disappears as a side effect of deleting something above it. The `restrict` foreign
+		// key carries the same rule at the database, for any path that forgets to ask.
+		const [child] = await db
+			.select({ id: projects.id })
+			.from(projects)
+			.where(eq(projects.parentId, existing.id))
+			.limit(1);
+		if (child) {
+			return c.json(
+				{
+					error:
+						"This Project has subprojects. Move them out or delete them first, then delete this one.",
+				},
+				409,
+			);
+		}
 
-		if (deleted[0].atprotoUri) {
+		const media = await collectProjectMedia([existing.id]);
+
+		await db.delete(projects).where(eq(projects.id, existing.id));
+
+		if (existing.atprotoUri) {
 			await queueRecordRemoval({
-				ownerId: user.id,
+				// The record lives in the publisher's repository, whoever on the owner set
+				// asked for the delete.
+				ownerId: existing.creatorId,
 				collection: PROJECT_COLLECTION,
-				uri: deleted[0].atprotoUri,
+				uri: existing.atprotoUri,
 			});
 		}
+
+		// After the row is gone, for the reason account erasure sweeps after its commit: a
+		// storage failure strands an object a later pass can find, while destroying images for
+		// a delete that then failed is unrecoverable.
+		await sweepCollected(media);
 
 		return c.body(null, 204);
 	})
@@ -830,7 +1080,7 @@ const projectsRoutes = new Hono()
 			const [project] = await db
 				.select({ id: projects.id })
 				.from(projects)
-				.where(and(eq(projects.slug, slug), eq(projects.creatorId, user.id)))
+				.where(and(eq(projects.slug, slug), projectOwnedBy(user.id)))
 				.limit(1);
 			if (!project) return c.json({ error: "Project not found" }, 404);
 
@@ -865,14 +1115,16 @@ const projectsRoutes = new Hono()
 		const user = c.get("user");
 		const { slug, workId } = c.req.param();
 
+		const [project] = await db
+			.select({ id: projects.id })
+			.from(projects)
+			.where(and(eq(projects.slug, slug), projectOwnedBy(user.id)))
+			.limit(1);
+		if (!project) return c.json({ error: "Not found" }, 404);
+
 		const deleted = await db
 			.delete(projectItems)
-			.where(
-				and(
-					eq(projectItems.workId, Number(workId)),
-					sql`${projectItems.projectId} IN (SELECT id FROM projects WHERE slug = ${slug} AND creator_id = ${user.id})`,
-				),
-			)
+			.where(and(eq(projectItems.projectId, project.id), eq(projectItems.workId, Number(workId))))
 			.returning({ id: projectItems.id });
 
 		// Removing a Work from a Project never touches the Work. It stays in the
@@ -884,13 +1136,7 @@ const projectsRoutes = new Hono()
 		await db
 			.update(projects)
 			.set({ thumbnailWorkId: null })
-			.where(
-				and(
-					eq(projects.slug, slug),
-					eq(projects.creatorId, user.id),
-					eq(projects.thumbnailWorkId, Number(workId)),
-				),
-			);
+			.where(and(eq(projects.id, project.id), eq(projects.thumbnailWorkId, Number(workId))));
 
 		return c.body(null, 204);
 	})
@@ -927,7 +1173,7 @@ const projectsRoutes = new Hono()
 			const [project] = await db
 				.select({ id: projects.id })
 				.from(projects)
-				.where(and(eq(projects.slug, slug), eq(projects.creatorId, user.id)))
+				.where(and(eq(projects.slug, slug), projectOwnedBy(user.id)))
 				.limit(1);
 			if (!project) return c.json({ error: "Project not found" }, 404);
 
@@ -953,6 +1199,48 @@ const projectsRoutes = new Hono()
 		},
 	)
 
+	// ── Subprojects ───────────────────────────────────────────────────────────
+	/**
+	 * Reorder a Project's direct subprojects.
+	 *
+	 * The Works reorder's shape, and the same transaction: a partial write would leave the
+	 * tree half-renumbered, which is worse than the request failing. `childIds` is the
+	 * complete desired order; an id that is not a child of this Project matches nothing and
+	 * is ignored, so a stale client cannot renumber someone else's tree.
+	 */
+	.post(
+		"/projects/:slug/children/reorder",
+		requireAuth,
+		zValidator("json", z.object({ childIds: z.array(z.number().int()) })),
+		async (c) => {
+			const user = c.get("user");
+			const { slug } = c.req.param();
+			const { childIds } = c.req.valid("json");
+
+			const [project] = await db
+				.select({ id: projects.id })
+				.from(projects)
+				.where(and(eq(projects.slug, slug), projectOwnedBy(user.id)))
+				.limit(1);
+			if (!project) return c.json({ error: "Project not found" }, 404);
+
+			if (new Set(childIds).size !== childIds.length) {
+				return c.json({ error: "Duplicate Project in the requested order" }, 400);
+			}
+
+			await db.transaction(async (tx) => {
+				for (let i = 0; i < childIds.length; i++) {
+					await tx
+						.update(projects)
+						.set({ sortOrder: i })
+						.where(and(eq(projects.parentId, project.id), eq(projects.id, childIds[i])));
+				}
+			});
+
+			return c.json({ success: true });
+		},
+	)
+
 	// ── Project membership (project_posts) ────────────────────────────────────
 	.post(
 		"/projects/:slug/posts",
@@ -966,7 +1254,7 @@ const projectsRoutes = new Hono()
 			const [project] = await db
 				.select({ id: projects.id })
 				.from(projects)
-				.where(and(eq(projects.slug, slug), eq(projects.creatorId, user.id)))
+				.where(and(eq(projects.slug, slug), projectOwnedBy(user.id)))
 				.limit(1);
 			if (!project) return c.json({ error: "Project not found" }, 404);
 
@@ -1001,17 +1289,16 @@ const projectsRoutes = new Hono()
 		const user = c.get("user");
 		const { slug, postId } = c.req.param();
 
+		const [project] = await db
+			.select({ id: projects.id })
+			.from(projects)
+			.where(and(eq(projects.slug, slug), projectOwnedBy(user.id)))
+			.limit(1);
+		if (!project) return c.json({ error: "Not found" }, 404);
+
 		const deleted = await db
 			.delete(projectPosts)
-			.where(
-				and(
-					eq(projectPosts.postId, Number(postId)),
-					eq(
-						projectPosts.projectId,
-						sql`(SELECT id FROM projects WHERE slug = ${slug} AND creator_id = ${user.id})`,
-					),
-				),
-			)
+			.where(and(eq(projectPosts.projectId, project.id), eq(projectPosts.postId, Number(postId))))
 			.returning({ id: projectPosts.id });
 
 		if (deleted.length === 0) return c.json({ error: "Not found" }, 404);
@@ -1030,7 +1317,7 @@ const projectsRoutes = new Hono()
 			const [project] = await db
 				.select({ id: projects.id })
 				.from(projects)
-				.where(and(eq(projects.slug, slug), eq(projects.creatorId, user.id)))
+				.where(and(eq(projects.slug, slug), projectOwnedBy(user.id)))
 				.limit(1);
 			if (!project) return c.json({ error: "Project not found" }, 404);
 

@@ -100,6 +100,9 @@ describe("what counts as public, by key", () => {
 			KEY_FOR.thumbnail,
 			KEY_FOR["inline-image"],
 			JOB_THUMBNAIL,
+			// A Project's display image lives under the Project's own namespace, and is the
+			// same display chrome as a creator-prefix one.
+			"projects/7/thumbnails/42/abc123.jpg",
 		]) {
 			expect({ key, public: isPublicKey(key) }).toEqual({ key, public: true });
 		}
@@ -118,6 +121,9 @@ describe("what counts as public, by key", () => {
 			"creators/7/sources/avatars/abc123.webp",
 			"creators/7/sources/banners/abc123.webp",
 			"creators/7/sources/thumbnails/42/abc123.webp",
+			// The Project namespace has the same line: its framed derivative is public and
+			// its source is not.
+			"projects/7/sources/thumbnails/42/abc123.webp",
 			HLS_SEGMENT,
 			HLS_MASTER,
 			PROCESSED_AUDIO,
@@ -141,6 +147,8 @@ describe("what counts as public, by key", () => {
 			"legacy/thumbnails/x.jpg", // pre-`creators/` shape
 			"thumbnails/x.jpg",
 			"creators/abc/thumbnails/x.jpg", // non-numeric id
+			"projects/abc/thumbnails/x.jpg", // non-numeric id, Project namespace
+			"projects/7/uploads/abc123.bin", // the route's `default:` branch, Project namespace
 			"",
 			"../creators/7/thumbnails/x.jpg",
 		]) {

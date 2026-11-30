@@ -54,6 +54,7 @@ import {
 	type ParentalPolicy,
 	parentalRefusal,
 } from "@anthers/shared/parental-controls";
+import { salePrice as salePriceFor } from "@anthers/shared/sale";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 // The Anthers-ladder read lives with the badge seed it reads (`anthersUserId`);
 // re-exported so this module's callers keep the name they have always imported.
@@ -61,6 +62,7 @@ import { heldAnthersBadgeAmount, heldAnthersBadgeAmountInCycle } from "./anthers
 import { adultAccessFor } from "./content-preferences.js";
 import { parentalPolicyFor } from "./parental-controls.js";
 import { workOwnerIdsForWorks } from "./work-owners.js";
+import { type SaleInForce, saleInForce, type WorkSaleColumns } from "./work-sale.js";
 
 export { heldAnthersBadgeAmount, heldAnthersBadgeAmountInCycle };
 
@@ -77,6 +79,19 @@ export interface AccessibleWork {
 	streamEnabled: boolean;
 	downloadEnabled: boolean;
 	access: AccessRow[] | null;
+	/**
+	 * A temporary sale on the Work: a whole percentage off every positive price in
+	 * `access`, between two instants. All three are null when no sale is configured.
+	 *
+	 * 🚨 **Optional here rather than required, because several callers build an
+	 * `AccessibleWork` in memory** (the resolver's own tests, previews) and a missing sale
+	 * is the ordinary no-sale state — not a gap that should stop the type compiling.
+	 * `services/work-sale.ts` is the one reader of the trio, so a caller that cannot
+	 * supply them and does not get a sale priced is the safe direction.
+	 */
+	salePercent?: number | null;
+	saleStartsAt?: Date | string | null;
+	saleEndsAt?: Date | string | null;
 	/**
 	 * The Work's DMCA takedown state — `active` or `taken_down`. A taken-down Work
 	 * stops delivery to EVERYONE, including the creator and buyers, because
@@ -347,6 +362,14 @@ export interface AccessResult {
 	requiresPurchase: boolean;
 	/** Minimum price to unlock via purchase (money string), or null when free/gated. */
 	price: string | null;
+	/**
+	 * The same row's price before any sale now running, as a money string. Equals `price`
+	 * when no sale is live. It is what the buyer's page strikes through; the buyer never
+	 * pays it while `sale` is set.
+	 */
+	listPrice: string | null;
+	/** The sale in force, or null. Present only while its window contains now. */
+	sale: SaleInForce | null;
 	/** User qualifies via an allowed access row (a gate), even if a price still applies. */
 	isEntitled: boolean;
 	streamEnabled: boolean;
@@ -369,17 +392,24 @@ function money(n: number): string {
 /** An allowed row the user qualifies for: its numeric price and whether it's a baseline (everyone) row. */
 interface Offer {
 	price: number;
+	/** The row's price before the sale in force, if any. */
+	listPrice: number;
 	baseline: boolean;
 }
 
 /** The allowed rows a user giving `given` a month to this creator qualifies for. */
-function offersFor(rows: AccessRow[], given: number): Offer[] {
+function offersFor(rows: AccessRow[], given: number, salePercent = 0): Offer[] {
 	const offers: Offer[] = [];
 	for (const row of rows) {
 		if (!row.allow) continue;
 		const threshold = Number(row.threshold ?? 0);
 		if (!amountMeets(given, threshold)) continue;
-		offers.push({ price: Number(row.price ?? "0"), baseline: threshold <= 0 });
+		const listPrice = Number(row.price ?? "0");
+		// The sale applies to positive prices only: $0 is already free, and a percentage
+		// off it would say a discount exists where nothing is being sold.
+		const price =
+			salePercent > 0 && listPrice > 0 ? Number(salePriceFor(listPrice, salePercent)) : listPrice;
+		offers.push({ price, listPrice, baseline: threshold <= 0 });
 	}
 	return offers;
 }
@@ -454,10 +484,17 @@ export function unlockRoute(
  * pinned in `goods-works-access.test.ts`.
  */
 function resolveAccessBase(work: AccessibleWork, ctx: AccessContext): AccessResult {
+	const sale = saleInForce(work, ctx.now);
+	const salePercent = sale?.percent ?? 0;
 	const base = {
 		isFree: false,
 		requiresPurchase: false,
 		price: null as string | null,
+		listPrice: null as string | null,
+		// Set only on a branch that actually charges a price: a free Work with a sale
+		// running on it has nothing on sale, and advertising one would be a discount on
+		// something nobody is buying.
+		sale: null as SaleInForce | null,
 		isEntitled: false,
 		streamEnabled: work.streamEnabled,
 		downloadEnabled: work.downloadEnabled,
@@ -560,7 +597,7 @@ function resolveAccessBase(work: AccessibleWork, ctx: AccessContext): AccessResu
 	// "purchased"-forever verdict would refuse ("You already have access").
 	if (work.type === "physical") {
 		const goodsGiven = work.creatorId == null ? 0 : (ctx.supportByCreator.get(work.creatorId) ?? 0);
-		const goodsOffers = offersFor(work.access ?? [], goodsGiven);
+		const goodsOffers = offersFor(work.access ?? [], goodsGiven, salePercent);
 		if (goodsOffers.length === 0) {
 			if (ctx.userId == null) return { ...base, canAccess: false, reason: "login_required" };
 			return {
@@ -574,13 +611,15 @@ function resolveAccessBase(work: AccessibleWork, ctx: AccessContext): AccessResu
 		// prices it, so a supporter price is a rung price and nothing else. A row
 		// priced at zero leaves `price` at zero and the buy path refuses it — a good
 		// still has a parcel to pay for, and "free" is not a thing this lane sells.
-		const goodsPrice = Math.min(...goodsOffers.map((o) => o.price));
+		const goodsCheapest = goodsOffers.reduce((a, b) => (b.price < a.price ? b : a));
 		return {
 			...base,
 			canAccess: false,
 			reason: "payment_required",
 			requiresPurchase: true,
-			price: money(goodsPrice),
+			price: money(goodsCheapest.price),
+			listPrice: money(goodsCheapest.listPrice),
+			sale,
 			isEntitled: goodsOffers.some((o) => !o.baseline),
 		};
 	}
@@ -591,7 +630,7 @@ function resolveAccessBase(work: AccessibleWork, ctx: AccessContext): AccessResu
 	}
 
 	const given = work.creatorId == null ? 0 : (ctx.supportByCreator.get(work.creatorId) ?? 0);
-	const offers = offersFor(work.access ?? [], given);
+	const offers = offersFor(work.access ?? [], given, salePercent);
 
 	// No qualifying allowed row → hard gate. Report what would open it, from here.
 	if (offers.length === 0) {
@@ -666,13 +705,15 @@ function resolveAccessBase(work: AccessibleWork, ctx: AccessContext): AccessResu
 	}
 
 	// Purchasable: cheapest qualifying allowed price unlocks the enabled delivery.
-	const min = Math.min(...offers.map((o) => o.price));
+	const cheapest = offers.reduce((a, b) => (b.price < a.price ? b : a));
 	return {
 		...base,
 		canAccess: false,
 		reason: "payment_required",
 		requiresPurchase: true,
-		price: money(min),
+		price: money(cheapest.price),
+		listPrice: money(cheapest.listPrice),
+		sale,
 		isEntitled,
 	};
 }
@@ -708,7 +749,18 @@ export function resolveAccessSync(work: AccessibleWork, ctx: AccessContext): Acc
 	if (ctx.ignorePreRelease || result.reason === "owner") return result;
 	if (!isPreRelease(work, ctx.now ?? Date.now())) return result;
 	if (!PRE_RELEASE_OVERRIDABLE.has(result.reason)) return result;
-	return { ...result, canAccess: false, reason: "pre_release" };
+	// ⚠️ **A pre-release page states the list price, not a discount.** The Work has no
+	// live price yet, and a sale that is running today may well have ended by the date the
+	// Work opens; promising "$15 when it opens" would be a price the coming-soon card
+	// cannot know. The sale is applied again from scratch on the first real resolution.
+	return {
+		...result,
+		canAccess: false,
+		reason: "pre_release",
+		price: result.listPrice ?? result.price,
+		listPrice: result.listPrice ?? result.price,
+		sale: null,
+	};
 }
 
 /**
@@ -723,15 +775,27 @@ export function resolveAccessSync(work: AccessibleWork, ctx: AccessContext): Acc
  * `offersFor` and the same rule, exposed for the goods path that resolves before any
  * verdict exists.
  */
+export interface WorkPurchasePrice {
+	/** What the buyer pays now — the sale price while a sale is in force. */
+	price: string;
+	/** The row's price before that sale; equal to `price` when no sale is live. */
+	listPrice: string;
+	/** The sale in force, or null. */
+	sale: SaleInForce | null;
+}
+
 export async function purchasePriceFor(
-	work: { id: number; creatorId: number | null; access: unknown },
+	work: { id: number; creatorId: number | null; access: unknown } & WorkSaleColumns,
 	userId: number | null,
-): Promise<string | null> {
+	opts: { now?: number } = {},
+): Promise<WorkPurchasePrice | null> {
 	const ctx = await buildAccessContext(userId, { workIds: [work.id] });
 	const given = work.creatorId == null ? 0 : (ctx.supportByCreator.get(work.creatorId) ?? 0);
-	const offers = offersFor((work.access ?? []) as AccessRow[], given);
+	const sale = saleInForce(work, opts.now);
+	const offers = offersFor((work.access ?? []) as AccessRow[], given, sale?.percent ?? 0);
 	if (offers.length === 0) return null;
-	return money(Math.min(...offers.map((o) => o.price)));
+	const cheapest = offers.reduce((a, b) => (b.price < a.price ? b : a));
+	return { price: money(cheapest.price), listPrice: money(cheapest.listPrice), sale };
 }
 
 /**

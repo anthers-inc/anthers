@@ -1906,6 +1906,8 @@ const paymentRoutes = new Hono()
 			work: found.work,
 			listing: found.listing,
 			unitPrice: found.unitPrice.toFixed(2),
+			listUnitPrice: found.listUnitPrice.toFixed(2),
+			sale: found.sale,
 			priced: found.priced,
 		});
 	})

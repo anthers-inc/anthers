@@ -8,7 +8,7 @@
  */
 
 import { db } from "@anthers/db/client";
-import { inlineImages, workCaptionTracks, works } from "@anthers/db/schema";
+import { inlineImages, projects, workCaptionTracks, works } from "@anthers/db/schema";
 import { isImageFrameType, normalizeCrop } from "@anthers/shared/image-frame";
 import { zValidator } from "@hono/zod-validator";
 import { and, eq } from "drizzle-orm";
@@ -33,6 +33,7 @@ import {
 	normalizeDisplayImage,
 } from "../../services/image-framing.js";
 import { mediaMutabilityRefusal } from "../../services/media-mutability.js";
+import { projectOwnedBy } from "../../services/project-owners.js";
 import { scanInlineUpload } from "../../services/safety-scan.js";
 import {
 	aclForMediaType,
@@ -43,8 +44,10 @@ import {
 import { isLocalStorage, storage } from "../../services/storage/index.js";
 import {
 	FOREIGN_FILE_REFUSAL,
+	isOwnProjectStorageRef,
 	isOwnStorageRef,
 	isOwnWorkStorageRef,
+	projectKeyPrefix,
 	urlToKey,
 	workKeyPrefix,
 } from "../../services/storage/keys.js";
@@ -229,6 +232,7 @@ const uploadsRoutes = new Hono()
 			const mediaType = formData.get("mediaType") as string | null;
 			const entityId = formData.get("entityId") as string | null;
 			const workIdRaw = formData.get("workId");
+			const projectIdRaw = formData.get("projectId");
 			// `purpose=source` names the whole picture a framing surface keeps in its `*Source`
 			// column. The source is owner-only, so it is stored private under `sources/`; the
 			// derivative the frame route writes is the public display image.
@@ -236,8 +240,12 @@ const uploadsRoutes = new Hono()
 
 			if (!(file instanceof File)) return c.json({ error: "No file provided" }, 400);
 
-			// A Work-media upload names its Work, and the caller must own it. An account or
-			// Project image sends no workId and keeps the creator prefix.
+			// A Work-media upload names its Work, and a Project image names its Project; the
+			// caller must own what it names. Account chrome sends neither and keeps the creator
+			// prefix. A request naming both is refused rather than guessed between.
+			if (workIdRaw != null && workIdRaw !== "" && projectIdRaw != null && projectIdRaw !== "") {
+				return c.json({ error: "Choose a Work or a Project, not both." }, 400);
+			}
 			let work: { id: number; creatorId: number | null } | null = null;
 			if (workIdRaw != null && workIdRaw !== "") {
 				if (!WORK_MEDIA_TYPES.has(mediaType ?? "")) {
@@ -254,6 +262,26 @@ const uploadsRoutes = new Hono()
 					.limit(1);
 				if (!row) return c.json({ error: "Work not found" }, 404);
 				work = row;
+			}
+			let project: { id: number; creatorId: number } | null = null;
+			if (projectIdRaw != null && projectIdRaw !== "") {
+				// A Project holds one image — its thumbnail — and the retired `cover` word is
+				// still accepted from a tab opened across the rename. Nothing else may mint
+				// into the Project's namespace.
+				if (mediaType !== "thumbnail" && mediaType !== "cover") {
+					return c.json({ error: "A Project holds a thumbnail and nothing else." }, 400);
+				}
+				const projectId = Number(projectIdRaw);
+				if (!Number.isInteger(projectId) || projectId <= 0) {
+					return c.json({ error: "Project not found" }, 404);
+				}
+				const [row] = await db
+					.select({ id: projects.id, creatorId: projects.creatorId })
+					.from(projects)
+					.where(and(eq(projects.id, projectId), projectOwnedBy(user.id)))
+					.limit(1);
+				if (!row) return c.json({ error: "Project not found" }, 404);
+				project = row;
 			}
 
 			const isMedia =
@@ -297,7 +325,9 @@ const uploadsRoutes = new Hono()
 			const prefix = work
 				? // The switch below joins with its own `/`, so the helper's trailing slash comes off.
 					workKeyPrefix(work.id).replace(/\/$/, "")
-				: `creators/${user.id}`;
+				: project
+					? projectKeyPrefix(project.id).replace(/\/$/, "")
+					: `creators/${user.id}`;
 			let key: string;
 			// Which quarantine subject a match on this object would name. `null` means the
 			// object is not scanned here at all — see `scannedObjectKind`.
@@ -436,13 +466,21 @@ const uploadsRoutes = new Hono()
 				crop: z.unknown(),
 				/** The Work the source belongs to, when the surface is a Work's thumbnail. */
 				workId: z.number().int().positive().optional(),
+				/** The Project the source belongs to, when the surface is a Project's image. */
+				projectId: z.number().int().positive().optional(),
 			}),
 		),
 		async (c) => {
 			const user = c.get("user");
-			const { source, mediaType, crop: rawCrop, workId } = c.req.valid("json");
+			const { source, mediaType, crop: rawCrop, workId, projectId } = c.req.valid("json");
 			if (!isImageFrameType(mediaType)) {
 				return c.json({ error: "That image surface can't be framed.", code: "frame_type" }, 400);
+			}
+			if (workId != null && projectId != null) {
+				return c.json({ error: "Choose a Work or a Project, not both." }, 400);
+			}
+			if (projectId != null && mediaType !== "thumbnail") {
+				return c.json({ error: "A Project holds a thumbnail and nothing else." }, 400);
 			}
 			const crop = normalizeCrop(rawCrop);
 			if (!crop) {
@@ -458,9 +496,21 @@ const uploadsRoutes = new Hono()
 				if (!row) return c.json({ error: "Work not found" }, 404);
 				work = row;
 			}
+			let project: { id: number; creatorId: number } | null = null;
+			if (projectId != null) {
+				const [row] = await db
+					.select({ id: projects.id, creatorId: projects.creatorId })
+					.from(projects)
+					.where(and(eq(projects.id, projectId), projectOwnedBy(user.id)))
+					.limit(1);
+				if (!row) return c.json({ error: "Project not found" }, 404);
+				project = row;
+			}
 			const owned = work
 				? await isOwnWorkStorageRef(source, work)
-				: await isOwnStorageRef(source, user.id);
+				: project
+					? await isOwnProjectStorageRef(source, project)
+					: await isOwnStorageRef(source, user.id);
 			if (!owned) {
 				return c.json(FOREIGN_FILE_REFUSAL, 403);
 			}
@@ -481,7 +531,10 @@ const uploadsRoutes = new Hono()
 				}
 				throw err;
 			}
-			const key = framedImageKey(work ? { workId: work.id } : { userId: user.id }, mediaType);
+			const key = framedImageKey(
+				work ? { workId: work.id } : project ? { projectId: project.id } : { userId: user.id },
+				mediaType,
+			);
 			await storage.upload(key, framed, "image/webp", "public");
 			const objectKind = scannedObjectKind(mediaType);
 			if (objectKind) {
