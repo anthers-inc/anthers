@@ -94,7 +94,7 @@ import { searchTerms } from "@anthers/shared/search";
 import { THEME_VALUES } from "@anthers/shared/theme";
 import { isUsState } from "@anthers/shared/us-states";
 import { zValidator } from "@hono/zod-validator";
-import { and, desc, eq, ilike, inArray, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { deleteCookie } from "hono/cookie";
 import { z } from "zod";
@@ -383,7 +383,7 @@ const usersId = sql`${sql.identifier("users")}.${sql.identifier("id")}`;
  * card read "3 projects" for a creator with three devlogs and no project at all. One fragment
  * now, so the three cannot drift apart again.
  */
-const publishedProjectCount = sql<number>`(SELECT count(*)::int FROM projects WHERE creator_id = ${usersId} AND is_published = true)`;
+const publishedProjectCount = sql<number>`(SELECT count(*)::int FROM projects WHERE creator_id = ${usersId} AND is_published = true AND parent_id IS NULL)`;
 
 // ─── Schemas ─────────────────────────────────────────────────────────────────
 
@@ -1816,7 +1816,7 @@ const accountRoutes = new Hono()
 						"follower_count",
 					),
 				projectCount:
-					sql<number>`(SELECT count(*)::int FROM projects WHERE creator_id = ${account.id} AND is_published = true)`.as(
+					sql<number>`(SELECT count(*)::int FROM projects WHERE creator_id = ${account.id} AND is_published = true AND parent_id IS NULL)`.as(
 						"project_count",
 					),
 				isFollowing: currentUserId
@@ -1903,6 +1903,9 @@ const accountRoutes = new Hono()
 				and(
 					eq(projects.creatorId, account.id),
 					eq(projects.isPublished, true),
+					// The profile lists root Projects; a subproject is reached through its parent,
+					// the same browse rule the Discover listing follows.
+					isNull(projects.parentId),
 					notTestAccount(projects.creatorId) as SQL,
 					sql`(
 						NOT EXISTS (

@@ -41,7 +41,7 @@ import {
 	type SearchType,
 	searchTerms,
 } from "@anthers/shared/search";
-import { and, type Column, desc, eq, notInArray, type SQL, sql } from "drizzle-orm";
+import { and, type Column, desc, eq, isNull, notInArray, type SQL, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { requireAuth } from "../middleware/auth.js";
 import { notSuspendedAccount, notTestAccount } from "../services/account-visibility.js";
@@ -307,6 +307,8 @@ async function searchProjects(
 		.where(
 			and(
 				eq(projects.isPublished, true),
+				// Browse surfaces list root Projects; a subproject is reached through its parent.
+				isNull(projects.parentId),
 				matchesFields(terms, fields),
 				notBlockedBy(viewerId, projects.creatorId),
 				notSuspendedAccount(projects.creatorId),

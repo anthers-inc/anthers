@@ -28,6 +28,8 @@ import {
 	arrangeProjects,
 	DEFAULT_PROJECTS_SORT,
 	type ProjectsSortKey,
+	projectDepth,
+	projectParentTitle,
 } from "../components/content/projects-list";
 import SortableHeader, { ariaSort } from "../components/content/SortableHeader";
 import { TypeIcon } from "../components/content/works";
@@ -59,6 +61,11 @@ export default function ProjectsPage() {
 	if (projectDeleteTarget) lastProjectDeleteTarget.current = projectDeleteTarget;
 	const shownProjectDeleteTarget = projectDeleteTarget ?? lastProjectDeleteTarget.current;
 	const [deletingProject, setDeletingProject] = useState(false);
+	/**
+	 * The server's own words when a delete is refused. The common one is a parent with
+	 * subprojects: nothing is lost, the creator is told to move or remove them first.
+	 */
+	const [deleteError, setDeleteError] = useState<string | null>(null);
 
 	// The filters and the sort ride the URL, the Works page's pattern.
 	const [searchParams, setSearchParams] = useSearchParams();
@@ -117,6 +124,7 @@ export default function ProjectsPage() {
 	const confirmDeleteProject = async () => {
 		if (!projectDeleteTarget) return;
 		setDeletingProject(true);
+		setDeleteError(null);
 		try {
 			const res = await client.api.content.projects[":slug"].$delete({
 				param: { slug: projectDeleteTarget.slug },
@@ -124,6 +132,9 @@ export default function ProjectsPage() {
 			if (res.status === 204 || res.ok) {
 				setProjects((prev) => prev.filter((p) => p.id !== projectDeleteTarget.id));
 				setProjectDeleteTarget(null);
+			} else {
+				const body = (await res.json().catch(() => null)) as { error?: string } | null;
+				setDeleteError(body?.error ?? "Couldn't delete this Project just now.");
 			}
 		} finally {
 			setDeletingProject(false);
@@ -148,6 +159,13 @@ export default function ProjectsPage() {
 	}, [setPageContent, projects, filters, updateParams]);
 
 	const rows = arrangeProjects(projects, filters, sort.key, sort.dir);
+	/**
+	 * The table stays one sorted list rather than a collapsible tree — a creator's whole
+	 * shelf answers "what do I have" better in one order. The hierarchy rides each row
+	 * instead: its title indents to its depth and names its parent, so a child sorted far
+	 * from its parent still says where it belongs.
+	 */
+	const byId = new Map(projects.map((project) => [project.id, project] as const));
 
 	if (loading) {
 		return (
@@ -217,7 +235,12 @@ export default function ProjectsPage() {
 									key={project.id}
 									project={project}
 									handle={user?.handle ?? ""}
-									onDelete={setProjectDeleteTarget}
+									depth={projectDepth(project, byId)}
+									parentTitle={projectParentTitle(project, byId)}
+									onDelete={(target) => {
+										setDeleteError(null);
+										setProjectDeleteTarget(target);
+									}}
 								/>
 							))}
 						</tbody>
@@ -239,11 +262,19 @@ export default function ProjectsPage() {
 							their access, and the posts stay on your profile. They just stop being grouped here.
 							It can't be undone.
 						</p>
+						{deleteError && (
+							<div className="alert alert-error text-sm mb-2">
+								<span>{deleteError}</span>
+							</div>
+						)}
 						<div className="modal-action">
 							<button
 								type="button"
 								className="btn btn-ghost"
-								onClick={() => setProjectDeleteTarget(null)}
+								onClick={() => {
+									setDeleteError(null);
+									setProjectDeleteTarget(null);
+								}}
 								disabled={deletingProject}
 							>
 								Cancel
@@ -278,10 +309,16 @@ export default function ProjectsPage() {
 function ProjectRow({
 	project,
 	handle,
+	depth,
+	parentTitle,
 	onDelete,
 }: {
 	project: Project;
 	handle: string;
+	/** How far inside the tree this Project sits; 0 for a root. */
+	depth: number;
+	/** The Project it sits inside, if any — the context a sorted-away child needs. */
+	parentTitle: string | null;
 	onDelete: (project: Project) => void;
 }) {
 	const works = project.worksSummary ?? [];
@@ -297,7 +334,9 @@ function ProjectRow({
 			    The image carries the same link the title does, the Works table's pattern, and sits
 			    out of the accessibility tree because the title already names the same place. */}
 			<td className="py-3 pr-4">
-				<div className="w-64">
+				{/* The indent is the hierarchy at a glance, capped so a deep tree cannot push
+				    the thumbnail off the row. The parent's name below carries the rest. */}
+				<div className="w-64" style={{ paddingLeft: `${Math.min(depth, 8) * 16}px` }}>
 					<Link
 						to={projectUrl}
 						tabIndex={-1}
@@ -321,6 +360,11 @@ function ProjectRow({
 							{project.title || "Untitled"}
 						</Link>
 					</p>
+					{parentTitle != null && (
+						<p className="text-xs text-base-content/45 truncate" title={`Inside ${parentTitle}`}>
+							Inside {parentTitle || "an untitled Project"}
+						</p>
+					)}
 				</div>
 			</td>
 

@@ -455,6 +455,12 @@ export const createProjectSchema = z.object({
 	/** The window the Project image was framed at, so a reposition reopens where it was left. */
 	thumbnailCrop: imageCropSchema.nullable().optional(),
 	pageConfig: z.record(z.unknown()).optional(),
+	/**
+	 * The Project this one sits inside, or null/omitted for a root Project. The route checks
+	 * that the parent is the creator's own, and a move through `PATCH` refuses a parent that
+	 * is this Project or one of its descendants.
+	 */
+	parentId: z.number().int().positive().nullable().optional(),
 	// The Project's two sort settings (2026-10-19). A creator saves these from the sort
 	// dropdown on the Project page; the detail route applies them when it serializes
 	// members, so the choice governs what users see. `manual` leaves the stored drag
