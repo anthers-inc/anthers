@@ -51,6 +51,7 @@ import BlueskyMark from "../components/auth/BlueskyMark";
 import MusicPlayerSection from "../components/settings/MusicPlayerSection";
 import ParentalControlsSection from "../components/settings/ParentalControlsSection";
 import PaymentInfoSection from "../components/settings/PaymentInfoSection";
+import { identityKind } from "../lib/identity-kind";
 import { isApplePlatform } from "../lib/platform";
 import { generateRecoveryKey, type RecoveryKeypair } from "../lib/recovery-key";
 import {
@@ -1181,54 +1182,68 @@ function BlockedSection() {
  */
 function IdentitySection() {
 	const { user } = useAuth();
-	const [suffix, setSuffix] = useState<string | null>(null);
-	const [recovery, setRecovery] = useState<RecoveryKeyState | null>(null);
 	const publishing = usePublishingState({ enabled: user != null });
 
-	useEffect(() => {
-		let live = true;
-		client.api.atproto.config
-			.$get()
-			.then((res) => res.json())
-			.then(({ hostedHandleSuffix }) => {
-				if (live) setSuffix(hostedHandleSuffix);
-			})
-			.catch(() => {
-				/* Unreachable API: the handle still shows, without the cards only a hosted one gets. */
-				if (live) setSuffix("");
-			});
-		return () => {
-			live = false;
-		};
-	}, []);
+	/**
+	 * 🚨 **A failed configuration read is not a brought identity.** The suffix used to be set to
+	 * the empty string on any failure, and the empty suffix failed every hosted handle's test, so
+	 * an unreachable API drew an Anthers-issued identity as one the account holder brought with
+	 * them. The read now carries its own state, and no answer means no classification.
+	 */
+	const config = useResource<{ hostedHandleSuffix: string }>(
+		"identity-config",
+		async () => {
+			const res = await client.api.atproto.config.$get();
+			if (!res.ok) throw new Error("We couldn't check how this identity is set up.");
+			const body = (await res.json()) as { hostedHandleSuffix?: string | null };
+			if (typeof body.hostedHandleSuffix !== "string") {
+				throw new Error("We couldn't check how this identity is set up.");
+			}
+			return { hostedHandleSuffix: body.hostedHandleSuffix };
+		},
+		"We couldn't check how this identity is set up.",
+	);
 
-	useEffect(() => {
-		if (!user) return;
-		let live = true;
-		client.api.atproto["recovery-key"]
-			.$get()
-			.then((res) => (res.ok ? res.json() : null))
-			.then((data) => {
-				if (live && data) setRecovery(data as RecoveryKeyState);
-			})
-			.catch(() => {
-				/* Unreachable API: the card says it could not check rather than offering. */
-			});
-		return () => {
-			live = false;
-		};
-	}, [user]);
+	/**
+	 * 🚨 **A failed recovery-key read is not an absent key.** The card used to be omitted
+	 * entirely when this request failed, which made an unknown security state look like a feature
+	 * the account did not have. The failure now says so and offers a Retry.
+	 */
+	const recovery = useResource<RecoveryKeyState>(
+		"recovery-key",
+		async () => {
+			const res = await client.api.atproto["recovery-key"].$get();
+			if (!res.ok) throw new Error("We couldn't check whether you hold a recovery key.");
+			return (await res.json()) as RecoveryKeyState;
+		},
+		"We couldn't check whether you hold a recovery key.",
+	);
 
-	// ⚠️ Waits for the suffix rather than guessing, so a hosted identity is never shown for a frame
-	// as one somebody brought, or the reverse. The publishing route, once it answers, outranks the
-	// suffix — see this component's note.
-	if (!user || suffix === null) return null;
+	if (!user) return null;
+
+	// Waiting for the first answer is a state of its own: neither card may be shown, and the
+	// unknown card would claim a failure that has not happened.
+	if (publishing === null && config.firstLoad) {
+		return <IdentityCheckingCard />;
+	}
+
+	const kind = identityKind({
+		publishing,
+		hostedHandleSuffix: config.data?.hostedHandleSuffix ?? null,
+		handle: user.handle,
+	});
+
+	if (kind === "unknown") {
+		return (
+			<IdentityUnavailableCard
+				message={config.error ?? "We couldn't check how this identity is set up."}
+				onRetry={config.reload}
+			/>
+		);
+	}
+
 	const handle = user.handle;
-	const hosted = publishing
-		? publishing.route === "hosted"
-		: !!suffix && handle.endsWith(`.${suffix}`);
-
-	if (!hosted) {
+	if (kind === "brought") {
 		return (
 			<>
 				<BroughtIdentityCard handle={handle} did={user.atprotoDid} />
@@ -1239,14 +1254,101 @@ function IdentitySection() {
 	}
 	return (
 		<>
-			<AnthersHandleCard handle={handle} holdsRecoveryKey={!!recovery?.didKey} />
-			{/* ⚠️ Waits for the answer rather than rendering the offer meanwhile. Somebody who
-			    already holds a key would otherwise be offered another one for the frame between
-			    the page loading and the API answering. */}
-			{recovery && <RecoveryKeyCard state={recovery} onSeated={setRecovery} />}
+			<AnthersHandleCard
+				handle={handle}
+				holdsRecoveryKey={recovery.data ? !!recovery.data.didKey : null}
+			/>
+			{recovery.firstLoad ? (
+				<RecoveryKeyCheckingCard />
+			) : recovery.data ? (
+				<RecoveryKeyCard state={recovery.data} onSeated={recovery.setData} />
+			) : (
+				<RecoveryKeyUnavailableCard
+					message={recovery.error ?? "We couldn't check whether you hold a recovery key."}
+					onRetry={recovery.reload}
+				/>
+			)}
 			<DomainHandleCard handle={handle} did={user.atprotoDid} />
 			<IdentityServerCard hosted credentialMissing={publishing?.hostedCredential === "missing"} />
 		</>
+	);
+}
+
+/**
+ * The identity card while its first read is in flight.
+ *
+ * ⚠️ **It exists so the wait has something to say.** The section used to render nothing until
+ * the suffix arrived, which on a slow answer looked like a tab with no identity on it.
+ */
+function IdentityCheckingCard() {
+	return (
+		<div className="card bg-base-200">
+			<div className="card-body">
+				<h3 className="card-title text-lg">Your Identity</h3>
+				<p className="text-sm text-base-content/60">Checking how this identity is set up…</p>
+			</div>
+		</div>
+	);
+}
+
+/**
+ * The identity card when the configuration read did not answer.
+ *
+ * 🚨 **The sentence that matters is the one about what this is not.** A reader who sees a
+ * missing identity card will supply a reason, and the wrong reason here is that Anthers did not
+ * issue their name.
+ */
+function IdentityUnavailableCard({ message, onRetry }: { message: string; onRetry: () => void }) {
+	return (
+		<div className="card bg-base-200">
+			<div className="card-body">
+				<h3 className="card-title text-lg">Your Identity</h3>
+				<p className="text-sm text-base-content/60">
+					We couldn't check how this identity is set up. That is not the same as an identity Anthers
+					did not issue, so the cards that depend on the answer are held back until a read succeeds.
+				</p>
+				<RequestFailure message={message} onRetry={onRetry} />
+			</div>
+		</div>
+	);
+}
+
+/** The recovery-key card while its first read is in flight. */
+function RecoveryKeyCheckingCard() {
+	return (
+		<div className="card bg-base-200">
+			<div className="card-body">
+				<h3 className="card-title text-lg">Your Recovery Key</h3>
+				<p className="text-sm text-base-content/60">Checking whether you hold a recovery key…</p>
+			</div>
+		</div>
+	);
+}
+
+/**
+ * The recovery-key card when its read did not answer.
+ *
+ * Never word this as "you do not have one": that is the absent-feature claim the read cannot
+ * support, and a person deciding whether to take a key would be deciding on a false premise.
+ */
+function RecoveryKeyUnavailableCard({
+	message,
+	onRetry,
+}: {
+	message: string;
+	onRetry: () => void;
+}) {
+	return (
+		<div className="card bg-base-200">
+			<div className="card-body">
+				<h3 className="card-title text-lg">Your Recovery Key</h3>
+				<p className="text-sm text-base-content/60">
+					We couldn't check whether you hold a recovery key. That is not the same as holding none,
+					so this card is not claiming either answer.
+				</p>
+				<RequestFailure message={message} onRetry={onRetry} />
+			</div>
+		</div>
 	);
 }
 
@@ -2073,7 +2175,8 @@ function AnthersHandleCard({
 	holdsRecoveryKey,
 }: {
 	handle: string;
-	holdsRecoveryKey: boolean;
+	/** Whether the holder has a recovery key, or null when that read did not answer. */
+	holdsRecoveryKey: boolean | null;
 }) {
 	const { user } = useAuth();
 	return (
@@ -2094,9 +2197,11 @@ function AnthersHandleCard({
 				<p className="text-sm text-base-content/60">
 					Anthers runs the server it lives on and holds keys to it. That is what lets Anthers
 					publish on your behalf.{" "}
-					{holdsRecoveryKey
-						? "Your own key ranks above both of them, so moving this identity is yours to do."
-						: "Until you take a recovery key below, Anthers is the one who can move it."}
+					{holdsRecoveryKey === null
+						? "This page could not check whether you hold your own recovery key, so it cannot say which of you can move this identity. The card below asks again."
+						: holdsRecoveryKey
+							? "Your own key ranks above both of them, so moving this identity is yours to do."
+							: "Until you take a recovery key below, Anthers is the one who can move it."}
 				</p>
 			</div>
 		</div>
