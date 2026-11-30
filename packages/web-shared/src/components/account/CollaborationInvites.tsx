@@ -13,7 +13,7 @@
  */
 import { amountLabel } from "@anthers/shared/constants";
 import { useCallback, useEffect, useState } from "react";
-import { apiBaseUrl } from "../../lib/rpc";
+import { apiFetch } from "../../lib/rpc";
 import type { CreatorBadge } from "../../lib/types";
 import { CreatorBadgeMark } from "../economics/CreatorBadgeMark";
 
@@ -47,9 +47,7 @@ export default function CollaborationInvites({
 	const [error, setError] = useState<string | null>(null);
 
 	const load = useCallback(async () => {
-		const res = await fetch(`${apiBaseUrl()}/api/subscriptions/collaborations`, {
-			credentials: "include",
-		});
+		const res = await apiFetch("/api/subscriptions/collaborations");
 		if (!res.ok) throw new Error("Couldn't read your collaboration invitations.");
 		setData((await res.json()) as CollaborationsResponse);
 	}, []);
@@ -64,11 +62,11 @@ export default function CollaborationInvites({
 		};
 	}, [load]);
 
-	const act = async (key: string, url: string, method: "POST") => {
+	const act = async (key: string, path: string, method: "POST") => {
 		setBusy(key);
 		setError(null);
 		try {
-			const res = await fetch(url, { method, credentials: "include" });
+			const res = await apiFetch(path, { method });
 			if (!res.ok) {
 				const body = (await res.json().catch(() => null)) as { error?: string } | null;
 				throw new Error(body?.error ?? "Couldn't answer the invitation.");
@@ -149,7 +147,7 @@ export default function CollaborationInvites({
 										onClick={() =>
 											void act(
 												`accept-${invite.badge.id}`,
-												`${apiBaseUrl()}/api/subscriptions/badges/${invite.badge.id}/collaborators/accept`,
+												`/api/subscriptions/badges/${invite.badge.id}/collaborators/accept`,
 												"POST",
 											)
 										}
@@ -163,7 +161,7 @@ export default function CollaborationInvites({
 										onClick={() =>
 											void act(
 												`decline-${invite.badge.id}`,
-												`${apiBaseUrl()}/api/subscriptions/badges/${invite.badge.id}/collaborators/decline`,
+												`/api/subscriptions/badges/${invite.badge.id}/collaborators/decline`,
 												"POST",
 											)
 										}
@@ -197,7 +195,7 @@ export default function CollaborationInvites({
 										onClick={() =>
 											void act(
 												`publisher-accept-${handover.badge.id}`,
-												`${apiBaseUrl()}/api/subscriptions/badges/${handover.badge.id}/publisher/accept`,
+												`/api/subscriptions/badges/${handover.badge.id}/publisher/accept`,
 												"POST",
 											)
 										}
@@ -211,7 +209,7 @@ export default function CollaborationInvites({
 										onClick={() =>
 											void act(
 												`publisher-decline-${handover.badge.id}`,
-												`${apiBaseUrl()}/api/subscriptions/badges/${handover.badge.id}/publisher/decline`,
+												`/api/subscriptions/badges/${handover.badge.id}/publisher/decline`,
 												"POST",
 											)
 										}
