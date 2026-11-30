@@ -103,8 +103,8 @@ export default function BundlePurchaseCard({
 							{allOwned
 								? `${bundle.workCount} ${bundle.workCount === 1 ? "Work" : "Works"}, bought together.`
 								: bundle.ownedCount > 0
-									? `${bundle.ownedCount} of ${bundle.workCount} Works already yours. The other ${bundle.remainingCount} cost $${bundle.remainingValue} on their own${partialSaving ? `; completing them is $${partialSaving} less` : ""}.`
-									: `${bundle.workCount} ${bundle.workCount === 1 ? "Work" : "Works"} for sale on their own, $${bundle.value} together${fullSaving ? `; $${fullSaving} less as a bundle` : ""}.`}
+									? `${bundle.ownedCount} of ${bundle.workCount} Works already yours. The other ${bundle.remainingCount} list at $${bundle.remainingValue} together${partialSaving ? `; completing them is $${partialSaving} less` : ""}.`
+									: `${bundle.workCount} ${bundle.workCount === 1 ? "Work" : "Works"} list at $${bundle.value} together${fullSaving ? `; $${fullSaving} less as a bundle` : ""}.`}
 						</p>
 					</div>
 					{allOwned ? (

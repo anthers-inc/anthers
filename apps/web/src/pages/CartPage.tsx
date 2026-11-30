@@ -398,7 +398,7 @@ export default function CartPage() {
 														? ` · ${item.bundle.ownedCount} already yours`
 														: ""}
 													{Number(item.bundle.completionSaving) > 0
-														? ` · $${item.bundle.completionSaving} less than the parts`
+														? ` · $${item.bundle.completionSaving} less than the list prices`
 														: ""}
 												</span>
 											</Link>
