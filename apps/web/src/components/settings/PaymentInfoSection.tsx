@@ -19,11 +19,13 @@
  * not a payment; the Adult rung reads the saved card's funding type, and a debit card works
  * for purchases but cannot unlock Adult content.
  */
+
+import { RequestFailure, useResource } from "@anthers/web-shared/request-state";
 import { apiFetch } from "@anthers/web-shared/rpc";
 import type { SavedBillingAddress } from "@anthers/web-shared/types";
 import { AddressElement, Elements, useElements } from "@stripe/react-stripe-js";
 import type { StripeAddressElementChangeEvent } from "@stripe/stripe-js";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { getStripe } from "../../lib/stripe";
 import { useStripeAppearance } from "../../lib/stripeCard";
 import { formatAddress } from "../payments/UsBillingAddressForm";
@@ -177,26 +179,29 @@ function AddressForm({
 }
 
 export default function PaymentInfoSection() {
-	const [info, setInfo] = useState<PaymentInfo | null>(null);
-	const [loaded, setLoaded] = useState(false);
 	const [mode, setMode] = useState<"idle" | "address">("idle");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [savedJustNow, setSavedJustNow] = useState(false);
 	const appearance = useStripeAppearance();
 
-	const load = useCallback(async () => {
-		try {
+	/**
+	 * 🚨 **A failed read is not an empty account.** The card used to swallow a non-ok response
+	 * and then render "No card saved" and "No billing address saved", which told a user their
+	 * payment information was gone on the strength of a request that never answered. The
+	 * resource keeps the two apart: no answer shows the failure and a Retry, and the summary
+	 * renders only from a response that actually arrived.
+	 */
+	const resource = useResource<PaymentInfo>(
+		"payment-info",
+		async () => {
 			const res = await apiFetch("/api/accounts/me/payment-info");
-			if (res.ok) setInfo((await res.json()) as PaymentInfo);
-		} finally {
-			setLoaded(true);
-		}
-	}, []);
-
-	useEffect(() => {
-		void load();
-	}, [load]);
+			if (!res.ok) throw new Error("We couldn't load your saved payment information.");
+			return (await res.json()) as PaymentInfo;
+		},
+		"We couldn't load your saved payment information.",
+	);
+	const info = resource.data;
 
 	/**
 	 * Open the Portal's payment-method page.
@@ -231,7 +236,7 @@ export default function PaymentInfoSection() {
 		setMode("address");
 	};
 
-	if (!loaded) {
+	if (resource.firstLoad) {
 		return (
 			<div className="card bg-base-200 mb-6" data-testid="payment-info-section">
 				<div className="card-body gap-3" aria-busy="true">
@@ -244,7 +249,7 @@ export default function PaymentInfoSection() {
 	}
 
 	const onAddressSaved = (address: SavedBillingAddress) => {
-		setInfo((current) =>
+		resource.setData((current) =>
 			current ? { ...current, address } : { address, card: null, subscriptionAttached: false },
 		);
 		setMode("idle");
@@ -270,6 +275,7 @@ export default function PaymentInfoSection() {
 					</p>
 				)}
 				{error && <p className="text-error text-sm">{error}</p>}
+				{resource.error && <RequestFailure message={resource.error} onRetry={resource.reload} />}
 
 				{mode === "address" ? (
 					<Elements stripe={getStripe()} options={{ appearance }}>
@@ -282,7 +288,7 @@ export default function PaymentInfoSection() {
 							}}
 						/>
 					</Elements>
-				) : (
+				) : info ? (
 					<div className="flex flex-col gap-3">
 						<div className="flex flex-wrap items-center gap-2 text-sm">
 							{hasCard && info?.card ? (
@@ -331,7 +337,7 @@ export default function PaymentInfoSection() {
 							</button>
 						</div>
 					</div>
-				)}
+				) : null}
 			</div>
 		</div>
 	);

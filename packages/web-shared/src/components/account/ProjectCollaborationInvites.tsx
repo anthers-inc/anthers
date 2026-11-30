@@ -7,7 +7,8 @@
  * profile. Accepting adds the second view; declining leaves the Project where it was. A
  * publisher request is the same shape, because the role carries the Project's listing home.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { RequestFailure, useResource } from "../../lib/request-state";
 import { Link } from "../../lib/router";
 import { apiFetch } from "../../lib/rpc";
 import { keyToPreview } from "../post/mediaUpload";
@@ -59,27 +60,22 @@ export default function ProjectCollaborationInvites({
 	/** Refetch anything behind the card after an acceptance. */
 	onChanged?: () => void | Promise<void>;
 }) {
-	const [data, setData] = useState<ProjectCollaborationsResponse | null>(null);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
-	const load = useCallback(async () => {
-		const res = await apiFetch("/api/content/project-collaborations", {
-			credentials: "include",
-		});
-		if (!res.ok) throw new Error("Couldn't read your Project collaboration invitations.");
-		setData((await res.json()) as ProjectCollaborationsResponse);
-	}, []);
-
-	useEffect(() => {
-		let live = true;
-		void load().catch((err: unknown) => {
-			if (live) setError(err instanceof Error ? err.message : "Couldn't read your invitations.");
-		});
-		return () => {
-			live = false;
-		};
-	}, [load]);
+	const resource = useResource<ProjectCollaborationsResponse>(
+		"project-collaborations",
+		async () => {
+			const res = await apiFetch("/api/content/project-collaborations", {
+				credentials: "include",
+			});
+			if (!res.ok) throw new Error("Couldn't read your Project collaboration invitations.");
+			return (await res.json()) as ProjectCollaborationsResponse;
+		},
+		"Couldn't read your Project collaboration invitations.",
+	);
+	const data = resource.data;
+	const load = resource.reload;
 
 	const act = async (key: string, url: string) => {
 		setBusy(key);
@@ -116,8 +112,9 @@ export default function ProjectCollaborationInvites({
 						<span>{error}</span>
 					</div>
 				)}
+				{resource.error && <RequestFailure message={resource.error} onRetry={resource.reload} />}
 
-				{!data && !error && (
+				{resource.firstLoad && (
 					<p className="mt-2 text-sm text-base-content/50">Reading your collaborations…</p>
 				)}
 

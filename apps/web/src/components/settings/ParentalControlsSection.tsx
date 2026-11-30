@@ -27,9 +27,10 @@ import {
 	reverseParentalListDirection,
 } from "@anthers/shared/parental-controls";
 import { displayHandle } from "@anthers/web-shared/profile";
+import { RequestFailure, useResource } from "@anthers/web-shared/request-state";
 import { apiFetch } from "@anthers/web-shared/rpc";
 import { LockClosedIcon } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 /** Minutes in the input, seconds on the wire — nobody sets a limit in seconds. */
 function toMinutes(seconds: number | null): string {
@@ -46,7 +47,6 @@ type ParentalControlsResponse = ParentalPolicy & {
 };
 
 export default function ParentalControlsSection() {
-	const [policy, setPolicy] = useState<ParentalPolicy | null>(null);
 	const [pin, setPin] = useState("");
 	const [newPin, setNewPin] = useState("");
 	const [confirmPin, setConfirmPin] = useState("");
@@ -68,24 +68,29 @@ export default function ParentalControlsSection() {
 	 */
 	const [names, setNames] = useState<Record<string, string>>({});
 
-	const load = useCallback(async () => {
-		try {
+	/**
+	 * 🚨 **A failed read is not "no parental controls".** The panel used to vanish when this
+	 * request failed, which reads as an account with nothing set and leaves no way to ask
+	 * again. It now says what happened and offers a Retry, and the panel renders only from an
+	 * answer that arrived.
+	 */
+	const resource = useResource<ParentalControlsResponse>(
+		"parental-controls",
+		async () => {
 			const res = await apiFetch("/api/accounts/me/parental-controls");
-			if (res.ok) {
-				const body = (await res.json()) as ParentalControlsResponse;
-				setPolicy(body);
-				if (body.creatorNames) {
-					setNames((current) => ({ ...current, ...body.creatorNames }));
-				}
-			}
-		} catch {
-			/* the panel simply doesn't render; nothing is enforced from here anyway */
-		}
-	}, []);
+			if (!res.ok) throw new Error("Could not load the parental controls.");
+			return (await res.json()) as ParentalControlsResponse;
+		},
+		"Could not load the parental controls.",
+	);
+	const policy = resource.data;
 
+	// The read carries the current names for the stored creator rules; merge them once per
+	// response so a later handle change does not repaint a stale label over a newer one.
 	useEffect(() => {
-		void load();
-	}, [load]);
+		const creatorNames = resource.data?.creatorNames;
+		if (creatorNames) setNames((current) => ({ ...current, ...creatorNames }));
+	}, [resource.data]);
 
 	const save = async (update: Record<string, unknown>) => {
 		setBusy(true);
@@ -103,7 +108,7 @@ export default function ParentalControlsSection() {
 				setError(body?.error ?? "That couldn't be saved.");
 				return;
 			}
-			setPolicy((await res.json()) as ParentalPolicy);
+			resource.setData((await res.json()) as ParentalPolicy);
 			// The pin authorizes one change, not the rest of the visit. This component
 			// stays mounted while its tab is hidden, so retaining it here would leave the
 			// panel unlocked on the next look at a shared device.
@@ -170,7 +175,7 @@ export default function ParentalControlsSection() {
 				setError(body?.error ?? "That pin couldn't be set.");
 				return;
 			}
-			setPolicy((await res.json()) as ParentalPolicy);
+			resource.setData((await res.json()) as ParentalPolicy);
 			// Setup is authorization to set the pin, not to perform the next change: the
 			// guardian must enter the new pin deliberately before the controls unlock.
 			setPin("");
@@ -203,7 +208,7 @@ export default function ParentalControlsSection() {
 				});
 				return;
 			}
-			setPolicy((await res.json()) as ParentalPolicy);
+			resource.setData((await res.json()) as ParentalPolicy);
 			setPin("");
 		} catch {
 			setOffFailure({
@@ -215,7 +220,25 @@ export default function ParentalControlsSection() {
 		}
 	};
 
-	if (!policy) return null;
+	if (resource.firstLoad || policy === null) {
+		return (
+			<section className="card bg-base-100 shadow-sm">
+				<div className="card-body gap-2">
+					<h2 className="card-title gap-2 text-lg">
+						<LockClosedIcon className="h-5 w-5" />
+						Parental controls
+					</h2>
+					{resource.error ? (
+						<RequestFailure message={resource.error} onRetry={resource.reload} className="" />
+					) : (
+						<p className="text-sm text-base-content/50">
+							Loading this account's parental controls…
+						</p>
+					)}
+				</div>
+			</section>
+		);
+	}
 
 	// ── No pin yet ────────────────────────────────────────────────────────────
 	if (!policy.enabled) {

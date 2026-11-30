@@ -38,6 +38,7 @@ import WorkCollaborationInvites from "../components/account/WorkCollaborationInv
 import { EarningsBasis } from "../components/economics/EarningsBasis";
 import { useAuth } from "../lib/auth";
 import type { PublishingState } from "../lib/publishing";
+import { RequestFailure, useResource } from "../lib/request-state";
 import { apiFetch, client } from "../lib/rpc";
 import { useSidebar } from "../lib/sidebar";
 import { sidebarRowClass } from "../lib/sidebar-row-class";
@@ -73,31 +74,33 @@ const CREATOR_EMAIL_COPY: Record<CreatorEmailKind, { label: string; hint: string
  * one back to the default.
  */
 function CommunicationsSection() {
-	const [modes, setModes] = useState<Record<CreatorEmailKind, CreatorEmailMode> | null>(null);
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
-	const load = useCallback(() => {
-		apiFetch("/api/accounts/me")
-			.then(async (res) => {
-				if (!res.ok) throw new Error("Could not load your email settings.");
-				const body = (await res.json()) as {
-					user: { creatorEmailDelivery?: Record<string, string> };
-				};
-				setModes(resolvedCreatorEmailDelivery(body.user.creatorEmailDelivery));
-			})
-			.catch((e) =>
-				setError(e instanceof Error ? e.message : "Could not load your email settings."),
-			);
-	}, []);
-
-	useEffect(() => load(), [load]);
+	/**
+	 * 🚨 **A failed read is not "nothing to configure".** This card used to render nothing at
+	 * all until the read answered, so a refusal or a dropped connection looked like a creator
+	 * with no email settings rather than a request that never came back.
+	 */
+	const resource = useResource<Record<CreatorEmailKind, CreatorEmailMode>>(
+		"creator-communications",
+		async () => {
+			const res = await apiFetch("/api/accounts/me");
+			if (!res.ok) throw new Error("Could not load your email settings.");
+			const body = (await res.json()) as {
+				user: { creatorEmailDelivery?: Record<string, string> };
+			};
+			return resolvedCreatorEmailDelivery(body.user.creatorEmailDelivery);
+		},
+		"Could not load your email settings.",
+	);
+	const modes = resource.data;
 
 	async function setMode(kind: CreatorEmailKind, mode: CreatorEmailMode) {
 		if (!modes) return;
 		const before = modes;
 		const next = { ...modes, [kind]: mode };
-		setModes(next); // Optimistic; snap back on refusal.
+		resource.setData(next); // Optimistic; snap back on refusal.
 		setSaving(true);
 		setError(null);
 		try {
@@ -108,14 +111,12 @@ function CommunicationsSection() {
 			});
 			if (!res.ok) throw new Error(String(res.status));
 		} catch {
-			setModes(before);
+			resource.setData(before);
 			setError("Couldn't save that. Try again.");
 		} finally {
 			setSaving(false);
 		}
 	}
-
-	if (modes === null && !error) return null;
 
 	return (
 		<div className="card bg-base-200">
@@ -130,6 +131,10 @@ function CommunicationsSection() {
 					<div className="alert alert-error text-sm">
 						<span>{error}</span>
 					</div>
+				)}
+				{resource.error && <RequestFailure message={resource.error} onRetry={resource.reload} />}
+				{resource.firstLoad && (
+					<p className="text-sm text-base-content/50">Loading your email settings…</p>
 				)}
 
 				{modes !== null && (
@@ -223,25 +228,53 @@ function taprootUrl(did: string, collection: string): string {
  */
 function AtmospherePublishingSection() {
 	const { grantPublishing } = useAuth();
-	const [state, setState] = useState<PublishingState | null>(null);
-	const [loading, setLoading] = useState(true);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [searchParams] = useSearchParams();
 
 	const outcome = searchParams.get("publishing");
 
-	const load = () => {
-		apiFetch("/api/atproto/publishing")
-			.then((res) => (res.ok ? (res.json() as Promise<PublishingState>) : null))
-			.then(setState)
-			.catch(() => setState(null))
-			.finally(() => setLoading(false));
-	};
-	// One read on mount, by design.
-	useEffect(load, []);
+	/**
+	 * 🚨 **A failed read used to make this card disappear**, which is indistinguishable from
+	 * an account with nothing to connect and leaves no way back. The failure now says what
+	 * happened and offers a Retry; the card's genuine "nothing to show" cases stay silent.
+	 */
+	const resource = useResource<PublishingState>(
+		"atproto-publishing",
+		async () => {
+			const res = await apiFetch("/api/atproto/publishing");
+			if (!res.ok) throw new Error("Could not read your ATProto connection.");
+			return (await res.json()) as PublishingState;
+		},
+		"Could not read your ATProto connection.",
+	);
+	const state = resource.data;
+	const load = resource.reload;
 
-	if (loading || !state) return null;
+	if (resource.firstLoad) {
+		return (
+			<div className="card bg-base-200">
+				<div className="card-body">
+					<h3 className="card-title text-lg">Your ATProto Connection</h3>
+					<p className="text-sm text-base-content/50">Reading your connection…</p>
+				</div>
+			</div>
+		);
+	}
+	if (resource.error || !state) {
+		return (
+			<div className="card bg-base-200">
+				<div className="card-body">
+					<h3 className="card-title text-lg">Your ATProto Connection</h3>
+					<RequestFailure
+						message={resource.error ?? "Could not read your ATProto connection."}
+						onRetry={resource.reload}
+						className=""
+					/>
+				</div>
+			</div>
+		);
+	}
 	// No such account — every account holds an identity, so this is a failed read, not a state.
 	if (state.route === "none") return null;
 	// Nothing granted and no way to ask — say nothing rather than warn about a closed door.
@@ -411,23 +444,55 @@ function money(amount: string | number): string {
  * creator, so it lives here now.
  */
 function EarningsSection() {
-	const [earnings, setEarnings] = useState<CreatorEarnings | null>(null);
+	/**
+	 * 🚨 **Zero earnings and a failed read are different answers.** This card used to hide for
+	 * both, so a creator whose earnings read failed saw an empty tab and no way to ask again.
+	 */
+	const resource = useResource<CreatorEarnings>(
+		"creator-earnings",
+		async () => {
+			const res = await client.api.subscriptions.earnings.$get();
+			if (!res.ok) throw new Error("Could not load your earnings.");
+			return (await res.json()) as CreatorEarnings;
+		},
+		"Could not load your earnings.",
+	);
+	const earnings = resource.data;
 
-	useEffect(() => {
-		let live = true;
-		client.api.subscriptions.earnings
-			.$get()
-			.then(async (res) => (res.ok ? ((await res.json()) as CreatorEarnings) : null))
-			.then((data) => {
-				if (live) setEarnings(data);
-			})
-			.catch(() => {});
-		return () => {
-			live = false;
-		};
-	}, []);
-
-	if (!earnings || Number(earnings.total) <= 0) return null;
+	if (resource.firstLoad) {
+		return (
+			<div className="card bg-base-200">
+				<div className="card-body">
+					<h3 className="card-title text-lg">Your Creator Earnings</h3>
+					<p className="text-sm text-base-content/50">Reading this cycle's earnings…</p>
+				</div>
+			</div>
+		);
+	}
+	if (resource.error || !earnings) {
+		return (
+			<div className="card bg-base-200">
+				<div className="card-body">
+					<h3 className="card-title text-lg">Your Creator Earnings</h3>
+					<RequestFailure
+						message={resource.error ?? "Could not load your earnings."}
+						onRetry={resource.reload}
+						className=""
+					/>
+				</div>
+			</div>
+		);
+	}
+	if (Number(earnings.total) <= 0) {
+		return (
+			<div className="card bg-base-200">
+				<div className="card-body">
+					<h3 className="card-title text-lg">Your Creator Earnings</h3>
+					<p className="text-sm text-base-content/60">Nothing has been earned this cycle yet.</p>
+				</div>
+			</div>
+		);
+	}
 
 	return (
 		<div className="card bg-base-200">
