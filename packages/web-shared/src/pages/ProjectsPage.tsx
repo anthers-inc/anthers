@@ -31,6 +31,7 @@ import {
 } from "../components/content/projects-list";
 import SortableHeader, { ariaSort } from "../components/content/SortableHeader";
 import { TypeIcon } from "../components/content/works";
+import ComboAvatar from "../components/creator/ComboAvatar";
 import EmptyState from "../components/ui/EmptyState";
 import LoadingSpinner from "../components/ui/LoadingSpinner";
 import Modal from "../components/ui/Modal";
@@ -41,6 +42,7 @@ import { client } from "../lib/rpc";
 import { useSidebar } from "../lib/sidebar";
 import { studioEditWorkUrl, studioNewProjectUrl } from "../lib/studio";
 import type { Project, ProjectWorkSummary } from "../lib/types";
+import { hasSeveralOwners, ownerNames } from "../lib/work-owners";
 
 export default function ProjectsPage() {
 	const { user } = useAuth();
@@ -321,6 +323,12 @@ function ProjectRow({
 							{project.title || "Untitled"}
 						</Link>
 					</p>
+					{hasSeveralOwners(project.owners) && (
+						<span className="mt-1 flex items-center gap-2 text-xs text-base-content/60">
+							<ComboAvatar owners={project.owners ?? []} size={18} />
+							<span className="truncate">{ownerNames(project.owners)}</span>
+						</span>
+					)}
 				</div>
 			</td>
 

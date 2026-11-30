@@ -35,6 +35,11 @@ import { adultVisibility, maturityHiddenFrom } from "../../services/content-pref
 import { collectProjectMedia, sweepCollected } from "../../services/media-purge.js";
 import { parentalHiddenFrom, parentalVisibility } from "../../services/parental-controls.js";
 import { adoptProjectImagesAtCreation } from "../../services/project-images.js";
+import {
+	isProjectOwner,
+	projectOwnedBy,
+	projectOwnerProfiles,
+} from "../../services/project-owners.js";
 import { publishRefusal } from "../../services/publish-refusal.js";
 import { queueRecordSync } from "../../services/record-sync.js";
 import {
@@ -124,7 +129,7 @@ const projectsRoutes = new Hono()
 		if (mine === "true") {
 			const userId = await getOptionalUserId(c);
 			if (!userId) return c.json({ projects: [] });
-			conditions.push(eq(projects.creatorId, userId));
+			conditions.push(projectOwnedBy(userId));
 		} else {
 			conditions.push(eq(projects.isPublished, true));
 			// A suspended account's Projects go dark with everything else it made, before
@@ -170,7 +175,7 @@ const projectsRoutes = new Hono()
 				.where(eq(users.atprotoHandle, creator))
 				.limit(1);
 			if (!user) return c.json({ projects: [] });
-			conditions.push(eq(projects.creatorId, user.id));
+			conditions.push(projectOwnedBy(user.id));
 		}
 
 		if (search) {
@@ -394,6 +399,10 @@ const projectsRoutes = new Hono()
 			result.map((r) => r.project),
 			{ userId: listingUserId, seeAll: mine === "true" },
 		);
+		const ownersByProject = await projectOwnerProfiles(
+			result.map((r) => r.project.id),
+			listingUserId,
+		);
 
 		return c.json({
 			projects: result.map((r) => ({
@@ -407,6 +416,7 @@ const projectsRoutes = new Hono()
 					displayName: r.creatorDisplayName,
 					avatar: r.creatorAvatar,
 				}),
+				owners: ownersByProject.get(r.project.id) ?? [],
 			})),
 		});
 	})
@@ -496,12 +506,13 @@ const projectsRoutes = new Hono()
 
 		if (result.length === 0) return c.json({ error: "Project not found" }, 404);
 		const row = result[0];
-		// A draft Project is its creator's business, exactly as a private Work is: it 404s
+		const isOwner = userId != null && (await isProjectOwner(row.project.id, userId));
+		// A draft Project is its owners' business, exactly as a private Work is: it 404s
 		// for everyone else, because the existence of unreleased work is itself not public
 		// information — and this route's member filtering (the drafts of WORKS and posts
-		// below) was never the project's own gate. Drafts reach their owner through the
+		// below) was never the project's own gate. Drafts reach an owner through the
 		// same URL; the editor lives there for published and draft rows alike.
-		if (row.project.isPublished !== true && userId !== row.project.creatorId) {
+		if (row.project.isPublished !== true && !isOwner) {
 			return c.json({ error: "Project not found" }, 404);
 		}
 
@@ -519,12 +530,12 @@ const projectsRoutes = new Hono()
 			.where(
 				and(
 					eq(projectPosts.projectId, row.project.id),
-					// Draft members are the creator's own business. This route is
+					// Draft members are their authors' business. This route is
 					// unauthenticated and filtered neither the project's `isPublished` nor its
 					// members', so a draft added to a project leaked its title, slug and
 					// thumbnail to anyone holding the project URL. Metadata only — post detail
 					// already 404'd and the delivery routes re-resolve — but a leak all the same.
-					userId === row.project.creatorId ? undefined : eq(posts.isPublished, true),
+					isOwner ? undefined : eq(posts.isPublished, true),
 				),
 			)
 			.orderBy(asc(projectPosts.sortOrder), asc(posts.createdAt));
@@ -538,8 +549,8 @@ const projectsRoutes = new Hono()
 			.where(
 				and(
 					eq(projectItems.projectId, row.project.id),
-					// A creator browsing their own project sees drafts; nobody else does.
-					userId === row.project.creatorId ? undefined : eq(works.visibility, "released"),
+					// An owner browsing their own project sees drafts; nobody else does.
+					isOwner ? undefined : eq(works.visibility, "released"),
 					// A project is a listing like any other, so an Adult member is absent
 					// from it rather than present and locked.
 					(await adultVisibility(userId)).hidden,
@@ -620,15 +631,16 @@ const projectsRoutes = new Hono()
 			}),
 		}));
 
-		// 🚨 The full source is the uncropped upload and never leaves the owner's session: a
+		// 🚨 The full source is the uncropped upload and never leaves an owner's session: a
 		// creator may have framed something out of view, so the public shape carries no
 		// `thumbnailSource` key at all rather than an empty one.
 		const { thumbnailSource, thumbnailCrop, ...publicProject } = row.project;
+		const ownersByProject = await projectOwnerProfiles([row.project.id], userId);
 
 		return c.json({
 			project: {
 				...publicProject,
-				...(userId === row.project.creatorId ? { thumbnailSource, thumbnailCrop } : {}),
+				...(isOwner ? { thumbnailSource, thumbnailCrop } : {}),
 				thumbnail: thumbnailWork?.thumbnail || row.project.thumbnail,
 				/**
 				 * The project's public record link, beside the thing it is (the widening task,
@@ -641,6 +653,7 @@ const projectsRoutes = new Hono()
 					displayName: row.creatorDisplayName,
 					avatar: row.creatorAvatar,
 				}),
+				owners: ownersByProject.get(row.project.id) ?? [],
 				works: sortProjectItems(
 					serializedWorks,
 					asProjectSortMode(row.project.worksSortMode),
@@ -672,7 +685,7 @@ const projectsRoutes = new Hono()
 			.where(eq(projects.slug, slug))
 			.limit(1);
 		if (!existing) return c.json({ error: "Project not found" }, 404);
-		if (existing.creatorId !== user.id) return c.json({ error: "Not found" }, 404);
+		if (!(await isProjectOwner(existing.id, user.id))) return c.json({ error: "Not found" }, 404);
 
 		// Checked on a change only, like a Work's file references; see `storage/keys.ts`. A
 		// Project-scoped key is the normal shape; the publisher's creator prefix is accepted
@@ -767,9 +780,13 @@ const projectsRoutes = new Hono()
 		// reads the row's two image columns, and after the delete there is nothing left to
 		// enumerate.
 		const [existing] = await db
-			.select({ id: projects.id, atprotoUri: projects.atprotoUri })
+			.select({
+				id: projects.id,
+				creatorId: projects.creatorId,
+				atprotoUri: projects.atprotoUri,
+			})
 			.from(projects)
-			.where(and(eq(projects.slug, slug), eq(projects.creatorId, user.id)))
+			.where(and(eq(projects.slug, slug), projectOwnedBy(user.id)))
 			.limit(1);
 		if (!existing) return c.json({ error: "Not found" }, 404);
 
@@ -779,7 +796,9 @@ const projectsRoutes = new Hono()
 
 		if (existing.atprotoUri) {
 			await queueRecordRemoval({
-				ownerId: user.id,
+				// The record lives in the publisher's repository, whoever on the owner set
+				// asked for the delete.
+				ownerId: existing.creatorId,
 				collection: PROJECT_COLLECTION,
 				uri: existing.atprotoUri,
 			});
@@ -810,7 +829,7 @@ const projectsRoutes = new Hono()
 			const [project] = await db
 				.select({ id: projects.id })
 				.from(projects)
-				.where(and(eq(projects.slug, slug), eq(projects.creatorId, user.id)))
+				.where(and(eq(projects.slug, slug), projectOwnedBy(user.id)))
 				.limit(1);
 			if (!project) return c.json({ error: "Project not found" }, 404);
 
@@ -845,14 +864,16 @@ const projectsRoutes = new Hono()
 		const user = c.get("user");
 		const { slug, workId } = c.req.param();
 
+		const [project] = await db
+			.select({ id: projects.id })
+			.from(projects)
+			.where(and(eq(projects.slug, slug), projectOwnedBy(user.id)))
+			.limit(1);
+		if (!project) return c.json({ error: "Not found" }, 404);
+
 		const deleted = await db
 			.delete(projectItems)
-			.where(
-				and(
-					eq(projectItems.workId, Number(workId)),
-					sql`${projectItems.projectId} IN (SELECT id FROM projects WHERE slug = ${slug} AND creator_id = ${user.id})`,
-				),
-			)
+			.where(and(eq(projectItems.projectId, project.id), eq(projectItems.workId, Number(workId))))
 			.returning({ id: projectItems.id });
 
 		// Removing a Work from a Project never touches the Work. It stays in the
@@ -864,13 +885,7 @@ const projectsRoutes = new Hono()
 		await db
 			.update(projects)
 			.set({ thumbnailWorkId: null })
-			.where(
-				and(
-					eq(projects.slug, slug),
-					eq(projects.creatorId, user.id),
-					eq(projects.thumbnailWorkId, Number(workId)),
-				),
-			);
+			.where(and(eq(projects.id, project.id), eq(projects.thumbnailWorkId, Number(workId))));
 
 		return c.body(null, 204);
 	})
@@ -907,7 +922,7 @@ const projectsRoutes = new Hono()
 			const [project] = await db
 				.select({ id: projects.id })
 				.from(projects)
-				.where(and(eq(projects.slug, slug), eq(projects.creatorId, user.id)))
+				.where(and(eq(projects.slug, slug), projectOwnedBy(user.id)))
 				.limit(1);
 			if (!project) return c.json({ error: "Project not found" }, 404);
 
@@ -946,7 +961,7 @@ const projectsRoutes = new Hono()
 			const [project] = await db
 				.select({ id: projects.id })
 				.from(projects)
-				.where(and(eq(projects.slug, slug), eq(projects.creatorId, user.id)))
+				.where(and(eq(projects.slug, slug), projectOwnedBy(user.id)))
 				.limit(1);
 			if (!project) return c.json({ error: "Project not found" }, 404);
 
@@ -981,17 +996,16 @@ const projectsRoutes = new Hono()
 		const user = c.get("user");
 		const { slug, postId } = c.req.param();
 
+		const [project] = await db
+			.select({ id: projects.id })
+			.from(projects)
+			.where(and(eq(projects.slug, slug), projectOwnedBy(user.id)))
+			.limit(1);
+		if (!project) return c.json({ error: "Not found" }, 404);
+
 		const deleted = await db
 			.delete(projectPosts)
-			.where(
-				and(
-					eq(projectPosts.postId, Number(postId)),
-					eq(
-						projectPosts.projectId,
-						sql`(SELECT id FROM projects WHERE slug = ${slug} AND creator_id = ${user.id})`,
-					),
-				),
-			)
+			.where(and(eq(projectPosts.projectId, project.id), eq(projectPosts.postId, Number(postId))))
 			.returning({ id: projectPosts.id });
 
 		if (deleted.length === 0) return c.json({ error: "Not found" }, 404);
@@ -1010,7 +1024,7 @@ const projectsRoutes = new Hono()
 			const [project] = await db
 				.select({ id: projects.id })
 				.from(projects)
-				.where(and(eq(projects.slug, slug), eq(projects.creatorId, user.id)))
+				.where(and(eq(projects.slug, slug), projectOwnedBy(user.id)))
 				.limit(1);
 			if (!project) return c.json({ error: "Project not found" }, 404);
 

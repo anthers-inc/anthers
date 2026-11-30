@@ -938,6 +938,11 @@ export interface Project {
 	createdAt: string;
 	updatedAt: string;
 	creator?: Creator;
+	/**
+	 * A Collab Project's owners, publisher first; more than one is a Collab Project. Absent on
+	 * a solo Project's older clients, which keep reading `creator`.
+	 */
+	owners?: BadgeOwner[];
 	/** Member count (list endpoint). */
 	postCount?: number;
 	/** Ordered member posts (detail endpoint). */

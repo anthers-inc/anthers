@@ -25,20 +25,23 @@ import type { ImageCrop } from "@anthers/shared/image-frame";
 import ProjectPosts from "@anthers/web-shared/content/ProjectPosts";
 import ProjectWorks from "@anthers/web-shared/content/ProjectWorks";
 import { RecordLinkButton } from "@anthers/web-shared/content/RecordLink";
+import ComboAvatar from "@anthers/web-shared/creator/ComboAvatar";
 import { usePayoutsReady } from "@anthers/web-shared/payouts";
 import {
 	frameImageFile,
 	keyToPreview,
 	uploadImageSource,
 } from "@anthers/web-shared/post/mediaUpload";
+import ProjectCollaboratorsPanel from "@anthers/web-shared/project/ProjectCollaboratorsPanel";
 import { publishingPermissionMissing, usePublishingState } from "@anthers/web-shared/publishing";
-import { Link } from "@anthers/web-shared/router";
+import { Link, useNavigate } from "@anthers/web-shared/router";
 import { client } from "@anthers/web-shared/rpc";
 import { studioUrl } from "@anthers/web-shared/studio";
 import type { Project } from "@anthers/web-shared/types";
 import ImageEditMenu from "@anthers/web-shared/ui/ImageEditMenu";
 import ImageFrameModal from "@anthers/web-shared/ui/ImageFrameModal";
 import Modal from "@anthers/web-shared/ui/Modal";
+import { hasSeveralOwners, ownerNames } from "@anthers/web-shared/work-owners";
 import { PhotoIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
@@ -77,6 +80,7 @@ export default function OwnerProjectEditor({
 	const payoutsReady = usePayoutsReady();
 	const publishing = usePublishingState();
 	const permissionMissing = publishingPermissionMissing(publishing);
+	const navigate = useNavigate();
 
 	type ProjectRow = Omit<Project, "works" | "posts" | "creator">;
 
@@ -319,8 +323,16 @@ export default function OwnerProjectEditor({
 					}}
 				/>
 				{project.creator && (
-					<p className="text-sm text-base-content/70">
-						by {project.creator.displayName || project.creator.handle}
+					<p className="flex items-center gap-2 text-sm text-base-content/70">
+						by{" "}
+						{hasSeveralOwners(project.owners) ? (
+							<>
+								<ComboAvatar owners={project.owners ?? []} size={20} />
+								<span>{ownerNames(project.owners)}</span>
+							</>
+						) : (
+							project.creator.displayName || project.creator.handle
+						)}
 					</p>
 				)}
 			</div>
@@ -431,6 +443,18 @@ export default function OwnerProjectEditor({
 					The posts about this Project, in order — its devlogs, patch notes and announcements.
 				</p>
 				<ProjectPosts projectSlug={project.slug} />
+			</div>
+
+			<div className="mb-8">
+				<h2 className="font-semibold text-sm mb-1">Collaborators</h2>
+				<p className="text-xs text-base-content/50 mb-3">
+					Everyone who owns this Project. Each can edit it and add their own Works and posts.
+				</p>
+				<ProjectCollaboratorsPanel
+					projectSlug={project.slug}
+					projectTitle={project.title}
+					onLeft={() => navigate(studioUrl("/projects"))}
+				/>
 			</div>
 
 			<ImageFrameModal

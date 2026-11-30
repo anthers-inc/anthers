@@ -791,6 +791,7 @@ function ProjectTile({ entry, extras }: { entry: FeedEntry; extras: FeedTileExtr
 						avatar={project.creator?.avatar}
 						handle={creator?.handle}
 						name={creatorLabel(creator ?? {})}
+						owners={project.owners}
 						badge={
 							<span className="badge badge-sm gap-1">
 								<RectangleStackIcon className="w-3 h-3" />
