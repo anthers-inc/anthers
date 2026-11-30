@@ -2583,6 +2583,31 @@ describe("Project bundles — a collection bought as one product", () => {
 		}
 	});
 
+	it("refuses a price above the Works' sum at the editor's door, and returns the recomputed bundle", async () => {
+		const patch = (price: string) =>
+			req(`/api/content/projects/${projectSlug}`, {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: creatorCookie },
+				body: JSON.stringify({ price }),
+			});
+
+		const refused = await patch("40.00");
+		expect(refused.status).toBe(400);
+		expect(String((await refused.json()).error)).toContain("can't cost more");
+
+		const accepted = await patch("21.00");
+		expect(accepted.status).toBe(200);
+		const { project } = (await accepted.json()) as {
+			project: { price: string; bundle: { saving: string; value: string } };
+		};
+		expect(project.price).toBe("21.00");
+		expect(project.bundle.value).toBe("30.00");
+		expect(project.bundle.saving).toBe("9.00");
+
+		// Restore the fixture for the tests that read the price.
+		expect((await patch(BUNDLE_PRICE)).status).toBe(200);
+	});
+
 	it("does not let the cart carry the bundle and one of its Works", async () => {
 		await clearCart();
 		expect((await addProject()).res.status).toBe(200);
