@@ -166,6 +166,12 @@ export default function ProjectsPage() {
 	 * from its parent still says where it belongs.
 	 */
 	const byId = new Map(projects.map((project) => [project.id, project] as const));
+	/** Direct children per Project, so a folder's row can say what is in it. */
+	const childCounts = new Map<number, number>();
+	for (const project of projects) {
+		if (project.parentId == null) continue;
+		childCounts.set(project.parentId, (childCounts.get(project.parentId) ?? 0) + 1);
+	}
 
 	if (loading) {
 		return (
@@ -188,7 +194,7 @@ export default function ProjectsPage() {
 				<EmptyState
 					icon={<PlusIcon className="w-12 h-12" />}
 					title="No projects yet"
-					description="A Project groups related Works and Posts — an album and its tracks, a game and its devlogs, a book and its chapters. It holds no files, prices or gates of its own: everything it shows belongs to the Works inside it. A Works page sits beside this one, and a single can ship there first and join an album here as the album forms."
+					description="A Project groups related Works and Posts: an album and its tracks, a game and its devlogs, a book and its chapters. It can hold other Projects too, as deep as the body of work goes, and it holds no files, prices or gates of its own; everything it shows belongs to the Works inside it. A Works page sits beside this one, and a single can ship there first and join an album here as the album forms."
 					action={
 						<Link to={studioNewProjectUrl()} className="btn btn-primary btn-sm">
 							<PlusIcon className="w-4 h-4" /> New Project
@@ -237,6 +243,7 @@ export default function ProjectsPage() {
 									handle={user?.handle ?? ""}
 									depth={projectDepth(project, byId)}
 									parentTitle={projectParentTitle(project, byId)}
+									childCount={childCounts.get(project.id) ?? 0}
 									onDelete={(target) => {
 										setDeleteError(null);
 										setProjectDeleteTarget(target);
@@ -312,6 +319,7 @@ function ProjectRow({
 	handle,
 	depth,
 	parentTitle,
+	childCount,
 	onDelete,
 }: {
 	project: Project;
@@ -320,6 +328,8 @@ function ProjectRow({
 	depth: number;
 	/** The Project it sits inside, if any — the context a sorted-away child needs. */
 	parentTitle: string | null;
+	/** How many Projects sit directly inside this one. */
+	childCount: number;
 	onDelete: (project: Project) => void;
 }) {
 	const works = project.worksSummary ?? [];
@@ -380,7 +390,13 @@ function ProjectRow({
 			{/* WORKS — the row's right zone: the Project's contents as a grid of thumbnails,
 			    each opening the Work's Edit page. Six show; a longer list says by how much. */}
 			<td className="py-3 pr-4">
-				<WorksGrid works={works} />
+				{works.length === 0 && childCount > 0 ? (
+					<p className="text-xs text-base-content/50">
+						{childCount} {childCount === 1 ? "subproject" : "subprojects"}
+					</p>
+				) : (
+					<WorksGrid works={works} />
+				)}
 			</td>
 
 			{/* Status — a project publishes as a whole, or it is still a draft. */}
