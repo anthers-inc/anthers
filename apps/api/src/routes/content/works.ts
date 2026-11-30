@@ -31,6 +31,7 @@ import {
 	normalizeMaturityRows,
 } from "@anthers/shared/content-rating";
 import { POST_PREVIEW_EXCERPT_LIMIT, postPreviewFor } from "@anthers/shared/post-preview";
+import { saleProblem } from "@anthers/shared/sale";
 import { normalizeTag } from "@anthers/shared/tags";
 import { workPreviewFor } from "@anthers/shared/work-preview";
 import { zValidator } from "@hono/zod-validator";
@@ -200,6 +201,17 @@ const worksRoutes = new Hono()
 			accessRows = normalized.rows;
 		}
 
+		// A sale can be scheduled on a draft, but it has to be a real discount against the
+		// rows the Work is born with — the same check the edit route runs.
+		const sale = data.sale ?? null;
+		if (sale) {
+			const problem = saleProblem(
+				sale,
+				accessRows.filter((row) => row.allow).map((row) => row.price),
+			);
+			if (problem) return c.json({ error: problem }, 400);
+		}
+
 		const [work] = await db
 			.insert(works)
 			.values({
@@ -240,6 +252,9 @@ const worksRoutes = new Hono()
 				streamEnabled: data.streamEnabled ?? data.type !== "physical",
 				downloadEnabled: data.downloadEnabled ?? false,
 				access: accessRows,
+				salePercent: sale?.percent ?? null,
+				saleStartsAt: sale ? new Date(sale.startsAt) : null,
+				saleEndsAt: sale ? new Date(sale.endsAt) : null,
 				credits: data.credits ?? [],
 				isPinned: data.isPinned ?? false,
 				tags: data.tags ?? [],

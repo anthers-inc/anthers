@@ -16,6 +16,7 @@
  * platform-side second table to render, and adding one would stratify the commons.
  */
 import { amountLabel } from "@anthers/shared/constants";
+import { salePrice } from "@anthers/shared/sale";
 import type { AccessRow, CreatorBadge } from "../../lib/types";
 import { TakeHomeInline } from "../economics/TakeHome";
 
@@ -113,11 +114,18 @@ export function serializeAccessRows(rows: AccessRowDraft[]): AccessRow[] {
 interface AccessTablesProps {
 	rows: AccessRowDraft[];
 	onRowsChange: (rows: AccessRowDraft[]) => void;
+	/**
+	 * The sale being configured, as a whole percent, so each row can show what it will
+	 * sell for and the take-home line can show what the creator receives at that price.
+	 * Absent or 0 when no sale is being set.
+	 */
+	salePercent?: number | null;
 }
 
-export default function AccessTables({ rows, onRowsChange }: AccessTablesProps) {
+export default function AccessTables({ rows, onRowsChange, salePercent }: AccessTablesProps) {
 	const patchRow = (index: number, changes: Partial<AccessRowDraft>) =>
 		onRowsChange(rows.map((r, i) => (i === index ? { ...r, ...changes } : r)));
+	const discount = salePercent && salePercent > 0 && salePercent < 100 ? salePercent : 0;
 
 	return (
 		<div className="flex flex-col gap-6">
@@ -144,30 +152,35 @@ export default function AccessTables({ rows, onRowsChange }: AccessTablesProps) 
 							</tr>
 						</thead>
 						<tbody>
-							{rows.map((row, i) => (
-								<tr key={row.badgeId ?? "everyone"}>
-									<td>
-										<span className="font-medium">{row.label}</span>
-										{/* The threshold hint only earns its place on a rung. The baseline row's
+							{rows.map((row, i) => {
+								const rowSale =
+									discount > 0 && row.allow && Number(row.price) > 0
+										? salePrice(row.price, discount)
+										: null;
+								return (
+									<tr key={row.badgeId ?? "everyone"}>
+										<td>
+											<span className="font-medium">{row.label}</span>
+											{/* The threshold hint only earns its place on a rung. The baseline row's
 										label is already "Everyone", and printing both rendered "Everyone
 										Everyone" — invisible until this table got its first consumer. */}
-										{row.threshold > 0 && (
-											<span className="text-base-content/50">
-												{" "}
-												{amountLabel(row.threshold)}+/month
-											</span>
-										)}
-									</td>
-									<td className="text-center">
-										<input
-											type="checkbox"
-											className="checkbox checkbox-sm checkbox-primary"
-											checked={row.allow}
-											onChange={(e) => patchRow(i, { allow: e.target.checked })}
-										/>
-									</td>
-									<td title={row.allow ? undefined : "Check Allow to set a price."}>
-										{/* ⚠️ `min="0"` and not the floor, because the rule is "$0 or at least
+											{row.threshold > 0 && (
+												<span className="text-base-content/50">
+													{" "}
+													{amountLabel(row.threshold)}+/month
+												</span>
+											)}
+										</td>
+										<td className="text-center">
+											<input
+												type="checkbox"
+												className="checkbox checkbox-sm checkbox-primary"
+												checked={row.allow}
+												onChange={(e) => patchRow(i, { allow: e.target.checked })}
+											/>
+										</td>
+										<td title={row.allow ? undefined : "Check Allow to set a price."}>
+											{/* ⚠️ `min="0"` and not the floor, because the rule is "$0 or at least
 										    $0.50, and nothing in between" — and an HTML `min` cannot say that.
 										    Raising it to 0.50 would make every FREE Work invalid in the
 										    browser, which is exactly the way to get this wrong that looks
@@ -180,28 +193,43 @@ export default function AccessTables({ rows, onRowsChange }: AccessTablesProps) 
 										    not a reset, and unticking Allow loses nothing a creator
 										    meant to keep. The hint sits on the cell because a disabled
 										    input receives no hover events to raise a title of its own. */}
-										<input
-											type="number"
-											className="input input-bordered input-sm w-full disabled:border-base-content/10 disabled:bg-base-200 disabled:text-base-content/40"
-											value={row.price}
-											min="0"
-											step="0.01"
-											disabled={!row.allow}
-											aria-label={`Price for ${row.label}`}
-											onChange={(e) => patchRow(i, { price: e.target.value })}
-										/>
-									</td>
-									<td>
-										{/* 🚨 Beside the field, not behind a link. The whole point is that a
+											<input
+												type="number"
+												className="input input-bordered input-sm w-full disabled:border-base-content/10 disabled:bg-base-200 disabled:text-base-content/40"
+												value={row.price}
+												min="0"
+												step="0.01"
+												disabled={!row.allow}
+												aria-label={`Price for ${row.label}`}
+												onChange={(e) => patchRow(i, { price: e.target.value })}
+											/>
+											{rowSale && (
+												<span className="mt-1 block text-xs text-base-content/60">
+													Sale: ${rowSale}
+												</span>
+											)}
+										</td>
+										<td>
+											{/* 🚨 Beside the field, not behind a link. The whole point is that a
 										    creator sees what they receive AT the moment they choose the
 										    number — a page they have to go and find is the same as not
 										    having it. One line, with the arithmetic behind the (i) beside
 										    it; renders nothing at $0, where "free" is the answer, and
-										    nothing on a row that allows nobody, where no sale happens. */}
-										{row.allow && <TakeHomeInline amount={Number(row.price) || 0} />}
-									</td>
-								</tr>
-							))}
+										    nothing on a row that allows nobody, where no sale happens.
+
+										    During a sale the number is the SALE price's take-home, because
+										    that is what the creator actually receives while it runs; the
+										    row's list price is the field on the left, not this one. */}
+											{row.allow && <TakeHomeInline amount={Number(rowSale ?? row.price) || 0} />}
+											{rowSale && (
+												<span className="mt-0.5 block text-xs text-base-content/50">
+													during the sale
+												</span>
+											)}
+										</td>
+									</tr>
+								);
+							})}
 						</tbody>
 					</table>
 				</div>
