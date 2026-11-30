@@ -16,8 +16,9 @@
  * credential.
  *
  * ⭐ **This page is deliberately kept, not a leftover interstitial.** It is the browser-side
- * branch point: a browser already holding an Anthers session mints the app's code directly
- * and never visits an identity server; one without starts the OAuth at the handle's server.
+ * branch point: a browser already holding an Anthers session mints the app's code after the
+ * confirm click and never visits an identity server; one without starts the OAuth at the
+ * handle's server.
  * It is also the only surface that can explain a refused handle or an unreachable identity
  * server, because by then the app is behind the browser. A redirect endpoint that skipped the
  * page would have to reproduce both jobs, so it would move the happy path to the API and
@@ -78,10 +79,9 @@ export default function DesktopAuthorizePage() {
 	 */
 	const [accountHandle, setAccountHandle] = useState(handle);
 	const [error, setError] = useState<string | null>(null);
-	// One start and one auto-confirm per visit: React StrictMode runs effects twice in
-	// development, and a second OAuth start would spend a second pending challenge.
+	// One start per visit: React StrictMode runs effects twice in development, and a second
+	// OAuth start would spend a second pending challenge.
 	const signInStarted = useRef(false);
-	const confirmed = useRef(false);
 	const publishStarted = useRef(false);
 
 	useEffect(() => {
@@ -178,27 +178,11 @@ export default function DesktopAuthorizePage() {
 		setPhase("ready");
 	}, []);
 
-	/**
-	 * Back from the identity server, with a session and a handle to account for: mint the
-	 * code and hand it to the app without a second question.
-	 *
-	 * The confirm screen remains for the desktop's flow, which opens this page with no
-	 * handle, so nothing there proves the person asked for *this* sign-in. Here the request
-	 * began at the app's own handle field and the identity server has already shown what is
-	 * being granted, which is the same evidence the confirm screen was asking for.
-	 */
-	useEffect(() => {
-		if (
-			purpose !== "login" ||
-			!handle ||
-			!isAuthenticated ||
-			phase !== "ready" ||
-			confirmed.current
-		)
-			return;
-		confirmed.current = true;
-		void confirm();
-	}, [purpose, handle, isAuthenticated, phase, confirm]);
+	// 🚨 **The confirm click is the consent, and this page never takes it for the person.**
+	// A crafted `/desktop/authorize` link carrying a handle used to auto-confirm for whoever
+	// was signed in to the browser, and the person who composed the challenge could poll its
+	// code and redeem it with the verifier they generated. The button is the one thing that
+	// binds the mint to somebody who meant it, so it is never skipped.
 
 	// The app's own sign-in screen asked for the handle, so the browser leg starts from it:
 	// the same OAuth start `/login` performs, carrying this page (challenge and all) as the
@@ -383,7 +367,11 @@ export default function DesktopAuthorizePage() {
 										onClick={confirm}
 										disabled={phase === "authorizing"}
 									>
-										{phase === "authorizing" ? "Signing in…" : "Sign in to Studio"}
+										{phase === "authorizing"
+											? "Signing in…"
+											: mobile
+												? "Sign in to Anthers"
+												: "Sign in to Studio"}
 									</button>
 								</div>
 							</>
