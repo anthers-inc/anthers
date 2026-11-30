@@ -30,12 +30,16 @@ export async function uploadImageFile(
 	/** The Work the image belongs to. Present for Work media, absent for account chrome and
 	 *  Project images, whose keys stay under the creator's prefix. */
 	workId?: number,
+	/** The Project the image belongs to. Mutually exclusive with `workId`; a Project image
+	 *  lives under the Project's own namespace so any owner can leave without moving bytes. */
+	projectId?: number,
 ): Promise<{ key: string; url: string }> {
 	const formData = new FormData();
 	formData.append("file", file);
 	formData.append("mediaType", mediaType);
 	if (purpose) formData.append("purpose", purpose);
 	if (workId != null) formData.append("workId", String(workId));
+	if (projectId != null) formData.append("projectId", String(projectId));
 	const res = await apiFetch("/api/content/media-upload/direct", {
 		method: "POST",
 		body: formData,
@@ -65,8 +69,10 @@ export async function uploadImageSource(
 	signal?: AbortSignal,
 	/** The Work the source belongs to, when it is a Work's thumbnail rather than a profile's. */
 	workId?: number,
+	/** The Project the source belongs to, when it is a Project's image. */
+	projectId?: number,
 ): Promise<{ key: string; url: string }> {
-	return uploadImageFile(file, mediaType, signal, "source", workId);
+	return uploadImageFile(file, mediaType, signal, "source", workId, projectId);
 }
 
 /**
@@ -85,11 +91,19 @@ export async function frameImageFile(
 	signal?: AbortSignal,
 	/** The Work the framed image belongs to, when the source is a Work's thumbnail. */
 	workId?: number,
+	/** The Project the framed image belongs to, when the source is a Project's image. */
+	projectId?: number,
 ): Promise<{ key: string; url: string }> {
 	const res = await apiFetch("/api/content/media-upload/frame", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ source, mediaType, crop, ...(workId != null ? { workId } : {}) }),
+		body: JSON.stringify({
+			source,
+			mediaType,
+			crop,
+			...(workId != null ? { workId } : {}),
+			...(projectId != null ? { projectId } : {}),
+		}),
 		signal,
 	});
 	if (!res.ok) {

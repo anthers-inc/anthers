@@ -142,10 +142,17 @@ export default function OwnerProjectEditor({
 		setThumbnailBusy(true);
 		try {
 			const source = framing.file
-				? (await uploadImageSource(framing.file, "thumbnail")).url
+				? (await uploadImageSource(framing.file, "thumbnail", undefined, undefined, project.id)).url
 				: framing.source;
 			if (!source) throw new Error("That image isn't available any more. Upload it again.");
-			const framed = await frameImageFile(source, "thumbnail", crop);
+			const framed = await frameImageFile(
+				source,
+				"thumbnail",
+				crop,
+				undefined,
+				undefined,
+				project.id,
+			);
 			// A framed upload is the other way to choose an image, so it retires any Work
 			// reference in the same act.
 			const updated = await patchFields({

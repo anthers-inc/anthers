@@ -21,6 +21,7 @@
 
 import {
 	db,
+	projects,
 	workAssets,
 	workBuilds,
 	workCaptionTracks,
@@ -34,7 +35,14 @@ import {
 import { isPaged } from "@anthers/shared/content";
 import { and, eq, inArray } from "drizzle-orm";
 import { storage } from "./storage/index.js";
-import { isKeyUnder, isWorkMediaKey, urlToKey, type WorkStorageOwner } from "./storage/keys.js";
+import {
+	isKeyUnder,
+	isProjectMediaKey,
+	isWorkMediaKey,
+	projectKeyPrefix,
+	urlToKey,
+	type WorkStorageOwner,
+} from "./storage/keys.js";
 import { keysInMedia } from "./work-versions.js";
 
 type WorkRow = typeof works.$inferSelect;
@@ -468,6 +476,44 @@ export async function collectWorkMedia(workIds: number[]): Promise<CollectedMedi
 			versionRows.filter((v) => v.workId === w.id),
 		)) {
 			keys.add(key);
+		}
+	}
+
+	return { keys, prefixes };
+}
+
+/**
+ * Enumerate the storage footprint of a set of Projects. Call BEFORE the rows are deleted.
+ *
+ * A Project holds two images (the thumbnail and the uncropped source), and both live under
+ * its own `projects/{projectId}/` prefix. The whole prefix is swept as well as the two named
+ * keys: a replaced image whose old key the row no longer names is still the Project's object,
+ * and naming only the current two is how the Work sweep once stranded files. The named keys
+ * also reach a legacy `creators/{publisherId}/` image the migration has not moved yet.
+ */
+export async function collectProjectMedia(projectIds: number[]): Promise<CollectedMedia> {
+	const keys = new Set<string>();
+	const prefixes = new Set<string>();
+	if (projectIds.length === 0) return { keys, prefixes };
+
+	const rows = await db
+		.select({
+			id: projects.id,
+			creatorId: projects.creatorId,
+			thumbnail: projects.thumbnail,
+			thumbnailSource: projects.thumbnailSource,
+		})
+		.from(projects)
+		.where(inArray(projects.id, projectIds));
+
+	for (const project of rows) {
+		prefixes.add(projectKeyPrefix(project.id));
+		for (const ref of [project.thumbnail, project.thumbnailSource]) {
+			if (!ref) continue;
+			const key = urlToKey(ref);
+			// Ownership guard, the same one `keysForWork` applies: a bad row naming somebody
+			// else's object must not make this sweep erase theirs.
+			if (isProjectMediaKey(key, project)) keys.add(key);
 		}
 	}
 
