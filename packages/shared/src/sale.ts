@@ -10,8 +10,8 @@
  * percentage applies to every row and keeps their relationship intact.
  *
  * **The buyer pays the sale price.** The list price is shown beside it as the thing it is
- * a discount from, never as a number the buyer can choose to pay instead; pay-what-you-want
- * does not exist and a sale does not introduce it.
+ * a discount from, never as a number the buyer can choose to pay instead: a Work has one
+ * price at a time, and no buyer picks the amount.
  */
 
 import { isChargeableAmount, STRIPE_MIN_CHARGE } from "./constants.js";
