@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from "bun:test";
 import type { CreatorBadge } from "../../lib/types";
-import { buildAccessRows, serializeAccessRows } from "./AccessTables";
+import { buildAccessRows, serializeAccessRows, storedAccessRows } from "./AccessTables";
 
 const rungs = [
 	{ id: 11, threshold: "3.00", label: "Low" },
@@ -52,5 +52,23 @@ describe("serializeAccessRows", () => {
 			{ badgeId: 11, threshold: 3, allow: true, price: "0" },
 			{ badgeId: 12, threshold: 6, allow: false, price: "0" },
 		]);
+	});
+});
+
+describe("storedAccessRows", () => {
+	it("keeps a stored Badge row before the ladder has loaded", () => {
+		const rows = storedAccessRows([
+			{ threshold: 0, allow: false, price: "0" },
+			{ threshold: 3, badgeId: 11, allow: true, price: "4.00" },
+		]);
+		expect(rows).toEqual([
+			{ threshold: 0, badgeId: null, label: "Everyone", allow: false, price: "0" },
+			{ threshold: 3, badgeId: 11, label: "", allow: true, price: "4.00" },
+		]);
+	});
+
+	it("keeps a pre-reference row keyed by its threshold for the ladder merge", () => {
+		const rows = storedAccessRows([{ threshold: 6, allow: true, price: "0" }]);
+		expect(rows).toEqual([{ threshold: 6, badgeId: null, label: "", allow: true, price: "0" }]);
 	});
 });

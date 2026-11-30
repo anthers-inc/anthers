@@ -102,6 +102,7 @@ import AccessTables, {
 	type AccessRowDraft,
 	buildAccessRows,
 	serializeAccessRows,
+	storedAccessRows,
 } from "@anthers/web-shared/post/AccessTables";
 import {
 	frameImageFile,
@@ -314,10 +315,14 @@ export default function OwnerWorkEditor({
 	// saved matrix, and the read view is the table the visitor sees.
 
 	// Access. The creator's Badge ladder is fetched below because rungs live on the
-	// creator, not on the Work — `buildAccessRows` merges the Work's stored rows onto
-	// whatever rungs exist, so the rows are the only state worth holding.
+	// creator, not on the Work. The stored rows are preserved here rather than run through
+	// `buildAccessRows` with an empty ladder: with no rungs, that merge keeps only the
+	// Everyone baseline and drops every Badge row, and the ladder fetch would then re-add
+	// each rung as unchecked and unpriced — losing a gate the creator never touched.
+	// `storedAccessRows` labels the baseline and leaves a Badge row's id and threshold for
+	// the ladder merge to name.
 	const [accessRows, setAccessRows] = useState<AccessRowDraft[]>(() =>
-		buildAccessRows([], accessRowsOf(work.access)),
+		storedAccessRows(accessRowsOf(work.access)),
 	);
 	// A co-owned Work gates only on a Badge another creator owns too, so the support it
 	// clears reaches every owner. Solo rungs are not offered in the access table; a direct
