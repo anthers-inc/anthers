@@ -22,6 +22,13 @@
  * server, because by then the app is behind the browser. A redirect endpoint that skipped the
  * page would have to reproduce both jobs, so it would move the happy path to the API and
  * leave the page as the error path rather than remove it.
+ *
+ * ⭐ **The same page is the browser half of a publishing grant.** A packaged shell opens it
+ * with `purpose=publish`; the enrollment was bound to the app's account at start under the
+ * app's bearer, so the page starts the grant for that account and the browser supplies only
+ * the identity server's consent. The callback mints the app's one-time code. Sign-in and the
+ * grant share the enrollment and the code, and differ only in what the browser asks the API
+ * for.
  */
 import { useAuth } from "@anthers/web-shared/auth";
 import { apiFetch } from "@anthers/web-shared/rpc";
@@ -38,6 +45,18 @@ export default function DesktopAuthorizePage() {
 	const challenge = params.get("challenge") ?? "";
 	const mobile = params.get("redirect") === "mobile";
 	/**
+	 * What the app opened this page for.
+	 *
+	 * `login` is the sign-in handoff this page was built for. `publish` is the same handoff
+	 * asking the browser to be the place the publishing grant is authorized: the app is already
+	 * signed in, and what it needs is the identity server's consent plus a code to redeem. The
+	 * enrollment carries the answer, so a query string can only choose the first paint, never
+	 * who the grant is for.
+	 */
+	const [purpose, setPurpose] = useState<"login" | "publish">(
+		params.get("purpose") === "publish" ? "publish" : "login",
+	);
+	/**
 	 * The handle, when the app asked for this sign-in from a field of its own.
 	 *
 	 * 🚨 **A phone browser usually has no Anthers session**, so this page used to be a dead
@@ -51,11 +70,19 @@ export default function DesktopAuthorizePage() {
 
 	const [phase, setPhase] = useState<Phase>("loading");
 	const [label, setLabel] = useState<string | null>(null);
+	/**
+	 * The handle of the account the enrollment is for, from the server.
+	 *
+	 * A publishing grant is bound to an account at start, so the page names that account rather
+	 * than one a query string supplied; the query handle is only the sign-in door's own field.
+	 */
+	const [accountHandle, setAccountHandle] = useState(handle);
 	const [error, setError] = useState<string | null>(null);
 	// One start and one auto-confirm per visit: React StrictMode runs effects twice in
 	// development, and a second OAuth start would spend a second pending challenge.
-	const started = useRef(false);
+	const signInStarted = useRef(false);
 	const confirmed = useRef(false);
+	const publishStarted = useRef(false);
 
 	useEffect(() => {
 		if (!challenge) {
@@ -70,8 +97,14 @@ export default function DesktopAuthorizePage() {
 					setPhase("expired");
 					return;
 				}
-				const data = (await res.json()) as { label: string | null };
+				const data = (await res.json()) as {
+					label: string | null;
+					purpose: "login" | "publish";
+					handle: string | null;
+				};
 				setLabel(data.label);
+				setPurpose(data.purpose);
+				if (data.handle) setAccountHandle(data.handle);
 				setPhase("ready");
 			})
 			.catch(() => {
@@ -110,6 +143,42 @@ export default function DesktopAuthorizePage() {
 	}, [challenge, mobile]);
 
 	/**
+	 * Start the publishing grant from the browser, where the state cookie can live.
+	 *
+	 * ⭐ **The enrollment was bound to the app's account under the app's own bearer**, so
+	 * nothing here supplies a handle: the API authorizes against the DID on the enrollment, not
+	 * the browser's session, and the app's challenge is what lets it redeem the answer. The
+	 * redirect that follows is the identity server's consent.
+	 */
+	const startPublishGrant = useCallback(async () => {
+		setPhase("authorizing");
+		setError(null);
+		try {
+			const res = await apiFetch("/api/atproto/auth", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ intent: "publish", deviceChallenge: challenge }),
+			});
+			if (!res.ok) {
+				const data = (await res.json().catch(() => null)) as { error?: string } | null;
+				throw new Error(data?.error ?? "Could not start the permission request.");
+			}
+			const { authorization_url } = (await res.json()) as { authorization_url: string };
+			window.location.href = authorization_url;
+		} catch (err) {
+			setError(err instanceof Error ? err.message : "Could not start the permission request.");
+			setPhase("error");
+		}
+	}, [challenge]);
+
+	/** Clear the failed attempt so the publish effect starts it again from the top. */
+	const retryPublish = useCallback(() => {
+		setError(null);
+		publishStarted.current = false;
+		setPhase("ready");
+	}, []);
+
+	/**
 	 * Back from the identity server, with a session and a handle to account for: mint the
 	 * code and hand it to the app without a second question.
 	 *
@@ -119,17 +188,25 @@ export default function DesktopAuthorizePage() {
 	 * being granted, which is the same evidence the confirm screen was asking for.
 	 */
 	useEffect(() => {
-		if (!handle || !isAuthenticated || phase !== "ready" || confirmed.current) return;
+		if (
+			purpose !== "login" ||
+			!handle ||
+			!isAuthenticated ||
+			phase !== "ready" ||
+			confirmed.current
+		)
+			return;
 		confirmed.current = true;
 		void confirm();
-	}, [handle, isAuthenticated, phase, confirm]);
+	}, [purpose, handle, isAuthenticated, phase, confirm]);
 
 	// The app's own sign-in screen asked for the handle, so the browser leg starts from it:
 	// the same OAuth start `/login` performs, carrying this page (challenge and all) as the
 	// place to come back to.
 	useEffect(() => {
-		if (isLoading || isAuthenticated || !handle || started.current) return;
-		started.current = true;
+		if (purpose !== "login" || isLoading || isAuthenticated || !handle || signInStarted.current)
+			return;
+		signInStarted.current = true;
 		// The challenge rides along as the enrollment this round trip is for, so the callback
 		// mints the app's code itself and the browser never comes back to this page.
 		signInWithIdentity(handle, `${location.pathname}${location.search}`, challenge).catch((err) => {
@@ -137,6 +214,7 @@ export default function DesktopAuthorizePage() {
 			setPhase("error");
 		});
 	}, [
+		purpose,
 		isLoading,
 		isAuthenticated,
 		handle,
@@ -146,7 +224,26 @@ export default function DesktopAuthorizePage() {
 		location.search,
 	]);
 
-	if (isLoading) {
+	/**
+	 * The app's publishing grant, with this page as the browser leg.
+	 *
+	 * The browser needs no Anthers session: the enrollment already names the account, so the
+	 * browser's job is the identity server's consent and the state cookie that binds this
+	 * callback. The grant is for the account the app is signed in as, whoever is signed in here.
+	 */
+	useEffect(() => {
+		if (purpose !== "publish" || phase !== "ready" || publishStarted.current) return;
+		if (!challenge) {
+			setError("This permission request is missing its challenge. Start again from the app.");
+			setPhase("error");
+			return;
+		}
+		publishStarted.current = true;
+		void startPublishGrant();
+	}, [purpose, phase, challenge, startPublishGrant]);
+
+	// The publishing grant needs no Anthers session in this browser; only the sign-in flow does.
+	if (isLoading && purpose === "login") {
 		return (
 			<div className="flex justify-center items-center min-h-[60vh]">
 				<LoadingSpinner size="lg" />
@@ -154,8 +251,8 @@ export default function DesktopAuthorizePage() {
 		);
 	}
 
-	// No session in this browser yet.
-	if (!isAuthenticated) {
+	// No session in this browser yet, for a sign-in.
+	if (!isAuthenticated && purpose === "login") {
 		// Without a handle there is nothing to start: the person needs the login page, and
 		// its `from` carries this whole URL so the challenge survives the detour.
 		if (!handle) {
@@ -201,50 +298,98 @@ export default function DesktopAuthorizePage() {
 
 					{phase === "expired" && (
 						<>
-							<h1 className="card-title text-lg">This sign-in request has expired</h1>
+							<h1 className="card-title text-lg">
+								{purpose === "publish"
+									? "This permission request has expired"
+									: "This sign-in request has expired"}
+							</h1>
 							<p className="text-sm text-base-content/60">
-								Sign-in requests are only valid for a few minutes.{" "}
-								{mobile
-									? "Start again from the Anthers app on your phone."
-									: "Start again from Anthers Desktop on your computer."}
-							</p>
-						</>
-					)}
-
-					{(phase === "ready" || phase === "authorizing" || phase === "error") && (
-						<>
-							<h1 className="card-title text-lg">Sign in to Anthers?</h1>
-							<p className="text-sm text-base-content/60">
-								This will let{" "}
-								{label ? (
-									<span className="font-medium text-base-content">{label}</span>
+								{purpose === "publish" ? (
+									"Requests are only valid for a few minutes. Start again from the Anthers app."
 								) : (
-									"the Anthers app on your computer"
-								)}{" "}
-								use your account. You can revoke it any time from{" "}
-								<span className="font-medium text-base-content">Settings → Devices</span>.
+									<>
+										Sign-in requests are only valid for a few minutes.{" "}
+										{mobile
+											? "Start again from the Anthers app on your phone."
+											: "Start again from Anthers Desktop on your computer."}
+									</>
+								)}
 							</p>
-
-							{error && (
-								<div className="alert alert-error text-sm mt-2">
-									<span>{error}</span>
-								</div>
-							)}
-
-							<div className="card-actions mt-4">
-								<button
-									type="button"
-									className="btn btn-primary btn-sm"
-									onClick={confirm}
-									disabled={phase === "authorizing"}
-								>
-									{phase === "authorizing" ? "Signing in…" : "Sign in to Studio"}
-								</button>
-							</div>
 						</>
 					)}
 
-					{phase === "done" && (
+					{(phase === "ready" || phase === "authorizing" || phase === "error") &&
+						(purpose === "publish" ? (
+							<>
+								<h1 className="card-title text-lg">Approve Publishing?</h1>
+								<p className="text-sm text-base-content/60">
+									{label ? `The Anthers app on ${label} is asking` : "The Anthers app is asking"}{" "}
+									for permission to publish and interact. Your identity server will show what is
+									being granted for{" "}
+									<span className="font-medium text-base-content">
+										{accountHandle ? `@${accountHandle}` : "the account the app holds"}
+									</span>{" "}
+									before anything changes.
+								</p>
+
+								{error && (
+									<div className="alert alert-error text-sm mt-2">
+										<span>{error}</span>
+									</div>
+								)}
+
+								{phase === "error" ? (
+									<div className="card-actions mt-4">
+										<button type="button" className="btn btn-primary btn-sm" onClick={retryPublish}>
+											Try again
+										</button>
+									</div>
+								) : (
+									<>
+										<div className="flex justify-center py-4">
+											<LoadingSpinner size="lg" />
+										</div>
+										<p className="text-sm text-base-content/60">
+											Taking you to the server that holds{" "}
+											{accountHandle ? `@${accountHandle}` : "the account"}…
+										</p>
+									</>
+								)}
+							</>
+						) : (
+							<>
+								<h1 className="card-title text-lg">Sign in to Anthers?</h1>
+								<p className="text-sm text-base-content/60">
+									This will let{" "}
+									{label ? (
+										<span className="font-medium text-base-content">{label}</span>
+									) : (
+										"the Anthers app on your computer"
+									)}{" "}
+									use your account. You can revoke it any time from{" "}
+									<span className="font-medium text-base-content">Settings → Devices</span>.
+								</p>
+
+								{error && (
+									<div className="alert alert-error text-sm mt-2">
+										<span>{error}</span>
+									</div>
+								)}
+
+								<div className="card-actions mt-4">
+									<button
+										type="button"
+										className="btn btn-primary btn-sm"
+										onClick={confirm}
+										disabled={phase === "authorizing"}
+									>
+										{phase === "authorizing" ? "Signing in…" : "Sign in to Studio"}
+									</button>
+								</div>
+							</>
+						))}
+
+					{purpose === "login" && phase === "done" && (
 						<>
 							<h1 className="card-title text-lg">You're signed in</h1>
 							<p className="text-sm text-base-content/60">

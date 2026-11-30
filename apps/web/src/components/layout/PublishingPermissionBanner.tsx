@@ -56,6 +56,9 @@ export default function PublishingPermissionBanner() {
 			// A creator restoring publishing lands on Studio settings, which says what happened. A
 			// user comes back to the page they were on.
 			await grantPublishing(showPublishing ? undefined : `${pathname}${search}`);
+			// A packaged shell finishes without leaving the page, so the button has to come back
+			// to life; a browser navigates away before this matters.
+			setBusy(false);
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Couldn't ask for the permission.");
 			setBusy(false);
