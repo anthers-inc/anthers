@@ -16,7 +16,7 @@ import {
 	sortProjectItems,
 } from "@anthers/shared/project-sort";
 import { zValidator } from "@hono/zod-validator";
-import { and, asc, desc, eq, inArray, like, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, like, ne, or, type SQL, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { embedCreator } from "../../lib/handles.js";
@@ -37,6 +37,7 @@ import { parentalHiddenFrom, parentalVisibility } from "../../services/parental-
 import { adoptProjectImagesAtCreation } from "../../services/project-images.js";
 import { publishRefusal } from "../../services/publish-refusal.js";
 import { queueRecordSync } from "../../services/record-sync.js";
+import { rowsOf } from "../../services/rows.js";
 import {
 	FOREIGN_FILE_REFUSAL,
 	isOwnProjectStorageRef,
@@ -61,9 +62,92 @@ import {
 	updateProjectSchema,
 } from "./schemas.js";
 
+/**
+ * The next position among a Project's siblings, for a new child or a move.
+ *
+ * Appending is the right default for both: a newly nested Project joins the end of its
+ * new parent's list rather than being interleaved by a guess, and a creator who wants
+ * another position drags it there afterwards. `excludeId` keeps the moving Project out of
+ * its own maximum, which matters when it is re-parented under the parent it already has.
+ */
+async function nextProjectSortOrder(
+	creatorId: number,
+	parentId: number | null,
+	excludeId?: number,
+): Promise<number> {
+	const conditions: SQL[] = [
+		eq(projects.creatorId, creatorId),
+		parentId == null
+			? (isNull(projects.parentId) as SQL)
+			: (eq(projects.parentId, parentId) as SQL),
+	];
+	if (excludeId != null) conditions.push(ne(projects.id, excludeId) as SQL);
+	const [row] = await db
+		.select({ max: sql<number>`COALESCE(MAX(sort_order), -1)` })
+		.from(projects)
+		.where(and(...conditions));
+	return Number(row.max) + 1;
+}
+
+/**
+ * The Projects above this one, root first, as far as `maySee` admits.
+ *
+ * A recursive CTE rather than a query per level: depth has no limit, and a detail request
+ * should not become N round trips because a creator made a deep tree. The path array ends
+ * a walk that somehow meets itself, which the API's move refuses to create but a hand-
+ * edited row could still hold.
+ */
+async function projectAncestors(
+	projectId: number,
+	maySee: (row: { isPublished: boolean }) => boolean,
+): Promise<{ id: number; slug: string; title: string }[]> {
+	const result = await db.execute(sql`
+		WITH RECURSIVE chain AS (
+			SELECT p.id, p.parent_id, p.slug, p.title, p.is_published, ARRAY[p.id] AS path, 0 AS depth
+			FROM projects p
+			WHERE p.id = ${projectId}
+			UNION ALL
+			SELECT p.id, p.parent_id, p.slug, p.title, p.is_published, c.path || p.id, c.depth + 1
+			FROM projects p
+			JOIN chain c ON p.id = c.parent_id
+			WHERE NOT p.id = ANY(c.path)
+		)
+		SELECT id, slug, title, is_published FROM chain WHERE depth > 0 ORDER BY depth ASC
+	`);
+	const chain = rowsOf<{ id: number; slug: string; title: string; is_published: boolean }>(result);
+	// Nearest first, so a hidden ancestor ends the visible chain rather than being skipped:
+	// a breadcrumb missing its middle is a wrong path. The answer is reversed to root-first
+	// for the page to read in order.
+	const visible: { id: number; slug: string; title: string }[] = [];
+	for (const row of chain) {
+		if (!maySee({ isPublished: row.is_published })) break;
+		visible.push({ id: Number(row.id), slug: row.slug, title: row.title });
+	}
+	return visible.reverse();
+}
+
+/** Whether `candidateParent` is `projectId` or sits inside it — the move's cycle test. */
+async function parentChainMeets(projectId: number, candidateParent: number): Promise<boolean> {
+	const seen = new Set<number>();
+	let current: number | null = candidateParent;
+	while (current != null && !seen.has(current)) {
+		if (current === projectId) return true;
+		seen.add(current);
+		const [row] = await db
+			.select({ parentId: projects.parentId })
+			.from(projects)
+			.where(eq(projects.id, current))
+			.limit(1);
+		current = row?.parentId ?? null;
+	}
+	// A chain that already loops cannot be extended safely, so treat it as a refusal even
+	// when it never meets this Project.
+	return current != null;
+}
+
 const projectsRoutes = new Hono()
 	// ══════════════════════════════════════════════════════════════════════════
-	// PROJECTS — they group Works and Posts
+	// PROJECTS — they group Works and Posts, and may hold other Projects
 	// ══════════════════════════════════════════════════════════════════════════
 
 	.get("/projects", async (c) => {
@@ -127,6 +211,10 @@ const projectsRoutes = new Hono()
 			conditions.push(eq(projects.creatorId, userId));
 		} else {
 			conditions.push(eq(projects.isPublished, true));
+			// ⭐ **Browse lists roots only** (Parker, 2026-11-30): a subproject belongs on its
+			// parent's page, and listing it beside the parent would put a tree's every level
+			// in one flat stream. Its own page still answers by slug, so a shared link works.
+			conditions.push(isNull(projects.parentId));
 			// A suspended account's Projects go dark with everything else it made, before
 			// any LIMIT, the same way the feed drops its posts.
 			conditions.push(notSuspendedAccount(projects.creatorId) as SQL);
@@ -438,10 +526,24 @@ const projectsRoutes = new Hono()
 			.limit(1);
 		if (existing) return c.json({ error: "A project with this slug already exists" }, 409);
 
+		// A parent is only ever one of the creator's own Projects: nesting is a way to
+		// organize your own shelf, never a way to file someone else's.
+		const parentId = data.parentId ?? null;
+		if (parentId != null) {
+			const [parent] = await db
+				.select({ id: projects.id })
+				.from(projects)
+				.where(and(eq(projects.id, parentId), eq(projects.creatorId, user.id)))
+				.limit(1);
+			if (!parent) return c.json({ error: "Choose one of your own Projects as the parent." }, 400);
+		}
+
 		const [created] = await db
 			.insert(projects)
 			.values({
 				creatorId: user.id,
+				parentId,
+				sortOrder: await nextProjectSortOrder(user.id, parentId),
 				title: data.title,
 				slug: data.slug,
 				description: data.description,
@@ -504,6 +606,45 @@ const projectsRoutes = new Hono()
 		if (row.project.isPublished !== true && userId !== row.project.creatorId) {
 			return c.json({ error: "Project not found" }, 404);
 		}
+
+		const isOwner = userId === row.project.creatorId;
+		/**
+		 * A Project's own place in the tree, and the Projects directly inside it.
+		 *
+		 * A draft subproject is its creator's business exactly as a draft Project is, so it
+		 * appears here only to the owner; a published one appears to anyone who can open the
+		 * parent. The ancestors stop at the first one this viewer may not see, so a published
+		 * Project under a draft parent reads as a root to everyone else rather than carrying a
+		 * breadcrumb with a hole in it.
+		 */
+		const [ancestors, childRows] = await Promise.all([
+			projectAncestors(row.project.id, (ancestor) => isOwner || ancestor.isPublished),
+			db
+				.select()
+				.from(projects)
+				.where(
+					and(
+						eq(projects.parentId, row.project.id),
+						isOwner ? undefined : eq(projects.isPublished, true),
+					),
+				)
+				.orderBy(asc(projects.sortOrder), asc(projects.title)),
+		]);
+		const childThumbnails = await resolveProjectThumbnails(childRows, {
+			userId: userId ?? null,
+			seeAll: isOwner,
+		});
+		const parent = ancestors.at(-1) ?? null;
+		const children = childRows.map((child) => ({
+			id: child.id,
+			slug: child.slug,
+			title: child.title,
+			description: child.description,
+			thumbnail: childThumbnails.get(child.id) ?? child.thumbnail,
+			isPublished: child.isPublished,
+			sortOrder: child.sortOrder,
+			createdAt: child.createdAt,
+		}));
 
 		const memberRows = await db
 			.select({
@@ -641,6 +782,12 @@ const projectsRoutes = new Hono()
 					displayName: row.creatorDisplayName,
 					avatar: row.creatorAvatar,
 				}),
+				/** The immediate parent, when this viewer may see it; null for a root. */
+				parent,
+				/** Root-first, including `parent` last — what a breadcrumb reads. */
+				ancestors,
+				/** The Projects directly inside this one, in the creator's order. */
+				children,
 				works: sortProjectItems(
 					serializedWorks,
 					asProjectSortMode(row.project.worksSortMode),
@@ -664,6 +811,8 @@ const projectsRoutes = new Hono()
 			.select({
 				id: projects.id,
 				creatorId: projects.creatorId,
+				parentId: projects.parentId,
+				sortOrder: projects.sortOrder,
 				isPublished: projects.isPublished,
 				thumbnail: projects.thumbnail,
 				thumbnailSource: projects.thumbnailSource,
@@ -673,6 +822,34 @@ const projectsRoutes = new Hono()
 			.limit(1);
 		if (!existing) return c.json({ error: "Project not found" }, 404);
 		if (existing.creatorId !== user.id) return c.json({ error: "Not found" }, 404);
+
+		// A move through the tree: the new parent must be the creator's own, and it must not
+		// be this Project or anything below it. A chain cannot be extended into a loop, and
+		// the database's `restrict` foreign key is the backstop rather than the only gate.
+		let movedSortOrder: number | undefined;
+		const nextParentId = data.parentId === undefined ? existing.parentId : (data.parentId ?? null);
+		if (nextParentId !== existing.parentId) {
+			const parentId = nextParentId;
+			if (parentId != null) {
+				const [parent] = await db
+					.select({ id: projects.id })
+					.from(projects)
+					.where(and(eq(projects.id, parentId), eq(projects.creatorId, user.id)))
+					.limit(1);
+				if (!parent) {
+					return c.json({ error: "Choose one of your own Projects as the parent." }, 400);
+				}
+				if (await parentChainMeets(existing.id, parentId)) {
+					return c.json(
+						{ error: "A Project cannot be moved inside itself or one of its subprojects." },
+						400,
+					);
+				}
+			}
+			// The moved Project joins the end of its new siblings, in the same act as the
+			// move — a position left behind belongs to the old parent's list.
+			movedSortOrder = await nextProjectSortOrder(user.id, parentId, existing.id);
+		}
 
 		// Checked on a change only, like a Work's file references; see `storage/keys.ts`. A
 		// Project-scoped key is the normal shape; the publisher's creator prefix is accepted
@@ -714,7 +891,11 @@ const projectsRoutes = new Hono()
 		// Uploading a new image is the other way to choose a thumbnail, so it retires the Work
 		// reference unless the same request names one. Removing the uploaded image leaves a
 		// chosen Work alone: the two choices fall back to each other only in one direction.
-		const patch: typeof data & { updatedAt: Date } = { ...data, updatedAt: new Date() };
+		const patch: typeof data & { updatedAt: Date; sortOrder?: number } = {
+			...data,
+			updatedAt: new Date(),
+		};
+		if (movedSortOrder !== undefined) patch.sortOrder = movedSortOrder;
 		if (data.thumbnail && data.thumbnailWorkId === undefined) patch.thumbnailWorkId = null;
 		// Choosing a Work's image is not the Project's own upload, so the owner's framing of
 		// its own image no longer describes what is shown.
@@ -772,6 +953,25 @@ const projectsRoutes = new Hono()
 			.where(and(eq(projects.slug, slug), eq(projects.creatorId, user.id)))
 			.limit(1);
 		if (!existing) return c.json({ error: "Not found" }, 404);
+
+		// 🚨 **A parent is not deleted out from under its subprojects** (Parker, 2026-11-30).
+		// The creator moves or deletes them first, so no grouping, page or published record
+		// disappears as a side effect of deleting something above it. The `restrict` foreign
+		// key carries the same rule at the database, for any path that forgets to ask.
+		const [child] = await db
+			.select({ id: projects.id })
+			.from(projects)
+			.where(eq(projects.parentId, existing.id))
+			.limit(1);
+		if (child) {
+			return c.json(
+				{
+					error:
+						"This Project has subprojects. Move them out or delete them first, then delete this one.",
+				},
+				409,
+			);
+		}
 
 		const media = await collectProjectMedia([existing.id]);
 
@@ -926,6 +1126,48 @@ const projectsRoutes = new Hono()
 						.where(
 							and(eq(projectItems.projectId, project.id), eq(projectItems.workId, workIds[i])),
 						);
+				}
+			});
+
+			return c.json({ success: true });
+		},
+	)
+
+	// ── Subprojects ───────────────────────────────────────────────────────────
+	/**
+	 * Reorder a Project's direct subprojects.
+	 *
+	 * The Works reorder's shape, and the same transaction: a partial write would leave the
+	 * tree half-renumbered, which is worse than the request failing. `childIds` is the
+	 * complete desired order; an id that is not a child of this Project matches nothing and
+	 * is ignored, so a stale client cannot renumber someone else's tree.
+	 */
+	.post(
+		"/projects/:slug/children/reorder",
+		requireAuth,
+		zValidator("json", z.object({ childIds: z.array(z.number().int()) })),
+		async (c) => {
+			const user = c.get("user");
+			const { slug } = c.req.param();
+			const { childIds } = c.req.valid("json");
+
+			const [project] = await db
+				.select({ id: projects.id })
+				.from(projects)
+				.where(and(eq(projects.slug, slug), eq(projects.creatorId, user.id)))
+				.limit(1);
+			if (!project) return c.json({ error: "Project not found" }, 404);
+
+			if (new Set(childIds).size !== childIds.length) {
+				return c.json({ error: "Duplicate Project in the requested order" }, 400);
+			}
+
+			await db.transaction(async (tx) => {
+				for (let i = 0; i < childIds.length; i++) {
+					await tx
+						.update(projects)
+						.set({ sortOrder: i })
+						.where(and(eq(projects.parentId, project.id), eq(projects.id, childIds[i])));
 				}
 			});
 

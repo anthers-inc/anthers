@@ -86,3 +86,33 @@ export function arrangeProjects(
 ): Project[] {
 	return sortProjects(filterProjects(items, filters), key, dir);
 }
+
+/**
+ * How deep a Project sits in the tree, for the table's indent. A root is 0.
+ *
+ * The walk stops on a Project it has already seen, so a hand-edited row whose parents form
+ * a loop reports a finite depth rather than hanging the table. The map is the caller's
+ * whole list; a parent missing from it ends the walk at the last known level.
+ */
+export function projectDepth(project: Project, byId: Map<number, Project>): number {
+	let depth = 0;
+	let parentId = project.parentId;
+	const seen = new Set<number>();
+	while (parentId != null && !seen.has(parentId)) {
+		seen.add(parentId);
+		depth += 1;
+		parentId = byId.get(parentId)?.parentId ?? null;
+	}
+	return depth;
+}
+
+/**
+ * The name of the Project this one sits inside, for the table's context line. Null for a
+ * root, and for a parent that is somehow absent from the caller's list — a missing name is
+ * better than "Untitled" standing in for a Project the table cannot see.
+ */
+export function projectParentTitle(project: Project, byId: Map<number, Project>): string | null {
+	if (project.parentId == null) return null;
+	const parent = byId.get(project.parentId);
+	return parent ? parent.title || "Untitled" : null;
+}

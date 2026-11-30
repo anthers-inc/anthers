@@ -927,10 +927,37 @@ export interface ProjectPost {
 	publicAccess?: boolean;
 }
 
+/** One Project above another in the tree — the shape a breadcrumb reads. */
+export interface ProjectParent {
+	id: number;
+	slug: string;
+	title: string;
+}
+
+/**
+ * A Project directly inside another, as its page lists it. The card's own fields only:
+ * a subproject's Works, posts and gates are fetched when its own page opens.
+ */
+export interface ProjectChild {
+	id: number;
+	slug: string;
+	title: string;
+	description: string | null;
+	/** Already resolved from a chosen Work when there is one, as the detail response is. */
+	thumbnail: string | null;
+	isPublished: boolean | null;
+	sortOrder: number;
+	createdAt: string;
+}
+
 /** Project — a creator's named grouping of Works and Posts, with its own page. */
 export interface Project {
 	id: number;
 	creatorId: number;
+	/** The Project this one sits inside, or null for a root. */
+	parentId?: number | null;
+	/** This Project's position among its siblings; 0 for older rows that predate nesting. */
+	sortOrder?: number;
 	slug: string;
 	title: string;
 	description: string | null;
@@ -968,6 +995,12 @@ export interface Project {
 	createdAt: string;
 	updatedAt: string;
 	creator?: Creator;
+	/** The immediate parent, when the viewer may see it; null for a root. */
+	parent?: ProjectParent | null;
+	/** Root-first, `parent` last — the chain a breadcrumb reads. */
+	ancestors?: ProjectParent[];
+	/** The Projects directly inside this one, in the creator's order (detail endpoint). */
+	children?: ProjectChild[];
 	/** Member count (list endpoint). */
 	postCount?: number;
 	/** Ordered member posts (detail endpoint). */

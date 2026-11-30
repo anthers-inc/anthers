@@ -14,7 +14,7 @@
 import { THUMBNAIL_RULE } from "@anthers/shared/content";
 import type { ImageCrop } from "@anthers/shared/image-frame";
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { frameImageFile, uploadImageFile } from "../components/post/mediaUpload";
 import FileUpload from "../components/ui/FileUpload";
 import FormField from "../components/ui/FormField";
@@ -96,6 +96,8 @@ function ProjectEditRedirect({ slug }: { slug: string }) {
 export default function ProjectFormPage() {
 	const { slug } = useParams<{ slug: string }>();
 	const navigate = useNavigate();
+	const [searchParams] = useSearchParams();
+	const requestedParent = searchParams.get("parent");
 	const { user } = useAuth();
 	const isEdit = Boolean(slug);
 
@@ -111,8 +113,35 @@ export default function ProjectFormPage() {
 	const [thumbnailCrop, setThumbnailCrop] = useState<ImageCrop | null>(null);
 	const [thumbnailPreview, setThumbnailPreview] = useState<string | null>(null);
 	const [isPublished, setIsPublished] = useState(false);
+	/**
+	 * The Project this one will sit inside, if any. A New Subproject link from a parent's
+	 * page arrives with `?parent=<slug>`, which preselects it once the shelf has loaded;
+	 * the picker itself lists the creator's own root and nested Projects alike.
+	 */
+	const [parentId, setParentId] = useState<number | null>(null);
+	const [projects, setProjects] = useState<Project[] | null>(null);
 	const payoutsReady = usePayoutsReady();
 	const permissionMissing = usePublishingPermissionMissing();
+
+	useEffect(() => {
+		let live = true;
+		client.api.content.projects
+			.$get({ query: { mine: "true" } })
+			.then((res) => res.json())
+			.then((data) => {
+				if (!live) return;
+				const rows = (data as { projects: Project[] }).projects ?? [];
+				setProjects(rows);
+				const requested = requestedParent
+					? rows.find((row) => row.slug === requestedParent)
+					: undefined;
+				if (requested) setParentId(requested.id);
+			})
+			.catch(() => live && setProjects([]));
+		return () => {
+			live = false;
+		};
+	}, [requestedParent]);
 
 	// UI state.
 	const [saving, setSaving] = useState(false);
@@ -172,6 +201,7 @@ export default function ProjectFormPage() {
 					title,
 					slug: projectSlug,
 					description,
+					parentId,
 					thumbnail,
 					thumbnailSource,
 					thumbnailCrop,
@@ -247,6 +277,27 @@ export default function ProjectFormPage() {
 						onChange={(e) => setDescription(e.target.value)}
 						placeholder="Full description of this project (Markdown supported)"
 					/>
+				</FormField>
+
+				{/* A Project may be created inside another. The list is the creator's whole
+				    shelf, root and nested alike, because a subproject can hold subprojects. */}
+				<FormField label="Parent Project">
+					<select
+						className="select select-bordered w-full"
+						value={parentId ?? ""}
+						disabled={projects === null}
+						onChange={(e) => setParentId(e.target.value ? Number(e.target.value) : null)}
+					>
+						<option value="">No parent — a top-level Project</option>
+						{(projects ?? []).map((candidate) => (
+							<option key={candidate.id} value={candidate.id}>
+								{candidate.title || "Untitled"}
+							</option>
+						))}
+					</select>
+					<p className="text-xs text-base-content/50 mt-1">
+						A subproject sits inside another Project and keeps its own page, Works and posts.
+					</p>
 				</FormField>
 
 				{/* A Project's thumbnail shows in listings as a Work's does, so it is held to the same

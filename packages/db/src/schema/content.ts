@@ -11,6 +11,7 @@ import type { ImageCrop } from "@anthers/shared/image-frame";
 import type { ProjectSortDirection, ProjectSortMode } from "@anthers/shared/project-sort";
 import { sql } from "drizzle-orm";
 import {
+	type AnyPgColumn,
 	bigint,
 	boolean,
 	check,
@@ -608,6 +609,14 @@ export const postEdits = pgTable(
  * its own page. Not a content type; hold no media and no pricing of their own.
  * A project collects **both** Works and Posts, in separate ordered lists — a game project
  * holds its builds and soundtrack alongside its devlogs and patch notes.
+ *
+ * ⭐ **A Project may sit inside another Project, to any depth** (2026-11-30). The parent is a
+ * self-reference and a Project has exactly one, so the Projects form a tree rather than a
+ * graph; a cycle is refused by the move in `routes/content/projects.ts`, and `restrict` here
+ * is the database's own backstop so a parent cannot be deleted out from under a child even by
+ * a path that forgot to ask. `sortOrder` is the Project's position among its siblings — the
+ * parent's page and the Studio's tree read it — and it is meaningless without a parent only
+ * in the sense that root Projects have no visible order yet.
  */
 // node — a creator's own project grouping. Node-canonical content record.
 export const projects = pgTable(
@@ -617,6 +626,16 @@ export const projects = pgTable(
 		creatorId: integer("creator_id")
 			.notNull()
 			.references(() => users.id, { onDelete: "cascade" }),
+		/**
+		 * The Project this one sits inside, or null for a root Project. Typed explicitly
+		 * because the table references itself and TypeScript cannot infer the column from
+		 * an expression whose type it is still building.
+		 */
+		parentId: integer("parent_id").references((): AnyPgColumn => projects.id, {
+			onDelete: "restrict",
+		}),
+		/** Its position among its siblings; roots carry one too, for a stable reading order. */
+		sortOrder: integer("sort_order").notNull().default(0),
 		slug: text("slug").notNull().unique(),
 		title: text("title").notNull(),
 		description: text("description").default(""),
@@ -658,7 +677,12 @@ export const projects = pgTable(
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 		updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 	},
-	(table) => [index("idx_projects_creator").on(table.creatorId)],
+	(table) => [
+		index("idx_projects_creator").on(table.creatorId),
+		// The parent's page reads its children in sibling order; the Studio's tree reads the
+		// whole creator's list and groups it in memory, which the creator index already serves.
+		index("idx_projects_parent").on(table.parentId, table.sortOrder),
+	],
 );
 
 /**

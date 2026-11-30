@@ -11,6 +11,8 @@ import {
 	arrangeProjects,
 	DEFAULT_PROJECTS_SORT,
 	filterProjects,
+	projectDepth,
+	projectParentTitle,
 	sortProjects,
 } from "./projects-list";
 
@@ -104,5 +106,33 @@ describe("arrangeProjects", () => {
 
 	it("defaults to newest first", () => {
 		expect(DEFAULT_PROJECTS_SORT).toEqual({ key: "date", dir: "desc" });
+	});
+});
+
+describe("the tree's row context", () => {
+	const tree = [
+		project(1, { title: "Series" }),
+		project(2, { title: "Book One", parentId: 1 }),
+		project(3, { title: "Book One, Part One", parentId: 2 }),
+		project(4, { title: "Standalone" }),
+	];
+	const byId = new Map(tree.map((row) => [row.id, row]));
+
+	it("counts a root at zero and each level of nesting below it", () => {
+		expect(projectDepth(tree[0], byId)).toBe(0);
+		expect(projectDepth(tree[1], byId)).toBe(1);
+		expect(projectDepth(tree[2], byId)).toBe(2);
+	});
+
+	it("names the immediate parent, and says nothing for a root", () => {
+		expect(projectParentTitle(tree[0], byId)).toBeNull();
+		expect(projectParentTitle(tree[1], byId)).toBe("Series");
+		expect(projectParentTitle(tree[2], byId)).toBe("Book One");
+	});
+
+	it("ends a malformed loop instead of hanging", () => {
+		const loop = [project(1, { parentId: 2 }), project(2, { parentId: 1 })];
+		const loopById = new Map(loop.map((row) => [row.id, row]));
+		expect(projectDepth(loop[0], loopById)).toBe(2);
 	});
 });
