@@ -17,6 +17,7 @@ import {
 	index,
 	integer,
 	jsonb,
+	numeric,
 	pgTable,
 	real,
 	serial,
@@ -643,6 +644,19 @@ export const projects = pgTable(
 			.notNull()
 			.default("asc"),
 		isPublished: boolean("is_published").notNull().default(false),
+		/**
+		 * **The Project's own price — the bundle.** Null means the Project is not for sale;
+		 * a positive price means a buyer can take every Work in it that is independently
+		 * purchasable for that one price.
+		 *
+		 * 🚨 **A bundle is a grouping, not a gate.** The price lives on the Project because
+		 * the collection is what is being sold, but what a buyer receives is still one
+		 * purchase per Work — `purchases` remains the only entitlement, and `resolveAccess`
+		 * never learns to read a Project. A Work gated only behind a Badge is not in the
+		 * bundle, and a free Work is already open; the bundle's value is the sum of its
+		 * members' Everyone prices, which is why a price above that sum is refused.
+		 */
+		price: numeric("price"),
 		atprotoUri: text("atproto_uri").unique(),
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 		updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
