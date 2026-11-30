@@ -98,6 +98,35 @@ async function getJson<T>(path: string): Promise<T> {
 	return (await res.json()) as T;
 }
 
+/** The part of a response these helpers read, satisfied by both fetch and Hono's client. */
+type AccountResponseShape = { ok: boolean; json(): Promise<unknown> };
+
+/**
+ * The server's refusal, when it sent one, in the words the account will read.
+ *
+ * These routes answer 400 for a state the caller no longer has and 503 when payments are
+ * unconfigured. Parsing that message is what keeps a refusal specific; a status alone
+ * would collapse both into “Failed to cancel.”
+ */
+async function refusalMessage(res: AccountResponseShape, fallback: string): Promise<string> {
+	try {
+		const body = (await res.json()) as { error?: unknown };
+		return typeof body.error === "string" && body.error.trim() ? body.error : fallback;
+	} catch {
+		return fallback;
+	}
+}
+
+/** A mutation succeeded only when its body carries the account it changed. */
+async function accountFrom(res: AccountResponseShape): Promise<Account | null> {
+	try {
+		const body = (await res.json()) as { account?: Account };
+		return body.account ?? null;
+	} catch {
+		return null;
+	}
+}
+
 /* ------------------------------------------------------------------ */
 /*  The Anthers slot's mark                                            */
 /* ------------------------------------------------------------------ */
@@ -260,6 +289,7 @@ export default function BadgesSection() {
 	const [loading, setLoading] = useState(true);
 	const [actionLoading, setActionLoading] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [actionError, setActionError] = useState<string | null>(null);
 	const [success, setSuccess] = useState<string | null>(null);
 
 	const sessionId = searchParams.get("session_id");
@@ -269,7 +299,15 @@ export default function BadgesSection() {
 	const fetchAccount = useCallback(async () => {
 		try {
 			const meRes = await client.api.subscriptions.me.$get();
+			if (!meRes.ok) {
+				setError(await refusalMessage(meRes, "Failed to load your account."));
+				return;
+			}
 			const me = (await meRes.json()) as AccountResponse;
+			if (!me.account || !me.badge || !me.badgeView) {
+				setError("Failed to load your account.");
+				return;
+			}
 			setAccount(me.account);
 			setBadge(me.badge);
 			setBadgeView(me.badgeView);
@@ -397,51 +435,86 @@ export default function BadgesSection() {
 		void fetchMonths();
 	}, [fetchAccount, fetchHoldings, fetchMonths]);
 
-	const handleCancel = async () => {
-		setActionLoading("cancel");
+	const retryLoads = () => {
 		setError(null);
+		refreshAfterAction();
+	};
+
+	const retryInitialLoad = () => {
+		setLoading(true);
+		setError(null);
+		void fetchAccount();
+		void fetchHoldings();
+		void fetchMonths();
+	};
+
+	const beginAction = (name: string) => {
+		setActionLoading(name);
+		setError(null);
+		setActionError(null);
+		setSuccess(null);
+	};
+
+	const handleCancel = async () => {
+		beginAction("cancel");
 		try {
 			const res = await client.api.subscriptions.cancel.$post();
-			setAccount(((await res.json()) as unknown as { account: Account }).account);
+			if (!res.ok) {
+				setActionError(await refusalMessage(res, "Failed to cancel."));
+				return;
+			}
+			const updated = await accountFrom(res);
+			if (!updated) {
+				setActionError("Failed to cancel.");
+				return;
+			}
+			setAccount(updated);
 			setSuccess(
 				"Your support for Anthers will revert to Free at the end of the current billing period.",
 			);
 			refreshAfterAction();
 		} catch {
-			setError("Failed to cancel.");
+			setActionError("Failed to cancel.");
 		} finally {
 			setActionLoading(null);
 		}
 	};
 
 	const handleResume = async () => {
-		setActionLoading("resume");
-		setError(null);
+		beginAction("resume");
 		try {
 			const res = await client.api.subscriptions.resume.$post();
-			setAccount(((await res.json()) as unknown as { account: Account }).account);
+			if (!res.ok) {
+				setActionError(await refusalMessage(res, "Failed to resume."));
+				return;
+			}
+			const updated = await accountFrom(res);
+			if (!updated) {
+				setActionError("Failed to resume.");
+				return;
+			}
+			setAccount(updated);
 			setSuccess("Subscription renewal resumed.");
 			refreshAfterAction();
 		} catch {
-			setError("Failed to resume.");
+			setActionError("Failed to resume.");
 		} finally {
 			setActionLoading(null);
 		}
 	};
 
 	const handleBillingPortal = async () => {
-		setActionLoading("portal");
+		beginAction("portal");
 		try {
 			const res = await client.api.subscriptions["billing-portal"].$post();
 			if (!res.ok) {
-				const data = (await res.json()) as { error?: string };
-				setError(data.error ?? "Failed to open billing portal.");
-				setActionLoading(null);
+				setActionError(await refusalMessage(res, "Failed to open billing portal."));
 				return;
 			}
 			window.location.href = ((await res.json()) as { portalUrl: string }).portalUrl;
 		} catch {
-			setError("Failed to open billing portal.");
+			setActionError("Failed to open billing portal.");
+		} finally {
 			setActionLoading(null);
 		}
 	};
@@ -460,9 +533,9 @@ export default function BadgesSection() {
 			<div className="max-w-2xl mx-auto py-8 text-center">
 				<h2 className="text-xl font-bold mb-4">Account unavailable</h2>
 				<p className="mb-4">{error ?? "We couldn't load your account. Please try again."}</p>
-				<Link to="/signup" className="btn btn-primary">
-					Support Anthers
-				</Link>
+				<button type="button" className="btn btn-primary" onClick={retryInitialLoad}>
+					Try Again
+				</button>
 			</div>
 		);
 
@@ -477,8 +550,11 @@ export default function BadgesSection() {
 				</p>
 			</div>
 			{error && (
-				<div className="alert alert-error mb-4">
+				<div role="alert" className="alert alert-error mb-4">
 					<span>{error}</span>
+					<button type="button" className="btn btn-ghost btn-sm" onClick={retryLoads}>
+						Retry
+					</button>
 				</div>
 			)}
 			{success && (
@@ -571,6 +647,7 @@ export default function BadgesSection() {
 						isPaid={isPaid}
 						isCanceling={isCanceling}
 						actionLoading={actionLoading}
+						actionError={actionError}
 						onBillingPortal={handleBillingPortal}
 						onCancel={handleCancel}
 						onResume={handleResume}
@@ -706,6 +783,7 @@ function AnthersBadgeDetails({
 	isPaid,
 	isCanceling,
 	actionLoading,
+	actionError,
 	onBillingPortal,
 	onCancel,
 	onResume,
@@ -718,6 +796,7 @@ function AnthersBadgeDetails({
 	isPaid: boolean;
 	isCanceling: boolean;
 	actionLoading: string | null;
+	actionError: string | null;
 	onBillingPortal: () => void;
 	onCancel: () => void;
 	onResume: () => void;
@@ -780,6 +859,12 @@ function AnthersBadgeDetails({
 					</Link>
 				</div>
 			</div>
+
+			{actionError && (
+				<p role="alert" className="mb-3 text-sm text-error">
+					{actionError}
+				</p>
+			)}
 
 			<div
 				className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-4 gap-y-8 px-1.5 py-2"
