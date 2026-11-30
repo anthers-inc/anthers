@@ -172,9 +172,10 @@ export function scannedObjectKind(
  * everything inside it becomes readable by key. So the boundary has to be the bucket, and
  * this function is what decides which one an object belongs to.
  *
- * ⭐ **Work media belongs to the Work, so the prefix test has two roots.** Account chrome
- * lives under `creators/{id}/`, a Work's display images under `works/{workId}/`; the
- * display-chrome prefixes are the same set either way. Everything else fails closed.
+ * ⭐ **Objects belong to the thing they are part of, so the prefix test has three roots.**
+ * Account chrome lives under `creators/{id}/`, a Work's display images under
+ * `works/{workId}/`, and a Project's under `projects/{projectId}/`; the display-chrome
+ * prefixes are the same set either way. Everything else fails closed.
  */
 export const PUBLIC_KEY_PREFIXES: readonly string[] = [
 	"avatars/",
@@ -187,9 +188,10 @@ export const PUBLIC_KEY_PREFIXES: readonly string[] = [
 
 /** Whether a storage key holds display chrome, and so belongs in the public bucket. */
 export function isPublicKey(key: string): boolean {
-	// Every key the application mints is `creators/{id}/…` or `works/{id}/…`; the media
-	// type is the segment (or two) that follows. Anything else is unrecognized and private.
-	const match = /^(?:creators|works)\/\d+\/(.+)$/.exec(key);
+	// Every key the application mints is `creators/{id}/…`, `works/{id}/…` or
+	// `projects/{id}/…`; the media type is the segment (or two) that follows. Anything else
+	// is unrecognized and private.
+	const match = /^(?:creators|works|projects)\/\d+\/(.+)$/.exec(key);
 	if (!match) return false;
 	return PUBLIC_KEY_PREFIXES.some((prefix) => match[1].startsWith(prefix));
 }
