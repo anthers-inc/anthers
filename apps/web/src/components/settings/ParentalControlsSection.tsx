@@ -87,6 +87,10 @@ export default function ParentalControlsSection() {
 				return;
 			}
 			setPolicy((await res.json()) as ParentalPolicy);
+			// The pin authorizes one change, not the rest of the visit. This component
+			// stays mounted while its tab is hidden, so retaining it here would leave the
+			// panel unlocked on the next look at a shared device.
+			setPin("");
 			setSaved(true);
 		} catch {
 			setError("That couldn't be saved.");
@@ -150,7 +154,9 @@ export default function ParentalControlsSection() {
 				return;
 			}
 			setPolicy((await res.json()) as ParentalPolicy);
-			setPin(newPin);
+			// Setup is authorization to set the pin, not to perform the next change: the
+			// guardian must enter the new pin deliberately before the controls unlock.
+			setPin("");
 			setNewPin("");
 			setConfirmPin("");
 		} catch {
