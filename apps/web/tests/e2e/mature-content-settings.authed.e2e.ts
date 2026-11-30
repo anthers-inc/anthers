@@ -54,10 +54,11 @@ test("Rating Controls separates the two rungs, and Mature blurs by default", asy
 		/btn-primary/,
 	);
 
-	// Adult is the same three-way control, and the fixture account has no verification, so
-	// every button in it is locked.
+	// Adult is the same three-way control. Hide only tightens the display and stays
+	// available; Blur and Show need an age proof the fixture account does not have.
 	const adult = ratings.getByRole("group", { name: "Adult", exact: true });
-	for (const label of ["Hide", "Blur", "Show"]) {
+	await expect(adult.getByRole("button", { name: "Hide", exact: true })).toBeEnabled();
+	for (const label of ["Blur", "Show"]) {
 		await expect(adult.getByRole("button", { name: label, exact: true })).toBeDisabled();
 	}
 });
