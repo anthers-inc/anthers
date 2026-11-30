@@ -109,7 +109,7 @@ test("a creator releasing rated work into Public Access is told who will see it"
 	await page.getByRole("button", { name: /public access/i }).click();
 	const everyone = page.getByRole("dialog").getByRole("row", { name: /Everyone/ });
 	await everyone.getByRole("checkbox").uncheck();
-	await page.getByRole("button", { name: "Save Access" }).click();
+	await page.getByRole("button", { name: "Save Changes" }).click();
 	await expect(note).toHaveCount(0);
 	await page.getByRole("button", { name: /gated/i }).click();
 	await page
@@ -117,7 +117,7 @@ test("a creator releasing rated work into Public Access is told who will see it"
 		.getByRole("row", { name: /Everyone/ })
 		.getByRole("checkbox")
 		.check();
-	await page.getByRole("button", { name: "Save Access" }).click();
+	await page.getByRole("button", { name: "Save Changes" }).click();
 	await expect(note).toBeVisible();
 
 	// The link opens the one answer it names, rather than the top of the FAQ.
