@@ -344,6 +344,39 @@ describe("per-group delivery", () => {
 			});
 	});
 
+	it("treats the retired email mode as email-on without changing the app record", async () => {
+		await db
+			.insert(userPreferences)
+			.values({ userId: recipientId, notificationDelivery: { conversation: "email" } })
+			.onConflictDoUpdate({
+				target: userPreferences.userId,
+				set: { notificationDelivery: { conversation: "email" } },
+			});
+
+		const result = await notify({
+			userId: recipientId,
+			category: "activity",
+			kind: "comment_reply",
+			title: `Legacy email mode ${id}`,
+			dedupeKey: `test-legacy-email-mode:${id}`,
+		});
+		expect(result.created).toBe(true);
+		expect(result.emailIntended).toBe(true);
+		const [row] = await db
+			.select()
+			.from(notifications)
+			.where(eq(notifications.dedupeKey, `test-legacy-email-mode:${id}`));
+		expect(row).toBeDefined();
+
+		await db
+			.insert(userPreferences)
+			.values({ userId: recipientId, notificationDelivery: {} })
+			.onConflictDoUpdate({
+				target: userPreferences.userId,
+				set: { notificationDelivery: {} },
+			});
+	});
+
 	it("🚨 refuses a map carrying a key outside the registry, writing nothing", async () => {
 		// Strict, not filtering: a key the registry does not name means the CLIENT and the
 		// REGISTRY disagree about what map they are editing, and accepting the part that
