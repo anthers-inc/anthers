@@ -473,31 +473,33 @@ interface BlockedUser {
  * The hoverable says that plainly, including the part where an adult with only a debit card
  * cannot get in and nothing routes around it.
  */
+type AdultProof = {
+	savedCard: boolean;
+	cardIsCredit: boolean;
+	payoutReady: boolean;
+	canVerify: boolean;
+};
+
+type AdultProofState =
+	| { status: "loading" }
+	| { status: "ready"; proof: AdultProof }
+	| { status: "error" };
+
 function RatingControlsSection() {
 	const { prefs, refresh } = useContentPreferences();
 	const { busy, error, setDisplay, setBusy, setError } = useContentDisplayWriter();
-	const [proof, setProof] = useState<{
-		savedCard: boolean;
-		cardIsCredit: boolean;
-		payoutReady: boolean;
-		canVerify: boolean;
-	} | null>(null);
+	const [proofState, setProofState] = useState<AdultProofState>({ status: "loading" });
 
 	const loadProof = useCallback(async () => {
+		setProofState({ status: "loading" });
 		try {
 			const res = await apiFetch("/api/accounts/me/adult-access");
-			if (!res.ok) return;
-			const data = (await res.json()) as {
-				paymentProof?: {
-					savedCard: boolean;
-					cardIsCredit: boolean;
-					payoutReady: boolean;
-					canVerify: boolean;
-				};
-			};
-			setProof(data.paymentProof ?? null);
+			if (!res.ok) throw new Error("proof read failed");
+			const data = (await res.json()) as { paymentProof?: AdultProof };
+			if (!data.paymentProof) throw new Error("proof missing");
+			setProofState({ status: "ready", proof: data.paymentProof });
 		} catch {
-			/* The control falls back to its locked reason. */
+			setProofState({ status: "error" });
 		}
 	}, []);
 
@@ -530,22 +532,43 @@ function RatingControlsSection() {
 		}
 	};
 
-	// The ordinary control when a proof exists; the whole card stays locked, with the
-	// reason, when neither a saved credit card nor a creator payout standing is on file.
-	const canAttempt = prefs.adultAccess.canReach || proof?.canVerify === true;
-	const locked = !prefs.adultAccess.canReach && !canAttempt;
+	const proof = proofState.status === "ready" ? proofState.proof : null;
+	const proofCanVerify = proof?.canVerify === true;
+	// Hide tightens the display and never opens the rung, so it does not need an age
+	// proof. Blur and Show do, unless the account can already reach Adult work.
+	const lockedAdultChoices: MaturityDisplay[] =
+		prefs.adultAccess.canReach || proofCanVerify ? [] : ["blur", "show"];
 
 	const chooseAdult = async (value: MaturityDisplay) => {
-		if (!prefs.adultAccess.canReach) {
-			const verified = await setAdultAccess(true);
-			if (!verified) return;
+		// Clicking the selected value is not a request to change anything, and must not
+		// perform the activation side effect a real change would.
+		if (value === prefs.adult) return;
+
+		if (prefs.adultAccess.canReach || value === "hide") {
+			await setDisplay({ adult: value });
+			return;
 		}
+
+		if (proofState.status !== "ready" || !proofCanVerify) {
+			setError(
+				proofState.status === "error"
+					? "We couldn't check whether this account can verify Adult access. Retry before choosing Blur or Show."
+					: "This account can't verify Adult access right now.",
+			);
+			return;
+		}
+
+		// Blur and Show are the only choices that open the rung. Activate first, then store
+		// the display preference, so a failed verification leaves both states unchanged.
+		const verified = await setAdultAccess(true);
+		if (!verified) return;
 		await setDisplay({ adult: value });
 	};
 
-	const lockedReason = proof?.savedCard
-		? "The saved card is a debit card, so it cannot verify age. Replace it with a credit card in Account settings, or complete creator payouts."
-		: "Save payment info in Account settings to unlock Adult content, or complete creator payouts.";
+	const lockedReason =
+		proof?.savedCard && !proof.cardIsCredit
+			? "The saved card is a debit card, so it cannot verify age. Replace it with a credit card in Account settings, or complete creator payouts."
+			: "Save payment info in Account settings to unlock Adult content, or complete creator payouts.";
 
 	return (
 		<div className="card bg-base-200 mb-6">
@@ -589,13 +612,55 @@ function RatingControlsSection() {
 							name="Adult"
 							current={prefs.adult}
 							disabled={busy}
-							locked={locked}
-							onLocked={() => setError(lockedReason)}
+							lockedValues={lockedAdultChoices}
+							lockedHint={
+								proofState.status === "error"
+									? "The age-proof check could not load."
+									: proofState.status === "loading"
+										? "Checking whether this account can verify Adult access."
+										: lockedReason
+							}
+							onLocked={() =>
+								setError(
+									proofState.status === "error"
+										? "We couldn't check whether this account can verify Adult access. Retry before choosing Blur or Show."
+										: lockedReason,
+								)
+							}
 							choose={(value) => void chooseAdult(value)}
 						/>
 					</div>
 
-					{locked ? (
+					{prefs.adultAccess.canReach ? (
+						<div className="mt-2">
+							<button
+								type="button"
+								className="btn btn-ghost btn-xs"
+								disabled={busy}
+								onClick={() => void setAdultAccess(false)}
+							>
+								Turn Adult access off
+							</button>
+						</div>
+					) : proofState.status === "loading" ? (
+						<p className="mt-2 text-xs text-base-content/60">
+							Checking whether this account can verify Adult access…
+						</p>
+					) : proofState.status === "error" ? (
+						<div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-base-content/60">
+							<span>We couldn't check whether this account can verify Adult access.</span>
+							<button
+								type="button"
+								className="btn btn-ghost btn-xs"
+								onClick={() => {
+									setError(null);
+									void loadProof();
+								}}
+							>
+								Retry
+							</button>
+						</div>
+					) : lockedAdultChoices.length > 0 ? (
 						<div className="mt-2">
 							<p className="flex flex-wrap items-center gap-1 text-xs text-base-content/60">
 								<span>
@@ -607,20 +672,11 @@ function RatingControlsSection() {
 								<InfoHint text="Anthers reads whether the card on your account is a credit card, because card issuers require the primary accountholder of a credit line to be 18. A creator whose payout onboarding is complete has already had their identity and age checked by Stripe, so that counts too and asks for no card. Nothing is charged and nothing appears on your statement, and we keep only that the check happened, when, and which proof it was — we never see or store your date of birth, and we never ask for ID. Debit and prepaid cards have no age requirement, so they cannot answer the card check; if one is your only card and you are not a verified creator, there is no other way to do this today." />
 							</p>
 						</div>
-					) : prefs.adultAccess.canReach ? (
-						<div className="mt-2">
-							<button
-								type="button"
-								className="btn btn-ghost btn-xs"
-								disabled={busy}
-								onClick={() => void setAdultAccess(false)}
-							>
-								Turn Adult access off
-							</button>
-						</div>
 					) : (
 						<p className="mt-2 flex flex-wrap items-center gap-1 text-xs text-base-content/60">
 							<span>
+								Choosing Hide changes only how Adult work is shown; choosing Blur or Show turns
+								Adult access on for this account.{" "}
 								{proof?.payoutReady
 									? "Your creator payout verification counts as the age check."
 									: "Your saved credit card is the age check — nothing is charged and nothing appears on your statement."}
@@ -694,43 +750,52 @@ function DisplayChoice({
 	name,
 	current,
 	disabled,
-	locked = false,
+	lockedValues = [],
+	lockedHint = "This choice is locked.",
 	onLocked,
 	choose,
 }: {
 	name: string;
 	current: MaturityDisplay;
 	disabled: boolean;
-	/** The rung cannot be changed until something outside this control changes. The
+	/** Choices that cannot be changed until something outside this control changes. The
 	 *  buttons keep their selected fill — a dimmed fieldset that erases which value is
 	 *  chosen tells the user less than one that shows it — and a click opens the door
 	 *  that unlocks them rather than silently doing nothing. */
-	locked?: boolean;
+	lockedValues?: readonly MaturityDisplay[];
+	lockedHint?: string;
 	onLocked?: () => void;
 	choose: (value: MaturityDisplay) => void;
 }) {
 	return (
-		<fieldset className="join" aria-label={name} aria-disabled={locked || undefined}>
-			{MATURITY_DISPLAY_CHOICES.map((choice) => (
-				<button
-					key={choice.value}
-					type="button"
-					className={`btn btn-sm join-item ${current === choice.value ? "btn-primary" : "btn-outline"} ${locked ? "opacity-50" : ""}`}
-					aria-pressed={current === choice.value}
-					aria-disabled={locked || undefined}
-					disabled={disabled}
-					title={locked ? "Save payment info to unlock Adult content" : choice.hint}
-					onClick={() => {
-						if (locked) {
-							onLocked?.();
-							return;
-						}
-						choose(choice.value);
-					}}
-				>
-					{choice.label}
-				</button>
-			))}
+		<fieldset
+			className="join"
+			aria-label={name}
+			aria-disabled={lockedValues.length === MATURITY_DISPLAY_CHOICES.length ? true : undefined}
+		>
+			{MATURITY_DISPLAY_CHOICES.map((choice) => {
+				const locked = lockedValues.includes(choice.value);
+				return (
+					<button
+						key={choice.value}
+						type="button"
+						className={`btn btn-sm join-item ${current === choice.value ? "btn-primary" : "btn-outline"} ${locked ? "opacity-50" : ""}`}
+						aria-pressed={current === choice.value}
+						aria-disabled={locked || undefined}
+						disabled={disabled}
+						title={locked ? lockedHint : choice.hint}
+						onClick={() => {
+							if (locked) {
+								onLocked?.();
+								return;
+							}
+							choose(choice.value);
+						}}
+					>
+						{choice.label}
+					</button>
+				);
+			})}
 		</fieldset>
 	);
 }
