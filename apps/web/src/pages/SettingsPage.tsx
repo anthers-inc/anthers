@@ -2149,22 +2149,20 @@ interface DeletionPreview {
 }
 
 /**
- * How each kind of notification reaches you — **app feed, email, or both, per group**
- * (Parker, 2026-10-08).
+ * Whether each group also arrives by email.
  *
  * The groups render from the server's resolved answer, never a local copy of the registry:
  * `GET /me` returns every group with its resolved mode, so a group the server has not in
  * its registry cannot render a control for nothing. A group with no stored answer reads
  * `both`, which is the default everything starts at.
  *
- * ⭐ **One write carries the whole map.** Each control sends the complete map it now
- * means — a per-key patch would need a story for "set it back to default", and the page
- * holds the whole state anyway.
+ * ⭐ **Every notification is written to the app feed, so there is one real choice.** The
+ * stored modes still use `app` and `both`; the retired `email` value reads as email-on and
+ * is normalized when this panel loads. No switch can turn the feed row off, which is the
+ * service's rule: opting out of email is not opting out of being told.
  *
- * ⚠️ **The `email`-only column is a deliberate choice the UI does not soften.** A person
- * who picks "email only" for a group has said they read this kind in mail, not in the
- * feed; the in-app record is still written (the service's rule — email-only is not an
- * opt-out of being told, it is an opt-out of the *bell*), and the copy here says so.
+ * ⭐ **One write carries the whole map.** A per-key patch would need a story for "set it
+ * back to default", and the page holds the whole state anyway.
  */
 function NotificationsSection() {
 	type Modes = Record<string, NotificationDeliveryMode>;
@@ -2180,7 +2178,17 @@ function NotificationsSection() {
 				const body = (await res.json()) as {
 					user: { notificationDelivery?: Modes };
 				};
-				setModes(body.user.notificationDelivery ?? {});
+				// `email` was a second way to say "email on" while the old three-way
+				// control implied the app feed could be turned off. Normalize it as the
+				// panel loads, so the next whole-map write retires the dead distinction.
+				setModes(
+					Object.fromEntries(
+						Object.entries(body.user.notificationDelivery ?? {}).map(([group, mode]) => [
+							group,
+							mode === "app" ? "app" : "both",
+						]),
+					) as Modes,
+				);
 			})
 			.catch((e) =>
 				setError(e instanceof Error ? e.message : "Could not load your notification settings."),
@@ -2245,12 +2253,6 @@ function NotificationsSection() {
 		reportAnswers: { label: "Report Answers", hint: "What we did about a report you filed." },
 	};
 
-	const MODE_LABELS: Record<NotificationDeliveryMode, string> = {
-		both: "App & email",
-		app: "App only",
-		email: "Email only",
-	};
-
 	if (modes === null && !error) return null;
 
 	return (
@@ -2258,9 +2260,8 @@ function NotificationsSection() {
 			<div className="card-body">
 				<h3 className="card-title text-lg">Notifications</h3>
 				<p className="text-sm text-base-content/60">
-					Every notification lands in your app feed whatever you choose here — these decide whether
-					it also arrives by email. Essential notices (money, deadlines, legal) always email and are
-					never affected by this page.
+					Every notification lands in your app feed. These switches choose whether it also arrives
+					by email. Essential notices (money, deadlines, legal) always email and are not shown here.
 				</p>
 				{unsubscribed && (
 					<div className="alert alert-success mt-2">
@@ -2284,28 +2285,24 @@ function NotificationsSection() {
 							// notification that can never arrive is the settings-page dead switch
 							// the SupporterListing section's note warns about.
 							if (!(group in modes)) return null;
-							const mode = modes[group];
+							const emailOn = modes[group] !== "app";
 							return (
 								<div key={group} className="flex flex-wrap items-center gap-x-4 gap-y-1">
 									<div className="min-w-48 flex-1">
 										<span className="text-sm font-medium">{copy.label}</span>
 										<p className="text-xs text-base-content/50">{copy.hint}</p>
 									</div>
-									<fieldset className="join border-0 p-0 m-0">
-										<legend className="sr-only">How {copy.label.toLowerCase()} reach you</legend>
-										{(Object.keys(MODE_LABELS) as NotificationDeliveryMode[]).map((m) => (
-											<button
-												key={m}
-												type="button"
-												className={`btn btn-xs join-item ${mode === m ? "btn-primary" : "btn-ghost bg-base-300/40"}`}
-												aria-pressed={mode === m}
-												disabled={saving}
-												onClick={() => setMode(group, m)}
-											>
-												{MODE_LABELS[m]}
-											</button>
-										))}
-									</fieldset>
+									<label className="flex min-h-10 cursor-pointer items-center gap-2">
+										<span className="text-xs text-base-content/60">Email</span>
+										<input
+											type="checkbox"
+											className="toggle toggle-sm toggle-primary"
+											checked={emailOn}
+											disabled={saving}
+											aria-label={`Email me about ${copy.label.toLowerCase()}`}
+											onChange={(e) => setMode(group, e.target.checked ? "both" : "app")}
+										/>
+									</label>
 								</div>
 							);
 						})}
