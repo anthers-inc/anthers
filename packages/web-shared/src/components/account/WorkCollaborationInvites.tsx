@@ -7,7 +7,8 @@
  * Accepting adds the second view; declining leaves the Work where it was. A publisher
  * request is the same shape, because the role carries the Work's listing home.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { RequestFailure, useResource } from "../../lib/request-state";
 import { Link } from "../../lib/router";
 import { apiFetch } from "../../lib/rpc";
 import { keyToPreview } from "../post/mediaUpload";
@@ -61,25 +62,20 @@ export default function WorkCollaborationInvites({
 	/** Refetch anything behind the card after an acceptance. */
 	onChanged?: () => void | Promise<void>;
 }) {
-	const [data, setData] = useState<WorkCollaborationsResponse | null>(null);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
-	const load = useCallback(async () => {
-		const res = await apiFetch("/api/content/work-collaborations");
-		if (!res.ok) throw new Error("Couldn't read your Work collaboration invitations.");
-		setData((await res.json()) as WorkCollaborationsResponse);
-	}, []);
-
-	useEffect(() => {
-		let live = true;
-		void load().catch((err: unknown) => {
-			if (live) setError(err instanceof Error ? err.message : "Couldn't read your invitations.");
-		});
-		return () => {
-			live = false;
-		};
-	}, [load]);
+	const resource = useResource<WorkCollaborationsResponse>(
+		"work-collaborations",
+		async () => {
+			const res = await apiFetch("/api/content/work-collaborations");
+			if (!res.ok) throw new Error("Couldn't read your Work collaboration invitations.");
+			return (await res.json()) as WorkCollaborationsResponse;
+		},
+		"Couldn't read your Work collaboration invitations.",
+	);
+	const data = resource.data;
+	const load = resource.reload;
 
 	const act = async (key: string, path: string) => {
 		setBusy(key);
@@ -116,8 +112,9 @@ export default function WorkCollaborationInvites({
 						<span>{error}</span>
 					</div>
 				)}
+				{resource.error && <RequestFailure message={resource.error} onRetry={resource.reload} />}
 
-				{!data && !error && (
+				{!resource.settled && (
 					<p className="mt-2 text-sm text-base-content/50">Reading your collaborations…</p>
 				)}
 

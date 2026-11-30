@@ -12,7 +12,8 @@
  * what they give. The Collabs tab is also where Collab Work invitations will land.
  */
 import { amountLabel } from "@anthers/shared/constants";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { RequestFailure, useResource } from "../../lib/request-state";
 import { apiFetch } from "../../lib/rpc";
 import type { CreatorBadge } from "../../lib/types";
 import { CreatorBadgeMark } from "../economics/CreatorBadgeMark";
@@ -42,25 +43,20 @@ export default function CollaborationInvites({
 	/** Refetch anything behind the card after an acceptance. */
 	onChanged?: () => void | Promise<void>;
 }) {
-	const [data, setData] = useState<CollaborationsResponse | null>(null);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
-	const load = useCallback(async () => {
-		const res = await apiFetch("/api/subscriptions/collaborations");
-		if (!res.ok) throw new Error("Couldn't read your collaboration invitations.");
-		setData((await res.json()) as CollaborationsResponse);
-	}, []);
-
-	useEffect(() => {
-		let live = true;
-		void load().catch((err: unknown) => {
-			if (live) setError(err instanceof Error ? err.message : "Couldn't read your invitations.");
-		});
-		return () => {
-			live = false;
-		};
-	}, [load]);
+	const resource = useResource<CollaborationsResponse>(
+		"badge-collaborations",
+		async () => {
+			const res = await apiFetch("/api/subscriptions/collaborations");
+			if (!res.ok) throw new Error("Couldn't read your collaboration invitations.");
+			return (await res.json()) as CollaborationsResponse;
+		},
+		"Couldn't read your collaboration invitations.",
+	);
+	const data = resource.data;
+	const load = resource.reload;
 
 	const act = async (key: string, path: string, method: "POST") => {
 		setBusy(key);
@@ -111,8 +107,9 @@ export default function CollaborationInvites({
 						<span>{error}</span>
 					</div>
 				)}
+				{resource.error && <RequestFailure message={resource.error} onRetry={resource.reload} />}
 
-				{!data && !error && (
+				{!resource.settled && (
 					<p className="mt-2 text-sm text-base-content/50">Reading your collaborations…</p>
 				)}
 
