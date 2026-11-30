@@ -232,6 +232,7 @@ function DesktopHomeSection() {
 function MediaPlaySection() {
 	const previewsEnabled = usePreviewsEnabled();
 	const previewAudio = usePreviewAudio();
+	const audioHintId = useId();
 
 	return (
 		<div className="card bg-base-200 mt-6">
@@ -267,19 +268,27 @@ function MediaPlaySection() {
 					{/* The same remembered answer the preview's speaker button flips: sound is
 					    the viewer's gesture, never the hover's, so it defaults off and follows
 					    the media volume the rest of the players share. */}
-					<label className="label whitespace-normal cursor-pointer justify-start gap-3">
+					<label
+						className={`label whitespace-normal justify-start gap-3 ${
+							previewsEnabled ? "cursor-pointer" : "cursor-not-allowed"
+						}`}
+					>
 						<input
 							type="checkbox"
 							className="toggle toggle-primary"
 							checked={previewAudio}
 							onChange={(e) => setPreviewAudio(e.target.checked)}
+							disabled={!previewsEnabled}
+							aria-describedby={audioHintId}
 						/>
 						<div>
 							<span className="label-text font-medium">Play audio on hover previews</span>
-							<p className="text-xs text-base-content/50 mt-0.5">
+							<p id={audioHintId} className="text-xs text-base-content/50 mt-0.5">
 								Hovered previews are silent by default. Turning this on plays them with sound at the
 								volume the site's players share, and the speaker button on a preview flips this same
-								setting.
+								setting.{" "}
+								{!previewsEnabled &&
+									"Preview playback is off, so this has no effect until previews are turned back on."}
 							</p>
 						</div>
 					</label>
@@ -2772,6 +2781,7 @@ export default function SettingsPage() {
 	);
 
 	const [creatorMode, setIsCreator] = useState(user?.creatorMode || false);
+	const creatorModeReasonId = useId();
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [success, setSuccess] = useState(false);
@@ -2923,8 +2933,9 @@ export default function SettingsPage() {
 			{sentFromStudio && (
 				<div className="alert alert-info mb-4">
 					<span>
-						The Studio is for creators, so we brought you here. Turn on creator mode below and it
-						opens.
+						{user && !user.emailVerified
+							? "The Studio is for creators, but creator mode needs a confirmed email address. The address on this account is not confirmed yet."
+							: "The Studio is for creators, so we brought you here. Turn on creator mode below and it opens."}
 					</span>
 				</div>
 			)}
@@ -2953,6 +2964,7 @@ export default function SettingsPage() {
 										checked={creatorMode}
 										onChange={(e) => handleCreatorToggle(e.target.checked)}
 										disabled={saving || !user?.emailVerified}
+										aria-describedby={!user?.emailVerified ? creatorModeReasonId : undefined}
 									/>
 									<div>
 										<span className="label-text font-medium">Enable creator mode</span>
@@ -2964,6 +2976,18 @@ export default function SettingsPage() {
 									</div>
 								</label>
 							</div>
+							{!user?.emailVerified && (
+								<p id={creatorModeReasonId} className="mt-3 text-sm text-warning">
+									Creator mode needs a confirmed email address. This account's email is not
+									confirmed yet — email us from that address and we'll help you confirm it.{" "}
+									<a
+										href="mailto:contact@anthers.org?subject=Confirm%20my%20Anthers%20email"
+										className="link"
+									>
+										Contact support
+									</a>
+								</p>
+							)}
 						</div>
 					</div>
 
