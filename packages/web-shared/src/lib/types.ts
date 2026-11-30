@@ -995,6 +995,11 @@ export interface Project {
 	createdAt: string;
 	updatedAt: string;
 	creator?: Creator;
+	/**
+	 * A Collab Project's owners, publisher first; more than one is a Collab Project. Absent on
+	 * a solo Project's older clients, which keep reading `creator`.
+	 */
+	owners?: BadgeOwner[];
 	/** The immediate parent, when the viewer may see it; null for a root. */
 	parent?: ProjectParent | null;
 	/** Root-first, `parent` last — the chain a breadcrumb reads. */

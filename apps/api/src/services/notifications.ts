@@ -101,7 +101,7 @@ export const DELIVERY_GROUPS = {
 	credits: {
 		kinds: ["credit_offered"],
 	},
-	/** Somebody invited you to co-own a Badge or a Work, or asked you to take a publisher role. */
+	/** Somebody invited you to co-own a Badge, a Work or a Project, or asked you to take a publisher role. */
 	collaborations: {
 		kinds: [
 			"collab_invite",
@@ -116,6 +116,12 @@ export const DELIVERY_GROUPS = {
 			"work_publisher_handover",
 			"work_publisher_handover_accepted",
 			"work_publisher_handover_declined",
+			"project_collab_invite",
+			"project_collab_accepted",
+			"project_collab_declined",
+			"project_publisher_handover",
+			"project_publisher_handover_accepted",
+			"project_publisher_handover_declined",
 		],
 	},
 	/** What an operator did about your report. */
