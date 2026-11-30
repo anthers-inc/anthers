@@ -13,10 +13,11 @@
 
 import { workUrl } from "@anthers/web-shared/postUrl";
 import { profileUrl } from "@anthers/web-shared/profile";
+import { RequestFailure, useResource } from "@anthers/web-shared/request-state";
 import { Link } from "@anthers/web-shared/router";
 import { client } from "@anthers/web-shared/rpc";
 import type { Purchase } from "@anthers/web-shared/types";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -61,6 +62,7 @@ function MonthSelector({ month, onChange }: { month: string; onChange: (m: strin
 			<button
 				type="button"
 				className="btn btn-ghost btn-xs"
+				aria-label="Earlier month"
 				onClick={() => onChange(offsetMonth(month, -1))}
 			>
 				&larr;
@@ -73,6 +75,7 @@ function MonthSelector({ month, onChange }: { month: string; onChange: (m: strin
 				<button
 					type="button"
 					className="btn btn-ghost btn-xs"
+					aria-label="Later month"
 					onClick={() => onChange(offsetMonth(month, 1))}
 				>
 					&rarr;
@@ -171,29 +174,26 @@ function PurchaseRow({ purchase: p }: { purchase: Purchase }) {
 /* ------------------------------------------------------------------ */
 
 export default function PurchasesSection() {
-	const [purchases, setPurchases] = useState<Purchase[]>([]);
-	const [loading, setLoading] = useState(true);
 	const [selectedMonth, setSelectedMonth] = useState(getCurrentMonth());
 
-	const fetchPurchases = useCallback(async (month?: string) => {
-		setLoading(true);
-		try {
-			const query: Record<string, string> = {};
-			if (month) query.month = month;
-
-			const res = await client.api.payments.purchases.$get({ query });
-			const data = (await res.json()) as { purchases: Purchase[] };
-			setPurchases(data.purchases);
-		} catch {
-			// Non-critical
-		} finally {
-			setLoading(false);
-		}
-	}, []);
-
-	useEffect(() => {
-		fetchPurchases(selectedMonth);
-	}, [selectedMonth, fetchPurchases]);
+	/**
+	 * 🚨 **The month is part of the request.** A read that fails used to leave the previous
+	 * month's rows (or an empty array) beneath the new month's heading, and a slow response
+	 * could land after a faster one for a month the user had moved past. The key carries the
+	 * month, so a change starts a fresh read, and an out-of-order answer cannot speak for it.
+	 */
+	const resource = useResource<Purchase[]>(
+		`purchases:${selectedMonth}`,
+		async () => {
+			const res = await client.api.payments.purchases.$get({
+				query: { month: selectedMonth },
+			});
+			if (!res.ok) throw new Error("Could not load your purchases.");
+			return ((await res.json()) as { purchases: Purchase[] }).purchases;
+		},
+		"Could not load your purchases.",
+	);
+	const purchases = resource.data ?? [];
 
 	const handleMonthChange = (month: string) => {
 		setSelectedMonth(month);
@@ -203,6 +203,7 @@ export default function PurchasesSection() {
 	const totalSpent = purchases.reduce((sum, p) => sum + parseFloat(p.amount), 0);
 	const totalFees = purchases.reduce((sum, p) => sum + parseFloat(p.processingFee), 0);
 	const totalCreator = purchases.reduce((sum, p) => sum + parseFloat(p.creatorEarnings), 0);
+	const failed = resource.error !== null && resource.data === null;
 
 	return (
 		<section aria-labelledby="purchases-section-heading">
@@ -218,8 +219,10 @@ export default function PurchasesSection() {
 				<MonthSelector month={selectedMonth} onChange={handleMonthChange} />
 			</div>
 
+			{resource.error && <RequestFailure message={resource.error} onRetry={resource.reload} />}
+
 			{/* Purchase list */}
-			{loading ? (
+			{resource.firstLoad ? (
 				<div className="flex justify-center py-8">
 					<span className="loading loading-spinner loading-md" />
 				</div>
@@ -254,7 +257,7 @@ export default function PurchasesSection() {
 						</div>
 					)}
 				</>
-			) : (
+			) : failed ? null : (
 				<div className="card bg-base-200">
 					<div className="card-body text-center text-base-content/50">
 						<p>No purchases in {monthLabel(selectedMonth)}.</p>

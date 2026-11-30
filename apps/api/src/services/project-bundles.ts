@@ -36,7 +36,7 @@
 import { db } from "@anthers/db/client";
 import { type AccessRow, projectItems, type projects, purchases, works } from "@anthers/db/schema";
 import { STRIPE_MIN_CHARGE } from "@anthers/shared/constants";
-import { salePrice as salePriceFor } from "@anthers/shared/sale";
+import { salePrice as salePriceFor, type WorkSale } from "@anthers/shared/sale";
 import Decimal from "decimal.js";
 import { and, asc, eq, inArray, notInArray } from "drizzle-orm";
 import { notSuspendedAccount, notTestAccount } from "./account-visibility.js";
@@ -45,7 +45,7 @@ import { adultVisibility } from "./content-preferences.js";
 import { parentalVisibility } from "./parental-controls.js";
 import { isProjectOwner } from "./project-owners.js";
 import { workOwnerIdsForWorks } from "./work-owners.js";
-import { saleInForce, type WorkSaleColumns } from "./work-sale.js";
+import { saleInForce } from "./work-sale.js";
 
 /** A bundle of one Work is not a bundle; the Work's own page is the smaller door. */
 export const BUNDLE_MIN_WORKS = 2;
@@ -105,10 +105,10 @@ export interface ProjectBundle {
  * The baseline is `threshold <= 0`; `normalizeAccessRows` keeps exactly one. A stored row
  * can carry a price written before the current validators, so the value is normalized to
  * cents here rather than trusted as a display string. A sale in force is applied through
- * the Work's own sale columns, so the bundle's value is what the Work's page states today.
+ * the Work's own sale schedule, so the bundle's value is what the Work's page states today.
  */
 export function everyonePrice(
-	work: { access: AccessRow[] | null | undefined } & WorkSaleColumns,
+	work: { access: AccessRow[] | null | undefined; sales?: readonly WorkSale[] | null },
 	now: number = Date.now(),
 ): string | null {
 	const row = (work.access ?? []).find(
@@ -117,7 +117,7 @@ export function everyonePrice(
 	);
 	if (!row) return null;
 	const listPrice = new Decimal(row.price);
-	const sale = saleInForce(work, now);
+	const sale = saleInForce(work.sales, now);
 	const price = sale ? new Decimal(salePriceFor(listPrice.toFixed(2), sale.percent)) : listPrice;
 	return price.gt(0) ? price.toFixed(2) : null;
 }

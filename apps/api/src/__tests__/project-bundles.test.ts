@@ -68,9 +68,13 @@ describe("everyonePrice", () => {
 			everyonePrice(
 				{
 					access: [row({ price: "20" })],
-					salePercent: 50,
-					saleStartsAt: new Date(now - 60_000),
-					saleEndsAt: new Date(now + 60_000),
+					sales: [
+						{
+							percent: 50,
+							startsAt: new Date(now - 60_000).toISOString(),
+							endsAt: new Date(now + 60_000).toISOString(),
+						},
+					],
 				},
 				now,
 			),
@@ -83,9 +87,13 @@ describe("everyonePrice", () => {
 			everyonePrice(
 				{
 					access: [row({ price: "20" })],
-					salePercent: 50,
-					saleStartsAt: new Date(now - 120_000),
-					saleEndsAt: new Date(now - 60_000),
+					sales: [
+						{
+							percent: 50,
+							startsAt: new Date(now - 120_000).toISOString(),
+							endsAt: new Date(now - 60_000).toISOString(),
+						},
+					],
 				},
 				now,
 			),

@@ -9,6 +9,7 @@
 
 import type { ImageCrop } from "@anthers/shared/image-frame";
 import type { ProjectSortDirection, ProjectSortMode } from "@anthers/shared/project-sort";
+import type { WorkSale } from "@anthers/shared/sale";
 import { sql } from "drizzle-orm";
 import {
 	type AnyPgColumn,
@@ -335,16 +336,16 @@ export const works = pgTable(
 		// migration 0029 — see the AccessRow doc comment.
 		access: jsonb("access").$type<AccessRow[]>().default([]),
 
-		// ── A temporary sale (see @anthers/shared/sale) ──
-		// A whole percentage off every positive price in `access`, between two instants.
+		// ── A temporary sale schedule (see @anthers/shared/sale) ──
+		// Every sale is a whole percentage off every positive price in `access`, between two
+		// instants. A Work may schedule several, one after another, and they may not overlap.
 		// 🚨 **A percentage, not a replacement price**: each row can carry a different
 		// price, and a single sale price would flatten a supporter's cheaper rung to the
-		// Everyone price. All three columns are null when no sale is configured, and the
-		// route validates the window and the processor's $0.50 floor together with the
-		// rows it will discount.
-		salePercent: integer("sale_percent"),
-		saleStartsAt: timestamp("sale_starts_at", { withTimezone: true }),
-		saleEndsAt: timestamp("sale_ends_at", { withTimezone: true }),
+		// Everyone price. The array lives on the Work so the resolver reads the schedule
+		// with the row and no listing pays for a join; the route validates the windows, the
+		// non-overlap rule and the processor's $0.50 floor together with the rows they
+		// discount.
+		sales: jsonb("sales").$type<WorkSale[]>().notNull().default([]),
 
 		// ── Credits (public liner notes; see WorkCredit above) ──
 		credits: jsonb("credits").$type<WorkCredit[]>().default([]),

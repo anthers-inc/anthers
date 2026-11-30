@@ -335,7 +335,7 @@ test("a creator creates, releases and re-gates a Work from the Studio", async ({
 	// typed value stays in the form, so the field is disabled rather than cleared.
 	await expect(page.getByRole("dialog").getByLabel("Price for Everyone")).toBeDisabled();
 
-	await page.getByRole("button", { name: "Save Access" }).click();
+	await page.getByRole("button", { name: "Save Changes" }).click();
 	await page.goto("/studio/works");
 	await expect(rowsFor(page)).toContainText("Nobody Can Open");
 

@@ -1,5 +1,5 @@
 {
-  "id": "04595b66-02a6-4e92-93f9-d19d8c745364",
+  "id": "a3dd3859-d1d4-40c7-a92f-a676ef4d2205",
   "prevId": "eea83955-d355-4533-b403-95a04f5528f2",
   "version": "7",
   "dialect": "postgresql",
@@ -1432,12 +1432,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "project_id": {
-          "name": "project_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "added_at": {
           "name": "added_at",
           "type": "timestamp with time zone",
@@ -1504,28 +1498,6 @@
           "method": "btree",
           "with": {}
         },
-        "uq_cart_items_user_project": {
-          "name": "uq_cart_items_user_project",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"cart_items\".\"project_id\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "idx_cart_items_work": {
           "name": "idx_cart_items_work",
           "columns": [
@@ -1546,21 +1518,6 @@
           "columns": [
             {
               "expression": "badge_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_cart_items_project": {
-          "name": "idx_cart_items_project",
-          "columns": [
-            {
-              "expression": "project_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1611,19 +1568,6 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
-        },
-        "cart_items_project_id_projects_id_fk": {
-          "name": "cart_items_project_id_projects_id_fk",
-          "tableFrom": "cart_items",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1632,7 +1576,7 @@
       "checkConstraints": {
         "cart_items_exactly_one_kind": {
           "name": "cart_items_exactly_one_kind",
-          "value": "num_nonnulls(\"cart_items\".\"work_id\", \"cart_items\".\"badge_id\", \"cart_items\".\"project_id\") = 1"
+          "value": "(\"cart_items\".\"work_id\" IS NOT NULL) <> (\"cart_items\".\"badge_id\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false
@@ -2745,18 +2689,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "project_id": {
-          "name": "project_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "project_title": {
-          "name": "project_title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "type": {
           "name": "type",
           "type": "text",
@@ -2981,21 +2913,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "idx_purchases_project": {
-          "name": "idx_purchases_project",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -3031,19 +2948,6 @@
           "tableTo": "users",
           "columnsFrom": [
             "creator_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "purchases_project_id_projects_id_fk": {
-          "name": "purchases_project_id_projects_id_fk",
-          "tableFrom": "purchases",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
           ],
           "columnsTo": [
             "id"
@@ -11958,12 +11862,6 @@
           "notNull": true,
           "default": false
         },
-        "price": {
-          "name": "price",
-          "type": "numeric",
-          "primaryKey": false,
-          "notNull": false
-        },
         "atproto_uri": {
           "name": "atproto_uri",
           "type": "text",
@@ -15196,23 +15094,12 @@
           "notNull": false,
           "default": "'[]'::jsonb"
         },
-        "sale_percent": {
-          "name": "sale_percent",
-          "type": "integer",
+        "sales": {
+          "name": "sales",
+          "type": "jsonb",
           "primaryKey": false,
-          "notNull": false
-        },
-        "sale_starts_at": {
-          "name": "sale_starts_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sale_ends_at": {
-          "name": "sale_ends_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "credits": {
           "name": "credits",

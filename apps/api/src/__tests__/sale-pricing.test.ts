@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * A temporary sale, at the two places it can go wrong: the resolver and the write door.
+ * A sale schedule, at the two places it can go wrong: the resolver and the write door.
  *
  * The resolver assertions are the price table itself — the buyer's price, the list price
- * struck through beside it, and the sale window's edges. The route assertions are the
- * floor: a sale that would put a line under $0.50 is refused at the save, and a price
- * lowered under a running sale is refused too, because otherwise the first time anybody
- * learns about it is a card charge that cannot be made.
+ * struck through beside it, and the window that is in force. The route assertions are the
+ * schedule: valid windows serialize, a second non-overlapping sale is accepted, an overlap
+ * is refused, and a discount that would put a line under $0.50 is refused at the save (or
+ * when a price is lowered beneath it), because otherwise the first time anybody learns
+ * about it is a card charge that cannot be made.
  */
 import { beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import { works } from "@anthers/db/schema";
 import { NO_PARENTAL_CONTROLS } from "@anthers/shared/parental-controls";
+import type { WorkSale } from "@anthers/shared/sale";
 import { eq } from "drizzle-orm";
 import app from "../index";
 import { type AccessContext, type AccessibleWork, resolveAccessSync } from "../services/access";
@@ -24,6 +26,10 @@ const HOUR = 60 * 60 * 1000;
 
 const CREATOR_ID = 910;
 const USER_ID = 911;
+
+function sale(percent: number, start: number, end: number): WorkSale {
+	return { percent, startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString() };
+}
 
 function ctx(overrides: Partial<AccessContext> = {}): AccessContext {
 	return {
@@ -45,9 +51,7 @@ function pricedWork(overrides: Partial<AccessibleWork> = {}): AccessibleWork {
 		streamEnabled: true,
 		downloadEnabled: true,
 		access: [{ threshold: 0, allow: true, price: "20.00" }],
-		salePercent: 25,
-		saleStartsAt: new Date(NOW - HOUR),
-		saleEndsAt: new Date(NOW + HOUR),
+		sales: [sale(25, NOW - HOUR, NOW + HOUR)],
 		takedownStatus: "active",
 		quarantineStatus: "none",
 		maturity: "general",
@@ -56,8 +60,8 @@ function pricedWork(overrides: Partial<AccessibleWork> = {}): AccessibleWork {
 	};
 }
 
-describe("the resolver under a sale", () => {
-	it("charges the sale price and carries the list price beside it", () => {
+describe("the resolver under a sale schedule", () => {
+	it("charges the sale in force and carries the list price beside it", () => {
 		const verdict = resolveAccessSync(pricedWork(), ctx());
 		expect(verdict).toMatchObject({
 			canAccess: false,
@@ -70,18 +74,41 @@ describe("the resolver under a sale", () => {
 		expect(verdict.sale?.endsAt).toBe(new Date(NOW + HOUR).toISOString());
 	});
 
-	it("charges the list price before the sale starts and after it ends", () => {
-		const before = resolveAccessSync(
-			pricedWork({ saleStartsAt: new Date(NOW + HOUR), saleEndsAt: new Date(NOW + 2 * HOUR) }),
-			ctx(),
-		);
-		expect(before).toMatchObject({ price: "20.00", listPrice: "20.00", sale: null });
+	it("picks the window that contains now out of a schedule", () => {
+		const work = pricedWork({
+			sales: [
+				sale(50, NOW - 3 * HOUR, NOW - 2 * HOUR),
+				sale(25, NOW - HOUR, NOW + HOUR),
+				sale(75, NOW + 2 * HOUR, NOW + 3 * HOUR),
+			],
+		});
+		expect(resolveAccessSync(work, ctx())).toMatchObject({
+			price: "15.00",
+			listPrice: "20.00",
+			sale: { percent: 25 },
+		});
+	});
 
-		const after = resolveAccessSync(
-			pricedWork({ saleStartsAt: new Date(NOW - 2 * HOUR), saleEndsAt: new Date(NOW - HOUR) }),
-			ctx(),
-		);
-		expect(after).toMatchObject({ price: "20.00", listPrice: "20.00", sale: null });
+	it("charges the list price before the first sale starts and after the last ends", () => {
+		const schedule = [
+			sale(25, NOW + HOUR, NOW + 2 * HOUR),
+			sale(50, NOW + 3 * HOUR, NOW + 4 * HOUR),
+		];
+		expect(resolveAccessSync(pricedWork({ sales: schedule }), ctx())).toMatchObject({
+			price: "20.00",
+			listPrice: "20.00",
+			sale: null,
+		});
+		const after = schedule.map((entry) => ({
+			...entry,
+			startsAt: new Date(NOW - 2 * HOUR).toISOString(),
+			endsAt: new Date(NOW - HOUR).toISOString(),
+		}));
+		expect(resolveAccessSync(pricedWork({ sales: after }), ctx())).toMatchObject({
+			price: "20.00",
+			listPrice: "20.00",
+			sale: null,
+		});
 	});
 
 	it("discounts every rung, so a supporter keeps their cheaper price", () => {
@@ -146,23 +173,22 @@ function patch(cookie: string, body: unknown): RequestInit {
 	};
 }
 
-async function saleOf(workId: number) {
+async function salesOf(workId: number): Promise<WorkSale[]> {
 	const [row] = await db
-		.select({
-			percent: works.salePercent,
-			startsAt: works.saleStartsAt,
-			endsAt: works.saleEndsAt,
-		})
+		.select({ sales: works.sales })
 		.from(works)
 		.where(eq(works.id, workId))
 		.limit(1);
-	return row;
+	return row?.sales ?? [];
 }
 
-describe("a sale at the edit route", () => {
+describe("a sale schedule at the edit route", () => {
 	let creatorCookie: string;
 	let buyerCookie: string;
 	let workId: number;
+	/** Two back-to-back windows, the second starting the moment the first ends. */
+	let first: WorkSale;
+	let second: WorkSale;
 
 	beforeAll(async () => {
 		const creator = await createAccount(`sale_creator_${RUN}`);
@@ -175,51 +201,61 @@ describe("a sale at the edit route", () => {
 			access: [{ threshold: 0, allow: true, price: "20.00" }],
 		});
 		workId = work.id;
+		first = sale(25, Date.now() - HOUR, Date.now() + HOUR);
+		second = sale(50, Date.now() + HOUR, Date.now() + 3 * HOUR);
 	});
 
-	it("accepts a valid sale and serializes it back to the editor", async () => {
-		const startsAt = new Date(Date.now() - HOUR).toISOString();
-		const endsAt = new Date(Date.now() + 48 * HOUR).toISOString();
+	it("accepts a sale and serializes the schedule back to the editor", async () => {
+		const res = await req(`/api/content/works/${workId}`, patch(creatorCookie, { sales: [first] }));
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as { work: { sales: WorkSale[] } };
+		expect(body.work.sales).toEqual([first]);
+		expect(await salesOf(workId)).toEqual([first]);
+	});
+
+	it("accepts a second sale after the first one ends", async () => {
 		const res = await req(
 			`/api/content/works/${workId}`,
-			patch(creatorCookie, { sale: { percent: 25, startsAt, endsAt } }),
+			patch(creatorCookie, { sales: [first, second] }),
 		);
 		expect(res.status).toBe(200);
-		const body = (await res.json()) as {
-			work: { sale: { percent: number; startsAt: string; endsAt: string } | null };
-		};
-		expect(body.work.sale).toEqual({ percent: 25, startsAt, endsAt });
-		expect(await saleOf(workId)).toMatchObject({ percent: 25 });
+		const body = (await res.json()) as { work: { sales: WorkSale[] } };
+		expect(body.work.sales).toEqual([first, second]);
+	});
+
+	it("refuses a schedule whose windows overlap", async () => {
+		const overlap = sale(40, Date.parse(first.endsAt) - HOUR, Date.parse(second.endsAt));
+		const res = await req(
+			`/api/content/works/${workId}`,
+			patch(creatorCookie, { sales: [first, overlap] }),
+		);
+		expect(res.status).toBe(400);
+		const body = (await res.json()) as { error?: string };
+		expect(body.error).toContain("can't overlap");
+		// The refused write left the two valid sales in place.
+		expect(await salesOf(workId)).toEqual([first, second]);
 	});
 
 	it("refuses a sale that puts a price under the card minimum", async () => {
 		const res = await req(
 			`/api/content/works/${workId}`,
 			patch(creatorCookie, {
-				sale: {
-					percent: 60,
-					startsAt: new Date(Date.now() - HOUR).toISOString(),
-					endsAt: new Date(Date.now() + HOUR).toISOString(),
-				},
+				sales: [sale(60, Date.now() - HOUR, Date.now() + HOUR)],
 				access: [{ threshold: 0, allow: true, price: "1.00" }],
 			}),
 		);
 		expect(res.status).toBe(400);
 		const body = (await res.json()) as { error?: string };
 		expect(body.error).toContain("$0.40");
-		// Nothing was written: the old table and the old sale are still there.
-		expect(await saleOf(workId)).toMatchObject({ percent: 25 });
+		// Nothing was written: the old table and the old schedule are still there.
+		expect(await salesOf(workId)).toEqual([first, second]);
 	});
 
 	it("refuses a price lowered under a running sale", async () => {
 		const active = await req(
 			`/api/content/works/${workId}`,
 			patch(creatorCookie, {
-				sale: {
-					percent: 60,
-					startsAt: new Date(Date.now() - HOUR).toISOString(),
-					endsAt: new Date(Date.now() + HOUR).toISOString(),
-				},
+				sales: [sale(60, Date.now() - HOUR, Date.now() + HOUR)],
 			}),
 		);
 		expect(active.status).toBe(200);
@@ -233,15 +269,14 @@ describe("a sale at the edit route", () => {
 		expect(body.error).toContain("$0.40");
 	});
 
-	it("quotes the buyer the sale price, not the list price", async () => {
+	it("quotes the buyer the sale in force, not a deeper one later in the schedule", async () => {
 		const set = await req(
 			`/api/content/works/${workId}`,
 			patch(creatorCookie, {
-				sale: {
-					percent: 25,
-					startsAt: new Date(Date.now() - HOUR).toISOString(),
-					endsAt: new Date(Date.now() + HOUR).toISOString(),
-				},
+				sales: [
+					sale(25, Date.now() - HOUR, Date.now() + HOUR),
+					sale(50, Date.now() + HOUR, Date.now() + 3 * HOUR),
+				],
 			}),
 		);
 		expect(set.status).toBe(200);
@@ -252,6 +287,7 @@ describe("a sale at the edit route", () => {
 		});
 		expect(res.status).toBe(200);
 		const body = (await res.json()) as { amount: string };
+		// 25% off while the first sale runs; the 50% window starts later and must not leak in.
 		expect(body.amount).toBe("15.00");
 	});
 });
