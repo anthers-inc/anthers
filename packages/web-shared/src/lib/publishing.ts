@@ -68,6 +68,21 @@ export const PUBLISHING_RECHECK_MS = 15 * 60 * 1000;
 const SHARED_FOR_MS = 60 * 1000;
 
 let shared: { at: number; answer: Promise<PublishingState | null> } | null = null;
+const listeners = new Set<() => void>();
+
+/**
+ * Drop the shared answer and ask every mounted reader to ask again.
+ *
+ * ⭐ **A packaged shell's grant finishes without a page navigation**, so the banner and the
+ * settings cards have nothing to notice it by. The mobile shell reloads the webview after the
+ * exchange; the desktop does not, and reloading there would lose the injected session token.
+ * This is the desktop's way of learning the fact changed, and the shared cache is dropped so the
+ * next read cannot return the answer from before the grant.
+ */
+export function refreshPublishingState(): void {
+	shared = null;
+	for (const listener of listeners) listener();
+}
 
 /**
  * One request's answer, shared by every caller within a minute of it.
@@ -95,6 +110,15 @@ function readPublishingState(fresh = false): Promise<PublishingState | null> {
 export function usePublishingState(opts: { enabled?: boolean; poll?: boolean } = {}) {
 	const { enabled = true, poll = false } = opts;
 	const [state, setState] = useState<PublishingState | null>(null);
+	const [revision, setRevision] = useState(0);
+
+	useEffect(() => {
+		const listener = () => setRevision((value) => value + 1);
+		listeners.add(listener);
+		return () => {
+			listeners.delete(listener);
+		};
+	}, []);
 
 	useEffect(() => {
 		if (!enabled) return;
@@ -103,13 +127,14 @@ export function usePublishingState(opts: { enabled?: boolean; poll?: boolean } =
 			readPublishingState(fresh).then((next) => {
 				if (live && next) setState(next);
 			});
-		load(false);
+		// A refresh means the cached answer predates the event that asked for the re-read.
+		load(revision > 0);
 		const timer = poll ? setInterval(() => load(true), PUBLISHING_RECHECK_MS) : undefined;
 		return () => {
 			live = false;
 			if (timer) clearInterval(timer);
 		};
-	}, [enabled, poll]);
+	}, [enabled, poll, revision]);
 
 	return state;
 }

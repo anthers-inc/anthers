@@ -22,9 +22,13 @@ import { useSearchParams } from "react-router-dom";
  *
  * ⚠️ **Nothing here signs anybody in.** It is a door, and the app behind it is what mints the
  * session.
+ *
+ * ⭐ **The same door finishes a publishing grant**, because the answer is the same one-time
+ * code either way; the copy says request rather than sign-in so it does not tell a creator
+ * their permission was a sign-in.
  */
 export default function AuthCallbackPage() {
-	usePageTitle("Finishing Sign-In");
+	usePageTitle("Finishing Up");
 	const [params] = useSearchParams();
 	const code = params.get("code");
 	const [attempted, setAttempted] = useState(false);
@@ -48,11 +52,11 @@ export default function AuthCallbackPage() {
 			<Logo variant="stacked" className="h-24" />
 			<div className="card w-full max-w-sm bg-base-200 shadow-lg">
 				<div className="card-body items-center gap-3 text-center">
-					<h1 className="card-title text-xl">{code ? "Finish signing in" : "Nothing to finish"}</h1>
+					<h1 className="card-title text-xl">{code ? "Finish in Anthers" : "Nothing to finish"}</h1>
 					{code ? (
 						<>
 							<p className="text-sm text-base-content/70">
-								The Anthers app finishes this sign-in. If it did not open, use the button.
+								The Anthers app finishes this request. If it did not open, use the button.
 							</p>
 							<button type="button" className="btn btn-primary w-full" onClick={openApp}>
 								Open Anthers
@@ -65,7 +69,7 @@ export default function AuthCallbackPage() {
 						</>
 					) : (
 						<p className="text-sm text-base-content/70">
-							This address finishes a sign-in that started in the Anthers app.
+							This address finishes a request that started in the Anthers app.
 						</p>
 					)}
 				</div>

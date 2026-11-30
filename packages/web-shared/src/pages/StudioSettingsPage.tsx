@@ -255,8 +255,11 @@ function AtmospherePublishingSection() {
 		setError(null);
 		try {
 			await grantPublishing();
+			// A packaged shell finishes in place; a browser navigates away before this runs.
+			load();
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Couldn't start the Bluesky permission.");
+		} finally {
 			setBusy(false);
 		}
 	};

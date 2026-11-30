@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { awaitSignIn, beginSignIn, deviceLabel, isNative } from "./desktop";
+import { refreshPublishingState } from "./publishing";
 import { client, nativeRuntime } from "./rpc";
 import { applyTheme, storeTheme, type Theme, themeForValue } from "./theme";
 
@@ -319,17 +321,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 	/**
 	 * Ask for permission to keep this creator's Work listings in their own repository.
 	 *
-	 * ⚠️ **No handle, deliberately.** The API authorizes against the DID already on the account,
-	 * so there is nothing for the browser to supply and nothing an attacker could substitute.
+	 * ⚠️ **The API authorizes against the DID already on the account, never a handle the
+	 * caller supplies**, so nothing here gives it one. The handle passed to a packaged shell is
+	 * the one the browser page compares its own session against, not the grant's subject.
+	 *
+	 * ⭐ **A packaged shell hands this to its browser, not its own webview.** The app is already
+	 * signed in, but the grant needs the browser's cookie and the identity server's consent; the
+	 * shell's `begin_sign_in` carries the request through `/desktop/authorize` with
+	 * `purpose=publish`, and `await_sign_in` redeems the code the callback mints.
 	 */
 	const grantPublishing = useCallback(
 		async (next?: string) => {
+			if (isNative()) {
+				if (!user) throw new Error("Sign in before giving the permission.");
+				await beginSignIn(user.handle, deviceLabel(), "publish");
+				await awaitSignIn();
+				await refreshUser();
+				// The phone's shell reloads the webview itself after the exchange; the desktop
+				// stays where it is, so the mounted reads are told the answer changed rather than
+				// reloading a page whose injected token a reload would lose.
+				refreshPublishingState();
+				return;
+			}
 			await beginAtprotoAuth(
 				{ intent: "publish", ...(next ? { next } : {}) },
 				"Couldn't start the Bluesky permission.",
 			);
 		},
-		[beginAtprotoAuth],
+		[beginAtprotoAuth, refreshUser, user],
 	);
 
 	return (
