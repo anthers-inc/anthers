@@ -63,6 +63,7 @@ import ChannelGuideLens, {
 	channelGuideChannelsFromLibrary,
 } from "../components/library/ChannelGuideLens";
 import MusicLens, { type LensItem, type LensProject } from "../components/library/MusicLens";
+import SpokenWordLens from "../components/library/SpokenWordLens";
 import { readIncludeSpoken } from "../lib/lens-preferences";
 import { removeItem, setHidden } from "../lib/library";
 
@@ -425,11 +426,13 @@ export default function LibraryPage() {
 				? includeSpoken
 					? ["music", "audio"]
 					: ["music"]
-				: lens === "bookshelf"
-					? [...BOOKSHELF_WORK_TYPES]
-					: lens === "channel-guide"
-						? ["video"]
-						: null;
+				: lens === "spoken"
+					? ["audio"]
+					: lens === "bookshelf"
+						? [...BOOKSHELF_WORK_TYPES]
+						: lens === "channel-guide"
+							? ["video"]
+							: null;
 		if (lensIncluded) {
 			for (const t of SHARED_FILTER_TYPES) {
 				if (t.id && !lensIncluded.includes(t.id)) set.add(t.id);
@@ -531,6 +534,8 @@ export default function LibraryPage() {
 					   Drawing on `withTags` is what keeps "a lens is a view" true of the whole
 					   family of them. */
 					<MusicLens items={lensDraw as LensItem[]} includeSpoken={includeSpoken} />
+				) : lens === "spoken" ? (
+					<SpokenWordLens items={lensDraw as LensItem[]} scope="library" />
 				) : lens === "bookshelf" ? (
 					/* The reading shelf: book-like types as spines, alpha by title. The same
 					   drawn list as every lens — `withTags`, the Library's own narrowing. */

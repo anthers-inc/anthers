@@ -100,6 +100,7 @@ import ChannelGuideLens, {
 	channelGuideChannelsFromLibrary,
 } from "../components/library/ChannelGuideLens";
 import MusicLens from "../components/library/MusicLens";
+import SpokenWordLens from "../components/library/SpokenWordLens";
 import { feedLensItems } from "../lib/feed-lenses";
 import { useKeyboardShortcuts } from "../lib/keyboard-shortcuts";
 import { readIncludeSpoken } from "../lib/lens-preferences";
@@ -501,6 +502,7 @@ export default function DiscoverPage() {
 	 */
 	const lensIncluded = useMemo<string[] | null>(() => {
 		if (lens === "music") return includeSpoken ? ["music", "audio"] : ["music"];
+		if (lens === "spoken") return ["audio"];
 		if (lens === "channel-guide") return ["video"];
 		if (lens === "bookshelf") return [...BOOKSHELF_WORK_TYPES];
 		return null;
@@ -927,6 +929,8 @@ export default function DiscoverPage() {
 						includeSpoken={includeSpoken}
 						scope={drawsEveryone ? "discovery" : "feed"}
 					/>
+				) : lens === "spoken" ? (
+					<SpokenWordLens items={lensDraw} scope={drawsEveryone ? "discovery" : "feed"} />
 				) : lens === "bookshelf" ? (
 					/* The same shelf metaphor over the stream's written Works: spines instead
 					   of tiles, alphabetical by title. */
