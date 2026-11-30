@@ -377,8 +377,16 @@ export const desktopAuthRequests = pgTable(
 		// Device label the app asked for, shown on the authorize page so the creator can
 		// see what they are approving.
 		label: text("label"),
+		/**
+		 * What the browser leg is for: `login` signs the app in, `publish` asks the identity
+		 * server to let it write the account's records. A publish enrollment is bound to its
+		 * account at start, before the browser is opened.
+		 */
+		purpose: text("purpose").notNull().default("login"),
 		// The minted session's token, held only between confirm and redemption.
 		sessionToken: text("session_token"),
+		// The account the enrollment is for: set at start for a publish grant, at confirm for a
+		// sign-in, where the browser session is what chooses it.
 		userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }),
 		consumedAt: timestamp("consumed_at", { withTimezone: true }),
 		expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),

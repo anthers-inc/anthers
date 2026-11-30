@@ -17,7 +17,13 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db";
-import { atprotoSessions, hostedAccounts, users, works } from "@anthers/db/schema";
+import {
+	atprotoSessions,
+	desktopAuthRequests,
+	hostedAccounts,
+	users,
+	works,
+} from "@anthers/db/schema";
 import { OAuthCallbackError } from "@atproto/oauth-client";
 import { eq, like } from "drizzle-orm";
 import app from "../index.js";
@@ -36,7 +42,13 @@ import {
 } from "../services/atproto-client.js";
 import { POST_COLLECTION } from "../services/atproto-record-plan.js";
 import { WORK_COLLECTION } from "../services/atproto-repo.js";
-import { createSession } from "../services/auth.js";
+import {
+	createSession,
+	pkceChallenge,
+	redeemDesktopAuth,
+	startDesktopAuth,
+	validateSession,
+} from "../services/auth.js";
 import { oauthWriterFor } from "../services/oauth-repo-writer.js";
 import { stopPublishingFor } from "../services/work-listing.js";
 import { createAccount } from "./account-fixture";
@@ -124,6 +136,9 @@ afterAll(async () => {
 	globalThis.fetch = realFetch;
 	delete process.env.ATPROTO_PUBLISH_ENABLED;
 	await db.delete(atprotoSessions).where(like(atprotoSessions.did, `did:plc:${RUN}%`));
+	// A pending enrollment whose callback never ran is not cascaded by the user row: it has no
+	// `userId` until it is authorized. The label is the unique handle for this suite's rows.
+	await db.delete(desktopAuthRequests).where(like(desktopAuthRequests.label, `${RUN}%`));
 	await db.delete(users).where(like(users.email, `${RUN}%`));
 });
 
@@ -317,6 +332,67 @@ describe("asking for the permission", () => {
 		// ⚠️ Optional in the schema, required by the handler — a sign-in with no handle has
 		// nothing to resolve, and answering 400 says so rather than failing deeper in the SDK.
 		expect((await startAuth({ intent: "login" })).status).toBe(400);
+	});
+
+	// 🚨 **The shell's enrollment is bound to the account its bearer names, not the browser's
+	// session.** A link somebody else composed cannot choose whose repository is written: the
+	// start refuses without a valid session, and the grant then authorizes against the account
+	// the enrollment carries.
+	it("binds a shell's publishing grant to the account its bearer names", async () => {
+		const user = await makeUser("bind");
+		const token = await createSession(user.id, undefined, undefined);
+		const challenge = await pkceChallenge(`${RUN}-bind-verifier`);
+
+		const unauthenticated = await app.request("/api/auth/desktop/start", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				challenge,
+				label: `${RUN} bound phone`,
+				purpose: "publish",
+			}),
+		});
+		expect(unauthenticated.status).toBe(401);
+
+		// A cookie is not enough: this route is CSRF-exempt, so accepting one would let a
+		// cross-site request bind the enrollment to the browser's account.
+		const cookieOnly = await app.request("/api/auth/desktop/start", {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Cookie: `session=${token}`,
+			},
+			body: JSON.stringify({
+				challenge,
+				label: `${RUN} cookie phone`,
+				purpose: "publish",
+			}),
+		});
+		expect(cookieOnly.status).toBe(401);
+
+		const start = await app.request("/api/auth/desktop/start", {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: `Bearer ${token}`,
+			},
+			body: JSON.stringify({
+				challenge,
+				label: `${RUN} bound phone`,
+				purpose: "publish",
+			}),
+		});
+		expect(start.status).toBe(201);
+
+		// The browser that opens the page may be signed out entirely; the enrollment names
+		// the account, so the grant uses it rather than a cookie.
+		const res = await app.request("/api/atproto/auth", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Origin: "http://localhost:3000" },
+			body: JSON.stringify({ intent: "publish", deviceChallenge: challenge }),
+		});
+		expect(res.status).toBe(200);
+		expect(lastAuthorize?.input).toBe(did("bind"));
 	});
 
 	// A user giving back the permission for their comments, reviews, votes and follows. The
@@ -517,6 +593,58 @@ describe("coming back from the consent screen", () => {
 			state: JSON.stringify({ intent: "login" }),
 		});
 		expect(await grantedScopeFor(did("nar"))).toBe("atproto");
+		expect((await publishingStateFor(user.id)).route).toBe("ungranted");
+	});
+
+	// 🚨 **The shell's half.** A packaged app opened the grant with a PKCE challenge and cannot
+	// render the browser's result page, so the callback has to hand it a code — the same answer
+	// the sign-in branch gives. Without this the app's poll waits out its deadline while the
+	// grant sits recorded on the server.
+	it("mints the app's code for a grant that a packaged shell started", async () => {
+		const user = await makeUser("shly");
+		await seedSession(did("shly"), user.id);
+		const verifier = `${RUN}-shell-verifier`;
+		const challenge = await pkceChallenge(verifier);
+		await startDesktopAuth(challenge, `${RUN} phone`, "publish", user.id);
+
+		const url = await runCallback({
+			did: did("shly"),
+			scope: GRANTED,
+			state: JSON.stringify({
+				intent: "publish",
+				userId: user.id,
+				deviceChallenge: challenge,
+			}),
+		});
+		expect(url.pathname).toBe("/auth/callback");
+		const code = url.searchParams.get("code");
+		expect(code).toBeTruthy();
+		const token = await redeemDesktopAuth(code as string, verifier);
+		expect(token).toBeTruthy();
+		expect((await validateSession(token as string))?.user.id).toBe(user.id);
+		expect(await grantedScopeFor(did("shly"))).toBe(GRANTED);
+	});
+
+	it("mints the app's code when a packaged shell's grant is declined", async () => {
+		const user = await makeUser("shln");
+		await seedSession(did("shln"), user.id);
+		const verifier = `${RUN}-declined-verifier`;
+		const challenge = await pkceChallenge(verifier);
+		await startDesktopAuth(challenge, `${RUN} declined phone`, "publish", user.id);
+
+		const url = await runCallback({
+			did: did("shln"),
+			scope: "atproto",
+			state: JSON.stringify({
+				intent: "publish",
+				userId: user.id,
+				deviceChallenge: challenge,
+			}),
+		});
+		expect(url.pathname).toBe("/auth/callback");
+		const code = url.searchParams.get("code");
+		expect(code).toBeTruthy();
+		expect(await redeemDesktopAuth(code as string, verifier)).toBeTruthy();
 		expect((await publishingStateFor(user.id)).route).toBe("ungranted");
 	});
 });
