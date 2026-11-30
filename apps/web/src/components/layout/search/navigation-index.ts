@@ -256,7 +256,7 @@ export const NAVIGATION_INDEX: readonly NavigationEntry[] = [
 	{
 		id: "setting-notifications",
 		label: "Notifications",
-		keywords: ["settings", "notifications", "email", "app", "alerts"],
+		keywords: ["settings", "notifications", "email", "alerts", "inbox"],
 		href: "/settings?tab=activity",
 		kind: "setting",
 	},

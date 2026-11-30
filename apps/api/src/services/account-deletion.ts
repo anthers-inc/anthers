@@ -66,6 +66,7 @@ import {
 	badges,
 	comments,
 	posts,
+	projects,
 	purchases,
 	reviews,
 	userSessions,
@@ -81,7 +82,12 @@ import { unlinkAccount } from "./discord.js";
 import { escapeHtml, sendOperationalAlert } from "./email.js";
 import { hostedHandlesFor, isHostedIdentity, releaseHostedIdentities } from "./hosted-accounts.js";
 import { isUnderHold } from "./legal-hold.js";
-import { addUserImages, collectWorkMedia, sweepCollected } from "./media-purge.js";
+import {
+	addUserImages,
+	collectProjectMedia,
+	collectWorkMedia,
+	sweepCollected,
+} from "./media-purge.js";
 import { notifyMany } from "./notifications.js";
 import { hasPreservedVersion } from "./preservation.js";
 import { queueWorkListingSync, takeDownCreatorRecords } from "./work-listing.js";
@@ -600,6 +606,18 @@ export async function eraseAccount(
 	// than visibility, so sweeping its media would break an entitlement we promise
 	// survives the creator leaving.
 	const mediaToSweep = addUserImages(await collectWorkMedia(unkept), user);
+
+	// The account's Projects go with it through the `projects.creator_id` cascade, so their
+	// images are enumerated here while the rows still name them. A Project-scoped prefix
+	// belongs to the Project rather than to the uploader, which is why the creator-prefix
+	// sweep above would never reach it. A co-owned Project handed to another owner is
+	// filtered out of this list rather than given a second sweep shape.
+	const ownedProjectIds = (
+		await db.select({ id: projects.id }).from(projects).where(eq(projects.creatorId, userId))
+	).map((row) => row.id);
+	const projectMedia = await collectProjectMedia(ownedProjectIds);
+	for (const key of projectMedia.keys) mediaToSweep.keys.add(key);
+	for (const prefix of projectMedia.prefixes) mediaToSweep.prefixes.add(prefix);
 
 	// Collected BEFORE the wipe: `purchases.buyer_id` survives, but the Work rows and
 	// the join back to them are about to change under us, and a buyer we failed to

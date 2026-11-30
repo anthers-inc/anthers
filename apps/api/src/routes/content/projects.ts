@@ -32,11 +32,17 @@ import { PROJECT_COLLECTION } from "../../services/atproto-record-plan.js";
 import { queueRecordRemoval } from "../../services/atproto-record-removal.js";
 import { recordUrlFor } from "../../services/atproto-repo.js";
 import { adultVisibility, maturityHiddenFrom } from "../../services/content-preferences.js";
+import { collectProjectMedia, sweepCollected } from "../../services/media-purge.js";
 import { parentalHiddenFrom, parentalVisibility } from "../../services/parental-controls.js";
+import { adoptProjectImagesAtCreation } from "../../services/project-images.js";
 import { publishRefusal } from "../../services/publish-refusal.js";
 import { queueRecordSync } from "../../services/record-sync.js";
 import { rowsOf } from "../../services/rows.js";
-import { FOREIGN_FILE_REFUSAL, isOwnStorageRef } from "../../services/storage/keys.js";
+import {
+	FOREIGN_FILE_REFUSAL,
+	isOwnProjectStorageRef,
+	isOwnStorageRef,
+} from "../../services/storage/keys.js";
 import { workOwnedBy, workOwnerProfiles } from "../../services/work-owners.js";
 import {
 	allowanceSpent,
@@ -504,13 +510,15 @@ const projectsRoutes = new Hono()
 			if (refusal) return c.json(refusal.body, refusal.status);
 		}
 
+		// The create form uploads its thumbnail before this row exists, so both references
+		// are the creator's own pre-creation uploads rather than the Project's keys. The
+		// adoption below moves the objects into the Project's namespace.
 		if (!(await isOwnStorageRef(data.thumbnail ?? "", user.id))) {
 			return c.json(FOREIGN_FILE_REFUSAL, 400);
 		}
 		if (!(await isOwnStorageRef(data.thumbnailSource ?? "", user.id))) {
 			return c.json(FOREIGN_FILE_REFUSAL, 400);
 		}
-
 		const [existing] = await db
 			.select({ id: projects.id })
 			.from(projects)
@@ -530,7 +538,7 @@ const projectsRoutes = new Hono()
 			if (!parent) return c.json({ error: "Choose one of your own Projects as the parent." }, 400);
 		}
 
-		const [project] = await db
+		const [created] = await db
 			.insert(projects)
 			.values({
 				creatorId: user.id,
@@ -550,6 +558,10 @@ const projectsRoutes = new Hono()
 				isPublished: data.isPublished,
 			})
 			.returning();
+
+		// The answer is the row the page will show, with its images already under the
+		// Project's prefix rather than the creator's.
+		const project = await adoptProjectImagesAtCreation(created);
 
 		void queueRecordSync("project", project.id);
 
@@ -839,7 +851,9 @@ const projectsRoutes = new Hono()
 			movedSortOrder = await nextProjectSortOrder(user.id, parentId, existing.id);
 		}
 
-		// Checked on a change only, like a Work's file references; see `storage/keys.ts`.
+		// Checked on a change only, like a Work's file references; see `storage/keys.ts`. A
+		// Project-scoped key is the normal shape; the publisher's creator prefix is accepted
+		// only while the migration has rows it has not moved yet.
 		for (const [sent, stored] of [
 			[data.thumbnail, existing.thumbnail],
 			[data.thumbnailSource, existing.thumbnailSource],
@@ -847,7 +861,7 @@ const projectsRoutes = new Hono()
 			if (
 				sent !== undefined &&
 				sent !== (stored ?? "") &&
-				!(await isOwnStorageRef(sent, user.id))
+				!(await isOwnProjectStorageRef(sent, existing))
 			) {
 				return c.json(FOREIGN_FILE_REFUSAL, 400);
 			}
@@ -928,8 +942,13 @@ const projectsRoutes = new Hono()
 		const user = c.get("user");
 		const { slug } = c.req.param();
 
+		// ⚠️ **Read before the delete, and the URI is why.** A record whose row is gone can
+		// never be found again — see `queueRecordRemoval` — so the address is read at the last
+		// moment it exists. The same read names the storage footprint: `collectProjectMedia`
+		// reads the row's two image columns, and after the delete there is nothing left to
+		// enumerate.
 		const [existing] = await db
-			.select({ id: projects.id })
+			.select({ id: projects.id, atprotoUri: projects.atprotoUri })
 			.from(projects)
 			.where(and(eq(projects.slug, slug), eq(projects.creatorId, user.id)))
 			.limit(1);
@@ -954,23 +973,22 @@ const projectsRoutes = new Hono()
 			);
 		}
 
-		// ⚠️ **Returned rather than looked up first, and it has to carry the URI.** A record whose
-		// row is gone can never be found again — see `queueRecordRemoval` — so the address is read
-		// out of the delete itself, which is the last moment it exists.
-		const deleted = await db
-			.delete(projects)
-			.where(and(eq(projects.slug, slug), eq(projects.creatorId, user.id)))
-			.returning({ id: projects.id, atprotoUri: projects.atprotoUri });
+		const media = await collectProjectMedia([existing.id]);
 
-		if (deleted.length === 0) return c.json({ error: "Not found" }, 404);
+		await db.delete(projects).where(eq(projects.id, existing.id));
 
-		if (deleted[0].atprotoUri) {
+		if (existing.atprotoUri) {
 			await queueRecordRemoval({
 				ownerId: user.id,
 				collection: PROJECT_COLLECTION,
-				uri: deleted[0].atprotoUri,
+				uri: existing.atprotoUri,
 			});
 		}
+
+		// After the row is gone, for the reason account erasure sweeps after its commit: a
+		// storage failure strands an object a later pass can find, while destroying images for
+		// a delete that then failed is unrecoverable.
+		await sweepCollected(media);
 
 		return c.body(null, 204);
 	})

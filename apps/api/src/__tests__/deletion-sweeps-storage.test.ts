@@ -29,7 +29,14 @@
 
 import { afterAll, describe, expect, it, spyOn } from "bun:test";
 import { db } from "@anthers/db/client";
-import { poolDistributions, purchases, userSessions, users, works } from "@anthers/db/schema";
+import {
+	poolDistributions,
+	projects,
+	purchases,
+	userSessions,
+	users,
+	works,
+} from "@anthers/db/schema";
 import { eq, inArray, lt } from "drizzle-orm";
 import { eraseAccount } from "../services/account-deletion.js";
 import { deleteExpiredSessions } from "../services/auth.js";
@@ -120,6 +127,49 @@ describe("account deletion sweeps object storage", () => {
 			expect(deleted).toContain(`creators/${userId}/banners/header.png`);
 			expect(deleted).toContain(`creators/${userId}/videos/source.mp4`);
 			expect(deleted).toContain(`creators/${userId}/gallery/thumb.jpg`);
+		},
+		DB_SETUP_TIMEOUT,
+	);
+
+	it(
+		"sweeps a Project's images, which live outside the creator prefix",
+		async () => {
+			// A Project image is Project-scoped, so the creator-prefix sweep above can never
+			// reach it. Without the Project enumeration the row cascades and the objects stay
+			// downloadable forever — the failure this suite exists to catch, in a new shape.
+			const userId = await makeUser("projsweep");
+			const [created] = await db
+				.insert(projects)
+				.values({ creatorId: userId, slug: `del-proj-${SUFFIX}`, title: "Deletable" })
+				.returning();
+			const thumbnail = `projects/${created.id}/thumbnails/x/poster.webp`;
+			const source = `projects/${created.id}/sources/thumbnails/x.webp`;
+			await db
+				.update(projects)
+				.set({ thumbnail, thumbnailSource: source })
+				.where(eq(projects.id, created.id));
+
+			const deleted: string[] = [];
+			const prefixes: string[] = [];
+			const delSpy = spyOn(storage, "delete").mockImplementation(async (key: string) => {
+				deleted.push(key);
+			});
+			const prefixSpy = spyOn(storage, "deletePrefix").mockImplementation(
+				async (prefix: string) => {
+					prefixes.push(prefix);
+				},
+			);
+
+			try {
+				await eraseAccount(userId);
+			} finally {
+				delSpy.mockRestore();
+				prefixSpy.mockRestore();
+			}
+
+			expect(prefixes).toContain(`projects/${created.id}/`);
+			expect(deleted).toContain(thumbnail);
+			expect(deleted).toContain(source);
 		},
 		DB_SETUP_TIMEOUT,
 	);
