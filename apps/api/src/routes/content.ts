@@ -1904,6 +1904,7 @@ export function queueReaderWrite(work: () => Promise<void>): void {
 
 import { libraryRoutes } from "./content/library.js";
 import { postsRoutes } from "./content/posts.js";
+import { projectCollaboratorRoutes } from "./content/project-collaborators.js";
 import { projectsRoutes } from "./content/projects.js";
 import { uploadsRoutes } from "./content/uploads.js";
 import { workCollaboratorRoutes } from "./content/work-collaborators.js";
@@ -1917,6 +1918,7 @@ const contentRoutes = new Hono()
 	.route("/", worksRoutes)
 	.route("/", workCollaboratorRoutes)
 	.route("/", workEditorRoutes)
+	.route("/", projectCollaboratorRoutes)
 	.route("/", projectsRoutes)
 	.route("/", uploadsRoutes)
 	.route("/", libraryRoutes);

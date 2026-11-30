@@ -32,6 +32,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import CollaborationInvites from "../components/account/CollaborationInvites";
 import DiscordCard from "../components/account/DiscordCard";
+import ProjectCollaborationInvites from "../components/account/ProjectCollaborationInvites";
 import SignedInAccountCard from "../components/account/SignedInAccountCard";
 import WorkCollaborationInvites from "../components/account/WorkCollaborationInvites";
 import { EarningsBasis } from "../components/economics/EarningsBasis";
@@ -678,6 +679,7 @@ export default function StudioSettingsPage() {
 				<div hidden={activeTab !== "collabs"} className="flex flex-col gap-6">
 					<CollaborationInvites />
 					<WorkCollaborationInvites />
+					<ProjectCollaborationInvites />
 				</div>
 			)}
 		</div>
