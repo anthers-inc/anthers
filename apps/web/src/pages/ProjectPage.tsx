@@ -17,6 +17,7 @@ import WorkCard from "../components/cards/WorkCard";
 import { usePreviewQuery } from "../components/creator/preview";
 import SaveButton from "../components/library/SaveButton";
 import AlbumView from "../components/media/AlbumView";
+import BundlePurchaseCard from "../components/project/BundlePurchaseCard";
 import OwnerProjectEditor from "../components/project/OwnerProjectEditor";
 import { useTopBarViewAs } from "../components/work/ViewAs";
 import { isAlbum, tracksFrom } from "../lib/tracks";
@@ -162,6 +163,12 @@ export default function ProjectPage() {
 			<div className="mb-6">
 				<RecordLinkButton recordUrl={project.recordUrl} />
 			</div>
+
+			{/* The bundle offer, before the Works it holds — the collection is the one
+			    purchase the page offers, and a buyer who wants the whole record should not
+			    have to scroll past its tracks to find it. The card renders nothing when the
+			    Project is not for sale or the viewer has already bought every Work. */}
+			<BundlePurchaseCard project={project} preview={Boolean(preview.previewAs)} />
 
 			{/*
 			 * Member Works, first — they are the substance of the Project, and posts are

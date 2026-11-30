@@ -14,6 +14,7 @@
  */
 import { Link } from "@anthers/web-shared/router";
 import { CheckIcon, ShoppingCartIcon } from "@heroicons/react/24/outline";
+import { useState } from "react";
 import { useCart } from "@/lib/cart";
 
 interface AddToCartProps {
@@ -27,6 +28,7 @@ interface AddToCartProps {
 
 export default function AddToCart(props: AddToCartProps) {
 	const { add, has, count } = useCart();
+	const [error, setError] = useState<string | null>(null);
 	const inCart = has(props.workId);
 
 	if (inCart) {
@@ -51,8 +53,10 @@ export default function AddToCart(props: AddToCartProps) {
 				className="btn btn-outline btn-sm w-full"
 				onClick={() => {
 					// `add` is async in server mode and sync in scratch mode; `Promise`
-					// handles both, and neither carries anything the button needs back —
-					// a refusal surfaces through the cart's own error state.
+					// handles both. A refusal is the server's sentence in place — the
+					// bundle refusal is the one a buyer can meet here, and a silent button
+					// would leave them pressing it again.
+					setError(null);
 					void Promise.resolve(
 						add({
 							kind: "work",
@@ -63,11 +67,14 @@ export default function AddToCart(props: AddToCartProps) {
 							creatorHandle: props.creatorHandle,
 							thumbnail: props.thumbnail ?? null,
 						}),
-					);
+					).then((result) => {
+						if (result && !result.ok) setError(result.error);
+					});
 				}}
 			>
 				<ShoppingCartIcon className="w-4 h-4" /> Add to Cart
 			</button>
+			{error && <p className="text-xs text-error">{error}</p>}
 		</div>
 	);
 }

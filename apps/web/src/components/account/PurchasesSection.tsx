@@ -136,6 +136,13 @@ function PurchaseRow({ purchase: p }: { purchase: Purchase }) {
 									@{p.creator.handle}
 								</Link>
 							)}
+							{/* A bundle row is one Work from a collection; naming the collection
+							    is what makes several rows read as the one purchase they were. */}
+							{p.projectTitle && (
+								<span className="block text-xs text-base-content/40">
+									Bought as part of {p.projectTitle}.
+								</span>
+							)}
 						</div>
 					</div>
 

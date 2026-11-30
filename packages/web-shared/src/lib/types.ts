@@ -897,6 +897,31 @@ export interface ProjectPost {
 	publicAccess?: boolean;
 }
 
+/**
+ * The Project's bundle as the page and its editor read it.
+ *
+ * `value` is the sum of the included Works' Everyone prices; `price` is what the seller
+ * asks for the collection. `completion` is the prorated price for the Works this viewer
+ * has not purchased, and is null when nothing is left. `purchasable` is the server's
+ * verdict — a refusal carries its own sentence in `message`.
+ */
+export interface ProjectBundle {
+	price: string;
+	value: string;
+	saving: string;
+	/** The missing Works' individual sum — what the completion is measured against. */
+	remainingValue: string;
+	/** What completing saves against those Works bought on their own. */
+	completionSaving: string;
+	workCount: number;
+	ownedCount: number;
+	remainingCount: number;
+	completion: string | null;
+	purchasable: boolean;
+	refusal: string | null;
+	message: string | null;
+}
+
 /** Project — a creator's named grouping of Works and Posts, with its own page. */
 export interface Project {
 	id: number;
@@ -927,6 +952,10 @@ export interface Project {
 	worksSortDirection: ProjectSortDirection;
 	postsSortMode: ProjectSortMode;
 	postsSortDirection: ProjectSortDirection;
+	/** The bundle price, or null when the Project is not for sale as one. */
+	price: string | null;
+	/** The bundle's shape for this viewer; the detail route computes it. */
+	bundle?: ProjectBundle;
 	isPublished: boolean | null;
 	atprotoUri: string | null;
 	/**
@@ -1239,6 +1268,10 @@ export interface Purchase {
 	 * what still name what was bought.
 	 */
 	workId: number | null;
+	/** The Project bundle this row was bought through, or null for a Work on its own. */
+	projectId: number | null;
+	/** The bundle's title at the moment of sale; survives the Project being deleted. */
+	projectTitle: string | null;
 	/** What kind of charge this was. */
 	type: "digital" | "physical" | "service";
 	amount: string;

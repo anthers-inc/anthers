@@ -87,6 +87,7 @@ export default function OwnerProjectEditor({
 		thumbnailSource?: string;
 		thumbnailCrop?: ImageCrop | null;
 		thumbnailWorkId?: number | null;
+		price?: string | null;
 		isPublished?: boolean;
 	}): Promise<ProjectRow> => {
 		const res = await client.api.content.projects[":slug"].$patch({
@@ -107,6 +108,7 @@ export default function OwnerProjectEditor({
 		description?: string;
 		thumbnail?: string;
 		thumbnailSource?: string;
+		price?: string | null;
 		isPublished?: boolean;
 	}): Promise<void> => {
 		await patchFields(fields);
@@ -403,6 +405,87 @@ export default function OwnerProjectEditor({
 						</div>
 					)}
 					save={(draft) => saveFields({ isPublished: Boolean(draft) })}
+				/>
+			</div>
+
+			{/* The bundle price — the Project's one own price. The value and the saving are
+			    the server's reads from the same bundle the buyer's page uses, so the field
+			    shows the ceiling the save will be checked against rather than a number the
+			    client invented. */}
+			<div className="mb-8">
+				<InlineField<string>
+					label="Bundle price"
+					saved={project.price ?? ""}
+					renderRead={() => (
+						<div className="flex flex-col gap-1 text-sm">
+							{project.price ? (
+								<>
+									<p>
+										<span className="font-medium tabular-nums">
+											${Number(project.price).toFixed(2)}
+										</span>{" "}
+										for {project.bundle?.workCount ?? 0}{" "}
+										{project.bundle?.workCount === 1 ? "Work" : "Works"}, $
+										{Number(project.bundle?.value ?? 0).toFixed(2)} bought on their own.
+									</p>
+									{Number(project.bundle?.saving ?? 0) > 0 && (
+										<p className="text-success">
+											The bundle saves ${Number(project.bundle?.saving ?? 0).toFixed(2)}.
+										</p>
+									)}
+									{project.bundle?.refusal === "too_few_works" && (
+										<p className="text-warning">
+											A bundle needs at least two Works that are for sale on their own.
+										</p>
+									)}
+									{project.bundle?.refusal === "priced_above_parts" && (
+										<p className="text-warning">
+											This price is above the Works' individual sum, so the bundle is not for sale.
+											Lower it, or raise what the Works cost.
+										</p>
+									)}
+								</>
+							) : (
+								<p className="text-base-content/60">Not sold as a bundle.</p>
+							)}
+							<p className="text-xs text-base-content/50">
+								A buyer who already purchased some of these Works pays the missing Works' share of
+								this price. Badge access does not count as owning them, because a Badge is temporary
+								and a purchase is permanent.
+							</p>
+						</div>
+					)}
+					renderEdit={(draft, setDraft) => (
+						<div className="flex flex-col gap-2">
+							<input
+								type="number"
+								aria-label="Bundle price"
+								min="0.50"
+								step="0.01"
+								className="input input-bordered w-full max-w-xs"
+								value={draft}
+								onChange={(e) => setDraft(e.target.value)}
+								placeholder="0.00"
+							/>
+							<p className="text-xs text-base-content/50">
+								The most it can be is ${Number(project.bundle?.value ?? 0).toFixed(2)}, the sum of
+								the Works for sale on their own. Leave it empty to take the Project off sale. Only
+								the Works with an Everyone price are in the bundle; Badge-only and free Works are
+								not.
+							</p>
+						</div>
+					)}
+					save={(draft) => {
+						const trimmed = draft.trim();
+						if (!trimmed) return saveFields({ price: null });
+						if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) {
+							throw new Error("Use a dollar amount with up to two decimals.");
+						}
+						if (Number(trimmed) < 0.5) {
+							throw new Error("A card payment needs at least $0.50.");
+						}
+						return saveFields({ price: Number(trimmed).toFixed(2) });
+					}}
 				/>
 			</div>
 

@@ -95,6 +95,25 @@ interface Quote {
 				price: string;
 				recurring: string;
 		  }
+		| {
+				kind: "project";
+				projectId: number;
+				slug: string;
+				title: string | null;
+				thumbnail: string | null;
+				processingFee: string;
+				/** The completion price — the Works this buyer is missing, prorated. */
+				price: string;
+				recurring: null;
+				bundle: {
+					workCount: number;
+					ownedCount: number;
+					remainingCount: number;
+					value: string;
+					saving: string;
+					completionSaving: string;
+				};
+		  }
 	)[];
 	/** One entry per creator the charge covers, with the server-computed receives figure. */
 	creators: {
@@ -160,7 +179,9 @@ export default function CartPage() {
 					const held =
 						line.kind === "badge"
 							? items.find((i) => i.kind === "badge" && i.badgeId === line.badgeId)
-							: items.find((i) => i.kind === "work" && i.workId === line.workId);
+							: line.kind === "project"
+								? items.find((i) => i.kind === "project" && i.projectId === line.projectId)
+								: items.find((i) => i.kind === "work" && i.workId === line.workId);
 					return held?.creatorHandle === c.handle;
 				}),
 			}));
@@ -347,16 +368,41 @@ export default function CartPage() {
 								const held =
 									item.kind === "badge"
 										? items.find((i) => i.kind === "badge" && i.badgeId === item.badgeId)
-										: items.find((i) => i.kind === "work" && i.workId === item.workId);
+										: item.kind === "project"
+											? items.find((i) => i.kind === "project" && i.projectId === item.projectId)
+											: items.find((i) => i.kind === "work" && i.workId === item.workId);
 								if (!held) return null;
 								const isBadge = item.kind === "badge";
+								const isProject = item.kind === "project";
 								const upgraded = isBadge && item.recurring !== item.price;
 								return (
 									<li
-										key={isBadge ? `b${item.badgeId}` : `w${item.workId}`}
+										key={
+											isBadge
+												? `b${item.badgeId}`
+												: isProject
+													? `p${item.projectId}`
+													: `w${item.workId}`
+										}
 										className="flex items-center justify-between gap-2 py-2"
 									>
-										{isBadge ? (
+										{isProject ? (
+											<Link
+												to={`/projects/${item.slug}`}
+												className="min-w-0 flex-1 truncate text-sm text-base-content/80 link-hover"
+											>
+												<span className="block truncate">{item.title ?? "A Project"}</span>
+												<span className="block truncate text-xs text-base-content/50">
+													{item.bundle.workCount} {item.bundle.workCount === 1 ? "Work" : "Works"}
+													{item.bundle.ownedCount > 0
+														? ` · ${item.bundle.ownedCount} already yours`
+														: ""}
+													{Number(item.bundle.completionSaving) > 0
+														? ` · $${item.bundle.completionSaving} less than the parts`
+														: ""}
+												</span>
+											</Link>
+										) : isBadge ? (
 											<Link
 												to={`${profileUrl(group.handle)}?tab=badges`}
 												className="min-w-0 flex-1 truncate text-sm text-base-content/80 link-hover"
@@ -392,7 +438,7 @@ export default function CartPage() {
 										{/* A good's count is editable here, where the buyer is looking at
 										    what they are about to buy — the same count the creator will
 										    pack. A digital line has no count to change. */}
-										{!isBadge && item.type === "physical" ? (
+										{!isBadge && !isProject && item.type === "physical" ? (
 											<span className="join shrink-0">
 												<button
 													type="button"
@@ -442,7 +488,9 @@ export default function CartPage() {
 													remove(
 														item.kind === "badge"
 															? { kind: "badge", badgeId: item.badgeId }
-															: { kind: "work", workId: item.workId },
+															: item.kind === "project"
+																? { kind: "project", projectId: item.projectId }
+																: { kind: "work", workId: item.workId },
 													)
 												}
 												aria-label={`Remove ${item.title ?? "item"}`}
@@ -482,7 +530,7 @@ export default function CartPage() {
 			<h1 className="text-2xl font-bold mb-1">Your Cart</h1>
 			{groups.length > 0 && (
 				<p className="text-sm text-base-content/60 mb-6">
-					Work by{" "}
+					From{" "}
 					{groups.map((group, idx) => (
 						<span key={group.handle}>
 							{idx > 0 && (idx === groups.length - 1 ? " and " : ", ")}
