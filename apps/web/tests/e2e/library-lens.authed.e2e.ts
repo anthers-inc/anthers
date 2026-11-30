@@ -24,6 +24,7 @@ import { API_URL, expect, leashedExecFileSync, mintSession, test, WEB_ORIGIN } f
 const REPO_ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
 
 const TRACK = mediaFixtureWork("track1");
+const EPISODE = mediaFixtureWork("episode");
 
 /**
  * Save the fixture album and one of its tracks for the signed-in user, through the real
@@ -43,7 +44,6 @@ async function saveFixtures(page: Page) {
 	const work = await fetch(`${API_URL}/api/content/works/${TRACK.slug}-${TRACK.publicId}`).then(
 		(r) => r.json(),
 	);
-
 	for (const body of [{ projectId: project.project.id }, { workId: work.work.id }]) {
 		const res = await fetch(`${API_URL}/api/content/library`, {
 			method: "POST",
@@ -132,6 +132,7 @@ test("the Library's sidebar reads Lenses, Access, Types, Tags", async ({ page })
 	expect((await sections).lenses).toEqual([
 		"No Lens",
 		"Music Player",
+		"Spoken Word",
 		"Channel Guide",
 		"Bookshelf",
 	]);
@@ -157,7 +158,7 @@ test("the Library's sidebar reads Lenses, Access, Types, Tags", async ({ page })
 	// none disabled remains here. The grayed-row vocabulary stays pinned once per
 	// tab family: the sidebar-structure spec carries it on the Feed, the only tab
 	// with unbuilt lens rows.
-	for (const label of ["No Lens", "Music Player", "Channel Guide", "Bookshelf"]) {
+	for (const label of ["No Lens", "Music Player", "Spoken Word", "Channel Guide", "Bookshelf"]) {
 		await expect(page.getByRole("button", { name: label, exact: true })).toBeEnabled();
 	}
 	await expect(page).toHaveURL(/\/library$/);
@@ -317,6 +318,35 @@ test("the chosen lens survives a switch between Library and Discovery", async ({
 	await expect(page.getByRole("button", { name: "Music Player", exact: true })).toHaveClass(
 		/text-primary/,
 	);
+});
+
+test("the Spoken Word lens organizes saved audio, with its chapters and played state", async ({
+	page,
+}) => {
+	await page.goto("/library");
+	await saveFixtures(page);
+	const episodeWork = await saveFixtureWork(page, "episode");
+
+	await lensRow(page, "Spoken Word").click();
+	await expect(page).toHaveURL(/lens=spoken/);
+	await expect(page.getByRole("heading", { name: "Audiobooks & Singles" })).toBeVisible();
+
+	const card = page.getByTestId("spoken-collection-card").filter({ hasText: EPISODE.title });
+	await expect(card).toBeVisible();
+	await expect(card.getByText("Unplayed")).toBeVisible();
+
+	// The player writes this mark when an episode finishes. Seed it here to pin the
+	// lens's other two states without waiting through a fixture clip.
+	await page.evaluate((workId) => {
+		localStorage.setItem("anthers_listen_played", JSON.stringify({ [workId]: { at: Date.now() } }));
+	}, episodeWork.id);
+	await page.reload();
+	await expect(card.getByText("Played")).toBeVisible();
+
+	await card.getByRole("button", { name: `Open ${EPISODE.title}` }).click();
+	await expect(page.getByTestId("spoken-book")).toBeVisible();
+	await expect(page.getByTestId("chapter-list")).toBeVisible();
+	await expect(page.getByTestId("chapter-0")).toBeVisible();
 });
 
 test("an Access filter reads the resolved verdict the cards already carry", async ({ page }) => {

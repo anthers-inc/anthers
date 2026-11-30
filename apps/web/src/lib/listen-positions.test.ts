@@ -7,15 +7,18 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
 	clearPosition,
+	isPlayed,
 	LISTEN_FINISH_MARGIN_SECONDS,
 	LISTEN_POSITION_TTL_MS,
 	LISTEN_RESUME_FLOOR_SECONDS,
 	LISTEN_WRITE_INTERVAL_MS,
+	readListenMarks,
 	readPosition,
 	writePosition,
 } from "./listen-positions";
 
 const KEY = "anthers_listen_positions";
+const PLAYED_KEY = "anthers_listen_played";
 
 /** A localStorage-shaped store a test can watch and break. */
 class MemoryStorage {
@@ -144,7 +147,9 @@ describe("clear-on-finish", () => {
 		const t = 1200 - LISTEN_FINISH_MARGIN_SECONDS;
 		expect(writePosition(1, t, 1200, { force: true, now: NOW + 1 })).toBe(true);
 		expect(readPosition(1, NOW + 1)).toBeNull();
+		expect(isPlayed(1, NOW + 1)).toBe(true);
 		expect(JSON.parse(store.readRaw(KEY) ?? "{}")[1]).toBeUndefined();
+		expect(JSON.parse(store.readRaw(PLAYED_KEY) ?? "{}")[1]).toEqual({ at: NOW + 1 });
 	});
 
 	test("just short of the margin stores normally", () => {
@@ -156,6 +161,26 @@ describe("clear-on-finish", () => {
 	test("unknown duration stores rather than guessing at an end", () => {
 		writePosition(1, 9999, null, { force: true, now: NOW });
 		expect(readPosition(1, NOW)).toBe(9999);
+	});
+});
+
+describe("readListenMarks", () => {
+	test("reports in-progress, played and untouched Works in one snapshot", () => {
+		writePosition(1, 600, null, { force: true, now: NOW });
+		writePosition(2, 1200 - LISTEN_FINISH_MARGIN_SECONDS, 1200, {
+			force: true,
+			now: NOW + 5,
+		});
+
+		const marks = readListenMarks([1, 2, 3], NOW + 5);
+		expect(marks.get(1)).toEqual({ position: 600, playedAt: null, updatedAt: NOW });
+		expect(marks.get(2)).toEqual({ position: null, playedAt: NOW + 5, updatedAt: NOW + 5 });
+		expect(marks.get(3)).toEqual({ position: null, playedAt: null, updatedAt: null });
+	});
+
+	test("a corrupt played store reads as unplayed rather than throwing", () => {
+		store.put(PLAYED_KEY, "broken");
+		expect(readListenMarks([1], NOW).get(1)?.playedAt).toBeNull();
 	});
 });
 
