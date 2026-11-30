@@ -207,7 +207,12 @@ export async function loadProjectBundle(
 	 * owner set; the editor and View As stand it down for the same reasons they always did.
 	 */
 	const viewerIsProjectOwner =
-		!ownerView && preview === null && userId != null && (await isProjectOwner(project.id, userId));
+		project.price != null &&
+		Number(project.price) > 0 &&
+		!ownerView &&
+		preview === null &&
+		userId != null &&
+		(await isProjectOwner(project.id, userId));
 
 	const conditions = [
 		eq(projectItems.projectId, project.id),
