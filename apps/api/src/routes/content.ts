@@ -92,6 +92,7 @@ import { urlToKey } from "../services/storage/keys.js";
 import { resolveThumbnailUrl } from "../services/thumbnails.js";
 import { isWorkOwner, workOwnedBy } from "../services/work-owners.js";
 import type { PreviewMediaRow } from "../services/work-preview-media.js";
+import { configuredSale } from "../services/work-sale.js";
 import { listSourceFiles } from "../services/work-source-files.js";
 
 import { requireUserOrShareLink } from "./content/access.js";
@@ -721,6 +722,9 @@ export async function serializeWork(
 		streamEnabled: item.streamEnabled,
 		downloadEnabled: item.downloadEnabled,
 		access: item.access,
+		// The sale as configured, whether its window is open, scheduled or over — this is
+		// the owner's editor shape, so a past sale is still visible to clear or replace.
+		sale: configuredSale(item),
 		// Owner-facing overlay: everything the creator wrote, with the credits that name an
 		// unconfirmed on-network identity flagged as awaiting that person's confirmation.
 		credits: await creditsForOwner(item),

@@ -814,6 +814,18 @@ export async function eraseAccount(
 				);
 		}
 
+		// A parent is not deleted out from under its subprojects, and the `parent_id` restrict
+		// foreign key would otherwise block the account cascade. The Projects this account
+		// publishes and does not hand over are about to go, so their children move to the
+		// root; a child this account owns then goes with the account as its own row, never as
+		// a side effect of deleting something above it.
+		if (projectIdsToDelete.length > 0) {
+			await tx
+				.update(projects)
+				.set({ parentId: null })
+				.where(inArray(projects.parentId, projectIdsToDelete));
+		}
+
 		// And the account. Sessions, ATProto tokens, follows, saved items, blocks,
 		// attention rows, accounts/cycles and seed allocations all cascade from here;
 		// moderation reports and actions do not, by design.

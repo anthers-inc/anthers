@@ -5,7 +5,7 @@ import { RecordLinkButton } from "@anthers/web-shared/content/RecordLink";
 import ComboAvatar from "@anthers/web-shared/creator/ComboAvatar";
 import { usePageTitle } from "@anthers/web-shared/page-title";
 import { postUrl } from "@anthers/web-shared/postUrl";
-import { profileUrl } from "@anthers/web-shared/profile";
+import { creatorProjectUrl, profileUrl } from "@anthers/web-shared/profile";
 import { Link, useParams } from "@anthers/web-shared/router";
 import { client } from "@anthers/web-shared/rpc";
 import type { Project } from "@anthers/web-shared/types";
@@ -20,6 +20,7 @@ import { usePreviewQuery } from "../components/creator/preview";
 import SaveButton from "../components/library/SaveButton";
 import AlbumView from "../components/media/AlbumView";
 import OwnerProjectEditor from "../components/project/OwnerProjectEditor";
+import ProjectBreadcrumb from "../components/project/ProjectBreadcrumb";
 import { useTopBarViewAs } from "../components/work/ViewAs";
 import { isAlbum, tracksFrom } from "../lib/tracks";
 
@@ -124,6 +125,12 @@ export default function ProjectPage() {
 				</div>
 			)}
 
+			<ProjectBreadcrumb
+				ancestors={project.ancestors}
+				title={project.title}
+				handle={project.creator?.handle}
+			/>
+
 			{/* Hero — stood down for an album, which brings its own. */}
 			<div className={asAlbum ? "mb-4 flex justify-end" : "mb-8"}>
 				{!asAlbum && project.thumbnail && (
@@ -174,6 +181,41 @@ export default function ProjectPage() {
 			<div className="mb-6">
 				<RecordLinkButton recordUrl={project.recordUrl} />
 			</div>
+
+			{/*
+			 * The Projects inside this one, before the Works: a series or a season is the
+			 * reader's next choice, and the parent's own Works are what the subprojects are
+			 * made of rather than the other way around. A subproject card is a cover and a
+			 * name; its page carries its own Works, posts and gates.
+			 */}
+			{(project.children?.length ?? 0) > 0 && (
+				<div className="mb-10">
+					<h2 className="text-xl font-bold mb-4">
+						{project.children?.length}{" "}
+						{project.children?.length === 1 ? "subproject" : "subprojects"}
+					</h2>
+					<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+						{project.children?.map((child) => (
+							<Link
+								key={child.id}
+								to={creatorProjectUrl(project.creator?.handle ?? "", child.slug)}
+								className="card bg-base-200 shadow-sm hover:shadow-md transition-shadow overflow-hidden"
+							>
+								{child.thumbnail ? (
+									<figure className="aspect-video overflow-hidden">
+										<img src={child.thumbnail} alt="" className="h-full w-full object-cover" />
+									</figure>
+								) : (
+									<figure className="aspect-video bg-base-300/50" aria-hidden="true" />
+								)}
+								<div className="card-body p-4">
+									<h3 className="font-semibold line-clamp-2">{child.title || "Untitled"}</h3>
+								</div>
+							</Link>
+						))}
+					</div>
+				</div>
+			)}
 
 			{/*
 			 * Member Works, first — they are the substance of the Project, and posts are
@@ -251,7 +293,9 @@ export default function ProjectPage() {
 					</h2>
 					{posts.length === 0 ? (
 						<p className="text-base-content/50 text-sm">
-							{works.length === 0 ? "This Project is empty." : "No posts about this Project yet."}
+							{works.length === 0 && (project.children?.length ?? 0) === 0
+								? "This Project is empty."
+								: "No posts about this Project yet."}
 						</p>
 					) : (
 						<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

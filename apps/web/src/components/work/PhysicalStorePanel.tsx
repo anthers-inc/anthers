@@ -63,6 +63,10 @@ interface Storefront {
 		images: StorefrontImage[];
 	};
 	unitPrice: string;
+	/** The unit price before a sale now running; equal to `unitPrice` when none is. */
+	listUnitPrice: string;
+	/** The sale in force, or null. */
+	sale: { percent: number; endsAt: string } | null;
 	/** Whether the Work carries a sellable price; an owner's own unpriced draft still reads. */
 	priced: boolean;
 }
@@ -601,6 +605,20 @@ export default function PhysicalStorePanel({
 										) : quote ? (
 											<dl className="w-full rounded-lg border border-base-300 bg-base-100 p-3 text-sm">
 												<div className="space-y-1.5">
+													{storefront.sale &&
+														Number(storefront.listUnitPrice) > Number(quote.unitPrice) && (
+															<div className="flex justify-between text-base-content/60">
+																<dt>Regular price</dt>
+																<dd className="tabular-nums">
+																	<s>{money(storefront.listUnitPrice)}</s> each ·{" "}
+																	{storefront.sale.percent}% off until{" "}
+																	{new Date(storefront.sale.endsAt).toLocaleDateString("en-US", {
+																		month: "short",
+																		day: "numeric",
+																	})}
+																</dd>
+															</div>
+														)}
 													<div className="flex justify-between text-base-content/60">
 														<dt>Goods{quote.quantity > 1 ? ` × ${quote.quantity}` : ""}</dt>
 														<dd className="tabular-nums">{money(quote.goods)}</dd>
@@ -646,6 +664,17 @@ export default function PhysicalStorePanel({
 													<dt>Price</dt>
 													<dd className="tabular-nums">{money(shownPrice)}</dd>
 												</div>
+												{storefront.sale &&
+													Number(storefront.listUnitPrice) > Number(storefront.unitPrice) && (
+														<p className="text-xs text-base-content/60">
+															<s>{money(storefront.listUnitPrice)}</s> each ·{" "}
+															{storefront.sale.percent}% off until{" "}
+															{new Date(storefront.sale.endsAt).toLocaleDateString("en-US", {
+																month: "short",
+																day: "numeric",
+															})}
+														</p>
+													)}
 												<div className="flex justify-between text-base-content/60">
 													<dt>Shipping</dt>
 													<dd className="tabular-nums">

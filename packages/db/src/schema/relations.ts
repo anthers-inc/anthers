@@ -124,6 +124,14 @@ export const postsRelations = relations(posts, ({ one, many }) => ({
 export const projectsRelations = relations(projects, ({ one, many }) => ({
 	creator: one(users, { fields: [projects.creatorId], references: [users.id] }),
 	thumbnailWork: one(works, { fields: [projects.thumbnailWorkId], references: [works.id] }),
+	// A Project's place in the tree. One parent, any number of children, and the relation
+	// name is what keeps Drizzle from reading the two directions as the same edge.
+	parent: one(projects, {
+		fields: [projects.parentId],
+		references: [projects.id],
+		relationName: "projectTree",
+	}),
+	children: many(projects, { relationName: "projectTree" }),
 	projectPosts: many(projectPosts),
 	projectItems: many(projectItems),
 }));

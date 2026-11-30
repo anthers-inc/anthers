@@ -390,7 +390,22 @@ export const projectCollaboratorRoutes = new Hono()
 		}
 
 		// This was the last owner. A Project has no buyers and no preservation state, so it
-		// goes with them: its record, its page, and the images in its own namespace.
+		// goes with them: its record, its page, and the images in its own namespace. A parent
+		// is not deleted out from under its subprojects, the same refusal the Studio's delete
+		// gives, so the tree is moved out or deleted first.
+		const [child] = await db
+			.select({ id: projects.id })
+			.from(projects)
+			.where(eq(projects.parentId, project.id))
+			.limit(1);
+		if (child) {
+			return c.json(
+				{
+					error: "This Project has subprojects. Move them out or delete them first, then leave.",
+				},
+				409,
+			);
+		}
 		const media = await collectProjectMedia([project.id]);
 		await removeProjectListing(project);
 		await db.delete(projects).where(eq(projects.id, project.id));

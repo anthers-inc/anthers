@@ -215,6 +215,20 @@ export interface UnlockOffer {
 }
 
 /**
+ * A temporary sale on a Work: a whole percentage off every positive price in its Access
+ * table, between two instants.
+ *
+ * The owner's editor sees this as configured (including a window that has not opened or
+ * has ended); a buyer's access verdict carries only the sale in force, beside the list
+ * price it discounts.
+ */
+export interface WorkSale {
+	percent: number;
+	startsAt: string;
+	endsAt: string;
+}
+
+/**
  * Resolved access for a post + user (see api services/access.ts).
  *
  * ⚠️ **`reason` is a hand-written mirror of the server's `AccessReason`, and it was three
@@ -244,6 +258,14 @@ export interface AccessResult {
 	isFree: boolean;
 	requiresPurchase: boolean;
 	price: string | null;
+	/**
+	 * The same row's price before an active sale, as a money string. Optional because a
+	 * handful of fixtures and older shapes build an `AccessResult` by hand; the server
+	 * always sends it. Equal to `price` when no sale is live.
+	 */
+	listPrice?: string | null;
+	/** The sale in force, or null. Present only while its window contains now. */
+	sale?: { percent: number; endsAt: string } | null;
 	isEntitled: boolean;
 	streamEnabled: boolean;
 	downloadEnabled: boolean;
@@ -601,6 +623,12 @@ export interface Work {
 	downloadEnabled?: boolean;
 	access?: AccessRow[] | null | AccessResult;
 	/**
+	 * The sale as configured — owner-facing, so the editor can load a window that has not
+	 * opened or has already ended. A buyer's surface reads the sale in force from
+	 * `access.sale` instead, because only that one is a price they can be charged.
+	 */
+	sale?: WorkSale | null;
+	/**
 	 * Ungated, streaming, free to everyone — the commons. Derived server-side from the
 	 * access table, never stored and never a creator-set flag: a Work with nothing on it
 	 * IS Public Access. Says nothing about whether *this user* has monthly allowance
@@ -761,6 +789,8 @@ export interface WorkInput {
 	streamEnabled?: boolean;
 	downloadEnabled?: boolean;
 	access?: AccessRow[];
+	/** A temporary sale on the table; null clears it, omitted leaves it as it is. */
+	sale?: WorkSale | null;
 	isPinned?: boolean;
 	tags?: string[];
 	websiteUrl?: string;
@@ -897,10 +927,37 @@ export interface ProjectPost {
 	publicAccess?: boolean;
 }
 
+/** One Project above another in the tree — the shape a breadcrumb reads. */
+export interface ProjectParent {
+	id: number;
+	slug: string;
+	title: string;
+}
+
+/**
+ * A Project directly inside another, as its page lists it. The card's own fields only:
+ * a subproject's Works, posts and gates are fetched when its own page opens.
+ */
+export interface ProjectChild {
+	id: number;
+	slug: string;
+	title: string;
+	description: string | null;
+	/** Already resolved from a chosen Work when there is one, as the detail response is. */
+	thumbnail: string | null;
+	isPublished: boolean | null;
+	sortOrder: number;
+	createdAt: string;
+}
+
 /** Project — a creator's named grouping of Works and Posts, with its own page. */
 export interface Project {
 	id: number;
 	creatorId: number;
+	/** The Project this one sits inside, or null for a root. */
+	parentId?: number | null;
+	/** This Project's position among its siblings; 0 for older rows that predate nesting. */
+	sortOrder?: number;
 	slug: string;
 	title: string;
 	description: string | null;
@@ -943,6 +1000,12 @@ export interface Project {
 	 * a solo Project's older clients, which keep reading `creator`.
 	 */
 	owners?: BadgeOwner[];
+	/** The immediate parent, when the viewer may see it; null for a root. */
+	parent?: ProjectParent | null;
+	/** Root-first, `parent` last — the chain a breadcrumb reads. */
+	ancestors?: ProjectParent[];
+	/** The Projects directly inside this one, in the creator's order (detail endpoint). */
+	children?: ProjectChild[];
 	/** Member count (list endpoint). */
 	postCount?: number;
 	/** Ordered member posts (detail endpoint). */
