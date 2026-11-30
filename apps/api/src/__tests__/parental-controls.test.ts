@@ -16,6 +16,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import { attentionEvents, stripeConnectAccounts, userPreferences } from "@anthers/db/schema";
+import { reverseParentalListDirection } from "@anthers/shared/parental-controls";
 import { eq, sql } from "drizzle-orm";
 import app from "../index";
 import { createAccount } from "./account-fixture";
@@ -445,6 +446,53 @@ describe("Parental controls", () => {
 			await req(`/api/content/works/${otherTextId}`, { headers: { Cookie: child } })
 		).json();
 		expect(allowed.work.access.canAccess).toBe(true);
+		await reset();
+	});
+
+	it("carries named rules through a direction change, and enforcement follows the new list", async () => {
+		await reset();
+		const blocklist = {
+			defaultAllow: true,
+			rules: [{ key: String(creatorId), allow: false, dailySeconds: null }],
+		};
+		const allowlist = reverseParentalListDirection(blocklist);
+
+		const saved = await send("/api/accounts/me/parental-controls", "PATCH", child, {
+			pin: PIN,
+			creators: allowlist,
+		});
+		expect(saved.status).toBe(200);
+
+		// Reload what the panel would show, and make the resolver answer from the same list.
+		const reread = await (
+			await req("/api/accounts/me/parental-controls", { headers: { Cookie: child } })
+		).json();
+		expect(reread.creators).toEqual(allowlist);
+
+		const listed = await (
+			await req(`/api/content/works/${textId}`, { headers: { Cookie: child } })
+		).json();
+		expect(listed.work.access.canAccess).toBe(true);
+		const unlisted = await (
+			await req(`/api/content/works/${otherTextId}`, { headers: { Cookie: child } })
+		).json();
+		expect(unlisted.work.access.reason).toBe("blocked_creator");
+
+		// The other direction carries the same key back into a blocklist, where it refuses
+		// that creator and releases the unlisted one.
+		const reversed = await send("/api/accounts/me/parental-controls", "PATCH", child, {
+			pin: PIN,
+			creators: reverseParentalListDirection(allowlist),
+		});
+		expect(reversed.status).toBe(200);
+		const blocked = await (
+			await req(`/api/content/works/${textId}`, { headers: { Cookie: child } })
+		).json();
+		expect(blocked.work.access.reason).toBe("blocked_creator");
+		const released = await (
+			await req(`/api/content/works/${otherTextId}`, { headers: { Cookie: child } })
+		).json();
+		expect(released.work.access.canAccess).toBe(true);
 		await reset();
 	});
 

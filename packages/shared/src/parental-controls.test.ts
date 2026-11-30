@@ -19,6 +19,7 @@ import {
 	PARENTAL_MEDIA_TYPES,
 	type ParentalPolicy,
 	parentalRefusal,
+	reverseParentalListDirection,
 	spentWindow,
 } from "./parental-controls";
 
@@ -76,6 +77,32 @@ describe("one list shape, two meanings", () => {
 		expect(parentalRefusal(allow, { creatorId: null, workType: "text" })).toBe("blocked_creator");
 		const block = policy({ creators: { defaultAllow: true, rules: [] } });
 		expect(parentalRefusal(block, { creatorId: null, workType: "text" })).toBeNull();
+	});
+
+	test("reversing direction keeps the named keys and flips their verdicts with the default", () => {
+		const blocklist = {
+			defaultAllow: true,
+			rules: [{ key: "7", allow: false, dailySeconds: 3600 }],
+		};
+		const allowlist = reverseParentalListDirection(blocklist);
+		expect(allowlist).toEqual({
+			defaultAllow: false,
+			rules: [{ key: "7", allow: true, dailySeconds: 3600 }],
+		});
+
+		// The named creator is now the reachable exception, and the unlisted creator takes
+		// the new allowlist's default. Round-tripping puts the original list back.
+		expect(parentalRefusal(policy({ creators: allowlist }), VIDEO_BY_7)).toBeNull();
+		expect(
+			parentalRefusal(policy({ creators: allowlist }), { creatorId: 8, workType: "video" }),
+		).toBe("blocked_creator");
+		expect(reverseParentalListDirection(allowlist)).toEqual(blocklist);
+	});
+
+	test("reversing an empty list still produces a coherent empty list", () => {
+		const allowlist = reverseParentalListDirection({ defaultAllow: true, rules: [] });
+		expect(allowlist).toEqual({ defaultAllow: false, rules: [] });
+		expect(parentalRefusal(policy({ types: allowlist }), VIDEO_BY_7)).toBe("blocked_type");
 	});
 
 	test("media types use the same shape", () => {
