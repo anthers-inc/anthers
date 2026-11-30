@@ -1,5 +1,5 @@
 {
-  "id": "f2c5bd95-979e-4568-b9ee-f4dc2ed8be16",
+  "id": "f455b5a8-29b1-446c-b41c-0f8917cea587",
   "prevId": "47902b57-c86b-4987-926c-4e9b7f556b75",
   "version": "7",
   "dialect": "postgresql",
@@ -11487,19 +11487,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "parent_id": {
-          "name": "parent_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sort_order": {
-          "name": "sort_order",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "slug": {
           "name": "slug",
           "type": "text",
@@ -11623,27 +11610,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "idx_projects_parent": {
-          "name": "idx_projects_parent",
-          "columns": [
-            {
-              "expression": "parent_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "sort_order",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -11658,19 +11624,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "projects_parent_id_projects_id_fk": {
-          "name": "projects_parent_id_projects_id_fk",
-          "tableFrom": "projects",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "parent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
           "onUpdate": "no action"
         },
         "projects_thumbnail_work_id_works_id_fk": {
@@ -14818,6 +14771,24 @@
           "primaryKey": false,
           "notNull": false,
           "default": "'[]'::jsonb"
+        },
+        "sale_percent": {
+          "name": "sale_percent",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sale_starts_at": {
+          "name": "sale_starts_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sale_ends_at": {
+          "name": "sale_ends_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "credits": {
           "name": "credits",

@@ -215,6 +215,20 @@ export interface UnlockOffer {
 }
 
 /**
+ * A temporary sale on a Work: a whole percentage off every positive price in its Access
+ * table, between two instants.
+ *
+ * The owner's editor sees this as configured (including a window that has not opened or
+ * has ended); a buyer's access verdict carries only the sale in force, beside the list
+ * price it discounts.
+ */
+export interface WorkSale {
+	percent: number;
+	startsAt: string;
+	endsAt: string;
+}
+
+/**
  * Resolved access for a post + user (see api services/access.ts).
  *
  * ⚠️ **`reason` is a hand-written mirror of the server's `AccessReason`, and it was three
@@ -244,6 +258,14 @@ export interface AccessResult {
 	isFree: boolean;
 	requiresPurchase: boolean;
 	price: string | null;
+	/**
+	 * The same row's price before an active sale, as a money string. Optional because a
+	 * handful of fixtures and older shapes build an `AccessResult` by hand; the server
+	 * always sends it. Equal to `price` when no sale is live.
+	 */
+	listPrice?: string | null;
+	/** The sale in force, or null. Present only while its window contains now. */
+	sale?: { percent: number; endsAt: string } | null;
 	isEntitled: boolean;
 	streamEnabled: boolean;
 	downloadEnabled: boolean;
@@ -601,6 +623,12 @@ export interface Work {
 	downloadEnabled?: boolean;
 	access?: AccessRow[] | null | AccessResult;
 	/**
+	 * The sale as configured — owner-facing, so the editor can load a window that has not
+	 * opened or has already ended. A buyer's surface reads the sale in force from
+	 * `access.sale` instead, because only that one is a price they can be charged.
+	 */
+	sale?: WorkSale | null;
+	/**
 	 * Ungated, streaming, free to everyone — the commons. Derived server-side from the
 	 * access table, never stored and never a creator-set flag: a Work with nothing on it
 	 * IS Public Access. Says nothing about whether *this user* has monthly allowance
@@ -761,6 +789,8 @@ export interface WorkInput {
 	streamEnabled?: boolean;
 	downloadEnabled?: boolean;
 	access?: AccessRow[];
+	/** A temporary sale on the table; null clears it, omitted leaves it as it is. */
+	sale?: WorkSale | null;
 	isPinned?: boolean;
 	tags?: string[];
 	websiteUrl?: string;

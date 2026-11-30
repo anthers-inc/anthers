@@ -334,6 +334,17 @@ export const works = pgTable(
 		// migration 0029 — see the AccessRow doc comment.
 		access: jsonb("access").$type<AccessRow[]>().default([]),
 
+		// ── A temporary sale (see @anthers/shared/sale) ──
+		// A whole percentage off every positive price in `access`, between two instants.
+		// 🚨 **A percentage, not a replacement price**: each row can carry a different
+		// price, and a single sale price would flatten a supporter's cheaper rung to the
+		// Everyone price. All three columns are null when no sale is configured, and the
+		// route validates the window and the processor's $0.50 floor together with the
+		// rows it will discount.
+		salePercent: integer("sale_percent"),
+		saleStartsAt: timestamp("sale_starts_at", { withTimezone: true }),
+		saleEndsAt: timestamp("sale_ends_at", { withTimezone: true }),
+
 		// ── Credits (public liner notes; see WorkCredit above) ──
 		credits: jsonb("credits").$type<WorkCredit[]>().default([]),
 

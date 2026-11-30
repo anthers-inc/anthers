@@ -118,6 +118,8 @@ export interface WorkFixture {
 	streamEnabled?: boolean;
 	downloadEnabled?: boolean;
 	access?: AccessRow[];
+	/** A temporary sale on every positive price in `access`; null or omitted means none. */
+	sale?: { percent: number; startsAt: Date; endsAt: Date } | null;
 	/**
 	 * The credits table. Defaults to one `created` row naming the fixture, because a fixture
 	 * Work stands for one that can be released and release is refused while no credit names a
@@ -202,6 +204,9 @@ export async function insertWork(fixture: WorkFixture) {
 			streamEnabled: fixture.streamEnabled ?? true,
 			downloadEnabled: fixture.downloadEnabled ?? false,
 			access: fixture.access ?? [],
+			salePercent: fixture.sale?.percent ?? null,
+			saleStartsAt: fixture.sale?.startsAt ?? null,
+			saleEndsAt: fixture.sale?.endsAt ?? null,
 			credits: fixture.credits ?? CREATED_CREDIT,
 			originallyReleased: fixture.originallyReleased ?? null,
 			note: fixture.note ?? "",
