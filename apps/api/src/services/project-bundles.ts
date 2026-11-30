@@ -100,7 +100,7 @@ export interface ProjectBundle {
  * either case it is not part of a bundle.
  *
  * The baseline is `threshold <= 0`; `normalizeAccessRows` keeps exactly one. A stored row
- * can carry a price written before the current validators, so the value is normalised to
+ * can carry a price written before the current validators, so the value is normalized to
  * cents here rather than trusted as a display string.
  */
 export function everyonePrice(access: AccessRow[] | null | undefined): string | null {
