@@ -54,6 +54,23 @@ export interface ParentalList {
 	rules: ParentalRule[];
 }
 
+/**
+ * Reverse which side a list's default governs, keeping every named key and its cap.
+ *
+ * An entry's verdict is relative to its default: the named keys are the exceptions to a
+ * blocklist and the reachable set of an allowlist. Flipping only `defaultAllow` leaves the
+ * old verdicts behind and produces a list that blocks both the named and the unnamed, so
+ * the verdict flips with the direction. This does not preserve effective reachability —
+ * changing the direction changes who the unnamed keys are — but it keeps the guardian's
+ * named selections and makes the new list mean what its explanation says.
+ */
+export function reverseParentalListDirection(list: ParentalList): ParentalList {
+	return {
+		defaultAllow: !list.defaultAllow,
+		rules: list.rules.map((rule) => ({ ...rule, allow: !rule.allow })),
+	};
+}
+
 /** Whole-app consumption caps. Null is uncapped; all three may apply at once. */
 export interface ParentalLimits {
 	daily: number | null;

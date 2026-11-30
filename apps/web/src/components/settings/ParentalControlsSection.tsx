@@ -24,6 +24,7 @@ import {
 	PARENTAL_MEDIA_TYPES,
 	type ParentalList,
 	type ParentalPolicy,
+	reverseParentalListDirection,
 } from "@anthers/shared/parental-controls";
 import { displayHandle } from "@anthers/web-shared/profile";
 import { apiFetch } from "@anthers/web-shared/rpc";
@@ -311,7 +312,7 @@ export default function ParentalControlsSection() {
 							className="toggle toggle-sm"
 							checked={!types.defaultAllow}
 							disabled={busy || !pin}
-							onChange={(e) => save({ types: { defaultAllow: !e.target.checked, rules: [] } })}
+							onChange={() => save({ types: reverseParentalListDirection(types) })}
 						/>
 						Only allow the kinds I pick
 					</label>
@@ -351,9 +352,7 @@ export default function ParentalControlsSection() {
 							className="toggle toggle-sm"
 							checked={!creators.defaultAllow}
 							disabled={busy || !pin}
-							onChange={(e) =>
-								save({ creators: { defaultAllow: !e.target.checked, rules: creators.rules } })
-							}
+							onChange={() => save({ creators: reverseParentalListDirection(creators) })}
 						/>
 						Only allow the creators on the list
 					</label>
