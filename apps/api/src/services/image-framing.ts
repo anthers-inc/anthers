@@ -22,7 +22,7 @@ import {
 	type ImageFrameType,
 } from "@anthers/shared/image-frame";
 import sharp from "sharp";
-import { creatorKeyPrefix, workKeyPrefix } from "./storage/keys.js";
+import { creatorKeyPrefix, projectKeyPrefix, workKeyPrefix } from "./storage/keys.js";
 
 /** A refusal the route can say in the creator's own words, rather than a 500. */
 export class ImageFrameRefusal extends Error {}
@@ -37,17 +37,22 @@ const FRAMED_PREFIX: Record<ImageFrameType, string> = {
 /**
  * The key a framed derivative is written to.
  *
- * Under the Work's namespace when the surface is a Work's thumbnail, and under the
- * uploader's creator prefix for the profile surfaces — so `isOwnWorkStorageRef` and
- * `isOwnStorageRef` each cover the shape they own, and the bucket policy needs no new
- * public prefix.
+ * Under the Work's namespace when the surface is a Work's thumbnail, under the Project's
+ * when it is a Project's, and under the uploader's creator prefix for the profile
+ * surfaces — so `isOwnWorkStorageRef`, `isOwnProjectStorageRef` and `isOwnStorageRef` each
+ * cover the shape they own, and the bucket policy needs no new public prefix.
  */
 export function framedImageKey(
-	owner: { userId: number } | { workId: number },
+	owner: { userId: number } | { workId: number } | { projectId: number },
 	mediaType: ImageFrameType,
 ): string {
 	const uuid = crypto.randomUUID().replace(/-/g, "");
-	const prefix = "workId" in owner ? workKeyPrefix(owner.workId) : creatorKeyPrefix(owner.userId);
+	const prefix =
+		"workId" in owner
+			? workKeyPrefix(owner.workId)
+			: "projectId" in owner
+				? projectKeyPrefix(owner.projectId)
+				: creatorKeyPrefix(owner.userId);
 	return `${prefix}${FRAMED_PREFIX[mediaType]}/framed/${uuid}.webp`;
 }
 
