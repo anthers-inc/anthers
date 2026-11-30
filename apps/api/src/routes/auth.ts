@@ -19,7 +19,7 @@ import {
 	setSessionCookie,
 } from "../lib/cookies.js";
 import { requireAuth } from "../middleware/auth.js";
-import { bearerToken } from "../middleware/bearer.js";
+import { bearerToken, resolveBearerSession } from "../middleware/bearer.js";
 import { invalidBody } from "../middleware/validate.js";
 import {
 	authorizeDesktopAuth,
@@ -274,6 +274,7 @@ const hexToken = z
 const desktopStartSchema = z.object({
 	challenge: hexToken,
 	label: z.string().min(1).max(80).optional(),
+	purpose: z.enum(["login", "publish"]).default("login"),
 });
 
 const desktopAuthorizeSchema = z.object({
@@ -1034,23 +1035,51 @@ const authRoutes = new Hono()
 	// and both land in `authorizeDesktopAuth`, so the session is the same
 	// independently-revocable desktop credential either way. See `apps/api/src/middleware/bearer.ts`.
 
-	// Step 1 — the app opens the flow with only a PKCE challenge. Deliberately
-	// unauthenticated: no session exists yet and no user is implied.
+	// Step 1 — the app opens the flow with a PKCE challenge. A sign-in start is
+	// unauthenticated because no session exists yet and the browser chooses the account. A
+	// publishing grant is different: the app is already signed in, and the account it names
+	// is bound here under its bearer so a link somebody else composed cannot grant for the
+	// browser's account.
 	.post("/desktop/start", zValidator("json", desktopStartSchema, invalidBody), async (c) => {
-		const { challenge, label } = c.req.valid("json");
-		await startDesktopAuth(challenge, label ?? null);
+		const { challenge, label, purpose } = c.req.valid("json");
+		let userId: number | null = null;
+		if (purpose === "publish") {
+			// 🚨 **A bearer, never the browser's cookie.** This route is CSRF-exempt because the
+			// packaged app cannot send an allowed Origin, so accepting a cookie here would let a
+			// cross-site request bind an enrollment to whoever was signed in and then mint that
+			// session through the page. The app that is already signed in is the only caller.
+			if (!bearerToken(c)) return c.json({ error: "Authentication required" }, 401);
+			const session = await resolveBearerSession(c);
+			if (!session) return c.json({ error: "Invalid session" }, 401);
+			userId = session.user.id;
+		}
+		await startDesktopAuth(challenge, label ?? null, purpose, userId);
 		// Opportunistic sweep — these rows are short-lived and low-volume, so this
 		// costs less than owning a scheduled job for them.
 		void cleanupDesktopAuthRequests().catch(() => {});
 		return c.json({ success: true }, 201);
 	})
 
-	// Step 2 — the authorize page asks what it is about to approve. Returns only the
-	// device label, never anything derived from a session.
+	// Step 2 — the authorize page asks what it is about to approve. Returns the device label
+	// and, for a publishing grant, the account the enrollment is bound to; never a credential.
 	.get("/desktop/pending/:challenge", async (c) => {
 		const pending = await getPendingDesktopAuth(c.req.param("challenge"));
 		if (!pending) return c.json({ error: "This sign-in request has expired" }, 404);
-		return c.json({ label: pending.label, expiresAt: pending.expiresAt });
+		let handle: string | null = null;
+		if (pending.userId) {
+			const [account] = await db
+				.select({ handle: users.atprotoHandle })
+				.from(users)
+				.where(eq(users.id, pending.userId))
+				.limit(1);
+			handle = account?.handle ?? null;
+		}
+		return c.json({
+			label: pending.label,
+			purpose: pending.purpose,
+			handle,
+			expiresAt: pending.expiresAt,
+		});
 	})
 
 	/**

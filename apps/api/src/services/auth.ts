@@ -270,18 +270,37 @@ export async function pkceChallenge(verifier: string): Promise<string> {
 }
 
 /**
- * Open a desktop enrollment. Called unauthenticated by the app itself, which has only
- * generated a verifier — no session exists yet and no user is implied. Re-opening an
- * existing challenge is idempotent so a retried request can't strand the flow.
+ * Open a desktop enrollment.
+ *
+ * ⭐ **A sign-in start implies no user; a publishing grant is bound to one.** The sign-in
+ * start is called by an app that has no session yet, and the browser's session chooses the
+ * account at confirm. The publish start is called by an app that is already signed in, and
+ * the account it names is the only account the grant may be for; binding it here, under the
+ * app's own bearer, is what stops a link somebody else composed from minting a session for
+ * the browser's account. Re-opening an existing challenge is idempotent so a retried request
+ * can't strand the flow.
  */
-export async function startDesktopAuth(challenge: string, label: string | null): Promise<void> {
+export async function startDesktopAuth(
+	challenge: string,
+	label: string | null,
+	purpose: "login" | "publish" = "login",
+	userId: number | null = null,
+): Promise<void> {
 	const expiresAt = new Date(Date.now() + DESKTOP_AUTH_EXPIRY_MS);
 	await db
 		.insert(desktopAuthRequests)
-		.values({ challenge, label, expiresAt })
+		.values({ challenge, label, purpose, userId, expiresAt })
 		.onConflictDoUpdate({
 			target: desktopAuthRequests.challenge,
-			set: { label, expiresAt, code: null, sessionToken: null, userId: null, consumedAt: null },
+			set: {
+				label,
+				purpose,
+				userId,
+				expiresAt,
+				code: null,
+				sessionToken: null,
+				consumedAt: null,
+			},
 		});
 }
 
