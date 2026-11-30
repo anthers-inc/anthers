@@ -35,6 +35,7 @@ import {
 	setDesktopHome,
 } from "@anthers/web-shared/desktop";
 import { usePublishingState } from "@anthers/web-shared/publishing";
+import { RequestFailure, useResource } from "@anthers/web-shared/request-state";
 import { Link, useSearchParams } from "@anthers/web-shared/router";
 import { apiFetch, client } from "@anthers/web-shared/rpc";
 import { useSidebar } from "@anthers/web-shared/sidebar";
@@ -375,18 +376,19 @@ function MiniPlayerSection() {
  * since "where am I signed in" is the question a creator actually has.
  */
 function DevicesSection() {
-	const [sessions, setSessions] = useState<DeviceSession[] | null>(null);
-	const [error, setError] = useState<string | null>(null);
 	const [revoking, setRevoking] = useState<number | null>(null);
+	const [error, setError] = useState<string | null>(null);
 
-	const load = () => {
-		apiFetch("/api/auth/sessions")
-			.then((res) => (res.ok ? res.json() : Promise.reject(new Error("Failed to load devices."))))
-			.then((data) => setSessions((data as { sessions: DeviceSession[] }).sessions))
-			.catch(() => setError("Could not load your devices."));
-	};
-
-	useEffect(load, []);
+	const resource = useResource<DeviceSession[]>(
+		"settings-devices",
+		async () => {
+			const res = await apiFetch("/api/auth/sessions");
+			if (!res.ok) throw new Error("Could not load your devices.");
+			return ((await res.json()) as { sessions: DeviceSession[] }).sessions;
+		},
+		"Could not load your devices.",
+	);
+	const sessions = resource.data;
 
 	const revoke = async (id: number) => {
 		setRevoking(id);
@@ -394,7 +396,7 @@ function DevicesSection() {
 		try {
 			const res = await apiFetch(`/api/auth/sessions/${id}`, { method: "DELETE" });
 			if (!res.ok) throw new Error("Failed to sign that device out.");
-			setSessions((prev) => prev?.filter((s) => s.id !== id) ?? null);
+			resource.setData((prev) => prev?.filter((s) => s.id !== id) ?? null);
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Failed to sign that device out.");
 		} finally {
@@ -415,10 +417,9 @@ function DevicesSection() {
 						<span>{error}</span>
 					</div>
 				)}
+				{resource.error && <RequestFailure message={resource.error} onRetry={resource.reload} />}
 
-				{sessions === null && !error && (
-					<p className="text-sm text-base-content/50 mt-2">Loading…</p>
-				)}
+				{resource.firstLoad && <p className="text-sm text-base-content/50 mt-2">Loading…</p>}
 
 				{sessions !== null && (
 					<ul className="mt-2 divide-y divide-base-300">
@@ -889,16 +890,19 @@ function useContentDisplayWriter() {
  * lists are read from the server rather than from anything the stream holds.
  */
 function HiddenFromDiscoverySection() {
-	const [lists, setLists] = useState<HiddenLists | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [clearing, setClearing] = useState<string | null>(null);
 
-	useEffect(() => {
-		apiFetch("/api/accounts/me/hidden")
-			.then((res) => (res.ok ? res.json() : Promise.reject(new Error("Failed to load."))))
-			.then((data) => setLists(data as HiddenLists))
-			.catch(() => setError("Could not load what you've hidden."));
-	}, []);
+	const resource = useResource<HiddenLists>(
+		"settings-hidden",
+		async () => {
+			const res = await apiFetch("/api/accounts/me/hidden");
+			if (!res.ok) throw new Error("Could not load what you've hidden.");
+			return (await res.json()) as HiddenLists;
+		},
+		"Could not load what you've hidden.",
+	);
+	const lists = resource.data;
 
 	const showAgain = async (kind: "works" | "creators", id: number) => {
 		setClearing(`${kind}-${id}`);
@@ -907,9 +911,11 @@ function HiddenFromDiscoverySection() {
 			const res = await apiFetch(`/api/accounts/me/hidden/${kind}/${id}`, { method: "DELETE" });
 			if (!res.ok) throw new Error("Failed to show that again.");
 			if (kind === "works") {
-				setLists((prev) => prev && { ...prev, works: prev.works.filter((row) => row.id !== id) });
+				resource.setData(
+					(prev) => prev && { ...prev, works: prev.works.filter((row) => row.id !== id) },
+				);
 			} else {
-				setLists(
+				resource.setData(
 					(prev) => prev && { ...prev, creators: prev.creators.filter((row) => row.id !== id) },
 				);
 			}
@@ -939,8 +945,9 @@ function HiddenFromDiscoverySection() {
 						<span>{error}</span>
 					</div>
 				)}
+				{resource.error && <RequestFailure message={resource.error} onRetry={resource.reload} />}
 
-				{lists === null && !error && <p className="text-sm text-base-content/50">Loading…</p>}
+				{resource.firstLoad && <p className="text-sm text-base-content/50">Loading…</p>}
 
 				{lists !== null && (
 					<>
@@ -1080,18 +1087,19 @@ interface HiddenLists {
  * own boundary; nobody reviews it and no operator sees it.
  */
 function BlockedSection() {
-	const [blocks, setBlocks] = useState<BlockedUser[] | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [lifting, setLifting] = useState<number | null>(null);
 
-	const load = () => {
-		apiFetch("/api/accounts/me/blocks")
-			.then((res) => (res.ok ? res.json() : Promise.reject(new Error("Failed to load blocks."))))
-			.then((data) => setBlocks((data as { blocks: BlockedUser[] }).blocks))
-			.catch(() => setError("Could not load your blocked accounts."));
-	};
-
-	useEffect(load, []);
+	const resource = useResource<BlockedUser[]>(
+		"settings-blocks",
+		async () => {
+			const res = await apiFetch("/api/accounts/me/blocks");
+			if (!res.ok) throw new Error("Could not load your blocked accounts.");
+			return ((await res.json()) as { blocks: BlockedUser[] }).blocks;
+		},
+		"Could not load your blocked accounts.",
+	);
+	const blocks = resource.data;
 
 	const unblock = async (u: BlockedUser) => {
 		setLifting(u.id);
@@ -1099,7 +1107,7 @@ function BlockedSection() {
 		try {
 			const res = await apiFetch(`/api/accounts/users/${u.handle}/unblock`, { method: "POST" });
 			if (!res.ok) throw new Error("Failed to unblock.");
-			setBlocks((prev) => prev?.filter((b) => b.id !== u.id) ?? null);
+			resource.setData((prev) => prev?.filter((b) => b.id !== u.id) ?? null);
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Failed to unblock.");
 		} finally {
@@ -1121,8 +1129,9 @@ function BlockedSection() {
 						<span>{error}</span>
 					</div>
 				)}
+				{resource.error && <RequestFailure message={resource.error} onRetry={resource.reload} />}
 
-				{blocks === null && !error && <p className="text-sm text-base-content/50 mt-2">Loading…</p>}
+				{resource.firstLoad && <p className="text-sm text-base-content/50 mt-2">Loading…</p>}
 
 				{blocks !== null && blocks.length === 0 && (
 					<p className="text-sm text-base-content/50 mt-2">You haven't blocked anyone.</p>
@@ -2168,36 +2177,37 @@ interface DeletionPreview {
  */
 function NotificationsSection() {
 	type Modes = Record<string, NotificationDeliveryMode>;
-	const [modes, setModes] = useState<Modes | null>(null);
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [unsubscribed, setUnsubscribed] = useState<string | null>(null);
 
-	const load = useCallback(() => {
-		apiFetch("/api/accounts/me")
-			.then(async (res) => {
-				if (!res.ok) throw new Error("Could not load your notification settings.");
-				const body = (await res.json()) as {
-					user: { notificationDelivery?: Modes };
-				};
-				// `email` was a second way to say "email on" while the old three-way
-				// control implied the app feed could be turned off. Normalize it as the
-				// panel loads, so the next whole-map write retires the dead distinction.
-				setModes(
-					Object.fromEntries(
-						Object.entries(body.user.notificationDelivery ?? {}).map(([group, mode]) => [
-							group,
-							mode === "app" ? "app" : "both",
-						]),
-					) as Modes,
-				);
-			})
-			.catch((e) =>
-				setError(e instanceof Error ? e.message : "Could not load your notification settings."),
-			);
-	}, []);
-
-	useEffect(() => load(), [load]);
+	/**
+	 * The delivery map is a resource like any other read: a failure shows its own sentence and
+	 * a Retry rather than an empty card, and a reload after an unsubscribe keeps the last known
+	 * map on screen while the new one arrives.
+	 */
+	const resource = useResource<Modes>(
+		"settings-notifications",
+		async () => {
+			const res = await apiFetch("/api/accounts/me");
+			if (!res.ok) throw new Error("Could not load your notification settings.");
+			const body = (await res.json()) as {
+				user: { notificationDelivery?: Modes };
+			};
+			// `email` was a second way to say "email on" while the old three-way
+			// control implied the app feed could be turned off. Normalize it as the
+			// panel loads, so the next whole-map write retires the dead distinction.
+			return Object.fromEntries(
+				Object.entries(body.user.notificationDelivery ?? {}).map(([group, mode]) => [
+					group,
+					mode === "app" ? "app" : "both",
+				]),
+			) as Modes;
+		},
+		"Could not load your notification settings.",
+	);
+	const modes = resource.data;
+	const load = resource.reload;
 
 	// The unsubscribe landing arrives here carrying the group it just turned off, so the
 	// section acknowledges what the click did — the one moment somebody has acted on this
@@ -2222,7 +2232,7 @@ function NotificationsSection() {
 		if (!modes) return;
 		const before = modes;
 		const next = { ...modes, [group]: mode };
-		setModes(next); // Optimistic; snap back on refusal.
+		resource.setData(next); // Optimistic; snap back on refusal.
 		setSaving(true);
 		setError(null);
 		try {
@@ -2233,7 +2243,7 @@ function NotificationsSection() {
 			});
 			if (!res.ok) throw new Error(String(res.status));
 		} catch {
-			setModes(before);
+			resource.setData(before);
 			setError("Couldn't save that. Try again.");
 		} finally {
 			setSaving(false);
@@ -2254,8 +2264,6 @@ function NotificationsSection() {
 		},
 		reportAnswers: { label: "Report Answers", hint: "What we did about a report you filed." },
 	};
-
-	if (modes === null && !error) return null;
 
 	return (
 		<div className="card bg-base-200 mb-6">
@@ -2279,6 +2287,8 @@ function NotificationsSection() {
 						<span>{error}</span>
 					</div>
 				)}
+				{resource.error && <RequestFailure message={resource.error} onRetry={resource.reload} />}
+				{resource.firstLoad && <p className="mt-2 text-sm text-base-content/50">Loading…</p>}
 				{modes !== null && (
 					<div className="mt-2 flex flex-col gap-3">
 						{Object.keys(GROUP_COPY).map((group) => {
@@ -2345,7 +2355,6 @@ interface DeletionState {
  * tax records. Showing one number would misrepresent all four.
  */
 function DataSection() {
-	const [state, setState] = useState<DeletionState | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [exporting, setExporting] = useState(false);
 	const [identityExporting, setIdentityExporting] = useState(false);
@@ -2354,15 +2363,23 @@ function DataSection() {
 	const [confirming, setConfirming] = useState(false);
 	const [busy, setBusy] = useState(false);
 
-	const load = () => {
-		apiFetch("/api/accounts/me/deletion")
-			.then((r) => (r.ok ? r.json() : Promise.reject(new Error("Could not load your data."))))
-			.then((d) => setState(d as DeletionState))
-			.catch((e) => setError(e instanceof Error ? e.message : "Could not load your data."));
-	};
-
-	// Load on mount only.
-	useEffect(load, []);
+	/**
+	 * 🚨 **The deletion preview is a read, and a failed one must not offer the button.** The
+	 * counts, the grace period and whether an identity bundle exists all come from this
+	 * response; before it arrives (or after it fails) the page knows none of them, so it shows
+	 * that rather than a default week and a Delete button with nothing behind it.
+	 */
+	const resource = useResource<DeletionState>(
+		"settings-deletion",
+		async () => {
+			const res = await apiFetch("/api/accounts/me/deletion");
+			if (!res.ok) throw new Error("Could not load your data.");
+			return (await res.json()) as DeletionState;
+		},
+		"Could not load your data.",
+	);
+	const state = resource.data;
+	const load = resource.reload;
 
 	const handleExport = async () => {
 		setExporting(true);
@@ -2466,6 +2483,7 @@ function DataSection() {
 						<span>{error}</span>
 					</div>
 				)}
+				{resource.error && <RequestFailure message={resource.error} onRetry={resource.reload} />}
 
 				<div className="flex flex-wrap items-center gap-3">
 					<button type="button" className="btn btn-sm" onClick={handleExport} disabled={exporting}>
@@ -2494,7 +2512,9 @@ function DataSection() {
 
 				<div className="divider my-2" />
 
-				{scheduled ? (
+				{resource.firstLoad ? (
+					<p className="text-sm text-base-content/50">Loading your deletion settings…</p>
+				) : resource.data === null ? null : scheduled ? (
 					<div className="alert alert-warning flex-col items-start gap-2">
 						<span className="font-medium">
 							Your account is scheduled for deletion on {new Date(scheduled).toLocaleDateString()}.

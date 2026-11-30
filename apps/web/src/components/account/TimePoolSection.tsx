@@ -15,11 +15,12 @@
 
 import { currentCycleKey, cycleStart, previousCycleKey } from "@anthers/shared/billing-cycle";
 import { profileUrl } from "@anthers/web-shared/profile";
+import { RequestFailure, useResource } from "@anthers/web-shared/request-state";
 import { Link } from "@anthers/web-shared/router";
 import { apiFetch } from "@anthers/web-shared/rpc";
 import type { AttentionSummary, PoolDistribution } from "@anthers/web-shared/types";
 import InfoTip from "@anthers/web-shared/ui/InfoTip";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { timePoolTotals } from "../../lib/time-pool-table";
 
 function fmt(n: number | string): string {
@@ -106,40 +107,39 @@ export default function TimePoolSection({
 	cycle: string;
 	onCycleChange: (cycle: string) => void;
 }) {
-	const [distributions, setDistributions] = useState<PoolDistribution[] | null>(null);
-	const [summary, setSummary] = useState<AttentionSummary | null>(null);
-	const [error, setError] = useState<string | null>(null);
-
-	useEffect(() => {
-		let alive = true;
-		setDistributions(null);
-		setSummary(null);
-		setError(null);
-
-		const query = `?cycle=${encodeURIComponent(cycle)}`;
-		Promise.allSettled([
-			apiFetch(`/api/subscriptions/distributions${query}`).then(async (res) => {
-				if (!res.ok) throw new Error("Could not load the Time Pool.");
-				return (await res.json()) as { distributions: PoolDistribution[] };
-			}),
-			apiFetch(`/api/subscriptions/attention/summary${query}`).then(async (res) => {
-				if (!res.ok) throw new Error("Could not load the time summary.");
-				return (await res.json()) as AttentionSummary;
-			}),
-		]).then(([dist, attention]) => {
-			if (!alive) return;
-			if (dist.status === "fulfilled") setDistributions(dist.value.distributions);
-			else setError("Could not load the Time Pool.");
-			if (attention.status === "fulfilled") setSummary(attention.value);
-		});
-
-		return () => {
-			alive = false;
-		};
-	}, [cycle]);
+	/**
+	 * 🚨 **The month is part of the request, and a failure is not a zero.** This card used to
+	 * keep rendering "$0.00" totals beside its error, which reads as "your time bought nothing
+	 * this month" rather than "this month did not load". The key carries the month, the last
+	 * good month stays while the same month is retried, and the totals render only from an
+	 * answer that arrived.
+	 */
+	const distributions = useResource<PoolDistribution[]>(
+		`time-pool:${cycle}`,
+		async () => {
+			const res = await apiFetch(
+				`/api/subscriptions/distributions?cycle=${encodeURIComponent(cycle)}`,
+			);
+			if (!res.ok) throw new Error("Could not load the Time Pool.");
+			return ((await res.json()) as { distributions: PoolDistribution[] }).distributions;
+		},
+		"Could not load the Time Pool.",
+	);
+	const attention = useResource<AttentionSummary>(
+		`time-summary:${cycle}`,
+		async () => {
+			const res = await apiFetch(
+				`/api/subscriptions/attention/summary?cycle=${encodeURIComponent(cycle)}`,
+			);
+			if (!res.ok) throw new Error("Could not load the time summary.");
+			return (await res.json()) as AttentionSummary;
+		},
+		"Could not load the time summary.",
+	);
+	const summary = attention.data;
 
 	const rows = useMemo(() => {
-		const mapped = (distributions ?? []).map((distribution) => {
+		const mapped = (distributions.data ?? []).map((distribution) => {
 			const byTime = Number(distribution.poolAmount);
 			const directed = Number(distribution.stickerAmount ?? 0);
 			const timeSeconds = distribution.attentionSeconds ?? 0;
@@ -162,13 +162,13 @@ export default function TimePoolSection({
 				(a, b) =>
 					b.total - a.total || (a.displayName ?? a.handle).localeCompare(b.displayName ?? b.handle),
 			);
-	}, [distributions]);
+	}, [distributions.data]);
 
 	const totals = timePoolTotals(
 		rows.map((row) => ({ poolAmount: row.byTime, stickerAmount: row.directed })),
 	);
 	const poolSeconds = rows.reduce((sum, row) => sum + row.timeSeconds, 0);
-	const loading = distributions === null && !error;
+	const loading = distributions.firstLoad;
 
 	return (
 		<div className="card bg-base-200 mb-6">
@@ -186,15 +186,17 @@ export default function TimePoolSection({
 					<MonthSelector cycle={cycle} onChange={onCycleChange} />
 				</div>
 
-				{error && (
-					<div className="alert alert-error mt-3">
-						<span>{error}</span>
-					</div>
+				{distributions.error && (
+					<RequestFailure
+						message={distributions.error}
+						onRetry={distributions.reload}
+						className="mt-3"
+					/>
 				)}
 
 				{loading ? (
 					<p className="mt-3 text-sm text-base-content/50">Loading the month…</p>
-				) : (
+				) : distributions.data === null ? null : (
 					<>
 						<div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
 							<div>

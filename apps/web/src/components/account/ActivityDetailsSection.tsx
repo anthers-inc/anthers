@@ -15,9 +15,10 @@
  */
 
 import { cycleStart, daysInCycle } from "@anthers/shared/billing-cycle";
+import { failureMessage, RequestFailure, useResource } from "@anthers/web-shared/request-state";
 import { Link } from "@anthers/web-shared/router";
 import { apiFetch } from "@anthers/web-shared/rpc";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
 	Bar,
 	BarChart,
@@ -128,68 +129,124 @@ function fmtMinutes(seconds: number): string {
 const MAX_CREATOR_BARS = 8;
 
 export default function ActivityDetailsSection({ cycle }: { cycle: string }) {
-	const [entries, setEntries] = useState<ActivityEntry[] | null>(null);
-	const [error, setError] = useState<string | null>(null);
-	const [page, setPage] = useState(0);
-	const [hasMore, setHasMore] = useState(false);
-	const [loading, setLoading] = useState(false);
 	// The picture's span is the month chosen in the Time Pool card above, and the day the
 	// record below is narrowed to opens from one of its bars. With no day open the record
 	// is every range in that cycle.
-	const [summary, setSummary] = useState<ActivitySummary | null>(null);
-	const [summaryError, setSummaryError] = useState<boolean>(false);
-	const [openDay, setOpenDay] = useState<string | null>(null);
+	//
+	// The day is stamped with the cycle it was opened in, so a month change releases it
+	// without an effect: a day from the previous month never scopes the new month's record.
+	const [daySelection, setDaySelection] = useState<{ cycle: string; day: string | null }>({
+		cycle,
+		day: null,
+	});
+	const openDay = daySelection.cycle === cycle ? daySelection.day : null;
+	const setOpenDay = (day: string | null) => setDaySelection({ cycle, day });
 
-	const load = useCallback(
-		(p: number, day: string | null) => {
-			setLoading(true);
-			setError(null);
-			// A month is a different record, so its first page replaces what the previous
-			// month left on screen rather than sitting under it while the fetch resolves.
-			if (p === 0) setEntries(null);
-			apiFetch(
-				`/api/subscriptions/attention/history?page=${p}&cycle=${encodeURIComponent(cycle)}${
-					day ? `&day=${day}` : ""
+	const scope = `${cycle}:${openDay ?? "all"}`;
+	const scopeRef = useRef(scope);
+	scopeRef.current = scope;
+
+	const firstPage = useResource<{ entries: ActivityEntry[]; hasMore: boolean }>(
+		`activity:${scope}`,
+		async () => {
+			const res = await apiFetch(
+				`/api/subscriptions/attention/history?page=0&cycle=${encodeURIComponent(cycle)}${
+					openDay ? `&day=${openDay}` : ""
 				}`,
-			)
-				.then((r) => (r.ok ? r.json() : Promise.reject(new Error("Could not load your activity."))))
-				.then((d) => {
-					const body = d as { entries: ActivityEntry[]; hasMore: boolean };
-					setEntries((prev) => (p === 0 ? body.entries : [...(prev ?? []), ...body.entries]));
-					setHasMore(body.hasMore);
-					setPage(p);
-				})
-				.catch((e) => setError(e instanceof Error ? e.message : "Could not load your activity."))
-				.finally(() => setLoading(false));
+			);
+			if (!res.ok) throw new Error("Could not load your activity.");
+			return (await res.json()) as { entries: ActivityEntry[]; hasMore: boolean };
 		},
-		[cycle],
+		"Could not load your activity.",
 	);
 
-	// A month change re-points both the picture and the record, and releases a day opened
-	// in the previous month.
-	useEffect(() => {
-		setOpenDay(null);
-		load(0, null);
-	}, [load]);
+	/**
+	 * The pages appended below the first one, carrying the scope they belong to.
+	 *
+	 * A month or day change does not need an effect to clear them: pages stamped with a scope
+	 * the record is no longer asking about simply do not render, so the previous day's rows
+	 * cannot flash under the new heading even for one frame.
+	 */
+	const [olderPages, setOlderPages] = useState<{
+		scope: string;
+		entries: ActivityEntry[];
+		page: number;
+		hasMore: boolean;
+		error: string | null;
+		loading: boolean;
+	} | null>(null);
+	const currentOlder = olderPages?.scope === scope ? olderPages : null;
+	const older = currentOlder?.entries ?? [];
+	const page = currentOlder?.page ?? 0;
+	const hasMore = currentOlder?.hasMore ?? firstPage.data?.hasMore ?? false;
+	const olderLoading = currentOlder?.loading ?? false;
+	const olderError = currentOlder?.error ?? null;
+
+	/**
+	 * Ask for the next page of the record.
+	 *
+	 * Pagination is the one read the resource does not own, so it carries the same rule by
+	 * hand: a page that arrives after the month or day moved is dropped rather than appended
+	 * to a record it no longer belongs to.
+	 */
+	const loadMore = async () => {
+		const requestedScope = scope;
+		const next = page + 1;
+		const soFar = currentOlder?.entries ?? [];
+		setOlderPages({
+			scope: requestedScope,
+			entries: soFar,
+			page,
+			hasMore,
+			error: null,
+			loading: true,
+		});
+		try {
+			const res = await apiFetch(
+				`/api/subscriptions/attention/history?page=${next}&cycle=${encodeURIComponent(cycle)}${
+					openDay ? `&day=${openDay}` : ""
+				}`,
+			);
+			if (!res.ok) throw new Error("Could not load more of your activity.");
+			const body = (await res.json()) as { entries: ActivityEntry[]; hasMore: boolean };
+			if (scopeRef.current !== requestedScope) return;
+			setOlderPages({
+				scope: requestedScope,
+				entries: [...soFar, ...body.entries],
+				page: next,
+				hasMore: body.hasMore,
+				error: null,
+				loading: false,
+			});
+		} catch (error) {
+			if (scopeRef.current !== requestedScope) return;
+			setOlderPages({
+				scope: requestedScope,
+				entries: soFar,
+				page,
+				hasMore,
+				error: failureMessage(error, "Could not load more of your activity."),
+				loading: false,
+			});
+		}
+	};
 
 	// The summary rides its own endpoint, is computed fresh per cycle, and failing it
 	// costs only the picture: the record below is the section, not the graph.
-	useEffect(() => {
-		setSummary(null);
-		setSummaryError(false);
-		let alive = true;
-		apiFetch(`/api/subscriptions/attention/history/summary?cycle=${encodeURIComponent(cycle)}`)
-			.then((r) => (r.ok ? r.json() : Promise.reject(new Error("bad summary"))))
-			.then((d) => {
-				if (alive) setSummary(d as ActivitySummary);
-			})
-			.catch(() => {
-				if (alive) setSummaryError(true);
-			});
-		return () => {
-			alive = false;
-		};
-	}, [cycle]);
+	const summaryResource = useResource<ActivitySummary>(
+		`activity-summary:${cycle}`,
+		async () => {
+			const res = await apiFetch(
+				`/api/subscriptions/attention/history/summary?cycle=${encodeURIComponent(cycle)}`,
+			);
+			if (!res.ok) throw new Error("The month's picture could not load.");
+			return (await res.json()) as ActivitySummary;
+		},
+		"The month's picture could not load.",
+	);
+	const summary = summaryResource.data;
+	const summaryError = summaryResource.error !== null;
+	const entries = firstPage.data ? [...firstPage.data.entries, ...older] : null;
 
 	const verbFor = (eventType: string) =>
 		eventType === "watch"
@@ -283,7 +340,6 @@ export default function ActivityDetailsSection({ cycle }: { cycle: string }) {
 		const day = datum.day;
 		const next = openDay === day ? null : day;
 		setOpenDay(next);
-		load(0, next);
 	};
 
 	const chartTooltip = useMemo(
@@ -380,9 +436,14 @@ export default function ActivityDetailsSection({ cycle }: { cycle: string }) {
 				</p>
 
 				{summaryError && (
-					<p className="text-sm text-base-content/50">
-						The month's picture could not load; the record below is unaffected.
-					</p>
+					<div className="mt-2 flex flex-wrap items-center gap-2">
+						<p className="text-sm text-base-content/50">
+							The month's picture could not load; the record below is unaffected.
+						</p>
+						<button type="button" className="btn btn-ghost btn-xs" onClick={summaryResource.reload}>
+							Retry
+						</button>
+					</div>
 				)}
 				{!summaryError && chart && summary && summary.days.length > 0 && (
 					<div
@@ -478,28 +539,19 @@ export default function ActivityDetailsSection({ cycle }: { cycle: string }) {
 					<p className="text-sm text-base-content/50">Nothing recorded yet in {cycleLabel}.</p>
 				)}
 
-				{error && (
-					<div className="alert alert-error mt-2">
-						<span>{error}</span>
-					</div>
-				)}
+				{firstPage.error && <RequestFailure message={firstPage.error} onRetry={firstPage.reload} />}
 				{openDay && openDayLabel && (
 					<div className="mt-2 flex flex-wrap items-center gap-2">
 						<span className="badge badge-primary badge-sm">{openDayLabel} · that day’s record</span>
-						<button
-							type="button"
-							className="btn btn-ghost btn-xs"
-							onClick={() => {
-								setOpenDay(null);
-								load(0, null);
-							}}
-						>
+						<button type="button" className="btn btn-ghost btn-xs" onClick={() => setOpenDay(null)}>
 							Show the full record
 						</button>
 					</div>
 				)}
 				{entries == null ? (
-					<p className="text-sm text-base-content/50">Loading…</p>
+					firstPage.error ? null : (
+						<p className="text-sm text-base-content/50">Loading…</p>
+					)
 				) : entries.length === 0 ? (
 					// The month's empty picture already said the same thing; a second line
 					// under it only makes an empty card look broken.
@@ -528,14 +580,15 @@ export default function ActivityDetailsSection({ cycle }: { cycle: string }) {
 						))}
 					</ul>
 				)}
+				{olderError && <RequestFailure message={olderError} onRetry={() => void loadMore()} />}
 				{hasMore && (
 					<button
 						type="button"
 						className="btn btn-ghost btn-sm w-fit mt-2"
-						disabled={loading}
-						onClick={() => load(page + 1, openDay)}
+						disabled={olderLoading}
+						onClick={() => void loadMore()}
 					>
-						{loading ? "Loading…" : "Show older"}
+						{olderLoading ? "Loading…" : "Show older"}
 					</button>
 				)}
 			</div>
