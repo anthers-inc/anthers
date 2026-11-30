@@ -59,9 +59,13 @@ test.beforeAll(async () => {
 			streamEnabled: true,
 			downloadEnabled: true,
 			access: [{ threshold: 0, allow: true, price: "20.00" }],
-			salePercent: 25,
-			saleStartsAt: new Date(Date.now() - 60 * 60 * 1000),
-			saleEndsAt: new Date(Date.now() + 60 * 60 * 1000),
+			sales: [
+				{
+					percent: 25,
+					startsAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+					endsAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+				},
+			],
 			credits: [{ role: "Everything", contributor: "The Creator", types: ["created"] }],
 			note: "",
 			tags: [],
