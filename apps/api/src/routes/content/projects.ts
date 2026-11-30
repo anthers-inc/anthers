@@ -815,8 +815,9 @@ const projectsRoutes = new Hono()
 		// be this Project or anything below it. A chain cannot be extended into a loop, and
 		// the database's `restrict` foreign key is the backstop rather than the only gate.
 		let movedSortOrder: number | undefined;
-		if (data.parentId !== undefined && data.parentId !== existing.parentId) {
-			const parentId = data.parentId ?? null;
+		const nextParentId = data.parentId === undefined ? existing.parentId : (data.parentId ?? null);
+		if (nextParentId !== existing.parentId) {
+			const parentId = nextParentId;
 			if (parentId != null) {
 				const [parent] = await db
 					.select({ id: projects.id })

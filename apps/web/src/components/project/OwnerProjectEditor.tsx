@@ -418,6 +418,7 @@ export default function OwnerProjectEditor({
 				<InlineField<number | null>
 					label="Parent Project"
 					saved={project.parentId ?? null}
+					disabledReason={allProjects === null ? "Loading your Projects…" : undefined}
 					renderRead={() => (
 						<p className="text-sm">
 							{project.parent

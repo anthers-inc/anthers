@@ -259,8 +259,9 @@ export default function ProjectsPage() {
 						<p className="py-3 text-sm text-base-content/70">
 							This removes the Project and its ordering.{" "}
 							<strong>Nothing inside it is deleted</strong> — the Works stay in your Catalog with
-							their access, and the posts stay on your profile. They just stop being grouped here.
-							It can't be undone.
+							their access, and the posts stay on your profile. They just stop being grouped here. A
+							Project with subprojects cannot be deleted until they are moved out or deleted
+							themselves. It can't be undone.
 						</p>
 						{deleteError && (
 							<div className="alert alert-error text-sm mb-2">

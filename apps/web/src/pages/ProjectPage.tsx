@@ -179,7 +179,8 @@ export default function ProjectPage() {
 			{(project.children?.length ?? 0) > 0 && (
 				<div className="mb-10">
 					<h2 className="text-xl font-bold mb-4">
-						{project.children?.length} {project.children?.length === 1 ? "project" : "projects"}
+						{project.children?.length}{" "}
+						{project.children?.length === 1 ? "subproject" : "subprojects"}
 					</h2>
 					<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
 						{project.children?.map((child) => (
@@ -273,7 +274,9 @@ export default function ProjectPage() {
 					</h2>
 					{posts.length === 0 ? (
 						<p className="text-base-content/50 text-sm">
-							{works.length === 0 ? "This Project is empty." : "No posts about this Project yet."}
+							{works.length === 0 && (project.children?.length ?? 0) === 0
+								? "This Project is empty."
+								: "No posts about this Project yet."}
 						</p>
 					) : (
 						<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

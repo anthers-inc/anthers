@@ -75,6 +75,8 @@ export default function ProjectChildren({
 	const [picking, setPicking] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	/** A shelf that failed to load is not an empty shelf, and the modal says which. */
+	const [pickerError, setPickerError] = useState<string | null>(null);
 
 	useEffect(() => {
 		setChildren(project.children ?? []);
@@ -91,7 +93,11 @@ export default function ProjectChildren({
 			.then((data) => {
 				if (live) setAllProjects((data as { projects: Project[] }).projects ?? []);
 			})
-			.catch(() => live && setAllProjects([]));
+			.catch(() => {
+				if (!live) return;
+				setAllProjects([]);
+				setPickerError("Couldn't load your Projects just now.");
+			});
 		return () => {
 			live = false;
 		};
@@ -303,7 +309,21 @@ export default function ProjectChildren({
 						Moving one here changes where it sits, not what is in it. It keeps its page, its Works
 						and its posts.
 					</p>
-					{allProjects === null ? (
+					{pickerError ? (
+						<div className="mt-4 text-sm">
+							<p className="text-error">{pickerError}</p>
+							<button
+								type="button"
+								className="btn btn-ghost btn-sm mt-2"
+								onClick={() => {
+									setPickerError(null);
+									setAllProjects(null);
+								}}
+							>
+								Try again
+							</button>
+						</div>
+					) : allProjects === null ? (
 						<div className="flex justify-center py-8">
 							<LoadingSpinner size="sm" />
 						</div>
