@@ -7,7 +7,7 @@
  * A source-text guard: the shared component renders every row and grays the ones a tab
  * has not built, so the only per-tab choices are the `live` set and the adapter. This
  * pins the section's presence on Library and Discovery, the one all-lenses set both pass,
- * both tabs' render of all three lenses over their own corpus, Discovery's lens riding
+ * both tabs' render of every lens over their own corpus, Discovery's lens riding
  * the URL over its one stream, and the graying contract that keeps a future lens a
  * visible promise rather than a missing word.
  *
@@ -32,7 +32,12 @@ const TABS = [
 ] as const;
 
 /** Every lens's render branch, keyed by the id each page's adapter uses. */
-const LENS_BRANCHES = ['lens === "music"', 'lens === "channel-guide"', 'lens === "bookshelf"'];
+const LENS_BRANCHES = [
+	'lens === "music"',
+	'lens === "spoken"',
+	'lens === "channel-guide"',
+	'lens === "bookshelf"',
+];
 
 describe("the Lenses section on both tabs", () => {
 	it("is rendered by Library and Discovery", () => {
@@ -57,7 +62,7 @@ describe("the Lenses section on both tabs", () => {
 		expect(section).toContain("new Set(LENSES.map((lens) => lens.id))");
 	});
 
-	it("renders all three lenses on every tab", () => {
+	it("renders every lens on every tab", () => {
 		for (const [tab, source] of TABS) {
 			for (const branch of LENS_BRANCHES) {
 				expect(source, `${tab} does not render ${branch.slice(8)}`).toContain(branch);

@@ -101,7 +101,13 @@ test("the sidebar reads tabs, divider, lenses, divider, shared filters", async (
 				)
 		);
 	});
-	expect(lensRows).toEqual(["No Lens", "Music Player", "Channel Guide", "Bookshelf"]);
+	expect(lensRows).toEqual([
+		"No Lens",
+		"Music Player",
+		"Spoken Word",
+		"Channel Guide",
+		"Bookshelf",
+	]);
 
 	// A live lens opens its own view over the same stream, and No Lens gives the grid
 	// back — the lens is a view, never a container, on the feed exactly as in the

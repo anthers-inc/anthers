@@ -68,6 +68,13 @@ export const NAVIGATION_INDEX: readonly NavigationEntry[] = [
 		kind: "mode",
 	},
 	{
+		id: "mode-lens-spoken",
+		label: "Spoken Word",
+		keywords: ["library", "lens", "podcasts", "audiobooks", "episodes", "audio", "listen"],
+		href: "/library?lens=spoken",
+		kind: "mode",
+	},
+	{
 		id: "mode-lens-channel-guide",
 		label: "Channel Guide",
 		keywords: ["library", "lens", "channels", "video", "television", "guide"],

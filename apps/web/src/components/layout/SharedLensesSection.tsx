@@ -19,6 +19,7 @@
 import { sidebarRowClass } from "@anthers/web-shared/sidebar-row-class";
 import InfoTip from "@anthers/web-shared/ui/InfoTip";
 import {
+	MicrophoneIcon,
 	MusicalNoteIcon,
 	Square3Stack3DIcon,
 	Squares2X2Icon,
@@ -31,6 +32,7 @@ import {
 export const LENSES = [
 	{ id: "", label: "No Lens", icon: Squares2X2Icon },
 	{ id: "music", label: "Music Player", icon: MusicalNoteIcon },
+	{ id: "spoken", label: "Spoken Word", icon: MicrophoneIcon },
 	{ id: "channel-guide", label: "Channel Guide", icon: TvIcon },
 	{ id: "bookshelf", label: "Bookshelf", icon: Square3Stack3DIcon },
 ] as const;
@@ -66,7 +68,7 @@ export default function SharedLensesSection({
 				<h3 className={sectionHeadingClass}>Lenses</h3>
 				<InfoTip
 					unclipped
-					text="A lens changes how the page is arranged rather than what it holds: Music Player gathers music into releases, Channel Guide lays videos out by creator, and Bookshelf stands written work on a shelf. No Lens is the plain grid."
+					text="A lens changes how the page is arranged rather than what it holds: Music Player gathers music into releases, Spoken Word organizes podcasts and audiobooks into shows and books, Channel Guide lays videos out by creator, and Bookshelf stands written work on a shelf. No Lens is the plain grid."
 				/>
 			</div>
 			<div className="flex flex-col gap-0.5">
