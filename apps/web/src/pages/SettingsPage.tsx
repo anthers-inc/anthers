@@ -31,6 +31,7 @@ import {
 	type DesktopHome,
 	desktopHome,
 	isDesktop,
+	isNative,
 	setDesktopHome,
 } from "@anthers/web-shared/desktop";
 import { usePublishingState } from "@anthers/web-shared/publishing";
@@ -1508,6 +1509,18 @@ function ConnectedAppsCard() {
 	const writing = disconnected ? "ungranted" : state.interactions;
 	const publishing = disconnected ? "ungranted" : state.route;
 
+	const grant = async () => {
+		setBusy(true);
+		setError(null);
+		try {
+			await grantPublishing();
+		} catch (err) {
+			setError(err instanceof Error ? err.message : "Couldn't start the Bluesky permission.");
+		} finally {
+			setBusy(false);
+		}
+	};
+
 	const disconnect = async () => {
 		setBusy(true);
 		setError(null);
@@ -1611,9 +1624,10 @@ function ConnectedAppsCard() {
 							<button
 								type="button"
 								className="btn btn-sm btn-primary w-fit"
-								onClick={() => void grantPublishing()}
+								onClick={() => void grant()}
+								disabled={busy}
 							>
-								Give Anthers permission
+								{busy ? "Starting…" : "Give Anthers permission"}
 							</button>
 						)}
 					</div>
@@ -2796,6 +2810,16 @@ export default function SettingsPage() {
 			if (state.route !== "ungranted" || !state.offered) return false;
 
 			setRedirecting(true);
+			if (isNative()) {
+				// The browser owns the screen; the app must not sit "saving" while it waits, and
+				// the phone's shell reloads the webview when the exchange finishes anyway.
+				void grantPublishing()
+					.catch((err) => {
+						setError(err instanceof Error ? err.message : "Couldn't ask for the permission.");
+					})
+					.finally(() => setRedirecting(false));
+				return true;
+			}
 			await grantPublishing();
 			return true;
 		} catch {

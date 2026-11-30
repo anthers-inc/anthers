@@ -90,9 +90,18 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
  * no Anthers session, so the authorize page has to be able to start the OAuth at the
  * person's own identity server; it cannot ask for the handle itself without becoming a
  * second login page. The app collects it exactly as `/login` does and passes it through.
+ *
+ * `purpose` chooses which handoff this is: `login` signs the app in, and `publish` asks the
+ * same page to authorize the publishing grant for the account the app already holds. The page
+ * matches the browser's account to the handle, so a shell can only grant for the account it
+ * is signed in as.
  */
-export function beginSignIn(handle: string, label: string): Promise<string> {
-	return invoke<string>("begin_sign_in", { handle, label });
+export function beginSignIn(
+	handle: string,
+	label: string,
+	purpose: "login" | "publish" = "login",
+): Promise<string> {
+	return invoke<string>("begin_sign_in", { handle, label, purpose });
 }
 
 /**

@@ -12,6 +12,7 @@
  * ⚠️ **It runs on `127.0.0.1`**, for the reason `bluesky-door.e2e.ts` gives: a loopback OAuth
  * client's redirect lands on a literal IP, and cookies are host-scoped.
  */
+import { createHash, randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { db } from "@anthers/db/client";
 import { atprotoSessions, users } from "@anthers/db/schema";
@@ -162,6 +163,65 @@ test("a user whose permission lapsed cannot follow until they give it, and comes
 	await expect(follow).toBeEnabled();
 	await follow.click();
 	await expect(page.getByRole("button", { name: "Following", exact: true })).toBeVisible();
+});
+
+/**
+ * The shell's half of the same grant.
+ *
+ * A packaged app cannot run the browser's callback page, so it opens `/desktop/authorize` with
+ * `purpose=publish` and redeems the one-time code the callback mints. This walks the browser
+ * leg for real and proves the code opens a session for the same account.
+ */
+test("a packaged shell completes the grant and redeems the code it is handed", async ({ page }) => {
+	const { handle, password } = await signUpWithBluesky(page, "ps");
+
+	const verifier = randomBytes(32).toString("hex");
+	const challenge = createHash("sha256").update(verifier).digest("hex");
+	// The browser's session token is what binds the enrollment to this account; the page itself
+	// is then allowed to be signed out, because the enrollment names the account.
+	const session = (await page.context().cookies()).find(
+		(cookie) => cookie.name === "session",
+	)?.value;
+	expect(session).toBeTruthy();
+	const started = await fetch(`${API}/api/auth/desktop/start`, {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			Authorization: `Bearer ${session}`,
+		},
+		body: JSON.stringify({ challenge, label: "Test Phone", purpose: "publish" }),
+	});
+	expect(started.status).toBe(201);
+
+	await page.goto(
+		`${ORIGIN}/desktop/authorize?challenge=${challenge}&handle=${handle}&purpose=publish`,
+	);
+	await atConsent(page, password);
+	await page.getByRole("button", { name: "Authorize", exact: true }).click();
+
+	await page.waitForURL(/\/auth\/callback\?code=/, { timeout: 15_000 });
+	const code = new URL(page.url()).searchParams.get("code");
+	expect(code).toBeTruthy();
+	// Leave the callback page before its 500 ms `anthers://` handoff fires; this browser has no
+	// app installed to receive it.
+	await page.goto(ORIGIN);
+
+	const exchanged = await fetch(`${API}/api/auth/desktop/exchange`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ code, verifier }),
+	});
+	expect(exchanged.status).toBe(200);
+	const { token } = (await exchanged.json()) as { token: string };
+	expect(token).toBeTruthy();
+
+	const state = (await (
+		await fetch(`${API}/api/atproto/publishing`, {
+			headers: { Authorization: `Bearer ${token}` },
+		})
+	).json()) as { handle: string; interactions: string };
+	expect(state.handle).toBe(handle);
+	expect(state.interactions).toBe("granted");
 });
 
 // 🚨 A delay, never a problem to fix: the banner says what waits and that nothing else does.

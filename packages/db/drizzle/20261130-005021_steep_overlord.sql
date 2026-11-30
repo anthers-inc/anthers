@@ -1,0 +1,1 @@
+ALTER TABLE "desktop_auth_requests" ADD COLUMN "purpose" text DEFAULT 'login' NOT NULL;

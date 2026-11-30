@@ -70,7 +70,12 @@ import {
 	scopeFor,
 	sweepExpiredOauthState,
 } from "../services/atproto-client.js";
-import { authorizeDesktopAuth, createSession, validateSession } from "../services/auth.js";
+import {
+	authorizeDesktopAuth,
+	createSession,
+	getPendingDesktopAuth,
+	validateSession,
+} from "../services/auth.js";
 import {
 	checkHandleAvailability,
 	hostedHandleFor,
@@ -282,9 +287,12 @@ async function grantedScopeOf(session: {
  * happen, and the error page is the right answer to it; a denied publishing grant is a creator
  * who is still signed in and has made a choice with a consequence worth explaining.
  */
-function deniedPublishGrant(
-	err: unknown,
-): { next: string | undefined; nonce: string | undefined } | null {
+function deniedPublishGrant(err: unknown): {
+	next: string | undefined;
+	nonce: string | undefined;
+	userId: number | undefined;
+	deviceChallenge: string | undefined;
+} | null {
 	if (!(err instanceof OAuthCallbackError) || err.params.get("error") !== "access_denied") {
 		return null;
 	}
@@ -294,6 +302,9 @@ function deniedPublishGrant(
 		return {
 			next: sanitizeNextPath(state.next) ?? undefined,
 			nonce: typeof state.nonce === "string" ? state.nonce : undefined,
+			userId: typeof state.userId === "number" ? state.userId : undefined,
+			deviceChallenge:
+				typeof state.deviceChallenge === "string" ? state.deviceChallenge : undefined,
 		};
 	} catch {
 		return null;
@@ -320,15 +331,28 @@ const atprotoRoutes = new Hono()
 
 		let userId: number | undefined;
 		if (intent === "publish") {
-			const token = c.req.header("Cookie")?.match(/session=([^;]+)/)?.[1];
-			if (!token) {
-				return c.json({ error: "Authentication required" }, 401);
+			if (deviceChallenge) {
+				// 🚨 **A publishing grant opened by a packaged shell is bound to the account
+				// the app started it for**, not the browser's account. The enrollment was
+				// bound under the app's bearer, so a link somebody else composed cannot
+				// choose whose repository is written. The browser still holds the state
+				// cookie; this only decides the subject.
+				const pending = await getPendingDesktopAuth(deviceChallenge);
+				if (pending?.purpose !== "publish" || !pending?.userId) {
+					return c.json({ error: "This permission request has expired." }, 404);
+				}
+				userId = pending.userId;
+			} else {
+				const token = c.req.header("Cookie")?.match(/session=([^;]+)/)?.[1];
+				if (!token) {
+					return c.json({ error: "Authentication required" }, 401);
+				}
+				const result = await validateSession(token);
+				if (!result) {
+					return c.json({ error: "Invalid session" }, 401);
+				}
+				userId = result.user.id;
 			}
-			const result = await validateSession(token);
-			if (!result) {
-				return c.json({ error: "Invalid session" }, 401);
-			}
-			userId = result.user.id;
 		}
 
 		// ⚠️ **The publishing flow authorizes against the DID on the account, never the handle in
@@ -417,6 +441,24 @@ const atprotoRoutes = new Hono()
 			console.warn(`[atproto/callback] refused: ${reason}`, detail ?? "");
 			return back({ error: reason });
 		};
+		/**
+		 * Hand a packaged shell its code instead of landing on the browser's answer page.
+		 *
+		 * The app opened this round trip with an enrollment challenge, and the person has just
+		 * proved themselves at their identity server. Minting the code here is the same step the
+		 * sign-in branch takes; the publish branch needed it too, because there is no second page
+		 * in the app where a "continue" click could mint one.
+		 */
+		const mintAppCode = async (deviceChallenge: string, userId: number) => {
+			const code = await authorizeDesktopAuth(
+				deviceChallenge,
+				userId,
+				c.req.header("X-Forwarded-For") ?? c.req.header("CF-Connecting-IP") ?? null,
+				c.req.header("User-Agent") ?? null,
+			);
+			if (!code) return null;
+			return c.redirect(`${getFrontendUrl(c)}/auth/callback?code=${encodeURIComponent(code)}`);
+		};
 
 		// 🚨 **The state proves which intent and account; the cookie proves which browser.**
 		// The OAuth client keeps our JSON state in its own store and returns it from
@@ -457,9 +499,31 @@ const atprotoRoutes = new Hono()
 				if (!appState.userId) return fail("not_authenticated");
 
 				const result = await recordPublishGrant(appState.userId, identity, grantedScope);
-				if (result.status === "refused") return fail(result.reason);
+				if (result.status === "refused") {
+					// A packaged shell still has to finish, or its poll waits out its deadline. The
+					// code is for the app's own account, never the identity that was refused, so
+					// minting it cannot attach anything; the app re-reads and sees the truth.
+					console.warn(
+						`[atproto/callback] publishing refused for ${identity.did}: ${result.reason}`,
+					);
+					if (appState.deviceChallenge) {
+						const shell = await mintAppCode(appState.deviceChallenge, appState.userId);
+						if (shell) return shell;
+					}
+					return fail(result.reason);
+				}
 
 				await attachSessionToUser(identity.did, appState.userId);
+
+				// 🚨 **A packaged shell finishes here.** The app opened this round trip with its
+				// enrollment challenge, so the answer is a one-time code redeemed with the verifier
+				// only that app holds — not the browser's result page, which a shell cannot render.
+				// A decline mints one too: the app still has to come back to its own screen, and the
+				// publishing state is what tells it the grant did not land.
+				if (appState.deviceChallenge) {
+					const shell = await mintAppCode(appState.deviceChallenge, appState.userId);
+					if (shell) return shell;
+				}
 
 				// ⚠️ A decline is an answer rather than a failure, so it is not logged as a refusal —
 				// but it leaves the creator unable to publish, and Studio settings says so when the
@@ -613,6 +677,10 @@ const atprotoRoutes = new Hono()
 			const denied = deniedPublishGrant(err);
 			if (denied) {
 				if (!expectedState || denied.nonce !== expectedState) return fail("state_mismatch");
+				if (denied.deviceChallenge && denied.userId) {
+					const shell = await mintAppCode(denied.deviceChallenge, denied.userId);
+					if (shell) return shell;
+				}
 				return back({ success: "publish_declined", next: denied.next });
 			}
 
