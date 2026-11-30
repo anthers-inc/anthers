@@ -16,6 +16,7 @@ import {
 	sortProjectItems,
 } from "@anthers/shared/project-sort";
 import { zValidator } from "@hono/zod-validator";
+import Decimal from "decimal.js";
 import { and, asc, desc, eq, inArray, like, or, type SQL, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -33,6 +34,7 @@ import { queueRecordRemoval } from "../../services/atproto-record-removal.js";
 import { recordUrlFor } from "../../services/atproto-repo.js";
 import { adultVisibility, maturityHiddenFrom } from "../../services/content-preferences.js";
 import { parentalHiddenFrom, parentalVisibility } from "../../services/parental-controls.js";
+import { loadProjectBundle, projectBundleView } from "../../services/project-bundles.js";
 import { publishRefusal } from "../../services/publish-refusal.js";
 import { queueRecordSync } from "../../services/record-sync.js";
 import { FOREIGN_FILE_REFUSAL, isOwnStorageRef } from "../../services/storage/keys.js";
@@ -445,6 +447,10 @@ const projectsRoutes = new Hono()
 				...(data.worksSortDirection ? { worksSortDirection: data.worksSortDirection } : {}),
 				...(data.postsSortMode ? { postsSortMode: data.postsSortMode } : {}),
 				...(data.postsSortDirection ? { postsSortDirection: data.postsSortDirection } : {}),
+				// A new Project has no Works yet, so a price here is a bundle waiting for its
+				// collection; the purchase resolver refuses it until at least two Works are
+				// independently purchasable and the sum covers it.
+				price: data.price ?? null,
 				isPublished: data.isPublished,
 			})
 			.returning();
@@ -613,9 +619,23 @@ const projectsRoutes = new Hono()
 		// `thumbnailSource` key at all rather than an empty one.
 		const { thumbnailSource, thumbnailCrop, ...publicProject } = row.project;
 
+		// The bundle is computed for this viewer: the completion price depends on what
+		// they have bought, and a buyer's view refuses rather than sells a member their
+		// own filters hide. The owner's view sees the whole collection, because the editor
+		// needs the full value even when the owner's own settings would hide a member.
+		const preview = previewRequest(c);
+		const bundle = await loadProjectBundle(row.project, userId, {
+			// View As is a user's view, so the owner's editor-only read — the full
+			// collection and no owner refusal — must stand down while the preview is on,
+			// and the owner's own publication ownership is not counted as a purchase.
+			ownerView: userId === row.project.creatorId && !preview,
+			preview,
+		});
+
 		return c.json({
 			project: {
 				...publicProject,
+				bundle: projectBundleView(bundle),
 				...(userId === row.project.creatorId ? { thumbnailSource, thumbnailCrop } : {}),
 				thumbnail: thumbnailWork?.thumbnail || row.project.thumbnail,
 				/**
@@ -648,19 +668,37 @@ const projectsRoutes = new Hono()
 		const { slug } = c.req.param();
 		const data = c.req.valid("json");
 
-		const [existing] = await db
-			.select({
-				id: projects.id,
-				creatorId: projects.creatorId,
-				isPublished: projects.isPublished,
-				thumbnail: projects.thumbnail,
-				thumbnailSource: projects.thumbnailSource,
-			})
-			.from(projects)
-			.where(eq(projects.slug, slug))
-			.limit(1);
+		const [existing] = await db.select().from(projects).where(eq(projects.slug, slug)).limit(1);
 		if (!existing) return c.json({ error: "Project not found" }, 404);
 		if (existing.creatorId !== user.id) return c.json({ error: "Not found" }, 404);
+
+		// 🚨 **A bundle may not cost more than its Works bought on their own.** The check
+		// runs against the price being SENT, over the Works the Project holds now, so a
+		// creator meets the ceiling at the field rather than after an impossible sale. The
+		// purchase resolver re-checks it, because a Work can be repriced or removed after
+		// this save without touching the Project row.
+		if (data.price !== undefined && data.price !== null) {
+			const bundle = await loadProjectBundle({ ...existing, price: data.price }, user.id, {
+				ownerView: true,
+			});
+			if (bundle.value.lte(0)) {
+				return c.json(
+					{
+						error:
+							"Set an Everyone price on at least two of this Project's Works before setting a bundle price.",
+					},
+					400,
+				);
+			}
+			if (new Decimal(data.price).gt(bundle.value)) {
+				return c.json(
+					{
+						error: `A bundle can't cost more than its Works bought on their own. The most it can be is $${bundle.value.toFixed(2)}.`,
+					},
+					400,
+				);
+			}
+		}
 
 		// Checked on a change only, like a Work's file references; see `storage/keys.ts`.
 		for (const [sent, stored] of [
@@ -733,13 +771,20 @@ const projectsRoutes = new Hono()
 		void queueRecordSync("project", updated.id);
 
 		// The answer is the page's row, so its thumbnail is whatever the Project now shows —
-		// the Work's own thumbnail when one is chosen and this owner may see it.
+		// the Work's own thumbnail when one is chosen and this owner may see it — and its
+		// bundle is recomputed against the price just saved, so the field's read of the
+		// saving and the ceiling moves with the edit rather than waiting for a reload.
 		const thumbnails = await resolveProjectThumbnails([updated], {
 			userId: user.id,
 			seeAll: true,
 		});
+		const bundle = await loadProjectBundle(updated, user.id, { ownerView: true });
 		return c.json({
-			project: { ...updated, thumbnail: thumbnails.get(updated.id) ?? updated.thumbnail },
+			project: {
+				...updated,
+				thumbnail: thumbnails.get(updated.id) ?? updated.thumbnail,
+				bundle: projectBundleView(bundle),
+			},
 		});
 	})
 

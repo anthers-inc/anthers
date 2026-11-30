@@ -145,7 +145,13 @@ type InvoiceRow = typeof invoices.$inferSelect;
 
 /** A receipt line from a purchase row, using the snapshot columns — never the live catalog. */
 function lineOf(row: PurchaseRow): ReceiptLine {
-	return { description: row.workTitle ?? `Work #${row.workId ?? "unknown"}`, amount: row.amount };
+	const work = row.workTitle ?? `Work #${row.workId ?? "unknown"}`;
+	return {
+		// A bundle row names the collection it came from, so several lines below the
+		// bundle price read as the one purchase they were rather than as unrelated Works.
+		description: row.projectTitle ? `${work} (${row.projectTitle} bundle)` : work,
+		amount: row.amount,
+	};
 }
 
 /** The sums a purchase or refund receipt's closing rows show, off the rows themselves. */
