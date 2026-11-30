@@ -449,6 +449,29 @@ describe("Parental controls", () => {
 		await reset();
 	});
 
+	it("returns current handles for named creator rules so the panel can label them", async () => {
+		await reset();
+		await send("/api/accounts/me/parental-controls", "PATCH", child, {
+			pin: PIN,
+			creators: {
+				defaultAllow: true,
+				rules: [
+					{ key: String(creatorId), allow: false, dailySeconds: null },
+					{ key: String(otherCreatorId), allow: false, dailySeconds: null },
+				],
+			},
+		});
+
+		const body = await (
+			await req("/api/accounts/me/parental-controls", { headers: { Cookie: child } })
+		).json();
+		expect(body.creatorNames).toEqual({
+			[String(creatorId)]: await handleOf(creatorName),
+			[String(otherCreatorId)]: await handleOf(otherCreatorName),
+		});
+		await reset();
+	});
+
 	it("carries named rules through a direction change, and enforcement follows the new list", async () => {
 		await reset();
 		const blocklist = {

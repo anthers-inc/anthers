@@ -40,6 +40,11 @@ function toSeconds(minutes: string): number | null {
 	return minutes.trim() === "" || !Number.isFinite(n) || n < 0 ? null : Math.round(n * 60);
 }
 
+/** The policy read adds the current handles for its creator-id rules. */
+type ParentalControlsResponse = ParentalPolicy & {
+	creatorNames?: Record<string, string>;
+};
+
 export default function ParentalControlsSection() {
 	const [policy, setPolicy] = useState<ParentalPolicy | null>(null);
 	const [pin, setPin] = useState("");
@@ -48,6 +53,10 @@ export default function ParentalControlsSection() {
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [saved, setSaved] = useState(false);
+	const [offFailure, setOffFailure] = useState<{
+		message: string;
+		retryable: boolean;
+	} | null>(null);
 	const [handleInput, setHandleInput] = useState("");
 	/**
 	 * Creator id → the name to show.
@@ -62,7 +71,13 @@ export default function ParentalControlsSection() {
 	const load = useCallback(async () => {
 		try {
 			const res = await apiFetch("/api/accounts/me/parental-controls");
-			if (res.ok) setPolicy((await res.json()) as ParentalPolicy);
+			if (res.ok) {
+				const body = (await res.json()) as ParentalControlsResponse;
+				setPolicy(body);
+				if (body.creatorNames) {
+					setNames((current) => ({ ...current, ...body.creatorNames }));
+				}
+			}
 		} catch {
 			/* the panel simply doesn't render; nothing is enforced from here anyway */
 		}
@@ -75,6 +90,7 @@ export default function ParentalControlsSection() {
 	const save = async (update: Record<string, unknown>) => {
 		setBusy(true);
 		setError(null);
+		setOffFailure(null);
 		setSaved(false);
 		try {
 			const res = await apiFetch("/api/accounts/me/parental-controls", {
@@ -169,7 +185,7 @@ export default function ParentalControlsSection() {
 
 	const turnOff = async () => {
 		setBusy(true);
-		setError(null);
+		setOffFailure(null);
 		try {
 			const res = await apiFetch("/api/accounts/me/parental-controls", {
 				method: "DELETE",
@@ -177,11 +193,23 @@ export default function ParentalControlsSection() {
 				body: JSON.stringify({ pin }),
 			});
 			if (!res.ok) {
-				setError("That isn't the pin.");
+				const body = (await res.json().catch(() => null)) as {
+					error?: string;
+					code?: string;
+				} | null;
+				setOffFailure({
+					message: body?.error ?? "Parental controls couldn't be turned off.",
+					retryable: res.status >= 500,
+				});
 				return;
 			}
 			setPolicy((await res.json()) as ParentalPolicy);
 			setPin("");
+		} catch {
+			setOffFailure({
+				message: "Couldn't reach Anthers. Check your connection and try again.",
+				retryable: true,
+			});
 		} finally {
 			setBusy(false);
 		}
@@ -249,6 +277,12 @@ export default function ParentalControlsSection() {
 
 	const creators = policy.creators;
 	const types = policy.types;
+
+	/**
+	 * A creator rule's readable label. The handle is the stable public identifier; a rule
+	 * whose creator no longer resolves keeps its numeric id rather than vanishing.
+	 */
+	const creatorLabel = (key: string) => (names[key] ? displayHandle(names[key]) : `#${key}`);
 
 	/** Toggle a media type in the list, keeping whichever direction the list is running in. */
 	const toggleType = (key: string) => {
@@ -384,26 +418,30 @@ export default function ParentalControlsSection() {
 					</div>
 					{creators.rules.length > 0 && (
 						<ul className="flex flex-wrap gap-2 pt-1">
-							{creators.rules.map((r) => (
-								<li key={r.key} className="badge badge-outline gap-2 py-3">
-									{names[r.key] ?? `#${r.key}`}
-									<button
-										type="button"
-										className="text-base-content/50 hover:text-error"
-										disabled={busy || !pin}
-										onClick={() =>
-											save({
-												creators: {
-													...creators,
-													rules: creators.rules.filter((x) => x.key !== r.key),
-												},
-											})
-										}
-									>
-										×
-									</button>
-								</li>
-							))}
+							{creators.rules.map((r) => {
+								const label = creatorLabel(r.key);
+								return (
+									<li key={r.key} className="badge badge-outline gap-2 py-3">
+										<span>{label}</span>
+										<button
+											type="button"
+											aria-label={`Remove ${label}`}
+											className="text-base-content/50 hover:text-error"
+											disabled={busy || !pin}
+											onClick={() =>
+												save({
+													creators: {
+														...creators,
+														rules: creators.rules.filter((x) => x.key !== r.key),
+													},
+												})
+											}
+										>
+											×
+										</button>
+									</li>
+								);
+							})}
 						</ul>
 					)}
 				</div>
@@ -475,6 +513,21 @@ export default function ParentalControlsSection() {
 					</button>
 					{saved && <span className="text-sm text-success">Saved.</span>}
 					{error && <span className="text-sm text-error">{error}</span>}
+					{offFailure && (
+						<span role="alert" className="flex flex-wrap items-center gap-2 text-sm text-error">
+							{offFailure.message}
+							{offFailure.retryable && (
+								<button
+									type="button"
+									className="btn btn-ghost btn-xs"
+									disabled={busy || !pin}
+									onClick={() => void turnOff()}
+								>
+									Try Again
+								</button>
+							)}
+						</span>
+					)}
 					{!pin && (
 						<span className="text-xs text-base-content/50">Enter the pin to change anything.</span>
 					)}

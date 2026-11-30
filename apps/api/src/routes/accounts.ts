@@ -2525,7 +2525,30 @@ const accountRoutes = new Hono()
 	/** What is set, without saying what the pin is. Readable by the account holder. */
 	.get("/me/parental-controls", requireAuth, async (c) => {
 		const sessionUser = c.get("user");
-		return c.json(await parentalPolicyFor(sessionUser.id));
+		const policy = await parentalPolicyFor(sessionUser.id);
+
+		// The rules store ids so a handle change cannot silently drop a creator from the
+		// list. The panel still has to name them, so the read carries the current handles
+		// in one query rather than making the browser resolve each id separately.
+		const creatorIds = [
+			...new Set(
+				policy.creators.rules
+					.map((rule) => Number(rule.key))
+					.filter((id) => Number.isInteger(id) && id > 0),
+			),
+		];
+		const creatorRows =
+			creatorIds.length > 0
+				? await db
+						.select({ id: users.id, handle: users.atprotoHandle })
+						.from(users)
+						.where(inArray(users.id, creatorIds))
+				: [];
+
+		return c.json({
+			...policy,
+			creatorNames: Object.fromEntries(creatorRows.map((row) => [String(row.id), row.handle])),
+		});
 	})
 
 	/** Set the pin for the first time, or change it with the current one. */
