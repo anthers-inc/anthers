@@ -15,12 +15,14 @@
  * - **Deletion** sweeps every key a Work or an account names (`media-purge.ts`), so naming a
  *   victim's original and then deleting your own Work destroyed the victim's file.
  *
- * Every key the upload routes mint sits under one of two prefixes: `creators/{id}/` for
- * account chrome and the objects a creator owns outright, and `works/{workId}/` for a
- * Work's media, which belongs to the Work rather than to the account that uploaded it. The
- * write routes refuse a reference outside the writer's own prefix with {@link isOwnStorageRef}
- * or {@link isOwnWorkStorageRef}, and the purge refuses to delete outside the owner's (or the
- * Work's), so neither half depends on the other.
+ * Every key the upload routes mint sits under one of three prefixes: `creators/{id}/` for
+ * account chrome and the objects a creator owns outright, `works/{workId}/` for a Work's
+ * media, which belongs to the Work rather than to the account that uploaded it, and
+ * `projects/{projectId}/` for a Project's images, which belong to the Project for the same
+ * reason. The write routes refuse a reference outside the writer's own prefix with
+ * {@link isOwnStorageRef}, {@link isOwnWorkStorageRef} or {@link isOwnProjectStorageRef},
+ * and the purge refuses to delete outside the owner's (or the Work's, or the Project's),
+ * so neither half depends on the other.
  */
 
 import { storage } from "./index.js";
@@ -177,6 +179,69 @@ export async function isOwnWorkStorageRef(value: string, work: WorkStorageOwner)
 const LEGACY_CREATOR_KEY = /^creators\/\d+\/(.+)$/;
 
 /**
+ * The prefix every object belonging to one Project is stored under, with its trailing slash.
+ *
+ * ⭐ **A Project's images belong to the Project, not to the account that uploaded them.**
+ * A co-owned Project can be edited by any owner and any owner can leave or delete their
+ * account, so a key rooted at an uploader's id would be swept by that account's erasure
+ * while the Project still needs its thumbnail — and a publisher handover would have to
+ * move bytes. `projects/{projectId}/…` is the same answer the Work namespace gave.
+ */
+export function projectKeyPrefix(projectId: number): string {
+	return `projects/${projectId}/`;
+}
+
+/** Whether a key sits under one Project's own prefix and cannot climb out of it. */
+export function isKeyUnderProject(key: string, projectId: number): boolean {
+	return isKeyUnderPrefix(key, projectKeyPrefix(projectId));
+}
+
+/** The least a Project-image key decision needs from a Project row. */
+export interface ProjectStorageOwner {
+	id: number;
+	/** The publisher. Null once the account is gone, which leaves the Project's own prefix. */
+	creatorId: number | null;
+}
+
+/**
+ * Whether a key names this Project's image — under the Project's namespace, or under the
+ * publisher's legacy creator prefix.
+ *
+ * ⚠️ **The legacy half is a migration window, not a second home.** Rows written before the
+ * namespace changed still point into `creators/{publisherId}/` until the mover reaches
+ * them, so reads must accept both while that is true. Drop the legacy branch once
+ * `move-project-images-to-project-keys.ts --check` reports no creator-prefixed Project
+ * images.
+ */
+export function isProjectMediaKey(key: string, project: ProjectStorageOwner): boolean {
+	if (isKeyUnderProject(key, project.id)) return true;
+	return project.creatorId != null && isKeyUnder(key, project.creatorId);
+}
+
+/**
+ * Whether a reference a client sent names an object this Project owns. The empty string is
+ * allowed, because clearing a thumbnail is an ordinary edit.
+ *
+ * Accepts the bare key or the URL this deployment builds for it, exactly as
+ * `isOwnStorageRef` does, so a same-looking key on another host is refused.
+ */
+export async function isOwnProjectStorageRef(
+	value: string,
+	project: ProjectStorageOwner,
+): Promise<boolean> {
+	if (value === "") return true;
+	const key = urlToKey(value);
+	if (!isProjectMediaKey(key, project)) return false;
+	if (value === key) return true;
+	try {
+		return (await storage.getUrl(key)) === value;
+	} catch {
+		// `getUrl` refuses an unservable key, such as one in the quarantine prefix.
+		return false;
+	}
+}
+
+/**
  * The key one Work-media object moves to, or null when the key is not a Work-media key
  * that can be moved.
  *
@@ -192,4 +257,21 @@ export function workKeyForMigration(key: string, workId: number): string | null 
 	if (key.includes("\\")) return null;
 	if (key.split("/").some((segment) => segment === ".." || segment === ".")) return null;
 	return `${workKeyPrefix(workId)}${match[1]}`;
+}
+
+/**
+ * The key one Project image moves to, or null when the key is not a Project image that can
+ * be moved.
+ *
+ * The same pure string rewrite as the Work mover: a legacy `creators/{creatorId}/…` image
+ * keeps its remainder under the Project's prefix, and a key already there maps to itself,
+ * so a second run is a no-op.
+ */
+export function projectKeyForMigration(key: string, projectId: number): string | null {
+	if (isKeyUnderProject(key, projectId)) return key;
+	const match = LEGACY_CREATOR_KEY.exec(key);
+	if (!match) return null;
+	if (key.includes("\\")) return null;
+	if (key.split("/").some((segment) => segment === ".." || segment === ".")) return null;
+	return `${projectKeyPrefix(projectId)}${match[1]}`;
 }
