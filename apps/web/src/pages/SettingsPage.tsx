@@ -2467,6 +2467,12 @@ function DataSection() {
 	const [bypass, setBypass] = useState(false);
 	const [confirming, setConfirming] = useState(false);
 	const [busy, setBusy] = useState(false);
+	/**
+	 * The deletion actions' own failure, kept apart from the export errors so it can be shown
+	 * where the action is. A refusal from the final button belongs under that button, not at the
+	 * top of a card whose other controls did nothing wrong.
+	 */
+	const [deletionError, setDeletionError] = useState<string | null>(null);
 
 	/**
 	 * 🚨 **The deletion preview is a read, and a failed one must not offer the button.** The
@@ -2485,6 +2491,26 @@ function DataSection() {
 	);
 	const state = resource.data;
 	const load = resource.reload;
+
+	/**
+	 * Open and close the confirmation.
+	 *
+	 * 🚨 **The acknowledgment belongs to one visit to the panel.** Closing without deleting used
+	 * to leave it ticked, so reopening could arm the final button without a fresh decision. Both
+	 * paths clear it along with any refusal from the previous attempt.
+	 */
+	const openConfirmation = () => {
+		setBypass(false);
+		setDeletionError(null);
+		setError(null);
+		setConfirming(true);
+	};
+
+	const closeConfirmation = () => {
+		setBypass(false);
+		setDeletionError(null);
+		setConfirming(false);
+	};
 
 	const handleExport = async () => {
 		setExporting(true);
@@ -2539,7 +2565,7 @@ function DataSection() {
 
 	const handleDelete = async () => {
 		setBusy(true);
-		setError(null);
+		setDeletionError(null);
 		try {
 			const res = await apiFetch("/api/accounts/me", {
 				method: "DELETE",
@@ -2555,28 +2581,33 @@ function DataSection() {
 			// is telling about a server that has already forgotten us.
 			window.location.href = "/";
 		} catch (e) {
-			setError(e instanceof Error ? e.message : "Could not schedule deletion.");
+			setDeletionError(e instanceof Error ? e.message : "Could not schedule deletion.");
 			setBusy(false);
 		}
 	};
 
 	const handleCancel = async () => {
 		setBusy(true);
-		setError(null);
+		setDeletionError(null);
 		try {
 			const res = await apiFetch("/api/accounts/me/deletion/cancel", { method: "POST" });
 			if (!res.ok) throw new Error("Could not cancel.");
 			load();
-			setConfirming(false);
+			closeConfirmation();
 		} catch (e) {
-			setError(e instanceof Error ? e.message : "Could not cancel.");
+			setDeletionError(e instanceof Error ? e.message : "Could not cancel.");
 		} finally {
 			setBusy(false);
 		}
 	};
 
 	const p = state?.preview;
-	const scheduled = state?.scheduledFor;
+
+	// A fresh bundle changes what the acknowledgment is for, so a box ticked before the bundle
+	// existed cannot authorize the deletion after it does.
+	useEffect(() => {
+		if (identityReady || p?.hasRecentExport) setBypass(false);
+	}, [identityReady, p?.hasRecentExport]);
 
 	return (
 		<div className="card bg-base-200 mt-6">
@@ -2619,10 +2650,11 @@ function DataSection() {
 
 				{resource.firstLoad ? (
 					<p className="text-sm text-base-content/50">Loading your deletion settings…</p>
-				) : resource.data === null ? null : scheduled ? (
+				) : state === null ? null : state.scheduledFor ? (
 					<div className="alert alert-warning flex-col items-start gap-2">
 						<span className="font-medium">
-							Your account is scheduled for deletion on {new Date(scheduled).toLocaleDateString()}.
+							Your account is scheduled for deletion on{" "}
+							{new Date(state.scheduledFor).toLocaleDateString()}.
 						</span>
 						<span className="text-sm">
 							Nothing has been deleted yet. Canceling puts everything back exactly as it was — there
@@ -2631,6 +2663,11 @@ function DataSection() {
 						<button type="button" className="btn btn-sm" onClick={handleCancel} disabled={busy}>
 							Cancel deletion
 						</button>
+						{deletionError && (
+							<p role="alert" className="text-sm text-error">
+								{deletionError}
+							</p>
+						)}
 					</div>
 				) : (
 					<>
@@ -2640,12 +2677,12 @@ function DataSection() {
 								<button
 									type="button"
 									className="btn btn-sm btn-error btn-outline"
-									onClick={() => setConfirming(true)}
+									onClick={openConfirmation}
 								>
 									Delete my account
 								</button>
 								<p className="text-xs text-base-content/60">
-									You get {state?.graceDays ?? 7} days to change your mind.
+									You get {state.graceDays} days to change your mind.
 								</p>
 							</div>
 						) : (
@@ -2720,7 +2757,7 @@ function DataSection() {
 									<p className="mt-2 text-sm text-base-content/60">Loading your counts…</p>
 								)}
 								<p className="mt-3 text-sm">
-									It takes effect in {state?.graceDays ?? 7} days. Signing back in during that week
+									It takes effect in {state.graceDays} days. Signing back in during that week
 									cancels it. You will be signed out everywhere now.
 								</p>
 								{p ? (
@@ -2775,6 +2812,11 @@ function DataSection() {
 										)}
 									</div>
 								) : null}
+								{deletionError && (
+									<div role="alert" className="alert alert-error mt-3 text-sm">
+										<span>{deletionError}</span>
+									</div>
+								)}
 								<div className="mt-3 flex gap-2">
 									<button
 										type="button"
@@ -2787,7 +2829,7 @@ function DataSection() {
 									<button
 										type="button"
 										className="btn btn-sm btn-ghost"
-										onClick={() => setConfirming(false)}
+										onClick={closeConfirmation}
 										disabled={busy}
 									>
 										Keep my account
