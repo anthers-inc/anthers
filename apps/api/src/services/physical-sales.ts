@@ -21,7 +21,7 @@
  */
 import { db } from "@anthers/db/client";
 import { type PhysicalOption, workPhysicalListings, works } from "@anthers/db/schema";
-import { MAX_GOODS_PER_ORDER } from "@anthers/shared/constants";
+import { isChargeableAmount, MAX_GOODS_PER_ORDER } from "@anthers/shared/constants";
 import {
 	isPhysicalTaxCategory,
 	PHYSICAL_TAX_CATEGORIES,
@@ -37,6 +37,7 @@ import { type PhysicalPick, validatePhysicalPick } from "./physical-stock.js";
 import { clampHandlingDays } from "./shipments.js";
 import { resolveThumbnailUrl } from "./thumbnails.js";
 import { isWorkOwner } from "./work-owners.js";
+import type { SaleInForce } from "./work-sale.js";
 
 /** The listing as a buyer sees it: what is offered, what shipping costs, how long it takes. */
 export interface BuyerListing {
@@ -113,6 +114,10 @@ export type PhysicalSale =
 			quantity: number;
 			/** What one of the good costs — the Work's baseline offer, as it was priced. */
 			unitPrice: Decimal;
+			/** The unit price before a sale now running; equal to `unitPrice` when none is. */
+			listUnitPrice: Decimal;
+			/** The sale in force, or null. */
+			sale: SaleInForce | null;
 			/** Goods only, already multiplied out. */
 			goodsPrice: Decimal;
 			/** The listing's flat shipping, charged once for the order. */
@@ -145,12 +150,24 @@ export async function resolvePhysicalSale(
 	// promises and what a supporter price on a good means. Reading the Everyone row
 	// directly here is how a Blossom supporter was charged the full price on 2026-10-26.
 	const priced = await purchasePriceFor(work, userId);
-	const unitPrice = priced ? new Decimal(priced) : null;
+	const unitPrice = priced ? new Decimal(priced.price) : null;
 	if (!unitPrice || unitPrice.lte(0)) {
 		return {
 			ok: false,
 			status: 400,
 			error: "This good isn't priced for sale yet.",
+		};
+	}
+	// 🚨 **The floor is on the SALE price.** A discount can put a valid list price under
+	// what a card can process, and the physical path is the one buy door outside
+	// `resolvePurchase`'s own check. Same refusal, same words: nothing here rewrites the
+	// creator's number.
+	if (!isChargeableAmount(unitPrice.toNumber())) {
+		return {
+			ok: false,
+			status: 409,
+			error:
+				"This good is priced below what a card payment can process, so it can't be bought right now. Only the creator can change that.",
 		};
 	}
 
@@ -172,6 +189,8 @@ export async function resolvePhysicalSale(
 		picks: checked.picks,
 		quantity: checked.quantity,
 		unitPrice,
+		listUnitPrice: priced ? new Decimal(priced.listPrice) : unitPrice,
+		sale: priced?.sale ?? null,
 		goodsPrice: unitPrice.times(checked.quantity).toDecimalPlaces(2, Decimal.ROUND_HALF_UP),
 		shippingPrice: new Decimal(listing.shippingPrice),
 		taxCategory: listing.taxCategory,
@@ -263,6 +282,10 @@ export async function physicalStorefront(
 			ok: true;
 			work: { id: number; title: string | null; slug: string | null; creatorHandle: string | null };
 			unitPrice: Decimal;
+			/** The unit price before a sale now running; equal to `unitPrice` when none is. */
+			listUnitPrice: Decimal;
+			/** The sale in force, or null. */
+			sale: SaleInForce | null;
 			/** Whether the Work carries a sellable price; a creator's own unpriced draft still reads. */
 			priced: boolean;
 			listing: BuyerListing;
@@ -278,7 +301,7 @@ export async function physicalStorefront(
 	// qualifies for the Everyone row and a supporter for whichever rung they hold, so the
 	// headline and the quote cannot disagree about what this person pays.
 	const priced = await purchasePriceFor(row, userId);
-	const unitPrice = priced ? new Decimal(priced) : null;
+	const unitPrice = priced ? new Decimal(priced.price) : null;
 	const owner = userId != null && (await isWorkOwner(row.id, userId));
 	// The creator's own unpriced draft still renders: the storefront is the surface they
 	// are setting up, and a 400 there hid the pictures and variants behind the price.
@@ -288,6 +311,8 @@ export async function physicalStorefront(
 		ok: true,
 		work: { id: row.id, title: row.title, slug: row.slug, creatorHandle: null },
 		unitPrice: unitPrice ?? new Decimal(0),
+		listUnitPrice: priced ? new Decimal(priced.listPrice) : new Decimal(0),
+		sale: priced?.sale ?? null,
 		priced: Boolean(unitPrice?.gt(0)),
 		listing: await buyerListingFor(row.id),
 	};

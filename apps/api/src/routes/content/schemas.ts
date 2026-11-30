@@ -20,6 +20,7 @@ import {
 import { RATING_APPEAL_STATEMENT_MAX } from "@anthers/shared/content-rating";
 import { imageCropSchema } from "@anthers/shared/image-frame";
 import { PROJECT_SORT_DIRECTIONS, PROJECT_SORT_MODES } from "@anthers/shared/project-sort";
+import { SALE_PERCENT_MAX, SALE_PERCENT_MIN } from "@anthers/shared/sale";
 import { normalizeWorkTags, workTagsProblem } from "@anthers/shared/tags";
 import { isVoteDirection } from "@anthers/shared/votes";
 import { zValidator } from "@hono/zod-validator";
@@ -139,6 +140,18 @@ export const workCreditsSchema = z
 	})
 	.optional();
 
+/**
+ * A temporary sale: a whole percentage off every positive price in the Access table,
+ * between two instants. The window's ordering and the processor's floor against the
+ * discounted rows are checked by `saleProblem` in the route, where the rows it will
+ * actually discount are known; this only pins the shape.
+ */
+export const workSaleSchema = z.object({
+	percent: z.number().int().min(SALE_PERCENT_MIN).max(SALE_PERCENT_MAX),
+	startsAt: z.string().datetime(),
+	endsAt: z.string().datetime(),
+});
+
 // ── Works (the Catalog) ──
 
 /** When the work first came out ANYWHERE, creator-asserted, optional. */
@@ -237,6 +250,10 @@ export const workBaseSchema = z
 
 		// Access table (default "free but fully locked" applied server-side when omitted)
 		access: z.array(accessRowSchema).optional(),
+
+		// A temporary sale on every positive price in the table. Null clears it; omitted
+		// leaves it as it is. The route validates it against the rows it will discount.
+		sale: workSaleSchema.nullable().optional(),
 
 		// Credits — the work's liner notes (see workCreditsSchema for the rules).
 		credits: workCreditsSchema,
