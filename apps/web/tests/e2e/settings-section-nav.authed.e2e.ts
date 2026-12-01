@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Settings section navigation when the sidebar list is a drawer or a label-less rail.
+ *
+ * 🚨 **A query-only section change does not close the phone drawer.** The shell closes the
+ * drawer when the path changes, deliberately, so filter taps in an open drawer do not shut it
+ * between two choices. Choosing a settings section changes only `?tab=`, so the drawer and its
+ * backdrop stayed over the content that had just been selected.
+ *
+ * ⚠️ **The rail carries no labels**, so the sidebar list it holds is not a usable selector
+ * there; the in-content selector is what remains visible at that width. The floating toggle
+ * used to sit over the page's first letters at 390px, and now sits at the right edge.
+ */
+import { expect, signInAsCreator, test } from "./fixtures";
+
+const settingsSelect = (page: import("@playwright/test").Page) =>
+	page.getByLabel("Settings section", { exact: true });
+const studioSelect = (page: import("@playwright/test").Page) =>
+	page.getByLabel("Creator settings section", { exact: true });
+
+test("a phone gets a labeled section selector, and choosing one closes the drawer", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto("/settings");
+
+	await expect(settingsSelect(page)).toBeVisible();
+	await expect(settingsSelect(page)).toHaveValue("account");
+
+	// The toggle at the right edge does not cover the title's text.
+	const toggle = page.getByRole("button", { name: "Toggle sidebar" });
+	const title = page.getByRole("heading", { name: "Settings", exact: true });
+	const titleRight = await title.evaluate((element) => {
+		const range = document.createRange();
+		range.selectNodeContents(element);
+		return range.getBoundingClientRect().right;
+	});
+	const toggleBox = await toggle.boundingBox();
+	expect(toggleBox).not.toBeNull();
+	expect(toggleBox?.x ?? 0).toBeGreaterThan(titleRight);
+
+	// Open the drawer and choose a section from the sidebar list.
+	await toggle.click();
+	await expect(page.getByRole("button", { name: "Close sidebar" })).toBeVisible();
+	await page.locator("aside").getByRole("tab", { name: "Content & Safety" }).click();
+
+	await expect(page).toHaveURL(/tab=content/);
+	await expect(
+		page.getByRole("button", { name: "Close sidebar" }),
+		"the drawer covered the section it had just selected",
+	).toHaveCount(0);
+	await expect(page.locator("#settings-section-content")).toBeFocused();
+	await expect(settingsSelect(page)).toHaveValue("content");
+});
+
+test("the desktop rail keeps the selector, and a query-only change stays on the settings page", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await page.goto("/settings");
+
+	// Expanded sidebar: the list is visible, so the selector is not.
+	await expect(settingsSelect(page)).toBeHidden();
+
+	await page.getByRole("button", { name: "Toggle sidebar" }).click();
+	await page.waitForFunction(
+		() => (document.querySelector("aside")?.getBoundingClientRect().width ?? 0) < 100,
+	);
+	await expect(settingsSelect(page)).toBeVisible();
+
+	await settingsSelect(page).selectOption("activity");
+	await expect(page).toHaveURL(/tab=activity/);
+	await expect(page.locator("#settings-section-activity")).toBeFocused();
+	// The rail is still the rail: navigating within the page did not reopen it.
+	const width = await page
+		.locator("aside")
+		.evaluate((element) => element.getBoundingClientRect().width);
+	expect(width).toBeLessThan(100);
+});
+
+test("a deep link lands on its section at full width, with the selector hidden", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await page.goto("/settings?tab=parents");
+
+	await expect(page.locator("#settings-section-parents")).toBeVisible();
+	await expect(
+		page.locator("aside").getByRole("tab", { name: "Parents", exact: true }),
+	).toHaveAttribute("aria-selected", "true");
+	await expect(settingsSelect(page)).toBeHidden();
+});
+
+test("Creator Settings has the same selector, drawer close and focus at phone width", async ({
+	page,
+	context,
+}) => {
+	await signInAsCreator(context);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto("/studio/settings?tab=collabs");
+
+	await expect(studioSelect(page)).toBeVisible();
+	await expect(studioSelect(page)).toHaveValue("collabs");
+
+	// The selector works with the drawer closed, as it is on a phone's first paint.
+	await studioSelect(page).selectOption("atproto");
+	await expect(page).toHaveURL(/tab=atproto/);
+	await expect(page.locator("#studio-settings-section-atproto")).toBeFocused();
+	await expect(page.getByRole("heading", { name: "Your ATProto Connection" })).toBeVisible();
+
+	// The drawer's own list closes it too, and moves focus the same way.
+	await page.getByRole("button", { name: "Toggle sidebar" }).click();
+	await expect(page.getByRole("button", { name: "Close sidebar" })).toBeVisible();
+	await page.locator("aside").getByRole("tab", { name: "Collabs", exact: true }).click();
+	await expect(page.getByRole("button", { name: "Close sidebar" })).toHaveCount(0);
+	await expect(page.locator("#studio-settings-section-collabs")).toBeFocused();
+});

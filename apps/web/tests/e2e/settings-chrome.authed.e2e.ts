@@ -113,7 +113,7 @@ test("records live outside Settings, and every old address lands on its page", a
 	await expect(
 		page.locator("aside").getByRole("tab", { name: "Notifications & Data", exact: true }),
 	).toHaveAttribute("aria-selected", "true");
-	await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Notifications", exact: true })).toBeVisible();
 	await expect(page.getByRole("heading", { name: "Activity Details" })).toHaveCount(0);
 });
 
