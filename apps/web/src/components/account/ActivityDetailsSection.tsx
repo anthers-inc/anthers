@@ -428,7 +428,9 @@ export default function ActivityDetailsSection({ cycle }: { cycle: string }) {
 	return (
 		<div className="card bg-base-200 mb-6">
 			<div className="card-body">
-				<h3 className="card-title text-lg">Activity Details</h3>
+				<h3 id="activity-details" tabIndex={-1} className="card-title text-lg">
+					Activity Details
+				</h3>
 				<p className="text-sm text-base-content/70">
 					Every stretch of time Anthers holds about what you watched, read, heard or played in the
 					month selected above, exactly as it is stored, and the same record your export contains.

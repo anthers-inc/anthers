@@ -224,7 +224,7 @@ export default function ParentalControlsSection() {
 		return (
 			<section className="card bg-base-100 shadow-sm">
 				<div className="card-body gap-2">
-					<h3 className="card-title gap-2 text-lg">
+					<h3 id="parental-controls" tabIndex={-1} className="card-title gap-2 text-lg">
 						<LockClosedIcon className="h-5 w-5" />
 						Parental controls
 					</h3>
@@ -245,7 +245,7 @@ export default function ParentalControlsSection() {
 		return (
 			<section className="card bg-base-100 shadow-sm">
 				<div className="card-body gap-4">
-					<h3 className="card-title gap-2 text-lg">
+					<h3 id="parental-controls" tabIndex={-1} className="card-title gap-2 text-lg">
 						<LockClosedIcon className="h-5 w-5" />
 						Parental controls
 					</h3>
@@ -324,7 +324,7 @@ export default function ParentalControlsSection() {
 	return (
 		<section className="card bg-base-100 shadow-sm">
 			<div className="card-body gap-5">
-				<h3 className="card-title gap-2 text-lg">
+				<h3 id="parental-controls" tabIndex={-1} className="card-title gap-2 text-lg">
 					<LockClosedIcon className="h-5 w-5" />
 					Parental controls
 				</h3>

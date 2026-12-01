@@ -56,6 +56,7 @@ import {
 	usePreviewAudio,
 	usePreviewsEnabled,
 } from "../lib/tile-preview-settings";
+import { useHashFocus } from "../lib/use-hash-focus";
 import { DEFAULT_USER_TAB, USER_TABS, type UserTabId } from "../lib/user-tabs";
 
 interface DeviceSession {
@@ -118,7 +119,9 @@ function StartingTabSection() {
 	return (
 		<div className="card bg-base-200 mb-6">
 			<div className="card-body">
-				<h3 className="card-title text-lg">Where You Start</h3>
+				<h3 id="where-you-start" tabIndex={-1} className="card-title text-lg">
+					Where You Start
+				</h3>
 				<p className="text-sm text-base-content/70">
 					The tab a session opens on, whether you have just signed in or come back the next day.
 					It's saved to your account, so every device starts in the same place.
@@ -235,7 +238,9 @@ function MediaPlaySection() {
 	return (
 		<div className="card bg-base-200 mt-6">
 			<div className="card-body">
-				<h3 className="card-title text-lg">Media &amp; Play</h3>
+				<h3 id="media-play" tabIndex={-1} className="card-title text-lg">
+					Media &amp; Play
+				</h3>
 				<p className="text-sm text-base-content/70">
 					How playback behaves while you browse. These are remembered in this browser.
 				</p>
@@ -334,7 +339,9 @@ function MiniPlayerSection() {
 	return (
 		<div className="card bg-base-200 mt-6">
 			<div className="card-body">
-				<h3 className="card-title text-lg">The Miniplayer</h3>
+				<h3 id="miniplayer" tabIndex={-1} className="card-title text-lg">
+					The Miniplayer
+				</h3>
 				<p className="text-sm text-base-content/70">
 					Where audio plays while you browse. This one is saved to your account, so it follows you
 					to another device.
@@ -581,7 +588,9 @@ function RatingControlsSection() {
 		<div className="card bg-base-200 mb-6">
 			<div className="card-body gap-4">
 				<div>
-					<h3 className="card-title text-lg">Rating Controls</h3>
+					<h3 id="rating-controls" tabIndex={-1} className="card-title text-lg">
+						Rating Controls
+					</h3>
 					<p className="text-sm text-base-content/70">
 						What you meet before you choose. Nothing here changes what a creator earns or whether
 						anyone else can find their work.
@@ -719,7 +728,9 @@ function ContentControlsSection() {
 		<div className="card bg-base-200 mb-6">
 			<div className="card-body gap-4">
 				<div>
-					<h3 className="card-title text-lg">Content Controls</h3>
+					<h3 id="content-controls" tabIndex={-1} className="card-title text-lg">
+						Content Controls
+					</h3>
 					<p className="text-sm text-base-content/70">
 						Hide or blur work that contains any of these, whatever it's rated. Creators mark each
 						one for every Work, and work counts as containing it unless its creator marked it Not in
@@ -1137,7 +1148,9 @@ function BlockedSection() {
 	return (
 		<div className="card bg-base-200 mt-6">
 			<div className="card-body">
-				<h3 className="card-title text-lg">Blocked Accounts</h3>
+				<h3 id="blocked-accounts" tabIndex={-1} className="card-title text-lg">
+					Blocked Accounts
+				</h3>
 				<p className="text-sm text-base-content/70">
 					You and a blocked account don't see each other around Anthers. Unblocking doesn't restore
 					any follows that existed before — you'd need to follow again.
@@ -2342,7 +2355,9 @@ function NotificationsSection() {
 	return (
 		<div className="card bg-base-200 mb-6">
 			<div className="card-body">
-				<h3 className="card-title text-lg">Notifications</h3>
+				<h3 id="notifications" tabIndex={-1} className="card-title text-lg">
+					Notifications
+				</h3>
 				<p className="text-sm text-base-content/70">
 					Every notification lands in your app feed. These switches choose whether it also arrives
 					by email. Essential notices (money, deadlines, legal) always email and are not shown here.
@@ -2581,7 +2596,9 @@ function DataSection() {
 	return (
 		<div className="card bg-base-200 mt-6">
 			<div className="card-body">
-				<h3 className="card-title text-lg">Your Data</h3>
+				<h3 id="your-data" tabIndex={-1} className="card-title text-lg">
+					Your Data
+				</h3>
 
 				{error && (
 					<div role="alert" className="alert alert-error alert-sm">
@@ -2914,6 +2931,10 @@ export default function SettingsPage() {
 		setVisitedTabs((prev) => (prev.has(activeTab) ? prev : new Set([...prev, activeTab])));
 	}, [activeTab]);
 
+	// A search result names a card, not just a tab; the fragment is honored once the pane
+	// holding it is on screen.
+	useHashFocus(visitedTabs.has(activeTab));
+
 	// A section change asks for focus; it lands once the pane is mounted and visible.
 	useEffect(() => {
 		const id = pendingFocus.current;
@@ -3126,6 +3147,12 @@ export default function SettingsPage() {
 						className={`card mb-6 ${sentFromStudio && !creatorMode ? "bg-base-200 ring-2 ring-info" : "bg-base-200"}`}
 					>
 						<div className="card-body">
+							{/* The heading is the anchor rather than the toggle: the toggle is disabled
+							    until the address is confirmed, and a disabled control cannot take focus,
+							    which is exactly the state the search result is most likely to meet. */}
+							<h3 id="enable-creator-mode" tabIndex={-1} className="card-title text-lg">
+								Creator Mode
+							</h3>
 							<div className="form-control">
 								<label className="label whitespace-normal cursor-pointer justify-start gap-3">
 									<input
@@ -3489,7 +3516,9 @@ function KeyboardShortcutsSection() {
 	return (
 		<div className="card bg-base-200 mt-6">
 			<div className="card-body">
-				<h3 className="card-title text-lg">Keyboard Shortcuts</h3>
+				<h3 id="keyboard-shortcuts" tabIndex={-1} className="card-title text-lg">
+					Keyboard Shortcuts
+				</h3>
 				<p className="text-sm text-base-content/70">
 					These follow your account, so they work on every device you sign in on. Player shortcuts
 					work once the player has focus.
