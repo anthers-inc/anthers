@@ -231,7 +231,7 @@ export default function ParentalControlsSection() {
 					{resource.error ? (
 						<RequestFailure message={resource.error} onRetry={resource.reload} className="" />
 					) : (
-						<p className="text-sm text-base-content/50">
+						<p className="text-sm text-base-content/70">
 							Loading this account's parental controls…
 						</p>
 					)}
@@ -257,7 +257,7 @@ export default function ParentalControlsSection() {
 					</p>
 					{/* ⚠️ Said plainly and up front, because the alternative is somebody discovering it
 					    at the worst possible moment. */}
-					<p className="max-w-prose text-sm text-warning">
+					<p className="max-w-prose text-sm text-base-content">
 						There's no way to reset a forgotten pin from here — a reset link would go to this
 						account's own inbox, which is often the inbox of the person the pin is for. If you lose
 						it, you'll need to contact us.
@@ -358,7 +358,7 @@ export default function ParentalControlsSection() {
 						</span>
 					</label>
 					{/* ⭐ Worth saying so the pin isn't over-trusted in either direction. */}
-					<p className="max-w-prose pl-11 text-xs text-base-content/50">
+					<p className="max-w-prose pl-11 text-xs text-base-content/70">
 						Adult work already needs adulthood verified by a credit card on this account, so it
 						isn't reachable by flipping a setting — but a parent's card would pass, which is the gap
 						this closes.
@@ -418,7 +418,7 @@ export default function ParentalControlsSection() {
 						/>
 						Only allow the creators on the list
 					</label>
-					<p className="max-w-prose text-xs text-base-content/50">
+					<p className="max-w-prose text-xs text-base-content/70">
 						{creators.defaultAllow
 							? "Everyone is reachable except the creators listed here."
 							: "Only the creators listed here are reachable."}
@@ -454,7 +454,7 @@ export default function ParentalControlsSection() {
 										<button
 											type="button"
 											aria-label={`Remove ${label}`}
-											className="text-base-content/50 hover:text-error"
+											className="text-base-content/70 hover:text-error"
 											disabled={busy || !pin}
 											onClick={() =>
 												save({
@@ -478,7 +478,7 @@ export default function ParentalControlsSection() {
 				<div className="space-y-2 border-t border-base-300 pt-4">
 					<p className="text-sm font-semibold">Time spent watching, reading and playing</p>
 					{/* 📌 Never "screen time" — see the file's own note. */}
-					<p className="max-w-prose text-xs text-base-content/50">
+					<p className="max-w-prose text-xs text-base-content/70">
 						This counts time spent with a work open, which is what Anthers can actually measure.
 						Browsing and looking around isn't counted. Leave a box empty for no limit.
 					</p>
@@ -524,7 +524,7 @@ export default function ParentalControlsSection() {
 					</label>
 					{/* ⚠️ The honest limit, stated where somebody will read it. Nobody classifies text word
 					    by word, so this runs over a list rather than over anything a creator said. */}
-					<p className="max-w-prose pl-11 text-xs text-base-content/50">
+					<p className="max-w-prose pl-11 text-xs text-base-content/70">
 						It's a courtesy rather than a guarantee: it works from a list of words rather than from
 						how anything was rated, so it will miss things it hasn't been told about.
 					</p>
@@ -557,7 +557,7 @@ export default function ParentalControlsSection() {
 						</span>
 					)}
 					{!pin && (
-						<span className="text-xs text-base-content/50">Enter the pin to change anything.</span>
+						<span className="text-xs text-base-content/70">Enter the pin to change anything.</span>
 					)}
 				</div>
 			</div>

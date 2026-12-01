@@ -186,7 +186,7 @@ export default function PaymentsPage() {
 	if (loading) {
 		return (
 			<div className="max-w-2xl mx-auto px-4 py-8">
-				<p className="text-sm text-base-content/60">Loading…</p>
+				<p className="text-sm text-base-content/70">Loading…</p>
 			</div>
 		);
 	}
@@ -194,7 +194,7 @@ export default function PaymentsPage() {
 	return (
 		<div className="max-w-2xl mx-auto px-4 py-8">
 			<h1 className="text-2xl font-bold mb-2">Payments</h1>
-			<p className="text-sm text-base-content/50 mb-6">
+			<p className="text-sm text-base-content/70 mb-6">
 				Getting paid, your Stripe account, and where your money is.
 			</p>
 
@@ -228,18 +228,18 @@ export default function PaymentsPage() {
 							<>
 								<div className="flex items-center gap-2">
 									<div className="badge badge-success">Ready</div>
-									<span className="text-sm text-base-content/60">
+									<span className="text-sm text-base-content/70">
 										Your Stripe account is set up and able to be paid.
 									</span>
 								</div>
 								{status?.externalAccount && (
-									<p className="text-sm text-base-content/60">
+									<p className="text-sm text-base-content/70">
 										Paid out to {status.externalAccount.bankName || "your bank"} ending{" "}
 										{status.externalAccount.last4}.
 									</p>
 								)}
 								{status?.schedule && (
-									<p className="text-sm text-base-content/60">
+									<p className="text-sm text-base-content/70">
 										Payout schedule: {scheduleSentence(status.schedule)}.
 									</p>
 								)}
@@ -259,7 +259,7 @@ export default function PaymentsPage() {
 						{state === "pending" && (
 							<div className="flex items-center gap-2">
 								<div className="badge badge-warning">Waiting on Stripe</div>
-								<span className="text-sm text-base-content/60">
+								<span className="text-sm text-base-content/70">
 									Your onboarding is submitted and Stripe is finishing its review. This clears on
 									its own; nothing more is needed from you right now.
 								</span>
@@ -268,13 +268,13 @@ export default function PaymentsPage() {
 
 						{(state === "incomplete" || state === "none") && (
 							<>
-								<p className="text-sm text-base-content/60">
+								<p className="text-sm text-base-content/70">
 									{state === "incomplete"
 										? "Your Stripe account setup is not finished yet."
 										: "Connect a Stripe account to receive payments for your work. Anthers uses Stripe Connect and takes no cut; only the processor's real costs come off anything you earn, and they go to the processor, never to us."}
 								</p>
 								{status?.requirements && (
-									<ul className="list-disc list-inside text-sm text-base-content/60 ml-2">
+									<ul className="list-disc list-inside text-sm text-base-content/70 ml-2">
 										{[
 											...status.requirements.pastDue,
 											...status.requirements.currentlyDue,
@@ -307,7 +307,7 @@ export default function PaymentsPage() {
 							<h2 className="card-title text-lg">Stripe Balance</h2>
 							<div className="grid grid-cols-2 gap-4">
 								<div>
-									<div className="text-xs uppercase text-base-content/50">Available</div>
+									<div className="text-xs uppercase text-base-content/70">Available</div>
 									<div className="text-xl font-bold">
 										{balanceRows.available
 											.filter((b) => b.currency)
@@ -316,7 +316,7 @@ export default function PaymentsPage() {
 									</div>
 								</div>
 								<div>
-									<div className="text-xs uppercase text-base-content/50">Pending</div>
+									<div className="text-xs uppercase text-base-content/70">Pending</div>
 									<div className="text-xl font-bold">
 										{balanceRows.pending
 											.filter((b) => b.currency)
@@ -325,7 +325,7 @@ export default function PaymentsPage() {
 									</div>
 								</div>
 							</div>
-							<p className="text-xs text-base-content/50">
+							<p className="text-xs text-base-content/70">
 								What has reached your Stripe balance. Money still inside its 14-day hold is not here
 								yet; it shows below as Held.
 							</p>
@@ -337,7 +337,7 @@ export default function PaymentsPage() {
 					<div className="card bg-base-200">
 						<div className="card-body">
 							<h2 className="card-title text-lg">Earnings</h2>
-							<p className="text-sm text-base-content/50">Reading your earnings…</p>
+							<p className="text-sm text-base-content/70">Reading your earnings…</p>
 						</div>
 					</div>
 				) : earnings.error || !earnings.data ? (
@@ -356,7 +356,7 @@ export default function PaymentsPage() {
 						<div className="card-body">
 							<h2 className="card-title text-lg">Earnings</h2>
 							<EarningsSummary earnings={earnings.data} />
-							<p className="mt-3 text-xs text-base-content/50">
+							<p className="mt-3 text-xs text-base-content/70">
 								Held is money that has been earned and not yet released: support waits out its
 								14-day hold, and a good waits until its parcel is delivered and the buyer's problem
 								window closes. Transferred has already moved into your Stripe balance.
@@ -365,7 +365,7 @@ export default function PaymentsPage() {
 					</div>
 				)}
 
-				<p className="text-sm text-base-content/50">
+				<p className="text-sm text-base-content/70">
 					Nothing here changes how much you earn: your profile holds your Badge ladder,{" "}
 					<Link to={studioUrl("/settings")} className="link">
 						Creator Settings

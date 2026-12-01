@@ -269,7 +269,7 @@ export default function PaymentInfoSection() {
 		<div className="card bg-base-200 mb-6" data-testid="payment-info-section">
 			<div className="card-body gap-3">
 				<h3 className="card-title text-lg">Payment Information</h3>
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					Your saved card and billing address, stored at Stripe. Checkout uses them, and nothing
 					here charges anything.
 				</p>
@@ -308,13 +308,13 @@ export default function PaymentInfoSection() {
 										<span className="badge badge-primary badge-sm">Used for your subscription</span>
 									)}
 									{info.card.funding !== "credit" && (
-										<span className="text-xs text-base-content/50">
+										<span className="text-xs text-base-content/70">
 											Debit card: works for purchases, not Adult content.
 										</span>
 									)}
 								</>
 							) : (
-								<span className="text-base-content/60">No card saved.</span>
+								<span className="text-base-content/70">No card saved.</span>
 							)}
 						</div>
 						{info?.address ? (
@@ -322,7 +322,7 @@ export default function PaymentInfoSection() {
 								{displayAddress(info.address)}
 							</p>
 						) : (
-							<p className="text-sm text-base-content/60">No billing address saved.</p>
+							<p className="text-sm text-base-content/70">No billing address saved.</p>
 						)}
 						<div className="flex flex-wrap gap-2">
 							<button

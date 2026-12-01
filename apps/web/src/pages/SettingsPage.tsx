@@ -119,7 +119,7 @@ function StartingTabSection() {
 		<div className="card bg-base-200 mb-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Where You Start</h3>
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					The tab a session opens on, whether you have just signed in or come back the next day.
 					It's saved to your account, so every device starts in the same place.
 				</p>
@@ -145,7 +145,7 @@ function StartingTabSection() {
 							/>
 							<span className="label-text">
 								<span className="font-medium">{tab.label}</span>
-								<span className="block text-xs text-base-content/50">{tab.blurb}</span>
+								<span className="block text-xs text-base-content/70">{tab.blurb}</span>
 							</span>
 						</label>
 					))}
@@ -177,7 +177,7 @@ function DesktopHomeSection() {
 		<div className="card bg-base-200 mt-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">When Anthers Opens</h3>
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					Where the app starts. This is set per computer, so you can read here and author somewhere
 					else.
 				</p>
@@ -193,7 +193,7 @@ function DesktopHomeSection() {
 						/>
 						<span className="label-text">
 							<span className="font-medium">Your tabs</span>
-							<span className="block text-xs text-base-content/50">
+							<span className="block text-xs text-base-content/70">
 								Your Library or Discovery, starting with the one you chose in Settings
 							</span>
 						</span>
@@ -208,7 +208,7 @@ function DesktopHomeSection() {
 						/>
 						<span className="label-text">
 							<span className="font-medium">The Studio</span>
-							<span className="block text-xs text-base-content/50">
+							<span className="block text-xs text-base-content/70">
 								Your Catalog, uploads and drafts
 							</span>
 						</span>
@@ -236,7 +236,7 @@ function MediaPlaySection() {
 		<div className="card bg-base-200 mt-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Media &amp; Play</h3>
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					How playback behaves while you browse. These are remembered in this browser.
 				</p>
 
@@ -253,7 +253,7 @@ function MediaPlaySection() {
 						/>
 						<div>
 							<span className="label-text font-medium">Play previews as I browse</span>
-							<p className="text-xs text-base-content/50 mt-0.5">
+							<p className="text-xs text-base-content/70 mt-0.5">
 								Holding the cursor on a feed tile plays the work inside its thumbnail, one tile at a
 								time. Turning this off keeps every tile on its poster, and tiles you can still open
 								keep their play affordance.
@@ -281,7 +281,7 @@ function MediaPlaySection() {
 						/>
 						<div>
 							<span className="label-text font-medium">Play audio on hover previews</span>
-							<p id={audioHintId} className="text-xs text-base-content/50 mt-0.5">
+							<p id={audioHintId} className="text-xs text-base-content/70 mt-0.5">
 								Hovered previews are silent by default. Turning this on plays them with sound at the
 								volume the site's players share, and the speaker button on a preview flips this same
 								setting.{" "}
@@ -335,7 +335,7 @@ function MiniPlayerSection() {
 		<div className="card bg-base-200 mt-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">The Miniplayer</h3>
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					Where audio plays while you browse. This one is saved to your account, so it follows you
 					to another device.
 				</p>
@@ -351,7 +351,7 @@ function MiniPlayerSection() {
 						/>
 						<div>
 							<span className="label-text font-medium">Use the persistent miniplayer</span>
-							<p className="text-xs text-base-content/50 mt-0.5">
+							<p className="text-xs text-base-content/70 mt-0.5">
 								Audio you play lives in the bar at the foot of the page and keeps playing while you
 								browse. Turning this off plays each Work inside its own page, which stops when you
 								navigate away.
@@ -405,7 +405,7 @@ function DevicesSection() {
 		<div className="card bg-base-200 mt-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Devices</h3>
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					Where you're signed in. Signing a device out immediately ends its access.
 				</p>
 
@@ -416,7 +416,7 @@ function DevicesSection() {
 				)}
 				{resource.error && <RequestFailure message={resource.error} onRetry={resource.reload} />}
 
-				{resource.firstLoad && <p className="text-sm text-base-content/50 mt-2">Loading…</p>}
+				{resource.firstLoad && <p className="text-sm text-base-content/70 mt-2">Loading…</p>}
 
 				{sessions !== null && (
 					<ul className="mt-2 divide-y divide-base-300">
@@ -430,7 +430,7 @@ function DevicesSection() {
 										{s.kind === "desktop" && <span className="badge badge-sm">Desktop</span>}
 										{s.current && <span className="badge badge-sm badge-primary">This device</span>}
 									</div>
-									<div className="text-xs text-base-content/50 truncate">
+									<div className="text-xs text-base-content/70 truncate">
 										Last used {formatWhen(s.lastUsedAt)}
 										{s.ipAddress ? ` · ${s.ipAddress}` : ""}
 									</div>
@@ -582,7 +582,7 @@ function RatingControlsSection() {
 			<div className="card-body gap-4">
 				<div>
 					<h3 className="card-title text-lg">Rating Controls</h3>
-					<p className="text-sm text-base-content/60">
+					<p className="text-sm text-base-content/70">
 						What you meet before you choose. Nothing here changes what a creator earns or whether
 						anyone else can find their work.
 					</p>
@@ -591,7 +591,7 @@ function RatingControlsSection() {
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					<div>
 						<p className="font-medium text-sm">Mature</p>
-						<p className="text-xs text-base-content/60">
+						<p className="text-xs text-base-content/70">
 							Work made for adults — violence, sex or difficult subjects shown or described rather
 							than implied, and writing, music or audio its creator labels explicit. Covered by
 							default.
@@ -609,7 +609,7 @@ function RatingControlsSection() {
 					<div className="flex flex-wrap items-center justify-between gap-3">
 						<div>
 							<p className="font-medium text-sm">Adult</p>
-							<p className="text-xs text-base-content/60">
+							<p className="text-xs text-base-content/70">
 								Explicit sexual content, or, in visual work such as video and games, extreme
 								violence or drug use that is the work's focus. Invisible on Anthers until you turn
 								this on.
@@ -650,11 +650,11 @@ function RatingControlsSection() {
 							</button>
 						</div>
 					) : proofState.status === "loading" ? (
-						<p className="mt-2 text-xs text-base-content/60">
+						<p className="mt-2 text-xs text-base-content/70">
 							Checking whether this account can verify Adult access…
 						</p>
 					) : proofState.status === "error" ? (
-						<div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-base-content/60">
+						<div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-base-content/70">
 							<span>We couldn't check whether this account can verify Adult access.</span>
 							<button
 								type="button"
@@ -669,7 +669,7 @@ function RatingControlsSection() {
 						</div>
 					) : lockedAdultChoices.length > 0 ? (
 						<div className="mt-2">
-							<p className="flex flex-wrap items-center gap-1 text-xs text-base-content/60">
+							<p className="flex flex-wrap items-center gap-1 text-xs text-base-content/70">
 								<span>
 									{lockedReason}{" "}
 									<Link to="/settings?tab=account" className="link">
@@ -680,7 +680,7 @@ function RatingControlsSection() {
 							</p>
 						</div>
 					) : (
-						<p className="mt-2 flex flex-wrap items-center gap-1 text-xs text-base-content/60">
+						<p className="mt-2 flex flex-wrap items-center gap-1 text-xs text-base-content/70">
 							<span>
 								Choosing Hide changes only how Adult work is shown; choosing Blur or Show turns
 								Adult access on for this account.{" "}
@@ -720,12 +720,12 @@ function ContentControlsSection() {
 			<div className="card-body gap-4">
 				<div>
 					<h3 className="card-title text-lg">Content Controls</h3>
-					<p className="text-sm text-base-content/60">
+					<p className="text-sm text-base-content/70">
 						Hide or blur work that contains any of these, whatever it's rated. Creators mark each
 						one for every Work, and work counts as containing it unless its creator marked it Not in
 						It.
 					</p>
-					<p className="text-sm text-base-content/60">
+					<p className="text-sm text-base-content/70">
 						If you're a creator, this won't apply to how you see your own works around the site.
 					</p>
 				</div>
@@ -842,7 +842,7 @@ function InfoHint({ text }: { text: string }) {
 				aria-expanded={open}
 				aria-describedby={open ? id : undefined}
 				onClick={() => setOpen((value) => !value)}
-				className="inline-flex rounded-full text-base-content/50 hover:text-base-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+				className="inline-flex rounded-full text-base-content/70 hover:text-base-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
 			>
 				<InformationCircleIcon className="h-4 w-4" />
 			</button>
@@ -952,7 +952,7 @@ function HiddenFromDiscoverySection() {
 			<div className="card-body gap-4">
 				<div>
 					<h3 className="card-title text-lg">Hidden from Discovery</h3>
-					<p className="text-sm text-base-content/60">
+					<p className="text-sm text-base-content/70">
 						Hiding a Work or a creator keeps them out of Discovery. It isn't a block: both still
 						open from a link and still turn up in search, and hiding a creator leaves your follows,
 						Badges and purchases exactly as they were.
@@ -966,14 +966,14 @@ function HiddenFromDiscoverySection() {
 				)}
 				{resource.error && <RequestFailure message={resource.error} onRetry={resource.reload} />}
 
-				{resource.firstLoad && <p className="text-sm text-base-content/50">Loading…</p>}
+				{resource.firstLoad && <p className="text-sm text-base-content/70">Loading…</p>}
 
 				{lists !== null && (
 					<>
 						<div>
 							<h4 className="font-medium">Hidden Works</h4>
 							{lists.works.length === 0 ? (
-								<p className="text-sm text-base-content/50 mt-2">You haven't hidden any Works.</p>
+								<p className="text-sm text-base-content/70 mt-2">You haven't hidden any Works.</p>
 							) : (
 								<ul className="mt-2 divide-y divide-base-300" aria-label="Hidden Works">
 									{lists.works.map((work) => (
@@ -997,7 +997,7 @@ function HiddenFromDiscoverySection() {
 												>
 													{work.title || "Untitled Work"}
 												</Link>
-												<div className="text-xs text-base-content/50 truncate">
+												<div className="text-xs text-base-content/70 truncate">
 													@{work.creatorHandle} · hidden {formatWhen(work.createdAt)}
 												</div>
 											</div>
@@ -1018,7 +1018,7 @@ function HiddenFromDiscoverySection() {
 						<div>
 							<h4 className="font-medium">Hidden Creators</h4>
 							{lists.creators.length === 0 ? (
-								<p className="text-sm text-base-content/50 mt-2">
+								<p className="text-sm text-base-content/70 mt-2">
 									You haven't hidden any creators.
 								</p>
 							) : (
@@ -1044,7 +1044,7 @@ function HiddenFromDiscoverySection() {
 												>
 													{creator.displayName || `@${creator.handle}`}
 												</Link>
-												<div className="text-xs text-base-content/50 truncate">
+												<div className="text-xs text-base-content/70 truncate">
 													@{creator.handle} · hidden {formatWhen(creator.createdAt)}
 												</div>
 											</div>
@@ -1138,7 +1138,7 @@ function BlockedSection() {
 		<div className="card bg-base-200 mt-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Blocked Accounts</h3>
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					You and a blocked account don't see each other around Anthers. Unblocking doesn't restore
 					any follows that existed before — you'd need to follow again.
 				</p>
@@ -1150,10 +1150,10 @@ function BlockedSection() {
 				)}
 				{resource.error && <RequestFailure message={resource.error} onRetry={resource.reload} />}
 
-				{resource.firstLoad && <p className="text-sm text-base-content/50 mt-2">Loading…</p>}
+				{resource.firstLoad && <p className="text-sm text-base-content/70 mt-2">Loading…</p>}
 
 				{blocks !== null && blocks.length === 0 && (
-					<p className="text-sm text-base-content/50 mt-2">You haven't blocked anyone.</p>
+					<p className="text-sm text-base-content/70 mt-2">You haven't blocked anyone.</p>
 				)}
 
 				{blocks !== null && blocks.length > 0 && (
@@ -1162,7 +1162,7 @@ function BlockedSection() {
 							<li key={b.id} className="flex items-center gap-3 py-3">
 								<div className="min-w-0 flex-1">
 									<div className="font-medium truncate">{b.displayName || b.handle}</div>
-									<div className="text-xs text-base-content/50 truncate">
+									<div className="text-xs text-base-content/70 truncate">
 										@{b.handle} · blocked {formatWhen(b.createdAt)}
 									</div>
 								</div>
@@ -1303,7 +1303,7 @@ function IdentityCheckingCard() {
 		<div className="card bg-base-200">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Your Identity</h3>
-				<p className="text-sm text-base-content/60">Checking how this identity is set up…</p>
+				<p className="text-sm text-base-content/70">Checking how this identity is set up…</p>
 			</div>
 		</div>
 	);
@@ -1321,7 +1321,7 @@ function IdentityUnavailableCard({ message, onRetry }: { message: string; onRetr
 		<div className="card bg-base-200">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Your Identity</h3>
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					We couldn't check how this identity is set up. That is not the same as an identity Anthers
 					did not issue, so the cards that depend on the answer are held back until a read succeeds.
 				</p>
@@ -1337,7 +1337,7 @@ function RecoveryKeyCheckingCard() {
 		<div className="card bg-base-200">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Your Recovery Key</h3>
-				<p className="text-sm text-base-content/60">Checking whether you hold a recovery key…</p>
+				<p className="text-sm text-base-content/70">Checking whether you hold a recovery key…</p>
 			</div>
 		</div>
 	);
@@ -1360,7 +1360,7 @@ function RecoveryKeyUnavailableCard({
 		<div className="card bg-base-200">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Your Recovery Key</h3>
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					We couldn't check whether you hold a recovery key. That is not the same as holding none,
 					so this card is not claiming either answer.
 				</p>
@@ -1439,7 +1439,7 @@ function IdentityServerCard({
 
 				{hosted ? (
 					<>
-						<p className="text-sm text-base-content/60">
+						<p className="text-sm text-base-content/70">
 							Your identity lives on {host}, the server Anthers runs.
 						</p>
 						{credentialMissing && (
@@ -1454,7 +1454,7 @@ function IdentityServerCard({
 					</>
 				) : (
 					<>
-						<p className="text-sm text-base-content/60">
+						<p className="text-sm text-base-content/70">
 							Your identity lives on {host}, which Anthers doesn't run.
 						</p>
 						{/* 🚨 **Three rungs, and the middle one is only honest for Bluesky.** The
@@ -1466,7 +1466,7 @@ function IdentityServerCard({
 						    path we have never seen is worse than saying where the identity lives. */}
 						{state?.server?.accountPage ? (
 							<>
-								<p className="text-sm text-base-content/60">
+								<p className="text-sm text-base-content/70">
 									That server keeps an account page of its own, where you change the password on the
 									identity, see the devices signed in to it, and revoke any app with access to it.
 								</p>
@@ -1476,7 +1476,7 @@ function IdentityServerCard({
 							</>
 						) : isBlueskyHost(host) ? (
 							<>
-								<p className="text-sm text-base-content/60">
+								<p className="text-sm text-base-content/70">
 									Bluesky's settings are where the password, the handle and the apps signed in to
 									the identity are managed.
 								</p>
@@ -1490,7 +1490,7 @@ function IdentityServerCard({
 								</a>
 							</>
 						) : (
-							<p className="text-sm text-base-content/60">
+							<p className="text-sm text-base-content/70">
 								Manage it at that server: the credential, the handle and everything stored in the
 								identity belong to it rather than to Anthers.
 							</p>
@@ -1577,7 +1577,7 @@ function HostedPasswordForm({ handle }: { handle: string }) {
 	if (phase === "done") {
 		return (
 			<div className="mt-3">
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					Your password is set. Sign in to Bluesky with{" "}
 					<strong className="break-all">@{handle}</strong> and this password — Anthers keeps a
 					session for your records, not a copy of the password.
@@ -1606,7 +1606,7 @@ function HostedPasswordForm({ handle }: { handle: string }) {
 				else if (phase === "idle") void askForCode();
 			}}
 		>
-			<p className="text-sm text-base-content/60">
+			<p className="text-sm text-base-content/70">
 				{phase === "idle"
 					? `Set or change the password for @${handle}. It works in Bluesky and anywhere else this identity signs in — Anthers keeps a session, not a copy. We'll email a code to the address on the identity first.`
 					: "Enter the code from the email, and choose a password."}
@@ -1644,14 +1644,14 @@ function HostedPasswordForm({ handle }: { handle: string }) {
 							setError(null);
 						}}
 					/>
-					<p className="text-xs leading-tight text-base-content/50">
+					<p className="text-xs leading-tight text-base-content/70">
 						At least {MIN_PASSWORD_LENGTH} characters.
 					</p>
 				</div>
 			)}
 
 			{error && <p className="mt-3 text-sm text-error">{error}</p>}
-			{notice && <p className="mt-3 text-sm text-base-content/60">{notice}</p>}
+			{notice && <p className="mt-3 text-sm text-base-content/70">{notice}</p>}
 
 			<div className="mt-3 flex items-center gap-2">
 				{phase === "idle" ? (
@@ -1734,7 +1734,7 @@ function ConnectedAppsCard() {
 		<div className="card bg-base-200 mt-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Connected Apps</h3>
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					Anthers asks for what it needs once, when your identity is connected. The server holding
 					the identity keeps the full list of apps, and this is the one Anthers holds.
 				</p>
@@ -1758,12 +1758,12 @@ function ConnectedAppsCard() {
 								<span className="badge badge-sm badge-success">Publishing</span>
 							)}
 						</div>
-						<p className="mt-1 text-xs text-base-content/50">
+						<p className="mt-1 text-xs text-base-content/70">
 							{writing === "granted"
 								? "Writes your comments, reviews, votes and follows, and accepts credits you're offered."
 								: "Anthers can't write your comments, reviews, votes or follows. Signing in with this identity again asks for the permission back."}
 						</p>
-						<p className="text-xs text-base-content/50">
+						<p className="text-xs text-base-content/70">
 							{publishing === "granted"
 								? "Publishes your Works, posts and projects into your identity."
 								: user.creatorMode
@@ -1855,7 +1855,7 @@ function DomainHandleCard({ handle, did }: { handle: string; did: string }) {
 					</div>
 				)}
 
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					Your handle is <span className="font-medium">@{handle}</span>. You can replace it with a
 					domain you own, and your identity, your work and the people following you all come with it
 					— a handle is a label, and none of them are keyed on it.
@@ -1867,11 +1867,11 @@ function DomainHandleCard({ handle, did }: { handle: string; did: string }) {
 					</button>
 				) : (
 					<>
-						<p className="text-sm text-base-content/60">
+						<p className="text-sm text-base-content/70">
 							First, prove the domain is yours by publishing <strong>either</strong> of these. Both
 							say the same thing; use whichever your host makes easier.
 						</p>
-						<ul className="ml-4 list-disc text-sm text-base-content/60">
+						<ul className="ml-4 list-disc text-sm text-base-content/70">
 							<li>
 								A DNS <code>TXT</code> record at <code>_atproto.yourdomain.com</code> whose value is{" "}
 								<code className="break-all">did={did}</code>
@@ -1915,7 +1915,7 @@ function DomainHandleCard({ handle, did }: { handle: string; did: string }) {
 							</button>
 						</form>
 
-						<p className="text-xs text-base-content/50">
+						<p className="text-xs text-base-content/70">
 							The {handle.split(".").slice(1).join(".")} name you have now goes back to being
 							available for somebody else, the same as it would if you closed your account.
 						</p>
@@ -2017,17 +2017,17 @@ function RecoveryKeyCard({
 					<div className="flex items-center gap-2">
 						<div className="badge badge-success">Held by you</div>
 						{state.seatedAt && (
-							<span className="text-xs text-base-content/50">
+							<span className="text-xs text-base-content/70">
 								Taken {new Date(state.seatedAt).toLocaleDateString()}
 							</span>
 						)}
 					</div>
-					<p className="text-sm text-base-content/60">
+					<p className="text-sm text-base-content/70">
 						Your key ranks above both of Anthers'. With it you can move this identity to another
 						server without Anthers' cooperation, and Anthers cannot undo that.
 					</p>
-					<p className="break-all text-xs text-base-content/50">{state.didKey}</p>
-					<p className="text-sm text-base-content/60">
+					<p className="break-all text-xs text-base-content/70">{state.didKey}</p>
+					<p className="text-sm text-base-content/70">
 						That is the public half, which is on the public record anyway. The private half was
 						shown to you once and Anthers has never had a copy — if it is lost, nothing here can
 						replace it and nothing can remove it from your identity.
@@ -2048,12 +2048,12 @@ function RecoveryKeyCard({
 					</div>
 				)}
 
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					Anthers holds the keys to the identity it issued you. A recovery key is one of your own
 					that ranks above them: it lets you move your identity to another server without Anthers'
 					cooperation, and against its wishes if it ever came to that.
 				</p>
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					Anthers never sees it. It is made in this browser, shown to you once, and only its public
 					half is sent anywhere.
 				</p>
@@ -2085,7 +2085,7 @@ function RecoveryKeyCard({
 							<p className="mt-1 break-all rounded-lg bg-base-300 p-3 font-mono text-xs">
 								{pair.privateHex}
 							</p>
-							<p className="mt-1 text-xs text-base-content/50">
+							<p className="mt-1 text-xs text-base-content/70">
 								This is the only time it is shown. Copy it somewhere safe before you go on.
 							</p>
 						</div>
@@ -2101,7 +2101,7 @@ function RecoveryKeyCard({
 						</label>
 
 						<div>
-							<p className="text-sm text-base-content/60">
+							<p className="text-sm text-base-content/70">
 								Anthers has emailed you a code. Enter it to put your key in place.
 							</p>
 							<input
@@ -2160,13 +2160,13 @@ function AnthersHandleCard({
 					<div className="badge badge-success">Issued</div>
 					<span className="text-sm font-medium">@{handle}</span>
 				</div>
-				{user?.atprotoDid && <p className="text-xs text-base-content/50">DID: {user.atprotoDid}</p>}
-				<p className="text-sm text-base-content/60">
+				{user?.atprotoDid && <p className="text-xs text-base-content/70">DID: {user.atprotoDid}</p>}
+				<p className="text-sm text-base-content/70">
 					This is a name on the AT Protocol network, not just a name on Anthers. You can sign in
 					with it, and anything published under it is addressed to you rather than to a row in
 					Anthers' database.
 				</p>
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					Anthers runs the server it lives on and holds keys to it. That is what lets Anthers
 					publish on your behalf.{" "}
 					{holdsRecoveryKey === null
@@ -2204,8 +2204,8 @@ function BroughtIdentityCard({ handle, did }: { handle: string; did: string }) {
 						{handle ? `@${handle}` : "handle unavailable"}
 					</span>
 				</div>
-				<p className="text-xs text-base-content/50">DID: {did}</p>
-				<p className="text-sm text-base-content/60">
+				<p className="text-xs text-base-content/70">DID: {did}</p>
+				<p className="text-sm text-base-content/70">
 					Your Anthers account is built on this identity, and it is how you sign in. It lives on
 					your own server rather than on Anthers', so it carries on existing whatever happens to
 					your Anthers account.
@@ -2346,7 +2346,7 @@ function NotificationsSection() {
 		<div className="card bg-base-200 mb-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Notifications</h3>
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					Every notification lands in your app feed. These switches choose whether it also arrives
 					by email. Essential notices (money, deadlines, legal) always email and are not shown here.
 				</p>
@@ -2365,7 +2365,7 @@ function NotificationsSection() {
 					</div>
 				)}
 				{resource.error && <RequestFailure message={resource.error} onRetry={resource.reload} />}
-				{resource.firstLoad && <p className="mt-2 text-sm text-base-content/50">Loading…</p>}
+				{resource.firstLoad && <p className="mt-2 text-sm text-base-content/70">Loading…</p>}
 				{modes !== null && (
 					<div className="mt-2 flex flex-col gap-3">
 						{Object.keys(GROUP_COPY).map((group) => {
@@ -2379,10 +2379,10 @@ function NotificationsSection() {
 								<div key={group} className="flex flex-wrap items-center gap-x-4 gap-y-1">
 									<div className="min-w-48 flex-1">
 										<span className="text-sm font-medium">{copy.label}</span>
-										<p className="text-xs text-base-content/50">{copy.hint}</p>
+										<p className="text-xs text-base-content/70">{copy.hint}</p>
 									</div>
-									<label className="flex min-h-10 cursor-pointer items-center gap-2">
-										<span className="text-xs text-base-content/60">Email</span>
+									<label className="flex min-h-11 cursor-pointer items-center gap-2">
+										<span className="text-xs text-base-content/70">Email</span>
 										<input
 											type="checkbox"
 											className="toggle toggle-sm toggle-primary"
@@ -2597,7 +2597,7 @@ function DataSection() {
 					<button type="button" className="btn btn-sm" onClick={handleExport} disabled={exporting}>
 						{exporting ? "Preparing…" : "Download my data"}
 					</button>
-					<p className="text-xs text-base-content/60">
+					<p className="text-xs text-base-content/70">
 						Everything Anthers holds about you, as a JSON file. Nothing in it could sign in as you,
 						or belongs to someone else.
 					</p>
@@ -2612,7 +2612,7 @@ function DataSection() {
 					>
 						{identityExporting ? "Building…" : "Download my identity"}
 					</button>
-					<p className="text-xs text-base-content/60">
+					<p className="text-xs text-base-content/70">
 						Your public repository, every space, and the files in them, as a ZIP. This is the copy
 						that leaves with you.
 					</p>
@@ -2621,7 +2621,7 @@ function DataSection() {
 				<div className="divider my-2" />
 
 				{resource.firstLoad ? (
-					<p className="text-sm text-base-content/50">Loading your deletion settings…</p>
+					<p className="text-sm text-base-content/70">Loading your deletion settings…</p>
 				) : state === null ? null : state.scheduledFor ? (
 					<div className="alert alert-warning flex-col items-start gap-2">
 						<span className="font-medium">
@@ -2653,7 +2653,7 @@ function DataSection() {
 								>
 									Delete my account
 								</button>
-								<p className="text-xs text-base-content/60">
+								<p className="text-xs text-base-content/70">
 									You get {state.graceDays} days to change your mind.
 								</p>
 							</div>
@@ -2726,7 +2726,7 @@ function DataSection() {
 										) : null}
 									</ul>
 								) : (
-									<p className="mt-2 text-sm text-base-content/60">Loading your counts…</p>
+									<p className="mt-2 text-sm text-base-content/70">Loading your counts…</p>
 								)}
 								<p className="mt-3 text-sm">
 									It takes effect in {state.graceDays} days. Signing back in during that week
@@ -3066,7 +3066,7 @@ export default function SettingsPage() {
 			<div className={`mb-5 ${sidebarOpen ? "md:hidden" : ""}`}>
 				<label
 					htmlFor="settings-section-select"
-					className="mb-1 block text-xs font-semibold uppercase tracking-wide text-base-content/50"
+					className="mb-1 block text-xs font-semibold uppercase tracking-wide text-base-content/70"
 				>
 					Settings section
 				</label>
@@ -3140,7 +3140,7 @@ export default function SettingsPage() {
 									/>
 									<div>
 										<span className="label-text font-medium">Enable creator mode</span>
-										<p className="text-xs text-base-content/50 mt-0.5">
+										<p className="text-xs text-base-content/70 mt-0.5">
 											Allows you to publish projects and posts — releasing anything also requires a
 											completed Stripe payout setup, which at launch reaches only the countries
 											Stripe supports for a platform like ours
@@ -3149,7 +3149,7 @@ export default function SettingsPage() {
 								</label>
 							</div>
 							{!user?.emailVerified && (
-								<p id={creatorModeReasonId} className="mt-3 text-sm text-warning">
+								<p id={creatorModeReasonId} className="mt-3 text-sm text-base-content">
 									Creator mode needs a confirmed email address. This account's email is not
 									confirmed yet — email us from that address and we'll help you confirm it.{" "}
 									<a
@@ -3172,7 +3172,7 @@ export default function SettingsPage() {
 					<div className="card bg-base-200 mb-6">
 						<div className="card-body">
 							<h3 className="card-title text-lg">Support and Records</h3>
-							<p className="text-sm text-base-content/60">
+							<p className="text-sm text-base-content/70">
 								The Badges you hold and the time they divide live on Your Support; everything you
 								have bought is in Purchases.
 							</p>
@@ -3492,14 +3492,14 @@ function KeyboardShortcutsSection() {
 		<div className="card bg-base-200 mt-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Keyboard Shortcuts</h3>
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					These follow your account, so they work on every device you sign in on. Player shortcuts
 					work once the player has focus.
 				</p>
 
 				{groups.map((group) => (
 					<div key={group.title} className="mt-2">
-						<p className="text-xs font-semibold uppercase tracking-wider text-base-content/45">
+						<p className="text-xs font-semibold uppercase tracking-wider text-base-content/70">
 							{group.title}
 						</p>
 						<div className="divide-y divide-base-300/50">
@@ -3514,7 +3514,7 @@ function KeyboardShortcutsSection() {
 									>
 										<div className="min-w-0">
 											<p className="text-sm font-medium">{copy.label}</p>
-											<p className="text-xs text-base-content/50">{copy.hint}</p>
+											<p className="text-xs text-base-content/70">{copy.hint}</p>
 										</div>
 										<div className="flex shrink-0 items-center gap-2">
 											<kbd className="kbd kbd-sm">{formatChord(chord, apple)}</kbd>
@@ -3541,7 +3541,7 @@ function KeyboardShortcutsSection() {
 											</button>
 										</div>
 										{BROWSER_RESERVED_CHORDS.has(chord) && (
-											<p className="w-full text-xs text-warning">
+											<p className="w-full text-xs text-base-content">
 												Your browser may keep this combination for itself, in which case it will not
 												reach Anthers.
 											</p>
@@ -3553,14 +3553,14 @@ function KeyboardShortcutsSection() {
 					</div>
 				))}
 
-				<p className="mt-2 text-xs text-base-content/50" aria-live="polite">
+				<p className="mt-2 text-xs text-base-content/70" aria-live="polite">
 					{recording
 						? `Press the combination for ${rowCopy[recording].label}. Escape cancels.`
 						: ""}
 				</p>
 				{notice && !recording && (
 					<p
-						className={`text-xs ${notice.tone === "error" ? "text-error" : "text-base-content/50"}`}
+						className={`text-xs ${notice.tone === "error" ? "text-error" : "text-base-content/70"}`}
 						aria-live="assertive"
 					>
 						{notice.text}
