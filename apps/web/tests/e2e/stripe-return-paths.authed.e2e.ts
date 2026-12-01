@@ -72,10 +72,9 @@ const EXPECTATIONS: Record<keyof typeof STRIPE_RETURN_PATHS, (page: Page) => Pro
 	 */
 	paymentInfoReturn: async (page) => {
 		await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
-		await expect(page.getByRole("tab", { name: "Account", exact: true })).toHaveAttribute(
-			"aria-selected",
-			"true",
-		);
+		await expect(
+			page.locator("aside").getByRole("link", { name: "Account", exact: true }),
+		).toHaveAttribute("aria-current", "page");
 	},
 
 	/**

@@ -42,7 +42,9 @@ test("the header menu names the account and holds Profile, Settings and Log out"
 	// Settings is the account's own page; the Studio's settings have their own sidebar row.
 	await menu.getByRole("menuitem", { name: "Settings" }).click();
 	await expect(page).toHaveURL(/\/settings$/);
-	await expect(page.getByRole("tab", { name: "Account" })).toHaveAttribute("aria-selected", "true");
+	await expect(
+		page.locator("aside").getByRole("link", { name: "Account", exact: true }),
+	).toHaveAttribute("aria-current", "page");
 });
 
 test("the creator settings page reaches the same menu", async ({ browser }) => {
