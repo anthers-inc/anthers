@@ -30,11 +30,11 @@ import {
 } from "@anthers/shared/creator-emails";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import CollaborationInvites from "../components/account/CollaborationInvites";
+import CollaborationsInbox, {
+	useCollaborationsInbox,
+} from "../components/account/CollaborationsInbox";
 import DiscordCard from "../components/account/DiscordCard";
-import ProjectCollaborationInvites from "../components/account/ProjectCollaborationInvites";
 import SignedInAccountCard from "../components/account/SignedInAccountCard";
-import WorkCollaborationInvites from "../components/account/WorkCollaborationInvites";
 import { EarningsBasis } from "../components/economics/EarningsBasis";
 import { useAuth } from "../lib/auth";
 import type { PublishingState } from "../lib/publishing";
@@ -568,9 +568,12 @@ function isStudioSettingsTab(value: string | null): value is StudioSettingsTab {
 function StudioSettingsSidebar({
 	active,
 	onSelect,
+	pending,
 }: {
 	active: StudioSettingsTab;
 	onSelect: (id: StudioSettingsTab) => void;
+	/** Collaboration invitations waiting, shown on the tab before it is opened. */
+	pending: number;
 }) {
 	return (
 		<div
@@ -589,6 +592,9 @@ function StudioSettingsSidebar({
 					onClick={() => onSelect(tab.id)}
 				>
 					{tab.label}
+					{tab.id === "collabs" && pending > 0 && (
+						<span className="badge badge-primary badge-sm ml-2">{pending}</span>
+					)}
 				</button>
 			))}
 		</div>
@@ -597,6 +603,7 @@ function StudioSettingsSidebar({
 
 export default function StudioSettingsPage() {
 	const { setPageContent } = useSidebar();
+	const inbox = useCollaborationsInbox();
 	const [searchParams, setSearchParams] = useSearchParams();
 	const tabParam = searchParams.get("tab");
 	const publishingOutcome = searchParams.get("publishing");
@@ -637,9 +644,11 @@ export default function StudioSettingsPage() {
 	// The section list is the sidebar's middle content, the same slot the account settings
 	// page uses. The layout owns the divider and the scroll region.
 	useEffect(() => {
-		setPageContent(<StudioSettingsSidebar active={activeTab} onSelect={selectTab} />);
+		setPageContent(
+			<StudioSettingsSidebar active={activeTab} onSelect={selectTab} pending={inbox.pending} />,
+		);
 		return () => setPageContent(null);
-	}, [activeTab, selectTab, setPageContent]);
+	}, [activeTab, selectTab, setPageContent, inbox.pending]);
 
 	return (
 		<div className="max-w-3xl mx-auto px-4 py-8">
@@ -676,10 +685,8 @@ export default function StudioSettingsPage() {
 			)}
 
 			{visitedTabs.has("collabs") && (
-				<div hidden={activeTab !== "collabs"} className="flex flex-col gap-6">
-					<CollaborationInvites />
-					<WorkCollaborationInvites />
-					<ProjectCollaborationInvites />
+				<div hidden={activeTab !== "collabs"}>
+					<CollaborationsInbox inbox={inbox} />
 				</div>
 			)}
 		</div>
