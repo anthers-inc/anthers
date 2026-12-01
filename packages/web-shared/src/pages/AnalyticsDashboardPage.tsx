@@ -13,7 +13,7 @@ import {
 	UsersIcon,
 } from "@heroicons/react/24/outline";
 import { useEffect, useState } from "react";
-import { EarningsBasis } from "../components/economics/EarningsBasis";
+import { EarningsSummary } from "../components/economics/EarningsSummary";
 import EmptyState from "../components/ui/EmptyState";
 import LoadingSpinner from "../components/ui/LoadingSpinner";
 import { useAuth } from "../lib/auth";
@@ -294,52 +294,12 @@ function ContentPerformanceTable({ content }: { content: ContentAnalyticsItem[] 
 
 function RevenueSection({ earnings }: { earnings: CreatorEarnings | null }) {
 	if (!earnings) return null;
-	const total = parseFloat(earnings.total);
-	if (total === 0 && earnings.subscriberCount === 0) return null;
 
 	return (
 		<div className="card bg-base-200 mb-8">
 			<div className="card-body p-4">
 				<h3 className="font-semibold text-sm mb-3">Revenue</h3>
-				<div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-					<div>
-						<div className="text-xs text-base-content/50">Pool Income</div>
-						<div className="text-lg font-bold text-success">${earnings.poolTotal}</div>
-					</div>
-					<div>
-						<div className="text-xs text-base-content/50">Sticker Income</div>
-						<div className="text-lg font-bold text-success">${earnings.stickerTotal}</div>
-					</div>
-					<div>
-						<div className="text-xs text-base-content/50">Badge Income</div>
-						<div className="text-lg font-bold text-success">${earnings.badgeTotal}</div>
-					</div>
-					<div>
-						<div className="text-xs text-base-content/50">Total</div>
-						<div className="text-lg font-bold">${earnings.total}</div>
-					</div>
-					<div>
-						<div className="text-xs text-base-content/50">Subscribers</div>
-						<div className="text-lg font-bold">{earnings.subscriberCount}</div>
-					</div>
-				</div>
-				{/* The transfer split — settled money still waiting out its hold, beside what
-						has already moved into the connected account. */}
-				<div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
-					<div>
-						<div className="text-xs text-base-content/50">Held</div>
-						<div className="text-lg font-bold">${earnings.heldTotal}</div>
-					</div>
-					<div>
-						<div className="text-xs text-base-content/50">Transferred</div>
-						<div className="text-lg font-bold">${earnings.transferredTotal}</div>
-					</div>
-				</div>
-				{earnings.cycle && (
-					<p className="text-xs text-base-content/40 mt-2">
-						<EarningsBasis earnings={earnings} />
-					</p>
-				)}
+				<EarningsSummary earnings={earnings} compact />
 			</div>
 		</div>
 	);
