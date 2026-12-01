@@ -71,6 +71,27 @@ export interface ReleaseNotesEntry {
  */
 export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 	{
+		version: "2026.12.0",
+		date: "2026-12-01",
+		lede: "Several creators can now own one Project, Projects nest and sell as bundles, a Work can run a sale, and Settings was rebuilt to work on a phone.",
+		entries: [
+			"A Project can now be owned by several creators the way a Work can. One creator publishes it and the others accept an invitation; every owner edits it and adds their own Works and posts, each can leave, and the publisher role moves when its holder asks and the target accepts. A co-owned Project hands to its oldest co-owner when the publisher's account is deleted, and its images stay with it.",
+			"Projects nest inside one another, as deep as a creator likes. A Project holding others shows how many it holds, an empty one says what it is, and a Project that holds others keeps a page of its own.",
+			"A Project can be sold as a bundle: one price for the Works it holds, offered on the Project page and in the cart, and a buyer who already owns some of them pays the difference rather than the full price. The sale refuses a price above the Works' list prices, and the card names the savings.",
+			"A Work can run a temporary sale: a percentage off every positive price in its Access table between two dates, so a supporter's rung stays proportionally cheaper. The Work page strikes the list price through, every checkout path charges the sale price, and the Access dialog's Sales tab previews the sale price and take-home, refusing overlapping windows and a discount under the card minimum.",
+			"Settings lists its sections in the rail and works the same on a phone, a search result opens the card it names rather than the top of its tab, and the account menu stays on every signed-in page with a sign-out that checks. A read that failed says so instead of looking empty, and support, purchase, and activity records moved to the pages that own them. Payments is where a creator reads earnings.",
+			"Secondary Settings copy clears 4.5:1 contrast on all eight themes, notification and purchase-row controls reach 44 pixels, and wide tables scroll inside their cards rather than the page. Time Pool detail fits a phone, activity days answer a keyboard, a dependent control explains why it is off, and guidance sits beside the decision it belongs to.",
+			"Badges lead with the support given and the next charge. A renewal that falls on the first of the month is billed correctly, a refused cancellation or resumption says why, and a Work keeps its Badge gates when the access dialog opens rather than writing the loss back on save.",
+			"Saved audio opens in a Spoken Word lens on the Library and in Discovery: a saved Project opens as a whole show, its episodes group under it, and standalone audio Works stand alone. The lens carries continue listening, episode order, and local played and in-progress state, and a book or podcast episode's description chapters work as chapters.",
+			"Parental controls clear their PIN after each authorized change, keep a rule when its list changes direction, name each rule in plain words, and report a turn-off that failed instead of closing as if it worked.",
+			"Adult access is activated explicitly, and a proof that fails stays on the page with what went wrong rather than returning to the start.",
+			"The ATProto card carries explicit states and current reads, and one confirmed disconnection now applies across Settings rather than being confirmed twice. A packaged app grants publishing permission through the shell's browser handoff, and a failure on an identity or a recovery key no longer says which kind of failure it was.",
+			"Every collaboration invitation, for a Work, a Project or a Badge, arrives in one inbox instead of a separate list in each tab.",
+			"Deleting an account requires a fresh acknowledgment of what it does, taken at the moment of the request rather than remembered from earlier in the session.",
+			"The About page states what the 501(c)(3) recognition makes true: the limits the Articles set, what the determination letter added, the deductibility of a gift beside the fact that monthly support is not one, the Form 990-series return and its first due date, and the gaps that remain.",
+		],
+	},
+	{
 		version: "2026.11.20",
 		date: "2026-11-20",
 		lede: "A Work, a post, and a profile now carry their own words for a visitor who runs no JavaScript, and the payment fields are legible in both themes.",
