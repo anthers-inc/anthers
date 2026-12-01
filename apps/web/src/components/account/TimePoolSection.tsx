@@ -242,79 +242,110 @@ export default function TimePoolSection({
 								</p>
 							</div>
 						) : (
-							<div className="mt-3">
-								<div className="flex items-center gap-3 border-b border-base-content/10 px-1 pb-1 text-[10px] uppercase tracking-wider text-base-content/40">
-									<div className="w-7" />
-									<span className="min-w-0 flex-1">Creator</span>
-									<span className="hidden w-24 text-right sm:block">Time</span>
-									<span className="w-20 text-right">By Time</span>
-									<span className="hidden w-20 text-right sm:block">Directed</span>
-									<span className="w-20 text-right">Total</span>
-								</div>
-								{rows.map((row) => {
-									const share =
-										poolSeconds > 0 ? Math.round((row.timeSeconds / poolSeconds) * 100) : 0;
-									return (
-										<div key={row.id} className="flex items-center gap-3 px-1 py-1.5 text-sm">
-											<div className="flex h-7 w-7 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-base-300 text-[10px] font-bold text-white">
-												{row.avatar ? (
-													<img
-														src={row.avatar}
-														alt=""
-														className="h-7 w-7 rounded-full object-cover"
-													/>
-												) : (
-													initials(row.displayName, row.handle)
-												)}
-											</div>
-											{row.handle ? (
-												<Link
-													to={profileUrl(row.handle)}
-													className="link-hover min-w-0 flex-1 truncate text-base-content/70"
-												>
-													{row.displayName || row.handle}
-												</Link>
-											) : (
-												<span className="min-w-0 flex-1 truncate text-base-content/70">
-													{row.displayName || "A former creator"}
-												</span>
-											)}
-											<span className="hidden w-24 text-right text-xs tabular-nums text-base-content/40 sm:block">
-												{row.timeSeconds > 0 ? (
-													<>
-														{formatHours(row.timeSeconds)}
-														{share > 0 ? ` (${share}%)` : ""}
-													</>
-												) : (
-													"—"
-												)}
-											</span>
-											<span className="w-20 text-right tabular-nums text-success">
-												{fmt(row.byTime)}
-											</span>
-											<span className="hidden w-20 text-right tabular-nums text-base-content/60 sm:block">
-												{row.directed > 0 ? fmt(row.directed) : "—"}
-											</span>
-											<span className="w-20 text-right font-medium tabular-nums">
-												{fmt(row.total)}
-											</span>
-										</div>
-									);
-								})}
-								<div className="mt-2 flex items-center gap-3 border-t border-base-content/10 px-1 pt-2 text-sm">
-									<div className="w-7" />
-									<span className="flex-1 font-medium text-base-content/60">Totals</span>
-									<span className="hidden w-24 text-right text-xs tabular-nums text-base-content/40 sm:block">
-										{poolSeconds > 0 ? formatHours(poolSeconds) : "—"}
-									</span>
-									<strong className="w-20 text-right tabular-nums text-success">
-										{fmt(totals.poolAmount)}
-									</strong>
-									<span className="hidden w-20 text-right font-semibold tabular-nums sm:block">
-										{fmt(totals.stickerAmount)}
-									</span>
-									<strong className="w-20 text-right tabular-nums">{fmt(totals.total)}</strong>
-								</div>
+							// ⚠️ **A real table, and the wrapper scrolls rather than dropping columns.** A
+							// phone used to lose Time and Directed entirely; the row keeps every desktop
+							// datum and the wrapper is the deliberate horizontal scroller on narrow screens.
+							<div className="mt-3 min-w-0 overflow-x-auto">
+								<table className="w-full min-w-[40rem] border-collapse text-sm">
+									<caption className="sr-only">
+										Time Pool by creator for {monthLabel(cycle)}
+									</caption>
+									<thead>
+										<tr className="border-b border-base-content/10 text-[10px] uppercase tracking-wider text-base-content/40">
+											<th scope="col" colSpan={2} className="pb-1 pl-1 text-left font-normal">
+												Creator
+											</th>
+											<th scope="col" className="w-28 pb-1 pr-3 text-right font-normal">
+												Time
+											</th>
+											<th scope="col" className="w-24 pb-1 pr-3 text-right font-normal">
+												By Time
+											</th>
+											<th scope="col" className="w-24 pb-1 pr-3 text-right font-normal">
+												Directed
+											</th>
+											<th scope="col" className="w-24 pb-1 pr-1 text-right font-normal">
+												Total
+											</th>
+										</tr>
+									</thead>
+									<tbody>
+										{rows.map((row) => {
+											const share =
+												poolSeconds > 0 ? Math.round((row.timeSeconds / poolSeconds) * 100) : 0;
+											return (
+												<tr key={row.id} className="border-b border-base-content/5">
+													<td className="w-9 py-1.5 pl-1 pr-2">
+														<div className="flex h-7 w-7 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-base-300 text-[10px] font-bold text-white">
+															{row.avatar ? (
+																<img
+																	src={row.avatar}
+																	alt=""
+																	className="h-7 w-7 rounded-full object-cover"
+																/>
+															) : (
+																initials(row.displayName, row.handle)
+															)}
+														</div>
+													</td>
+													<td className="py-1.5 pr-3 text-base-content/70">
+														{row.handle ? (
+															<Link
+																to={profileUrl(row.handle)}
+																className="link-hover block truncate"
+															>
+																{row.displayName || row.handle}
+															</Link>
+														) : (
+															<span className="block truncate">
+																{row.displayName || "A former creator"}
+															</span>
+														)}
+													</td>
+													<td className="py-1.5 pr-3 text-right text-xs tabular-nums text-base-content/40">
+														{row.timeSeconds > 0 ? (
+															<>
+																{formatHours(row.timeSeconds)}
+																{share > 0 ? ` (${share}%)` : ""}
+															</>
+														) : (
+															"—"
+														)}
+													</td>
+													<td className="py-1.5 pr-3 text-right tabular-nums text-success">
+														{fmt(row.byTime)}
+													</td>
+													<td className="py-1.5 pr-3 text-right tabular-nums text-base-content/60">
+														{row.directed > 0 ? fmt(row.directed) : "—"}
+													</td>
+													<td className="py-1.5 pr-1 text-right font-medium tabular-nums">
+														{fmt(row.total)}
+													</td>
+												</tr>
+											);
+										})}
+									</tbody>
+									<tfoot>
+										<tr className="text-sm">
+											<td />
+											<td className="pt-2 pl-1 font-medium text-base-content/60">Totals</td>
+											<td className="pt-2 pr-3 text-right text-xs tabular-nums text-base-content/40">
+												{poolSeconds > 0 ? formatHours(poolSeconds) : "—"}
+											</td>
+											<td className="pt-2 pr-3 text-right">
+												<strong className="tabular-nums text-success">
+													{fmt(totals.poolAmount)}
+												</strong>
+											</td>
+											<td className="pt-2 pr-3 text-right font-semibold tabular-nums">
+												{fmt(totals.stickerAmount)}
+											</td>
+											<td className="pt-2 pr-1 text-right">
+												<strong className="tabular-nums">{fmt(totals.total)}</strong>
+											</td>
+										</tr>
+									</tfoot>
+								</table>
 							</div>
 						)}
 					</>
