@@ -105,6 +105,18 @@ async function mockInvitations(page: Page, token: string) {
 		}
 		await route.fulfill({ json: works });
 	});
+	await page.route("**/api/content/project-collaborations", async (route: Route) => {
+		if (route.request().method() === "OPTIONS") {
+			await route.fallback();
+			return;
+		}
+		if (route.request().headers().authorization !== `Bearer ${token}`) {
+			unauthorized.push(route.request().url());
+			await route.fulfill({ status: 401, json: { error: "Authentication required." } });
+			return;
+		}
+		await route.fulfill({ json: { invites: [], handovers: [] } });
+	});
 
 	await page.route("**/api/subscriptions/badges/*/collaborators/*", async (route: Route) => {
 		if (route.request().method() === "OPTIONS") {
@@ -154,13 +166,13 @@ test("desktop invitations read and answer with the bearer transport", async ({ p
 	const server = await mockInvitations(page, token);
 
 	await page.goto("/studio/settings?tab=collabs");
-	const badges = section(page, "Badge Collaborations");
-	const works = section(page, "Work Collaborations");
+	const badges = section(page, "Badges");
+	const works = section(page, "Works");
 	await expect(badges.getByText("Badge Owner invited you to co-own Supporter")).toBeVisible();
 	await expect(works.getByText("Work Owner invited you to co-own")).toBeVisible();
 
 	await badges.getByRole("button", { name: "Accept", exact: true }).click();
-	await expect(badges.getByText("No Badge collaboration invitations are waiting.")).toBeVisible();
+	await expect(page.getByText("Badge Owner invited you to co-own Supporter")).toHaveCount(0);
 
 	await works.getByRole("button", { name: "Decline", exact: true }).click();
 	await expect(works.getByText("That invitation has already been answered.")).toBeVisible();
@@ -174,13 +186,13 @@ test("Android invitations read and answer with the bearer transport", async ({ p
 	const server = await mockInvitations(page, token);
 
 	await page.goto("/studio/settings?tab=collabs");
-	const badges = section(page, "Badge Collaborations");
-	const works = section(page, "Work Collaborations");
+	const badges = section(page, "Badges");
+	const works = section(page, "Works");
 	await expect(badges.getByText("Badge Owner invited you to co-own Supporter")).toBeVisible();
 	await expect(works.getByText("Work Owner invited you to co-own")).toBeVisible();
 
 	await works.getByRole("button", { name: "Accept", exact: true }).click();
-	await expect(works.getByText("No Work collaboration invitations are waiting.")).toBeVisible();
+	await expect(page.getByText("Work Owner invited you to co-own")).toHaveCount(0);
 
 	await badges.getByRole("button", { name: "Decline", exact: true }).click();
 	await expect(badges.getByText("That invitation has already been answered.")).toBeVisible();
