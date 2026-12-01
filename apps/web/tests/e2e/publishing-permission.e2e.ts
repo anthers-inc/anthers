@@ -90,11 +90,11 @@ test("a creator who denies the publishing permission is warned until they give i
 	await page.getByRole("button", { name: /deny/i }).click();
 
 	// Studio settings says what it means, and carries the one button — the banner stays off here.
-	await expect(page).toHaveURL(/\/studio\/settings\?publishing=declined/, { timeout: 15_000 });
+	await expect(page).toHaveURL(/\/studio\/settings\?tab=atproto$/, { timeout: 15_000 });
 	await expect(page.getByText("No permission was given.")).toBeVisible();
 	await expect(
 		page.getByText(
-			/Anthers can't publish or interact for you until it can write to your repository/,
+			/Anthers can't publish Works, posts or projects until you give it permission again/,
 		),
 	).toBeVisible();
 	// Settled first, so the banner's own request has answered before its absence is believed.
@@ -111,7 +111,7 @@ test("a creator who denies the publishing permission is warned until they give i
 	await atConsent(page, password);
 	await page.getByRole("button", { name: "Authorize", exact: true }).click();
 
-	await expect(page).toHaveURL(/\/studio\/settings\?publishing=on/, { timeout: 15_000 });
+	await expect(page).toHaveURL(/\/studio\/settings\?tab=atproto$/, { timeout: 15_000 });
 	await expect(page.getByText("Your records are on their way to your repository.")).toBeVisible();
 	const state = (await (await page.request.get(`${API}/api/atproto/publishing`)).json()) as {
 		route: string;
