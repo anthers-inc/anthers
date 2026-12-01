@@ -117,6 +117,26 @@ function formatWhen(value: string | null): string {
 	return new Date(value).toLocaleDateString();
 }
 
+const MONTH_NAMES = [
+	"January",
+	"February",
+	"March",
+	"April",
+	"May",
+	"June",
+	"July",
+	"August",
+	"September",
+	"October",
+	"November",
+	"December",
+];
+
+/** A UTC day key (`2026-11-05`) as the section names it. */
+function dayLabel(day: string): string {
+	return `${MONTH_NAMES[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8, 10))}`;
+}
+
 /** Seconds to the short form the section's copy uses — whole ranges added, never the split. */
 function fmtMinutes(seconds: number): string {
 	const m = Math.round(seconds / 60);
@@ -403,25 +423,7 @@ export default function ActivityDetailsSection({ cycle }: { cycle: string }) {
 		];
 		return `${months[m - 1]} ${cycle.slice(0, 4)}`;
 	})();
-	const openDayLabel = openDay
-		? (() => {
-				const months = [
-					"January",
-					"February",
-					"March",
-					"April",
-					"May",
-					"June",
-					"July",
-					"August",
-					"September",
-					"October",
-					"November",
-					"December",
-				];
-				return `${months[Number(openDay.slice(5, 7)) - 1]} ${Number(openDay.slice(8, 10))}`;
-			})()
-		: null;
+	const openDayLabel = openDay ? dayLabel(openDay) : null;
 
 	return (
 		<div className="card bg-base-200 mb-6">
@@ -535,13 +537,36 @@ export default function ActivityDetailsSection({ cycle }: { cycle: string }) {
 						</div>
 					</div>
 				)}
+				{!summaryError && summary && summary.days.some((day) => day.ranges > 0) && (
+					<div className="mt-3">
+						<p className="text-xs font-medium text-base-content/60">Days with activity</p>
+						<div className="mt-1 flex flex-wrap gap-1">
+							{summary.days
+								.filter((day) => day.ranges > 0)
+								.map((day) => {
+									const selected = openDay === day.day;
+									return (
+										<button
+											key={day.day}
+											type="button"
+											aria-pressed={selected}
+											onClick={() => setOpenDay(selected ? null : day.day)}
+											className={`btn btn-xs ${selected ? "btn-primary" : "btn-ghost"}`}
+										>
+											{dayLabel(day.day)}
+										</button>
+									);
+								})}
+						</div>
+					</div>
+				)}
 				{!summaryError && summary && summary.days.length === 0 && (
 					<p className="text-sm text-base-content/50">Nothing recorded yet in {cycleLabel}.</p>
 				)}
 
 				{firstPage.error && <RequestFailure message={firstPage.error} onRetry={firstPage.reload} />}
 				{openDay && openDayLabel && (
-					<div className="mt-2 flex flex-wrap items-center gap-2">
+					<div role="status" className="mt-2 flex flex-wrap items-center gap-2">
 						<span className="badge badge-primary badge-sm">{openDayLabel} · that day’s record</span>
 						<button type="button" className="btn btn-ghost btn-xs" onClick={() => setOpenDay(null)}>
 							Show the full record
