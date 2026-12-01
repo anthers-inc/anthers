@@ -22,7 +22,18 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const SOURCE = readFileSync(join(import.meta.dir, "SettingsPage.tsx"), "utf8");
+// The disconnect confirmation lives in the shared `AtprotoDisconnect` component, rendered by
+// both Settings pages, so the copy the guard is about can be in either file.
+const SOURCE = [
+	readFileSync(join(import.meta.dir, "SettingsPage.tsx"), "utf8"),
+	readFileSync(
+		join(
+			import.meta.dir,
+			"../../../../packages/web-shared/src/components/account/AtprotoDisconnect.tsx",
+		),
+		"utf8",
+	),
+].join("\n");
 
 // Comments are blanked before matching, because the docblocks explain what the cards must say
 // and a scan that read them would pass on its own documentation. Whitespace is collapsed

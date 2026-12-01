@@ -30,6 +30,7 @@ import {
 } from "@anthers/shared/creator-emails";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import AtprotoDisconnect from "../components/account/AtprotoDisconnect";
 import CollaborationsInbox, {
 	useCollaborationsInbox,
 } from "../components/account/CollaborationsInbox";
@@ -298,23 +299,6 @@ function AtmospherePublishingSection() {
 		}
 	};
 
-	const handleStop = async () => {
-		setBusy(true);
-		setError(null);
-		try {
-			const res = await apiFetch("/api/atproto/publishing/stop", { method: "POST" });
-			if (!res.ok) {
-				const body = (await res.json().catch(() => null)) as { error?: string } | null;
-				throw new Error(body?.error ?? "Couldn't revoke the permission.");
-			}
-			load();
-		} catch (err) {
-			setError(err instanceof Error ? err.message : "Couldn't revoke the permission.");
-		} finally {
-			setBusy(false);
-		}
-	};
-
 	return (
 		<div className="card bg-base-200">
 			<div className="card-body">
@@ -414,17 +398,21 @@ function AtmospherePublishingSection() {
 						</p>
 					)
 				) : (
-					<p className="text-xs text-base-content/50">
-						If you're having an issue with the ATProto connection or need to shut it off for any
-						reason,{" "}
-						<button type="button" className="link link-hover" onClick={handleStop} disabled={busy}>
-							{busy ? "Revoking…" : "click here to Revoke Permissions"}
-						</button>
-						. Note that if you revoke ATProto permissions, you won't be able to post or interact
-						from this account until you grant the permissions again. Think of this like unplugging
-						the Ethernet cable from your account. Revoking also takes down the Works, posts and
-						projects Anthers published for you.
-					</p>
+					<div className="mt-3">
+						<p className="text-xs text-base-content/50">
+							If you're having an issue with the ATProto connection or need to shut it off for any
+							reason, you can disconnect it here.
+						</p>
+						<AtprotoDisconnect
+							className="mt-2"
+							onDisconnected={() => {
+								resource.setData((current) =>
+									current ? { ...current, route: "ungranted", interactions: "ungranted" } : current,
+								);
+								load();
+							}}
+						/>
+					</div>
 				)}
 			</div>
 		</div>
