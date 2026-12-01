@@ -23,9 +23,10 @@ import { db } from "@anthers/db";
 import { hostedAccounts, users } from "@anthers/db/schema";
 import { and, eq } from "drizzle-orm";
 import { commitDigest, type SpacePolicy, SpaceRequestError } from "./atproto-space.js";
+import { alphaSpaceClientFor, parseAlphaSpace } from "./atproto-space-alpha.js";
 import { releaseHostedIdentities } from "./hosted-accounts.js";
 import { readSpaceArtifacts } from "./space-backup.js";
-import { ownedSpacesFor, spaceSkey } from "./space-registry.js";
+import { ownedSpacesFromSource } from "./space-registry.js";
 import { hostedSpaceSession, type ResolveSpaceSession, spaceClientFor } from "./space-writer.js";
 
 /** Where the identity is going, and the credential it gets there. */
@@ -54,7 +55,10 @@ export interface MoveStep {
 }
 
 export interface MovedSpace {
+	/** The space's address on the target, in the beta's `at:space/…` form. */
 	spaceUri: string;
+	/** The address it had on the alpha source, which the report keeps for the record. */
+	sourceSpaceUri: string;
 	records: number;
 	blobs: number;
 	members: number;
@@ -204,25 +208,30 @@ export async function moveAccount(userId: number, opts: MoveOptions): Promise<Mo
 		return fail("import the public repository", error);
 	}
 
-	// 5. The spaces: policy, blobs, records, members, and the checks that they arrived.
+	// 5. The spaces: read the alpha source, write the beta target, and check that they arrived.
 	const movedSpaces: MovedSpace[] = [];
 	try {
-		// Every space the account owns, enumerated from the server: the Library, the studio and a
-		// gated space per Work. A creator space that has no record yet is still carried, because
-		// the address is the thing that would be lost.
-		const registries = await ownedSpacesFor(userId, { session: old, fetchImpl: opts.fetchImpl });
+		// The source speaks the alpha endpoints; the target speaks the beta. Neither client is
+		// asked to understand the other's references.
+		const source = alphaSpaceClientFor(old, { fetchImpl: opts.fetchImpl });
+		const registries = await ownedSpacesFromSource(source, did);
+		const targetClient = spaceClientFor(
+			{ did, pdsUrl: targetUrl, token: newSession.token },
+			{ fetchImpl: opts.fetchImpl },
+		);
 		for (const registry of registries) {
-			const artifacts = await readSpaceArtifacts(registry, old, { fetchImpl: opts.fetchImpl });
-			const targetClient = spaceClientFor(
-				{ did, pdsUrl: targetUrl, token: newSession.token },
-				{ fetchImpl: opts.fetchImpl },
-			);
-			const skey = spaceSkey(registry.spaceUri);
-			await targetClient.createSpace({
+			const parts = parseAlphaSpace(registry.spaceUri);
+			if (!parts) throw new Error(`not an alpha space: ${registry.spaceUri}`);
+			const artifacts = await readSpaceArtifacts(registry, old, {
+				fetchImpl: opts.fetchImpl,
+				source,
+			});
+			const created = await targetClient.createSpace({
 				spaceType: registry.spaceType,
-				skey,
+				skey: parts.skey,
 				policy: artifacts.registry.policy as unknown as SpacePolicy,
 			});
+			const targetSpace = created.space;
 
 			// Blobs first: a record that references one can only be read after its bytes exist.
 			for (const blob of artifacts.blobs) {
@@ -235,7 +244,7 @@ export async function moveAccount(userId: number, opts: MoveOptions): Promise<Mo
 			let recordsMatched = 0;
 			for (const record of artifacts.records) {
 				const written = await targetClient.putRecord({
-					space: registry.spaceUri,
+					space: targetSpace,
 					repo: did,
 					collection: record.collection,
 					rkey: record.rkey,
@@ -248,12 +257,17 @@ export async function moveAccount(userId: number, opts: MoveOptions): Promise<Mo
 				recordsMatched++;
 			}
 
-			for (const member of artifacts.registry.members) {
-				await targetClient.putMember(registry.spaceUri, {
-					did: member.did,
-					read: member.read,
-					write: member.write,
-				});
+			// A member list only exists on a memberspace; the app's personal and managed spaces
+			// answer empty, and asking a personal space for its members is not a move failure.
+			const policyType = (artifacts.registry.policy as { $type?: string }).$type;
+			if (policyType === "com.atproto.memberspace.policy") {
+				for (const member of artifacts.registry.members) {
+					await targetClient.putMember(targetSpace, {
+						did: member.did,
+						read: member.read,
+						write: member.write,
+					});
+				}
 			}
 
 			// An empty space has no commit to compare. Asking for one would answer `RepoNotFound`
@@ -261,14 +275,15 @@ export async function moveAccount(userId: number, opts: MoveOptions): Promise<Mo
 			const commitMatches = artifacts.commit
 				? commitDigest(artifacts.commit) ===
 					commitDigest(
-						(await targetClient.getLatestCommit({ space: registry.spaceUri, repo: did })).commit,
+						(await targetClient.getLatestCommit({ space: targetSpace, repo: did })).commit,
 					)
 				: null;
 			if (commitMatches === false) {
-				throw new Error(`${registry.spaceUri} commit digest does not match`);
+				throw new Error(`${registry.spaceUri} commit digest does not match on the target`);
 			}
 			movedSpaces.push({
-				spaceUri: registry.spaceUri,
+				spaceUri: targetSpace,
+				sourceSpaceUri: registry.spaceUri,
 				records: artifacts.records.length,
 				blobs: artifacts.blobs.length,
 				members: artifacts.registry.members.length,

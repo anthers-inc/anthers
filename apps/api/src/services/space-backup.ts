@@ -25,7 +25,9 @@ import { spaceBackups, userSpaces } from "@anthers/db/schema";
 import { and, desc, eq } from "drizzle-orm";
 import {
 	commitDigest,
+	type SpaceBytes,
 	type SpaceCommit,
+	type SpaceMember,
 	type SpaceRecord,
 	SpaceRequestError,
 } from "./atproto-space.js";
@@ -241,13 +243,41 @@ export interface SpaceArtifacts {
 	skipped: string[];
 }
 
+/**
+ * The read surface a capture needs, so the alpha source and the beta client can both serve it.
+ *
+ * The beta client is the normal one; the alpha client exists for the one move that reads the
+ * old node. The method names are the same on both, and the policy is translated at the
+ * source, so nothing below this line branches on which server it is talking to.
+ */
+export interface SpaceArtifactSource {
+	getSpace(space: string): Promise<{ space: string; policy: unknown }>;
+	listMembers(space: string): Promise<{ members: SpaceMember[] }>;
+	listRecords(params: {
+		space: string;
+		repo: string;
+		limit?: number;
+		cursor?: string;
+	}): Promise<{ records: SpaceRecord[]; cursor?: string }>;
+	getLatestCommit(params: { space: string; repo: string }): Promise<{ commit: SpaceCommit }>;
+	getRepo(params: { space: string; repo: string }): Promise<SpaceBytes>;
+	listBlobs(params: {
+		space: string;
+		repo: string;
+		limit?: number;
+		cursor?: string;
+	}): Promise<{ cids: string[]; cursor?: string }>;
+	getBlob(params: { space: string; repo: string; cid: string }): Promise<SpaceBytes>;
+}
+
 /** Read one space's three artifacts from the PDS. Throws when the space cannot be read at all. */
 export async function readSpaceArtifacts(
 	registry: OwnedSpace,
 	session: SpaceSession,
-	opts: { fetchImpl?: typeof fetch } = {},
+	opts: { fetchImpl?: typeof fetch; source?: SpaceArtifactSource } = {},
 ): Promise<SpaceArtifacts> {
-	const client = spaceClientFor(session, { fetchImpl: opts.fetchImpl });
+	const client = (opts.source ??
+		spaceClientFor(session, { fetchImpl: opts.fetchImpl })) as SpaceArtifactSource;
 	const { spaceUri } = registry;
 	const description = await client.getSpace(spaceUri);
 	const members = (await client.listMembers(spaceUri)).members;
@@ -256,7 +286,7 @@ export async function readSpaceArtifacts(
 		did: registry.did,
 		spaceUri,
 		spaceType: registry.spaceType,
-		policy: description.policy as unknown as Record<string, unknown>,
+		policy: description.policy as Record<string, unknown>,
 		members: members.map((member) => ({
 			did: member.did,
 			read: member.read,
@@ -488,7 +518,7 @@ function messageOf(error: unknown): string {
 }
 
 async function latestCommitOrNull(
-	client: ReturnType<typeof spaceClientFor>,
+	client: SpaceArtifactSource,
 	space: string,
 	repo: string,
 ): Promise<SpaceCommit | null> {
@@ -501,7 +531,7 @@ async function latestCommitOrNull(
 }
 
 async function listAllRecords(
-	client: ReturnType<typeof spaceClientFor>,
+	client: SpaceArtifactSource,
 	space: string,
 	repo: string,
 ): Promise<BackupRecord[]> {
@@ -524,7 +554,7 @@ async function listAllRecords(
 }
 
 async function listAllBlobCids(
-	client: ReturnType<typeof spaceClientFor>,
+	client: SpaceArtifactSource,
 	space: string,
 	repo: string,
 ): Promise<string[]> {
