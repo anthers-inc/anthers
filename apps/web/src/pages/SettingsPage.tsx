@@ -410,7 +410,7 @@ function DevicesSection() {
 				</p>
 
 				{error && (
-					<div className="alert alert-error text-sm mt-2">
+					<div role="alert" className="alert alert-error text-sm mt-2">
 						<span>{error}</span>
 					</div>
 				)}
@@ -692,7 +692,11 @@ function RatingControlsSection() {
 						</p>
 					)}
 
-					{error && <p className="text-sm text-error">{error}</p>}
+					{error && (
+						<p role="alert" className="text-sm text-error">
+							{error}
+						</p>
+					)}
 				</div>
 			</div>
 		</div>
@@ -740,7 +744,11 @@ function ContentControlsSection() {
 					))}
 				</div>
 
-				{error && <p className="text-sm text-error">{error}</p>}
+				{error && (
+					<p role="alert" className="text-sm text-error">
+						{error}
+					</p>
+				)}
 			</div>
 		</div>
 	);
@@ -814,25 +822,39 @@ function DisplayChoice({
  * user reaches the same sentences a mouse does, and the copy can be selected instead of
  * vanishing the moment the pointer moves.
  */
+/**
+ * The Adult rung's explanation, as a disclosure rather than a hover-only tooltip.
+ *
+ * 🚨 **A tooltip on a phone is not a tooltip; it is nothing.** The old one opened on hover and
+ * focus, which a touch screen never produces, and its absolutely centered bubble could extend
+ * past the viewport when the icon sat near the edge. It now opens on a click and renders inline
+ * below the icon at narrow widths, so the full text is on screen whatever the viewport. From
+ * `md` up it is a bubble anchored by its right edge, which cannot leave the viewport either.
+ */
 function InfoHint({ text }: { text: string }) {
 	const id = useId();
+	const [open, setOpen] = useState(false);
 	return (
-		<span className="group relative inline-flex">
+		<span className="relative inline-flex flex-wrap">
 			<button
 				type="button"
 				aria-label="About age verification"
-				aria-describedby={id}
+				aria-expanded={open}
+				aria-describedby={open ? id : undefined}
+				onClick={() => setOpen((value) => !value)}
 				className="inline-flex rounded-full text-base-content/50 hover:text-base-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
 			>
 				<InformationCircleIcon className="h-4 w-4" />
 			</button>
-			<span
-				id={id}
-				role="tooltip"
-				className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 w-80 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-box border border-base-300 bg-base-100 p-3 text-left text-xs leading-relaxed text-base-content/70 opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
-			>
-				{text}
-			</span>
+			{open && (
+				<span
+					id={id}
+					role="tooltip"
+					className="mt-2 basis-full rounded-box border border-base-300 bg-base-100 p-3 text-left text-xs leading-relaxed text-base-content/70 shadow-lg md:absolute md:right-0 md:bottom-full md:z-20 md:mb-2 md:mt-0 md:w-80 md:max-w-[calc(100vw-2rem)]"
+				>
+					{text}
+				</span>
+			)}
 		</span>
 	);
 }
@@ -938,7 +960,7 @@ function HiddenFromDiscoverySection() {
 				</div>
 
 				{error && (
-					<div className="alert alert-error text-sm">
+					<div role="alert" className="alert alert-error text-sm">
 						<span>{error}</span>
 					</div>
 				)}
@@ -1122,7 +1144,7 @@ function BlockedSection() {
 				</p>
 
 				{error && (
-					<div className="alert alert-error text-sm mt-2">
+					<div role="alert" className="alert alert-error text-sm mt-2">
 						<span>{error}</span>
 					</div>
 				)}
@@ -1575,7 +1597,15 @@ function HostedPasswordForm({ handle }: { handle: string }) {
 	}
 
 	return (
-		<div className="mt-3">
+		<form
+			className="mt-3"
+			onSubmit={(event) => {
+				event.preventDefault();
+				if (busy) return;
+				if (phase === "sent") void save();
+				else if (phase === "idle") void askForCode();
+			}}
+		>
 			<p className="text-sm text-base-content/60">
 				{phase === "idle"
 					? `Set or change the password for @${handle}. It works in Bluesky and anywhere else this identity signs in — Anthers keeps a session, not a copy. We'll email a code to the address on the identity first.`
@@ -1626,9 +1656,8 @@ function HostedPasswordForm({ handle }: { handle: string }) {
 			<div className="mt-3 flex items-center gap-2">
 				{phase === "idle" ? (
 					<button
-						type="button"
+						type="submit"
 						className={`btn btn-sm w-fit ${busy ? "btn-disabled" : ""}`}
-						onClick={() => void askForCode()}
 						disabled={busy}
 					>
 						{busy ? "Sending…" : "Email me a code"}
@@ -1636,9 +1665,8 @@ function HostedPasswordForm({ handle }: { handle: string }) {
 				) : (
 					<>
 						<button
-							type="button"
+							type="submit"
 							className={`btn btn-primary btn-sm w-fit ${busy ? "btn-disabled" : ""}`}
-							onClick={() => void save()}
 							disabled={busy}
 						>
 							{busy ? "Setting…" : "Set my password"}
@@ -1654,7 +1682,7 @@ function HostedPasswordForm({ handle }: { handle: string }) {
 					</>
 				)}
 			</div>
-		</div>
+		</form>
 	);
 }
 
@@ -1712,7 +1740,7 @@ function ConnectedAppsCard() {
 				</p>
 
 				{error && (
-					<div className="alert alert-error text-sm mt-2">
+					<div role="alert" className="alert alert-error text-sm mt-2">
 						<span>{error}</span>
 					</div>
 				)}
@@ -1822,7 +1850,7 @@ function DomainHandleCard({ handle, did }: { handle: string; did: string }) {
 				<h3 className="card-title text-lg">Use a Domain You Own</h3>
 
 				{error && (
-					<div className="alert alert-error text-sm">
+					<div role="alert" className="alert alert-error text-sm">
 						<span>{error}</span>
 					</div>
 				)}
@@ -2015,7 +2043,7 @@ function RecoveryKeyCard({
 				<h3 className="card-title text-lg">A Recovery Key</h3>
 
 				{error && (
-					<div className="alert alert-error text-sm">
+					<div role="alert" className="alert alert-error text-sm">
 						<span>{error}</span>
 					</div>
 				)}
@@ -2323,7 +2351,7 @@ function NotificationsSection() {
 					by email. Essential notices (money, deadlines, legal) always email and are not shown here.
 				</p>
 				{unsubscribed && (
-					<div className="alert alert-success mt-2">
+					<div role="status" className="alert alert-success mt-2">
 						<span>
 							Done — you'll no longer get emails for{" "}
 							{GROUP_COPY[unsubscribed]?.label.toLowerCase() ?? "that"}; it still shows in your app
@@ -2332,7 +2360,7 @@ function NotificationsSection() {
 					</div>
 				)}
 				{error && (
-					<div className="alert alert-error mt-2">
+					<div role="alert" className="alert alert-error mt-2">
 						<span>{error}</span>
 					</div>
 				)}
@@ -2559,7 +2587,7 @@ function DataSection() {
 				<h3 className="card-title text-lg">Your Data</h3>
 
 				{error && (
-					<div className="alert alert-error alert-sm">
+					<div role="alert" className="alert alert-error alert-sm">
 						<span>{error}</span>
 					</div>
 				)}
@@ -3057,12 +3085,12 @@ export default function SettingsPage() {
 			</div>
 
 			{error && (
-				<div className="alert alert-error mb-4">
+				<div role="alert" className="alert alert-error mb-4">
 					<span>{error}</span>
 				</div>
 			)}
 			{success && (
-				<div className="alert alert-success mb-4">
+				<div role="status" className="alert alert-success mb-4">
 					<span>Settings saved.</span>
 				</div>
 			)}
@@ -3273,26 +3301,39 @@ function SettingsSidebar({
 	active: SettingsTab;
 	onSelect: (id: SettingsTab) => void;
 }) {
+	/**
+	 * 🚨 **These are links, because they navigate.** They used to declare a tablist without
+	 * arrow-key navigation, roving focus or tab panels — semantics that promise a widget this
+	 * page does not implement. A labeled navigation of real links with `aria-current` describes
+	 * what a click does, keeps middle-click and open-in-new-tab working, and announces the
+	 * selected section the way every other nav row in the shell does.
+	 */
 	return (
-		<div
-			role="tablist"
-			aria-label="Settings sections"
-			aria-orientation="vertical"
-			className="flex flex-col gap-0.5"
-		>
+		<nav aria-label="Settings sections" className="flex flex-col gap-0.5">
 			{TAB_LABELS.map((tab) => (
-				<button
+				<a
 					key={tab.id}
-					type="button"
-					role="tab"
-					aria-selected={active === tab.id}
+					href={`/settings?tab=${tab.id}`}
+					aria-current={active === tab.id ? "page" : undefined}
 					className={sidebarRowClass(active === tab.id)}
-					onClick={() => onSelect(tab.id)}
+					onClick={(event) => {
+						if (
+							event.button !== 0 ||
+							event.metaKey ||
+							event.ctrlKey ||
+							event.shiftKey ||
+							event.altKey
+						) {
+							return;
+						}
+						event.preventDefault();
+						onSelect(tab.id);
+					}}
 				>
 					{tab.label}
-				</button>
+				</a>
 			))}
-		</div>
+		</nav>
 	);
 }
 

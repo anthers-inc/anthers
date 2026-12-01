@@ -75,7 +75,7 @@ test("the Adult warning names both proofs, and the (i) explains the check", asyn
 
 	const info = ratings.getByRole("button", { name: "About age verification" });
 	await expect(info).toBeVisible();
-	await info.hover();
+	await info.click();
 
 	// 🚨 The funding TYPE is the signal, and saying so is not optional. Debit and prepaid
 	// cards have no age floor at all, so a page implying a payment proves age would be

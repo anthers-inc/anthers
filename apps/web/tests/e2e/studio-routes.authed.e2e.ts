@@ -181,7 +181,9 @@ test("the mode switch lands on the other settings page", async ({ page, context 
 	await expect(page.getByRole("heading", { name: "Creator Settings" })).toBeVisible();
 	await modeSwitch.getByRole("link", { name: "User", exact: true }).click();
 	await expect(page).toHaveURL(/\/settings$/);
-	await expect(page.getByRole("tab", { name: "Account" })).toHaveAttribute("aria-selected", "true");
+	await expect(
+		page.locator("aside").getByRole("link", { name: "Account", exact: true }),
+	).toHaveAttribute("aria-current", "page");
 
 	await modeSwitch.getByRole("link", { name: "Creator", exact: true }).click();
 	await expect(page).toHaveURL(/\/studio\/settings$/);

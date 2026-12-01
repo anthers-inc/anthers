@@ -99,8 +99,8 @@ test("a successful change clears the pin, and a tab switch does not restore it",
 	expect(controls.patches).toHaveLength(1);
 	expect(controls.patches[0]?.pin).toBe(PIN);
 
-	await page.getByRole("tab", { name: "Account", exact: true }).click();
-	await page.getByRole("tab", { name: "Parents", exact: true }).click();
+	await page.getByRole("link", { name: "Account", exact: true }).click();
+	await page.getByRole("link", { name: "Parents", exact: true }).click();
 	await expect(pin, "the mounted panel must not keep its old authorization").toHaveValue("");
 	await expect(lock).toBeDisabled();
 

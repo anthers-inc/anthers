@@ -68,7 +68,7 @@ test("a Studio arrival explains an unconfirmed address instead of offering a dea
 	});
 
 	await page.goto("/studio");
-	await expect(page).toHaveURL(/\/settings\?creator=1/);
+	await expect(page).toHaveURL(/\/settings\?tab=account$/);
 
 	await expect(
 		page.getByText(/creator mode needs a confirmed email address/i).first(),
