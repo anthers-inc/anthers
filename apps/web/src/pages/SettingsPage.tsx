@@ -2051,11 +2051,8 @@ function RecoveryKeyCard({
 				<p className="text-sm text-base-content/70">
 					Anthers holds the keys to the identity it issued you. A recovery key is one of your own
 					that ranks above them: it lets you move your identity to another server without Anthers'
-					cooperation, and against its wishes if it ever came to that.
-				</p>
-				<p className="text-sm text-base-content/70">
-					Anthers never sees it. It is made in this browser, shown to you once, and only its public
-					half is sent anywhere.
+					cooperation, and against its wishes if it ever came to that. Anthers never sees it: the
+					key is made in this browser, shown once, and only its public half is sent anywhere.
 				</p>
 
 				{!pair ? (
@@ -2867,7 +2864,8 @@ export default function SettingsPage() {
 
 	useEffect(() => {
 		if (settingsParams.get("creator") !== "1") return;
-		if (tabParam === "account") return;
+		// The arrival parameter is consumed here rather than left to describe a visit that
+		// has already ended, so a reload is the ordinary Account tab it looks like.
 		setSettingsParams(
 			(prev) => {
 				const next = new URLSearchParams(prev);
@@ -2877,7 +2875,7 @@ export default function SettingsPage() {
 			},
 			{ replace: true },
 		);
-	}, [settingsParams, tabParam, setSettingsParams]);
+	}, [settingsParams, setSettingsParams]);
 
 	/**
 	 * Somebody the Studio's gate sent here, rather than somebody who came to change a setting.
@@ -3104,7 +3102,7 @@ export default function SettingsPage() {
 				</div>
 			)}
 
-			{sentFromStudio && (
+			{sentFromStudio && !creatorMode && (
 				<div className="alert alert-info mb-4">
 					<span>
 						{user && !user.emailVerified
@@ -3125,7 +3123,7 @@ export default function SettingsPage() {
 
 					{/* Creator mode toggle */}
 					<div
-						className={`card mb-6 ${sentFromStudio ? "bg-base-200 ring-2 ring-info" : "bg-base-200"}`}
+						className={`card mb-6 ${sentFromStudio && !creatorMode ? "bg-base-200 ring-2 ring-info" : "bg-base-200"}`}
 					>
 						<div className="card-body">
 							<div className="form-control">

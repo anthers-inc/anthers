@@ -392,19 +392,26 @@ function AtmospherePublishingSection({
 					hasRecords ? (
 						<>
 							<p className="mt-3 text-sm text-base-content/70">
-								All of your publicly accessible Anthers content and interactions are recorded in the{" "}
-								<a
-									href="https://atproto.com"
-									className="link link-hover"
-									target="_blank"
-									rel="noreferrer"
-								>
-									Atmosphere
-								</a>
-								, an open format for social data that ensures your data is owned by you, portable
-								for use elsewhere, and legible to any app that wants to interact with it. Here's
-								where you can find all of the records published to your identity from Anthers:
+								The records Anthers has published to your identity.
 							</p>
+							<details className="mt-1 text-sm text-base-content/70">
+								<summary className="cursor-pointer text-xs underline underline-offset-2">
+									What the Atmosphere is
+								</summary>
+								<p className="mt-1">
+									Your publicly accessible Anthers content and interactions are recorded in the{" "}
+									<a
+										href="https://atproto.com"
+										className="link link-hover"
+										target="_blank"
+										rel="noreferrer"
+									>
+										Atmosphere
+									</a>
+									, an open format for social data that keeps your data yours, portable for use
+									elsewhere, and legible to any app that wants to interact with it.
+								</p>
+							</details>
 							<div className="mt-1 min-w-0 overflow-x-auto">
 								<table className="table table-sm mt-1">
 									<thead>
@@ -646,12 +653,6 @@ export default function StudioSettingsPage() {
 					))}
 				</select>
 			</div>
-			<p className="text-sm text-base-content/70 mb-6">
-				What Anthers emails you about, your ATProto connection, and the collaborations you share.
-				Earnings live on Payments, account settings (profile, email, identity) live on your Anthers
-				account, and the Badge ladder is on your profile.
-			</p>
-
 			{visitedTabs.has("communications") && (
 				<div hidden={activeTab !== "communications"}>
 					<h2 id="studio-settings-section-communications" tabIndex={-1} className="sr-only">
