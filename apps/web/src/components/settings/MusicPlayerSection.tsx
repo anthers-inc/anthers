@@ -22,7 +22,9 @@ export default function MusicPlayerSection() {
 	return (
 		<div className="card bg-base-200 mt-6">
 			<div className="card-body">
-				<h3 className="card-title text-lg">Music Player</h3>
+				<h3 id="music-player" tabIndex={-1} className="card-title text-lg">
+					Music Player
+				</h3>
 				<p className="text-sm text-base-content/70">
 					What the Music Player lens draws on. This is remembered in this browser.
 				</p>

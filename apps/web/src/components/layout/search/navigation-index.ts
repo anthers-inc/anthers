@@ -16,9 +16,11 @@
  * belongs in this list in the same change: a result that names a mode the page no longer
  * has is a dead link the user cannot tell from a live one.
  *
- * ⚠️ **A Settings section's deepest addressable destination is its tab.** The cards have
- * no anchors today, so a result for "Notifications" lands on Activity & Data rather than
- * scrolling to the card. That is honest about where it can take somebody.
+ * ⭐ **A card entry carries its anchor, not just its tab** (2026-12-01). Each card heading
+ * carries a stable id, and the page scrolls to it and focuses it once the tab mounts. The
+ * anchor names the card rather than the section, so a section rename does not move it; a
+ * card that moves to another tab keeps its anchor and changes only the tab parameter. The
+ * id is updated in the page in the same change as the entry here.
  */
 
 export type NavigationKind = "mode" | "setting";
@@ -180,7 +182,7 @@ export const NAVIGATION_INDEX: readonly NavigationEntry[] = [
 		id: "setting-where-you-start",
 		label: "Where You Start",
 		keywords: ["settings", "starting tab", "library", "discovery", "home"],
-		href: "/settings?tab=experience",
+		href: "/settings?tab=experience#where-you-start",
 		kind: "setting",
 	},
 	{
@@ -196,91 +198,91 @@ export const NAVIGATION_INDEX: readonly NavigationEntry[] = [
 			"fullscreen",
 			"theater",
 		],
-		href: "/settings?tab=experience",
+		href: "/settings?tab=experience#keyboard-shortcuts",
 		kind: "setting",
 	},
 	{
 		id: "setting-billing-address",
 		label: "Billing Address",
 		keywords: ["settings", "billing", "address", "receipts", "tax"],
-		href: "/settings?tab=account",
+		href: "/settings?tab=account#payment-information",
 		kind: "setting",
 	},
 	{
 		id: "setting-media-play",
 		label: "Media & Play",
 		keywords: ["settings", "previews", "audio", "playback", "volume", "browser"],
-		href: "/settings?tab=experience",
+		href: "/settings?tab=experience#media-play",
 		kind: "setting",
 	},
 	{
 		id: "setting-miniplayer",
 		label: "The Miniplayer",
 		keywords: ["settings", "player", "audio", "footer", "playback"],
-		href: "/settings?tab=experience",
+		href: "/settings?tab=experience#miniplayer",
 		kind: "setting",
 	},
 	{
 		id: "setting-include-spoken",
 		label: "Include Spoken Word",
 		keywords: ["settings", "music player", "spoken", "audio", "lens", "episodes"],
-		href: "/settings?tab=experience",
+		href: "/settings?tab=experience#music-player",
 		kind: "setting",
 	},
 	{
 		id: "setting-creator-mode",
 		label: "Enable Creator Mode",
 		keywords: ["settings", "creator", "publish", "studio"],
-		href: "/settings?tab=account",
+		href: "/settings?tab=account#enable-creator-mode",
 		kind: "setting",
 	},
 	{
 		id: "setting-rating-controls",
 		label: "Rating Controls",
 		keywords: ["settings", "mature", "adult", "blur", "hide", "rating"],
-		href: "/settings?tab=content",
+		href: "/settings?tab=content#rating-controls",
 		kind: "setting",
 	},
 	{
 		id: "setting-content-controls",
 		label: "Content Controls",
 		keywords: ["settings", "violence", "language", "drugs", "content", "flags"],
-		href: "/settings?tab=content",
+		href: "/settings?tab=content#content-controls",
 		kind: "setting",
 	},
 	{
 		id: "setting-parental-controls",
 		label: "Parental Controls",
 		keywords: ["settings", "parental", "children", "pin", "family"],
-		href: "/settings?tab=parents",
+		href: "/settings?tab=parents#parental-controls",
 		kind: "setting",
 	},
 	{
 		id: "setting-blocked",
 		label: "Blocked Accounts",
 		keywords: ["settings", "blocked", "blocks", "unblock", "people"],
-		href: "/settings?tab=content",
+		href: "/settings?tab=content#blocked-accounts",
 		kind: "setting",
 	},
 	{
 		id: "setting-notifications",
 		label: "Notifications",
 		keywords: ["settings", "notifications", "email", "alerts", "inbox"],
-		href: "/settings?tab=activity",
+		href: "/settings?tab=activity#notifications",
 		kind: "setting",
 	},
 	{
 		id: "setting-activity-history",
 		label: "Activity Details",
 		keywords: ["settings", "activity", "history", "attention"],
-		href: "/settings?tab=time",
+		href: "/support#activity-details",
 		kind: "setting",
 	},
 	{
 		id: "setting-data",
 		label: "Your Data",
 		keywords: ["settings", "data", "export", "deletion", "delete account", "download"],
-		href: "/settings?tab=activity",
+		href: "/settings?tab=activity#your-data",
 		kind: "setting",
 	},
 ] as const;
