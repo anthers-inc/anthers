@@ -34,8 +34,6 @@ import AtprotoDisconnect from "../components/account/AtprotoDisconnect";
 import CollaborationsInbox, {
 	useCollaborationsInbox,
 } from "../components/account/CollaborationsInbox";
-import DiscordCard from "../components/account/DiscordCard";
-import SignedInAccountCard from "../components/account/SignedInAccountCard";
 import { useAuth } from "../lib/auth";
 import type { PublishingState } from "../lib/publishing";
 import { RequestFailure, useResource } from "../lib/request-state";
@@ -470,10 +468,9 @@ function AtmospherePublishingSection({
 	);
 }
 
-type StudioSettingsTab = "general" | "communications" | "atproto" | "collabs";
+type StudioSettingsTab = "communications" | "atproto" | "collabs";
 
 const STUDIO_TABS: { id: StudioSettingsTab; label: string }[] = [
-	{ id: "general", label: "General" },
 	{ id: "communications", label: "Communications" },
 	{ id: "atproto", label: "ATProto" },
 	{ id: "collabs", label: "Collabs" },
@@ -539,7 +536,7 @@ export default function StudioSettingsPage() {
 			? "atproto"
 			: isStudioSettingsTab(tabParam)
 				? tabParam
-				: "general";
+				: "communications";
 	useEffect(() => {
 		if (!publishingOutcome) return;
 		setPublishingNotice(publishingOutcome);
@@ -589,25 +586,19 @@ export default function StudioSettingsPage() {
 		return () => setPageContent(null);
 	}, [activeTab, selectTab, setPageContent, inbox.pending]);
 
-	// The old Earnings tab is Payments now. Kept as a redirect so a bookmark or a link in an
-	// older notification still lands on the money surface rather than on General.
+	// The old Earnings tab is Payments now, and the retired General tab is gone with its
+	// duplicated account card. Both addresses redirect rather than fall silently to a default.
 	if (tabParam === "earnings") return <Navigate to="/studio/payments" replace />;
+	if (tabParam === "general") return <Navigate to="/studio/settings?tab=communications" replace />;
 
 	return (
 		<div className="max-w-3xl mx-auto px-4 py-8">
 			<h1 className="text-2xl font-bold mb-2">Creator Settings</h1>
 			<p className="text-sm text-base-content/50 mb-6">
-				What you earn as a creator, what Anthers emails you about, your ATProto connection, and the
-				collaborations you share. Account settings (profile, email, identity) live on your Anthers
+				What Anthers emails you about, your ATProto connection, and the collaborations you share.
+				Earnings live on Payments, account settings (profile, email, identity) live on your Anthers
 				account, and the Badge ladder is on your profile.
 			</p>
-
-			{visitedTabs.has("general") && (
-				<div hidden={activeTab !== "general"} className="flex flex-col gap-6">
-					<SignedInAccountCard />
-					<DiscordCard />
-				</div>
-			)}
 
 			{visitedTabs.has("communications") && (
 				<div hidden={activeTab !== "communications"}>

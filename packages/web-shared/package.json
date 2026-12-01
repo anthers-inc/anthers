@@ -66,7 +66,6 @@
 		"./project/ProjectCollaboratorsPanel": "./src/components/project/ProjectCollaboratorsPanel.tsx",
 		"./creator/CreatorCard": "./src/components/creator/CreatorCard.tsx",
 		"./account/AtprotoDisconnect": "./src/components/account/AtprotoDisconnect.tsx",
-		"./account/SignedInAccountCard": "./src/components/account/SignedInAccountCard.tsx",
 		"./account/DiscordCard": "./src/components/account/DiscordCard.tsx",
 		"./ui/Logo": "./src/components/ui/Logo.tsx",
 		"./ui/ThemeSelect": "./src/components/ui/ThemeSelect.tsx",

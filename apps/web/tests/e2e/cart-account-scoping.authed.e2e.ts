@@ -95,15 +95,16 @@ async function signInThroughCallback(page: Page, userId: number): Promise<void> 
 }
 
 async function signOutThroughUi(page: Page): Promise<void> {
-	// Log out lives on the settings pages, not in the header.
-	await page.goto("/settings");
-	const card = page.locator("[data-signed-in-account]");
-	await card.getByRole("button", { name: "Log Out" }).click();
-	// The logged-out shell takes the account card away and lands on the marketing root;
-	// the URL off /settings is the walk's own signal, the same one sign-in uses.
-	await expect
-		.poll(() => page.url(), { message: "sign-out never happened", timeout: 15_000 })
-		.not.toContain("/settings");
+	// The account menu in the header is the session's door from every page.
+	await page.getByRole("banner").getByRole("button", { name: "Your account" }).click();
+	await page
+		.getByRole("menu", { name: "Account" })
+		.getByRole("menuitem", { name: "Log out" })
+		.click();
+	await expect(
+		page.getByRole("link", { name: "Log In" }).first(),
+		"sign-out never happened",
+	).toBeVisible({ timeout: 15_000 });
 }
 
 /** The signed-in cart, as the server holds it — the truth the badge renders. */

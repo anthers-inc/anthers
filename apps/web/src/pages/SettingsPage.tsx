@@ -25,7 +25,6 @@ import {
 import { MIN_PASSWORD_LENGTH, passwordProblem } from "@anthers/shared/passwords";
 import AtprotoDisconnect from "@anthers/web-shared/account/AtprotoDisconnect";
 import DiscordCard from "@anthers/web-shared/account/DiscordCard";
-import SignedInAccountCard from "@anthers/web-shared/account/SignedInAccountCard";
 import { useAuth } from "@anthers/web-shared/auth";
 import { useContentPreferences } from "@anthers/web-shared/content-preferences";
 import {
@@ -3068,11 +3067,6 @@ export default function SettingsPage() {
 
 			{visitedTabs.has("account") && (
 				<div hidden={activeTab !== "account"}>
-					{/* Who this browser is signed in as, and the button that ends it. The header
-					    no longer carries an account menu; the sidebar is the door to Settings and
-					    both settings pages carry the end of the session. */}
-					<SignedInAccountCard className="mb-6" />
-
 					{/* The Discord connection, under the card that says who this is — the two
 					    answer "who am I here" and "where else am I known". */}
 					<DiscordCard className="mb-6" />
