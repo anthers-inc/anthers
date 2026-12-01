@@ -181,7 +181,12 @@ export async function repairMissingBadgeRecurrences({
 		)
 			throw new Error(`${person.handle}: the saved card has no usable billing address`);
 
-		const trialEnd = Math.floor(cycleStart(nextCycleKey(currentCycleKey())).getTime() / 1000);
+		// The trial ends at the first cycle these charges have not already paid for, which is
+		// the cycle the reductions name. Deriving it from `now` skipped that cycle whenever the
+		// repair ran on the 1st: the subscription would trial to the following month, no invoice
+		// would carry the reduction, and the month it was owed for would be free.
+		const lastCycle = reductions[reductions.length - 1]?.cycle ?? nextCycleKey(currentCycleKey());
+		const trialEnd = Math.floor(cycleStart(lastCycle).getTime() / 1000);
 		let subscription: Stripe.Subscription | null = null;
 
 		if (apply) {
