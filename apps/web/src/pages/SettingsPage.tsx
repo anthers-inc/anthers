@@ -23,6 +23,7 @@ import {
 	resolveKeyboardShortcuts,
 } from "@anthers/shared/keybindings";
 import { MIN_PASSWORD_LENGTH, passwordProblem } from "@anthers/shared/passwords";
+import AtprotoDisconnect from "@anthers/web-shared/account/AtprotoDisconnect";
 import DiscordCard from "@anthers/web-shared/account/DiscordCard";
 import SignedInAccountCard from "@anthers/web-shared/account/SignedInAccountCard";
 import { useAuth } from "@anthers/web-shared/auth";
@@ -1672,8 +1673,9 @@ function HostedPasswordForm({ handle }: { handle: string }) {
  * ⭐ **Disconnecting is the real name for what the route does.** `stopPublishingFor` takes the
  * Works, posts and projects Anthers published out of the repository *before* it revokes, because
  * deleting a record needs the permission being returned, and revoking an OAuth session ends every
- * write rather than only publishing. So the confirm says both halves: the listings go, and so
- * does the permission to write comments, reviews, votes and follows until it is given again.
+ * write rather than only publishing. The confirmation that says both halves is
+ * `AtprotoDisconnect`, shared with the Studio's ATProto tab so the two surfaces cannot describe
+ * the same action differently.
  *
  * ⚠️ **A hosted identity sees no card.** `hosted_accounts` answers that in `route`, and there is
  * no OAuth client to revoke when the hub holds the account's own keys; the identity server card
@@ -1683,7 +1685,6 @@ function ConnectedAppsCard() {
 	const { user, grantPublishing } = useAuth();
 	const state = usePublishingState({ enabled: user != null });
 	const [disconnected, setDisconnected] = useState(false);
-	const [confirming, setConfirming] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
@@ -1701,22 +1702,6 @@ function ConnectedAppsCard() {
 			await grantPublishing();
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Couldn't start the Bluesky permission.");
-		} finally {
-			setBusy(false);
-		}
-	};
-
-	const disconnect = async () => {
-		setBusy(true);
-		setError(null);
-		try {
-			const res = await apiFetch("/api/atproto/publishing/stop", { method: "POST" });
-			const body = (await res.json().catch(() => null)) as { error?: string } | null;
-			if (!res.ok) throw new Error(body?.error ?? "That couldn't be done. Try again.");
-			setDisconnected(true);
-			setConfirming(false);
-		} catch (err) {
-			setError(err instanceof Error ? err.message : "That couldn't be done. Try again.");
 		} finally {
 			setBusy(false);
 		}
@@ -1765,46 +1750,10 @@ function ConnectedAppsCard() {
 					</li>
 				</ul>
 
-				{confirming ? (
-					<div className="mt-3 rounded-box border border-warning/40 bg-warning/10 p-3">
-						<p className="text-sm">
-							Anthers will take down the Works, posts and projects it published for you and give its
-							permission to write to your identity back. Comments, reviews, votes and follows you
-							made stay in your repository, and nothing in your Anthers account is deleted.
-						</p>
-						<p className="mt-2 text-xs text-base-content/60">
-							You can give the permission again whenever you want.
-						</p>
-						<div className="mt-3 flex flex-wrap gap-2">
-							<button
-								type="button"
-								className="btn btn-sm btn-warning"
-								onClick={() => void disconnect()}
-								disabled={busy}
-							>
-								{busy ? "Disconnecting…" : "Disconnect Anthers"}
-							</button>
-							<button
-								type="button"
-								className="btn btn-sm btn-ghost"
-								onClick={() => setConfirming(false)}
-								disabled={busy}
-							>
-								Cancel
-							</button>
-						</div>
-					</div>
+				{publishing === "granted" ? (
+					<AtprotoDisconnect className="mt-3" onDisconnected={() => setDisconnected(true)} />
 				) : (
 					<div className="mt-3 flex flex-wrap items-center gap-3">
-						{publishing === "granted" && (
-							<button
-								type="button"
-								className="btn btn-sm btn-outline w-fit"
-								onClick={() => setConfirming(true)}
-							>
-								Disconnect Anthers
-							</button>
-						)}
 						{publishing === "ungranted" && user.creatorMode && state.offered && (
 							<button
 								type="button"
