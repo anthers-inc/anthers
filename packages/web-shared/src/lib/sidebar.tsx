@@ -36,6 +36,13 @@ interface SidebarContextValue {
 	/** Close the sidebar — the backdrop's action on a phone */
 	closeSidebar: () => void;
 	/**
+	 * Close the sidebar only where it lies OVER the page. A section chosen from a settings
+	 * list changes the query rather than the path, so the path-based auto-close does not fire;
+	 * a page that navigates within itself calls this rather than `closeSidebar`, which would
+	 * collapse a desktop's expanded sidebar into the rail.
+	 */
+	closeDrawer: () => void;
+	/**
 	 * The page's MIDDLE-SECTION sidebar content, rendered behind the persistent divider
 	 * under the nav (Parker, 2026-10-11): Bookmarks and Access on the Feed, the Lenses
 	 * on the Library. The layout owns that divider; the page owns only its content.
@@ -89,6 +96,9 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
 
 	const toggleSidebar = useCallback(() => setSidebarOpen((prev) => !prev), []);
 	const closeSidebar = useCallback(() => setSidebarOpen(false), []);
+	const closeDrawer = useCallback(() => {
+		if (!sidebarFitsBeside()) setSidebarOpen(false);
+	}, []);
 	const setPageContent = useCallback(
 		(content: ReactNode | null) => setPageContentState(content),
 		[],
@@ -135,6 +145,7 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
 				sidebarOpen,
 				toggleSidebar,
 				closeSidebar,
+				closeDrawer,
 				pageContent,
 				setPageContent,
 				sharedContent,
@@ -153,6 +164,7 @@ const NOOP_SIDEBAR: SidebarContextValue = {
 	sidebarOpen: false,
 	toggleSidebar: () => {},
 	closeSidebar: () => {},
+	closeDrawer: () => {},
 	pageContent: null,
 	setPageContent: () => {},
 	sharedContent: null,

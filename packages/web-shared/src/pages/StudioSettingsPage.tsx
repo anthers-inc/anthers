@@ -522,7 +522,7 @@ function StudioSettingsSidebar({
 }
 
 export default function StudioSettingsPage() {
-	const { setPageContent } = useSidebar();
+	const { setPageContent, sidebarOpen, closeDrawer } = useSidebar();
 	const inbox = useCollaborationsInbox();
 	const [searchParams, setSearchParams] = useSearchParams();
 	const tabParam = searchParams.get("tab");
@@ -560,6 +560,22 @@ export default function StudioSettingsPage() {
 		setVisitedTabs((prev) => (prev.has(activeTab) ? prev : new Set([...prev, activeTab])));
 	}, [activeTab]);
 
+	// A section change asks for focus; it lands once the pane is mounted and visible.
+	useEffect(() => {
+		const id = pendingFocus.current;
+		if (!id || id !== activeTab || !visitedTabs.has(id)) return;
+		const heading = document.getElementById(`studio-settings-section-${id}`);
+		if (!heading) return;
+		pendingFocus.current = null;
+		heading.focus();
+	}, [activeTab, visitedTabs]);
+
+	/** Focus the section heading after a change, once the pane is mounted and visible. */
+	const pendingFocus = useRef<StudioSettingsTab | null>(null);
+	const focusSection = useCallback((id: StudioSettingsTab) => {
+		pendingFocus.current = id;
+	}, []);
+
 	const selectTab = useCallback(
 		(id: StudioSettingsTab) => {
 			setSearchParams(
@@ -573,8 +589,11 @@ export default function StudioSettingsPage() {
 				},
 				{ replace: true },
 			);
+			// The drawer covers the page on a phone; a query-only change does not close it.
+			closeDrawer();
+			focusSection(id);
 		},
-		[setSearchParams],
+		[setSearchParams, closeDrawer, focusSection],
 	);
 
 	// The section list is the sidebar's middle content, the same slot the account settings
@@ -594,6 +613,28 @@ export default function StudioSettingsPage() {
 	return (
 		<div className="max-w-3xl mx-auto px-4 py-8">
 			<h1 className="text-2xl font-bold mb-2">Creator Settings</h1>
+
+			{/* The section selector where the sidebar list is a drawer or a label-less rail. */}
+			<div className={`mb-5 ${sidebarOpen ? "md:hidden" : ""}`}>
+				<label
+					htmlFor="studio-settings-section-select"
+					className="mb-1 block text-xs font-semibold uppercase tracking-wide text-base-content/50"
+				>
+					Creator settings section
+				</label>
+				<select
+					id="studio-settings-section-select"
+					className="select select-bordered w-full"
+					value={activeTab}
+					onChange={(event) => selectTab(event.target.value as StudioSettingsTab)}
+				>
+					{STUDIO_TABS.map((tab) => (
+						<option key={tab.id} value={tab.id}>
+							{tab.label}
+						</option>
+					))}
+				</select>
+			</div>
 			<p className="text-sm text-base-content/50 mb-6">
 				What Anthers emails you about, your ATProto connection, and the collaborations you share.
 				Earnings live on Payments, account settings (profile, email, identity) live on your Anthers
@@ -602,18 +643,27 @@ export default function StudioSettingsPage() {
 
 			{visitedTabs.has("communications") && (
 				<div hidden={activeTab !== "communications"}>
+					<h2 id="studio-settings-section-communications" tabIndex={-1} className="sr-only">
+						Communications
+					</h2>
 					<CommunicationsSection />
 				</div>
 			)}
 
 			{visitedTabs.has("atproto") && (
 				<div hidden={activeTab !== "atproto"}>
+					<h2 id="studio-settings-section-atproto" tabIndex={-1} className="sr-only">
+						ATProto
+					</h2>
 					<AtmospherePublishingSection active={activeTab === "atproto"} notice={publishingNotice} />
 				</div>
 			)}
 
 			{visitedTabs.has("collabs") && (
 				<div hidden={activeTab !== "collabs"}>
+					<h2 id="studio-settings-section-collabs" tabIndex={-1} className="sr-only">
+						Collabs
+					</h2>
 					<CollaborationsInbox inbox={inbox} />
 				</div>
 			)}

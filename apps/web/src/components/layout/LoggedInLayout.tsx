@@ -441,10 +441,14 @@ export default function LoggedInLayout() {
 						aria-label="Toggle sidebar"
 						aria-hidden={chromeHidden || undefined}
 						tabIndex={chromeHidden ? -1 : undefined}
+						// ⚠️ **On a phone the toggle sits at the RIGHT edge.** At the left it floated
+						// over the page's first letters — the Settings heading at 390px — so it moved
+						// to the edge no page title occupies. From `md` up it returns to the sidebar's
+						// edge, where it is level with the mode pair.
 						className={`btn btn-sm btn-circle border-base-300/60 bg-base-100 shadow-md absolute top-4 z-40 transition-all duration-base ease-in-out ${
 							sidebarOpen
-								? "left-64 -translate-x-1/2"
-								: "left-0 md:left-16 translate-x-0 md:-translate-x-1/2"
+								? "right-3 left-auto translate-x-0 md:left-64 md:right-auto md:-translate-x-1/2"
+								: "right-3 left-auto translate-x-0 md:left-16 md:right-auto md:-translate-x-1/2"
 						} ${chromeHidden ? "invisible pointer-events-none" : ""}`}
 					>
 						<ChevronLeftIcon

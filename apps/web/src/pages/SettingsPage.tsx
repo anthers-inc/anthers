@@ -41,7 +41,7 @@ import { useSidebar } from "@anthers/web-shared/sidebar";
 import { sidebarRowClass } from "@anthers/web-shared/sidebar-row-class";
 import type { NotificationDeliveryMode } from "@anthers/web-shared/types";
 import { InformationCircleIcon } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import BlueskyMark from "../components/auth/BlueskyMark";
 import MusicPlayerSection from "../components/settings/MusicPlayerSection";
@@ -2824,7 +2824,7 @@ function isSettingsTab(value: string | null): value is SettingsTab {
 
 export default function SettingsPage() {
 	const { user, refreshUser, grantPublishing } = useAuth();
-	const { setPageContent } = useSidebar();
+	const { setPageContent, sidebarOpen, closeDrawer } = useSidebar();
 	const [settingsParams, setSettingsParams] = useSearchParams();
 
 	/**
@@ -2888,6 +2888,30 @@ export default function SettingsPage() {
 		setVisitedTabs((prev) => (prev.has(activeTab) ? prev : new Set([...prev, activeTab])));
 	}, [activeTab]);
 
+	// A section change asks for focus; it lands once the pane is mounted and visible.
+	useEffect(() => {
+		const id = pendingFocus.current;
+		if (!id || id !== activeTab || !visitedTabs.has(id)) return;
+		const heading = document.getElementById(`settings-section-${id}`);
+		if (!heading) return;
+		pendingFocus.current = null;
+		heading.focus();
+	}, [activeTab, visitedTabs]);
+
+	/**
+	 * Move keyboard and screen-reader focus to the chosen section's heading after the pane
+	 * renders. A section change rewrites only the query, so without this the focus stays on
+	 * the control that changed and the new content is never announced.
+	 *
+	 * ⚠️ **The heading may not exist yet.** A first visit mounts the pane in an effect, so the
+	 * focus waits on `visitedTabs` rather than a frame: the effect below runs again once the
+	 * pane is on screen and only then moves focus.
+	 */
+	const pendingFocus = useRef<SettingsTab | null>(null);
+	const focusSection = useCallback((id: SettingsTab) => {
+		pendingFocus.current = id;
+	}, []);
+
 	const selectTab = useCallback(
 		(id: SettingsTab) => {
 			setSettingsParams(
@@ -2898,8 +2922,12 @@ export default function SettingsPage() {
 				},
 				{ replace: true },
 			);
+			// On a phone the drawer lies over the page, and a query-only change does not
+			// close it (the shell closes on a path change so filter taps keep it open).
+			closeDrawer();
+			focusSection(id);
 		},
-		[setSettingsParams],
+		[setSettingsParams, closeDrawer, focusSection],
 	);
 
 	/**
@@ -3004,6 +3032,30 @@ export default function SettingsPage() {
 		<div className="max-w-3xl mx-auto px-4 py-8">
 			<h1 className="text-2xl font-bold mb-6">Settings</h1>
 
+			{/* The section selector at narrow widths and in the desktop rail, where the sidebar
+			    list is a drawer or has no labels. One labeled control, the same sections the
+			    sidebar carries. */}
+			<div className={`mb-5 ${sidebarOpen ? "md:hidden" : ""}`}>
+				<label
+					htmlFor="settings-section-select"
+					className="mb-1 block text-xs font-semibold uppercase tracking-wide text-base-content/50"
+				>
+					Settings section
+				</label>
+				<select
+					id="settings-section-select"
+					className="select select-bordered w-full"
+					value={activeTab}
+					onChange={(event) => selectTab(event.target.value as SettingsTab)}
+				>
+					{TAB_LABELS.map((tab) => (
+						<option key={tab.id} value={tab.id}>
+							{tab.label}
+						</option>
+					))}
+				</select>
+			</div>
+
 			{error && (
 				<div className="alert alert-error mb-4">
 					<span>{error}</span>
@@ -3036,6 +3088,9 @@ export default function SettingsPage() {
 
 			{visitedTabs.has("account") && (
 				<div hidden={activeTab !== "account"}>
+					<h2 id="settings-section-account" tabIndex={-1} className="sr-only">
+						Account
+					</h2>
 					{/* The Discord connection, under the card that says who this is — the two
 					    answer "who am I here" and "where else am I known". */}
 					<DiscordCard className="mb-6" />
@@ -3108,6 +3163,9 @@ export default function SettingsPage() {
 
 			{visitedTabs.has("experience") && (
 				<div hidden={activeTab !== "experience"}>
+					<h2 id="settings-section-experience" tabIndex={-1} className="sr-only">
+						Experience
+					</h2>
 					{/* How the app behaves: the starting tab, the per-browser playback
 					    preferences, where audio lives, the chords, and the Music Player lens's
 					    own scope. The theme picker is not a settings row — it lives in the
@@ -3139,6 +3197,9 @@ export default function SettingsPage() {
 
 			{visitedTabs.has("identity") && (
 				<div hidden={activeTab !== "identity"}>
+					<h2 id="settings-section-identity" tabIndex={-1} className="sr-only">
+						Identity & Devices
+					</h2>
 					{/* The account's identity on the network — issued here, or brought from elsewhere. */}
 					<IdentitySection />
 
@@ -3149,6 +3210,9 @@ export default function SettingsPage() {
 
 			{visitedTabs.has("content") && (
 				<div hidden={activeTab !== "content"}>
+					<h2 id="settings-section-content" tabIndex={-1} className="sr-only">
+						Content & Safety
+					</h2>
 					{/* What the user meets at each rung, as two cards: the ratings and the flags. */}
 					<RatingControlsSection />
 					<ContentControlsSection />
@@ -3165,6 +3229,9 @@ export default function SettingsPage() {
 
 			{visitedTabs.has("parents") && (
 				<div hidden={activeTab !== "parents"}>
+					<h2 id="settings-section-parents" tabIndex={-1} className="sr-only">
+						Parents
+					</h2>
 					{/* The guardian's pin and the five things it protects. A tab of its own because
 					    it is written by somebody other than the account holder (Parker, 2026-11-06). */}
 					<ParentalControlsSection />
@@ -3173,6 +3240,9 @@ export default function SettingsPage() {
 
 			{visitedTabs.has("activity") && (
 				<div hidden={activeTab !== "activity"}>
+					<h2 id="settings-section-activity" tabIndex={-1} className="sr-only">
+						Notifications & Data
+					</h2>
 					{/* How each kind of notification reaches you — app, email, or both. First on
 					    the tab, because it is the settings the most surfaces point at (the email
 					    footers and the unsubscribe landing both name this page). */}
