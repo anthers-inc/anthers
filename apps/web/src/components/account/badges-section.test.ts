@@ -2,11 +2,11 @@
 /**
  * The support record's structural contract after the 2026-12-01 split.
  *
- * The pieces Parker asked for are mostly arrangements rather than behaviors: one collection
- * with Anthers first, the All Badges selection, the details section and its
- * Multiple-Badges-Selected state, and the Time Pool above the activity record that follows the
- * month it divides. They left Settings together for `/support`, where the same arrangement is
- * now pinned — a refactor can quietly undo any of it while every card still renders.
+ * The pieces are arrangements rather than behaviors: current support and the next charge
+ * ahead of the collection, rung cards carrying their own split, creator Badges as a list, and
+ * a five-month charge window that becomes one line when nothing was charged. The Time Pool
+ * and the activity record that left Settings with them live on `/support` too, and are pinned
+ * below. A refactor can quietly undo any of it while every card still renders.
  */
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -20,20 +20,26 @@ const activity = read("ActivityDetailsSection.tsx");
 const settings = read("../../pages/SettingsPage.tsx");
 const support = read("../../pages/SupportPage.tsx");
 
-describe("the Badges tab is one collection", () => {
-	it("puts the Anthers tile before the creator tiles", () => {
-		expect(badges).toContain('name="Anthers"');
-		expect(badges.indexOf('name="Anthers"')).toBeLessThan(badges.indexOf("{creatorBadges.map"));
+describe("the Badges record leads with support and the next charge", () => {
+	it("puts the support card before the creator list and the charges", () => {
+		expect(badges).toContain("Next charge:");
+		expect(badges.indexOf("<AnthersBadgeDetails")).toBeLessThan(
+			badges.indexOf("Creators You Support"),
+		);
+		expect(badges.indexOf("Creators You Support")).toBeLessThan(badges.indexOf("Monthly Charges"));
 	});
 
-	it("offers the whole collection as one wide control", () => {
-		expect(badges).toContain("All Badges");
-		expect(badges).toContain('aria-pressed={selected === "all"}');
+	it("has no aggregate selection or details interstitial", () => {
+		expect(badges).not.toContain("All Badges");
+		expect(badges).not.toContain("Badge Details");
+		expect(badges).not.toContain("Multiple Badges Selected");
+		expect(badges).not.toContain("BadgeTile");
 	});
 
-	it("keeps the details section and its all-badges state", () => {
-		expect(badges).toContain("Badge Details");
-		expect(badges).toContain("Multiple Badges Selected");
+	it("gives each rung its own split from the model", () => {
+		expect(badges).toContain("timePoolByTimeFor(rung.threshold)");
+		expect(badges).toContain("stickerBudgetFor(rung.threshold)");
+		expect(badges).toContain("supportLineFor(rung.threshold)");
 	});
 
 	it("draws the rolling five-month row from the server's charge record", () => {
@@ -43,9 +49,14 @@ describe("the Badges tab is one collection", () => {
 		expect(badges).toContain("prorate");
 	});
 
-	it("no longer carries the Time Pool table", () => {
-		expect(badges).not.toContain("Where Your Month Went");
-		expect(badges).not.toContain("cycleTableTotals");
+	it("collapses a window with no charges into one honest state", () => {
+		expect(badges).toContain("No charges in the last five months.");
+		expect(badges).toContain("!months.some((month) => month.badges.length > 0)");
+	});
+
+	it("names the billing link's destination rather than a scope", () => {
+		expect(badges).toContain("Billing Portal");
+		expect(badges).not.toContain("Manage Billing");
 	});
 });
 

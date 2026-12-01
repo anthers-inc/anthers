@@ -27,7 +27,7 @@ test("the section lists navigate, and the heading levels nest", async ({ page })
 
 	await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
 	await expect(page.getByRole("heading", { level: 2, name: "Account", exact: true })).toBeVisible();
-	await expect(page.getByRole("heading", { level: 3, name: "Save payment info" })).toBeVisible();
+	await expect(page.getByRole("heading", { level: 3, name: "Payment Information" })).toBeVisible();
 });
 
 test("the Creator Settings section list navigates too", async ({ page, context }) => {

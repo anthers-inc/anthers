@@ -268,7 +268,7 @@ export default function PaymentInfoSection() {
 	return (
 		<div className="card bg-base-200 mb-6" data-testid="payment-info-section">
 			<div className="card-body gap-3">
-				<h3 className="card-title text-lg">Save payment info</h3>
+				<h3 className="card-title text-lg">Payment Information</h3>
 				<p className="text-sm text-base-content/60">
 					Your saved card and billing address, stored at Stripe. Checkout uses them, and nothing
 					here charges anything.

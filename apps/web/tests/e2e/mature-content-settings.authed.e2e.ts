@@ -99,7 +99,7 @@ test("the Adult warning names both proofs, and the (i) explains the check", asyn
 	// The reason links to the one settings surface that saves the proof, and that surface
 	// now splits the two: the card lives at Stripe, the US billing address stays inline.
 	await page.getByRole("link", { name: "Account settings" }).click();
-	await expect(page.getByRole("heading", { name: "Save payment info" })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Payment Information" })).toBeVisible();
 	await expect(page.getByRole("button", { name: "Add a card at Stripe" })).toBeVisible();
 	await expect(page.getByRole("button", { name: "Add billing address" })).toBeVisible();
 	await expect(page.getByRole("heading", { name: "Billing Address" })).toHaveCount(0);
