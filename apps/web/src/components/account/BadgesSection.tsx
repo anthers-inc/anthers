@@ -4,9 +4,9 @@
  * The Badges settings tab — one collection, from Anthers and from every creator backed.
  *
  * The page is three surfaces in order: the grid of every Badge the account carries, with
- * Anthers always first; the details of whichever one is selected; and a rolling five-month
- * row of what that Badge costs. "All Badges" selects the whole collection, which gives the
- * details a "Multiple Badges Selected" state and makes the month row the combined total.
+ * Anthers' own support and the next charge lead, with the change flow and billing actions;
+ * the creator Badges follow as a compact list, and one rolling five-month row shows what the
+ * whole collection costs. A window with no charge at all is one empty line, not five zeroes.
  *
  * ⭐ **The two ladders are one collection** (Parker, 2026-11-12). The Anthers Badge and the
  * creator Badges were two cards with two mental models; the grid puts them in one order and
@@ -20,7 +20,8 @@
  * row shows paid months in green and estimated months outlined, and names a reduction under
  * the month it discounts.
  *
- * The Time Pool accounting that used to share this page's cycle card moved to the Time tab
+ * The Time Pool accounting that used to share this page's cycle card moved to the support
+ * page's Time & Activity, leaving this page the support relationship and its charges.
  * (2026-11-12). Badges are the standing relationship and its charges; the pool is time.
  */
 
@@ -35,7 +36,7 @@ import {
 	timePoolByTimeFor,
 } from "@anthers/shared/constants";
 import { FREE_PUBLIC_ACCESS_HOURS } from "@anthers/shared/public-access";
-import { AnthersBadgeMark, BadgeMark } from "@anthers/web-shared/economics";
+import { AnthersBadgeMark } from "@anthers/web-shared/economics";
 import { CreatorBadgeMark } from "@anthers/web-shared/economics/CreatorBadgeMark";
 import { profileUrl } from "@anthers/web-shared/profile";
 import { Link, useSearchParams } from "@anthers/web-shared/router";
@@ -84,13 +85,6 @@ function nameOf(holding: BadgeHolding): string {
 	return holding.creator.displayName || holding.creator.handle || "A creator";
 }
 
-/** The tile's name: both creators for a shared Badge, the publisher alone otherwise. */
-function ownersOf(holding: BadgeHolding): string {
-	const owners = holding.owners ?? [];
-	if (owners.length < 2) return nameOf(holding);
-	return owners.map((owner) => owner.displayName || owner.handle).join(" & ");
-}
-
 /** Fetch a subscriptions GET endpoint that carries query params (raw, credentialed). */
 async function getJson<T>(path: string): Promise<T> {
 	const res = await fetch(`${apiBaseUrl()}/api/subscriptions/${path}`, { credentials: "include" });
@@ -128,85 +122,7 @@ async function accountFrom(res: AccountResponseShape): Promise<Account | null> {
 }
 
 /* ------------------------------------------------------------------ */
-/*  The Anthers slot's mark                                            */
-/* ------------------------------------------------------------------ */
-
-/**
- * Anthers' tile needs a mark for the free account too, and Free has no Badge art by design.
- * The bee patch is a placeholder that belongs to Anthers rather than a fifth rung: it never
- * appears on the ladder, and it is drawn dim so it cannot be mistaken for a held Badge.
- */
-function AnthersSlotMark({ badge }: { badge: Badge }) {
-	if (badge !== "free") {
-		return <AnthersBadgeMark badge={badge as IssuerBadge} size="h-12 w-12" />;
-	}
-	return (
-		<BadgeMark
-			shape="circle"
-			color="cream"
-			emblem="bee"
-			label="Anthers"
-			clipId="badge-mark-anthers-free"
-			dim
-			size="h-12 w-12"
-		/>
-	);
-}
-
-/* ------------------------------------------------------------------ */
-/*  One tile in the collection grid                                    */
-/* ------------------------------------------------------------------ */
-
-function BadgeTile({
-	selected,
-	onSelect,
-	name,
-	subline,
-	handle,
-	mark,
-	special = false,
-}: {
-	selected: boolean;
-	onSelect: () => void;
-	name: string;
-	subline: string;
-	handle?: string;
-	mark: ReactNode;
-	special?: boolean;
-}) {
-	return (
-		<button
-			type="button"
-			aria-pressed={selected}
-			onClick={onSelect}
-			className={`relative flex flex-col items-center gap-2 rounded-2xl border p-3 text-center transition-colors ${
-				special
-					? "border-primary/40 bg-gradient-to-br from-primary/15 via-base-100 to-base-200 hover:border-primary/70"
-					: "border-base-content/10 bg-base-100/40 hover:border-primary/40"
-			} ${selected ? "ring-2 ring-primary ring-offset-2 ring-offset-base-200" : ""}`}
-		>
-			{selected && (
-				<span
-					aria-hidden="true"
-					className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-content"
-				>
-					✓
-				</span>
-			)}
-			<div className="flex h-12 items-center justify-center">{mark}</div>
-			<div className="min-w-0 w-full">
-				<p className="truncate text-sm font-semibold">{name}</p>
-				{handle && handle !== name && (
-					<p className="truncate text-[11px] text-base-content/45">@{handle}</p>
-				)}
-				<p className="mt-0.5 truncate text-[11px] text-base-content/55 tabular-nums">{subline}</p>
-			</div>
-		</button>
-	);
-}
-
-/* ------------------------------------------------------------------ */
-/*  One tall card in Badge Details, borrowed from the creator page     */
+/*  One rung card in the change flow, borrowed from the creator page   */
 /* ------------------------------------------------------------------ */
 
 function BadgeDetailCard({
@@ -280,10 +196,6 @@ export default function BadgesSection() {
 	const [ladders, setLadders] = useState<Map<string, CreatorBadge[]>>(new Map());
 	const [months, setMonths] = useState<BadgeMonthCharge[] | null>(null);
 	const [monthsError, setMonthsError] = useState(false);
-
-	// `all`, `anthers`, or a creator's handle. Anthers is the opening selection because it
-	// is the slot that carries the subscription controls.
-	const [selected, setSelected] = useState<"all" | "anthers" | string>("anthers");
 
 	// UI state
 	const [loading, setLoading] = useState(true);
@@ -385,45 +297,8 @@ export default function BadgesSection() {
 		});
 	}, [holdings]);
 
-	const selectedHolding =
-		selected !== "all" && selected !== "anthers"
-			? creatorBadges.find((holding) => holding.creator.handle === selected)
-			: undefined;
-	const selectedLadder = selectedHolding ? (ladders.get(selectedHolding.creator.handle) ?? []) : [];
-
-	/**
-	 * The five months, narrowed to whatever is selected. `All Badges` uses the server's
-	 * combined total; a single Badge sums the rows that name it, which is one row in every
-	 * ordinary month and more only if two rails recorded the same destination.
-	 */
-	const monthRows = useMemo(
-		() =>
-			(months ?? []).map((month) => {
-				if (selected === "all") {
-					return {
-						cycle: month.cycle,
-						state: month.state,
-						amount: month.total,
-						reduction: month.reduction,
-						hasCharge: month.badges.length > 0,
-					};
-				}
-				const rows = month.badges.filter((row) =>
-					selected === "anthers" ? row.isAnthers : row.handle === selected,
-				);
-				const amount = rows.reduce((sum, row) => sum + Number(row.amount), 0).toFixed(2);
-				const reduction = rows.reduce((sum, row) => sum + Number(row.reduction), 0).toFixed(2);
-				return {
-					cycle: month.cycle,
-					state: month.state,
-					amount,
-					reduction,
-					hasCharge: rows.length > 0,
-				};
-			}),
-		[months, selected],
-	);
-
+	/** The creator Badges' monthly total, from the holdings' own thresholds. */
+	const creatorMonthly = creatorBadges.reduce((sum, holding) => sum + Number(holding.threshold), 0);
 	const isPaid = badge !== "free";
 	const isCanceling = account ? !!account.canceledAt : false;
 
@@ -563,124 +438,81 @@ export default function BadgesSection() {
 				</div>
 			)}
 
-			{/* ── The whole collection ── */}
-			<button
-				type="button"
-				aria-pressed={selected === "all"}
-				onClick={() => setSelected("all")}
-				className={`btn w-full mb-3 ${selected === "all" ? "btn-primary" : "btn-outline"}`}
-			>
-				All Badges
-				<span
-					className={`badge badge-sm ${selected === "all" ? "badge-primary-content" : "badge-ghost"}`}
-				>
-					{creatorBadges.length + 1}
-				</span>
-			</button>
-
-			<div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-3 mb-6">
-				<BadgeTile
-					special
-					selected={selected === "anthers"}
-					onSelect={() => setSelected("anthers")}
-					name="Anthers"
-					subline={`${badgeView.name} · ${fmt(badgeView.price)}/mo`}
-					mark={<AnthersSlotMark badge={badge} />}
+			{/* Current support, the next charge and the actions lead. */}
+			<div className="card bg-base-200/60 shadow-xl p-5 mb-6">
+				<AnthersBadgeDetails
+					account={account}
+					badge={badge}
+					badgeView={badgeView}
+					anthersRungs={anthersRungs}
+					publicAccessPrice={publicAccessPrice}
+					isPaid={isPaid}
+					isCanceling={isCanceling}
+					actionLoading={actionLoading}
+					actionError={actionError}
+					onBillingPortal={handleBillingPortal}
+					onCancel={handleCancel}
+					onResume={handleResume}
+					creatorMonthly={creatorMonthly}
 				/>
-				{creatorBadges.map((holding) => {
-					const ladder = ladders.get(holding.creator.handle) ?? [];
-					const index = Math.max(
-						0,
-						ladder.findIndex((rung) => rung.id === holding.id),
-					);
-					return (
-						<BadgeTile
-							key={holding.id}
-							selected={selected === holding.creator.handle}
-							onSelect={() => setSelected(holding.creator.handle)}
-							name={ownersOf(holding)}
-							handle={holding.creator.handle}
-							subline={`${holding.label} · ${fmt(holding.threshold)}/mo`}
-							mark={
-								<CreatorBadgeMark
-									badgeId={holding.id}
-									index={index}
-									label={`${holding.label} badge`}
-									art={holding}
-									owners={holding.owners}
-									size="h-12 w-12"
-								/>
-							}
-						/>
-					);
-				})}
 			</div>
 
-			{/* ── Whatever is selected ── */}
 			<div className="card bg-base-200/60 shadow-xl p-5 mb-6">
-				<div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
-					<h3 className="text-lg font-bold">Badge Details</h3>
-					{selectedHolding && (
-						<Link
-							to={`${profileUrl(selectedHolding.creator.handle)}?tab=badges`}
-							className="link link-primary text-sm"
-						>
-							Open {nameOf(selectedHolding)}'s page
-						</Link>
-					)}
+				<div className="flex flex-wrap items-baseline justify-between gap-2">
+					<h3 className="text-lg font-bold">Creators You Support</h3>
+					<span className="text-xs text-base-content/45">
+						{creatorBadges.length} Badge{creatorBadges.length === 1 ? "" : "s"}
+					</span>
 				</div>
-
-				{selected === "all" ? (
-					<div className="py-12 text-center">
-						<p className="text-base font-medium text-base-content/60">Multiple Badges Selected</p>
-						<p className="mt-1 text-sm text-base-content/40">
-							Choose one Badge above to see its details.
-						</p>
-					</div>
-				) : selected === "anthers" ? (
-					<AnthersBadgeDetails
-						account={account}
-						badge={badge}
-						badgeView={badgeView}
-						anthersRungs={anthersRungs}
-						publicAccessPrice={publicAccessPrice}
-						isPaid={isPaid}
-						isCanceling={isCanceling}
-						actionLoading={actionLoading}
-						actionError={actionError}
-						onBillingPortal={handleBillingPortal}
-						onCancel={handleCancel}
-						onResume={handleResume}
-					/>
-				) : selectedHolding ? (
-					<CreatorBadgeDetails holding={selectedHolding} ladder={selectedLadder} />
+				<p className="mt-1 text-sm text-base-content/55">
+					The Badges you hold from other creators. Changing one happens on the creator's page.
+				</p>
+				{creatorBadges.length === 0 ? (
+					<p className="mt-4 text-sm text-base-content/50">
+						You don't support any creators with a Badge yet. A creator's page lists the rungs they
+						offer.
+					</p>
 				) : (
-					<div className="py-12 text-center">
-						<p className="text-base font-medium text-base-content/60">Multiple Badges Selected</p>
-					</div>
+					<ul className="mt-3 divide-y divide-base-300">
+						{creatorBadges.map((holding) => {
+							const ladder = ladders.get(holding.creator.handle) ?? [];
+							const index = Math.max(
+								0,
+								ladder.findIndex((rung) => rung.id === holding.id),
+							);
+							return (
+								<li key={holding.id} className="flex items-center gap-3 py-3">
+									<CreatorBadgeMark
+										badgeId={holding.id}
+										index={index}
+										label={`${holding.label} badge`}
+										art={holding}
+										owners={holding.owners}
+										size="h-10 w-10"
+									/>
+									<div className="min-w-0 flex-1">
+										<p className="truncate font-medium">{nameOf(holding)}</p>
+										<p className="truncate text-xs text-base-content/50">
+											{holding.label} · {fmt(holding.threshold)}/mo
+										</p>
+									</div>
+									<Link
+										to={`${profileUrl(holding.creator.handle)}?tab=badges`}
+										className="btn btn-ghost btn-sm"
+									>
+										Change
+									</Link>
+								</li>
+							);
+						})}
+					</ul>
 				)}
 			</div>
 
-			{/* ── The rolling five-month charge row ── */}
 			<div className="card bg-base-200/60 shadow-xl p-5">
-				<div className="flex flex-wrap items-baseline justify-between gap-2">
-					<h3 className="text-lg font-bold">Monthly Charges</h3>
-					{selectedHolding && (
-						<span className="text-xs text-base-content/45">
-							{shortMonth(monthRows[0]?.cycle ?? currentCycleKey())} –{" "}
-							{shortMonth(monthRows[monthRows.length - 1]?.cycle ?? currentCycleKey())}{" "}
-							{shortYear(monthRows[monthRows.length - 1]?.cycle ?? currentCycleKey())}
-						</span>
-					)}
-				</div>
+				<h3 className="text-lg font-bold">Monthly Charges</h3>
 				<p className="mt-1 text-sm text-base-content/55">
-					{selected === "all"
-						? "Every Badge combined, two months back and two ahead."
-						: selected === "anthers"
-							? "What support for Anthers costs each month."
-							: selectedHolding
-								? `What ${nameOf(selectedHolding)}'s Badge costs each month.`
-								: "Choose a Badge above to see its charges."}
+					Every Badge combined, two months back and two ahead.
 				</p>
 
 				{monthsError ? (
@@ -689,12 +521,14 @@ export default function BadgesSection() {
 					</p>
 				) : months === null ? (
 					<p className="mt-4 text-sm text-base-content/50">Loading the charge record…</p>
+				) : !months.some((month) => month.badges.length > 0) ? (
+					<p className="mt-4 text-sm text-base-content/50">No charges in the last five months.</p>
 				) : (
 					<>
 						<div className="mt-4 grid grid-cols-5 gap-2">
-							{monthRows.map((month) => {
+							{months.map((month) => {
 								const current = month.cycle === currentCycleKey();
-								const noCharge = !month.hasCharge || Number(month.amount) === 0;
+								const noCharge = month.badges.length === 0;
 								return (
 									<div
 										key={month.cycle}
@@ -702,7 +536,7 @@ export default function BadgesSection() {
 										title={`${monthLabel(month.cycle)}: ${
 											noCharge
 												? "no charge"
-												: `${fmt(month.amount)}, ${month.state === "paid" ? "paid" : "estimated"}${
+												: `${fmt(month.total)}, ${month.state === "paid" ? "paid" : "estimated"}${
 														Number(month.reduction) > 0
 															? `, including ${fmt(month.reduction)} prorate credit`
 															: ""
@@ -727,7 +561,7 @@ export default function BadgesSection() {
 														: "text-primary"
 											}`}
 										>
-											{noCharge ? "—" : fmt(month.amount)}
+											{noCharge ? "—" : fmt(month.total)}
 										</p>
 										<span
 											className={`badge badge-sm mt-1 ${
@@ -787,8 +621,10 @@ function AnthersBadgeDetails({
 	onBillingPortal,
 	onCancel,
 	onResume,
+	creatorMonthly,
 }: {
 	account: Account;
+	creatorMonthly: number;
 	badge: Badge;
 	badgeView: BadgeView;
 	anthersRungs: { name: string; label: string; threshold: number; description: string }[];
@@ -810,20 +646,34 @@ function AnthersBadgeDetails({
 	return (
 		<div>
 			<div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
-				<p className="text-sm text-base-content/60">
-					{isPaid ? (
-						<>
-							You give Anthers <strong>{fmt(badgeView.price)}/mo</strong> as{" "}
-							{currentRung?.label ?? badgeView.name}.
-							{isCanceling && <span className="text-error"> Reverts to Free at period end.</span>}
-						</>
-					) : (
-						<>
-							You're on <strong>Free</strong> at {fmt(badgeView.price)}/mo. A Badge changes how much
-							of what you give Anthers funds the Time Pool and the programs.
-						</>
-					)}
-				</p>
+				<div>
+					<p className="text-sm text-base-content/60">
+						{isPaid ? (
+							<>
+								You give Anthers <strong>{fmt(badgeView.price)}/mo</strong> as{" "}
+								{currentRung?.label ?? badgeView.name}.
+								{isCanceling && <span className="text-error"> Reverts to Free at period end.</span>}
+							</>
+						) : (
+							<>
+								You're on <strong>Free</strong> at {fmt(badgeView.price)}/mo. A Badge changes how
+								much of what you give Anthers funds the Time Pool and the programs.
+							</>
+						)}
+						{creatorMonthly > 0 && <> The creator Badges you hold add {fmt(creatorMonthly)}/mo.</>}
+					</p>
+					<p className="mt-1 text-xs text-base-content/50">
+						Next charge: {fmt(badgeView.price + creatorMonthly)}/mo
+						{account.currentPeriodEnd
+							? ` on ${new Date(account.currentPeriodEnd).toLocaleDateString("en-US", {
+									month: "long",
+									day: "numeric",
+									year: "numeric",
+								})}`
+							: " on the 1st"}
+						.
+					</p>
+				</div>
 				<div className="flex flex-wrap items-center gap-2">
 					{isCanceling ? (
 						<button
@@ -851,7 +701,7 @@ function AnthersBadgeDetails({
 							onClick={onBillingPortal}
 							disabled={!!actionLoading}
 						>
-							{actionLoading === "portal" ? "Opening…" : "Manage Billing"}
+							{actionLoading === "portal" ? "Opening…" : "Billing Portal"}
 						</button>
 					)}
 					<Link to="/signup" className="btn btn-primary btn-sm">
@@ -876,7 +726,16 @@ function AnthersBadgeDetails({
 						current={rung.name === badge}
 						label={rung.label}
 						threshold={rung.threshold}
-						description={rung.description || null}
+						description={[
+							rung.description,
+							`Time Pool ${fmt(timePoolByTimeFor(rung.threshold))} · Stickers ${fmt(
+								stickerBudgetFor(rung.threshold),
+							)} · Storage ${fmt(storageReserveFor(rung.threshold))} · Anthers ${fmt(
+								supportLineFor(rung.threshold),
+							)}`,
+						]
+							.filter(Boolean)
+							.join("\n")}
 						mark={
 							<AnthersBadgeMark
 								badge={rung.name as IssuerBadge}
@@ -915,84 +774,6 @@ function AnthersBadgeDetails({
 						downloads always free, with no allowance and no per-GiB charge
 					</div>
 				</div>
-			</div>
-
-			{account.currentPeriodEnd && (
-				<p className="text-xs text-base-content/40 text-center mt-4">
-					{isCanceling ? "Support ends" : "Next renewal"}:{" "}
-					{new Date(account.currentPeriodEnd).toLocaleDateString("en-US", {
-						month: "long",
-						day: "numeric",
-						year: "numeric",
-					})}
-				</p>
-			)}
-		</div>
-	);
-}
-
-/* ------------------------------------------------------------------ */
-/*  One creator's details                                              */
-/* ------------------------------------------------------------------ */
-
-function CreatorBadgeDetails({
-	holding,
-	ladder,
-}: {
-	holding: BadgeHolding;
-	ladder: CreatorBadge[];
-}) {
-	const name = nameOf(holding);
-	const rungs: CreatorBadge[] =
-		ladder.length > 0
-			? ladder
-			: [
-					{
-						id: holding.id,
-						creatorId: 0,
-						threshold: holding.threshold,
-						label: holding.label,
-						description: holding.description,
-						hasArt: holding.hasArt,
-						hasComposedArt: holding.hasComposedArt,
-						artShape: holding.artShape,
-						artColor: holding.artColor,
-						artEdgeColor: holding.artEdgeColor ?? null,
-						sortOrder: 0,
-						createdAt: holding.createdAt,
-						updatedAt: holding.updatedAt,
-					},
-				];
-
-	return (
-		<div>
-			<p className="text-sm text-base-content/60">
-				{name} sets these Badges. Yours is the rung marked Current Badge; the rest are what changing
-				your support would hold.
-			</p>
-			<div
-				className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-4 gap-y-8 px-1.5 py-2"
-				data-testid="badge-detail-grid"
-			>
-				{rungs.map((rung, index) => (
-					<BadgeDetailCard
-						key={rung.id}
-						current={rung.id === holding.id}
-						label={rung.label}
-						threshold={rung.threshold}
-						description={rung.description}
-						mark={
-							<CreatorBadgeMark
-								badgeId={rung.id}
-								index={index}
-								label={`${rung.label} badge`}
-								art={rung}
-								owners={rung.owners}
-								size="h-16 w-16"
-							/>
-						}
-					/>
-				))}
 			</div>
 		</div>
 	);
