@@ -47,13 +47,7 @@ import {
 	workBaseUrl,
 	workUrl,
 } from "./atproto-records.js";
-import {
-	isUnsupportedSpaceServer,
-	type SpaceAppAccess,
-	type SpacePolicy,
-	SpaceRequestError,
-} from "./atproto-space.js";
-import { attestableClientId } from "./client-attestation.js";
+import { isUnsupportedSpaceServer, type SpacePolicy, SpaceRequestError } from "./atproto-space.js";
 import {
 	CREATOR_SPACE_COLLECTIONS,
 	CREATOR_SPACE_TYPE,
@@ -89,59 +83,35 @@ export const STUDIO_SPACE_SKEY = "self";
 
 /** A draft's key is the Work's public id, and a Work's gated space is keyed by it too. */
 export function studioSpaceUri(did: string): string {
-	return `at://${did}/space/${CREATOR_SPACE_TYPE}/${STUDIO_SPACE_SKEY}`;
+	return `at:space/${did}/${CREATOR_SPACE_TYPE}/${STUDIO_SPACE_SKEY}`;
 }
 
 export function gatedSpaceUri(did: string, publicId: number): string {
-	return `at://${did}/space/${CREATOR_SPACE_TYPE}/${publicId}`;
+	return `at:space/${did}/${CREATOR_SPACE_TYPE}/${publicId}`;
 }
 
 /**
- * A studio space's policies: the member list, with no members but its owner.
+ * A studio space's policy: personal, which is the beta's owner-only.
  *
- * ⭐ **Owner-only by construction rather than by a special policy.** The member-list policy
- * with an empty list is what the protocol already means by "this space's audience is its
- * owner", and it needs no new type. App access stays open until the app perimeter lands,
- * exactly as the user space does.
+ * The studio holds drafts and the creator's own notes, and no other account has any business
+ * in it. The app reaches it through the creator's own grant, not through a member list.
  */
-export const STUDIO_SPACE_POLICIES = {
-	readPolicy: { $type: "com.atproto.simplespace.defs#memberListPolicy" } as SpacePolicy,
-	writePolicy: { $type: "com.atproto.simplespace.defs#memberListPolicy" } as SpacePolicy,
-	appAccess: { $type: "com.atproto.simplespace.defs#open" } as const,
+export const STUDIO_SPACE_POLICY: SpacePolicy = {
+	$type: "com.atproto.personalspace.policy",
 };
 
 /**
- * A gated space names Anthers as its managing app, and its app perimeter names the app.
+ * A gated space names Anthers as its managing app.
  *
- * ⭐ **The allow-list is the first gate, and it is the app's own client id.** A space authority
- * verifies the client attestation against the JWKS the client id publishes before it asks the
- * managing app anything, so an app that is not on this list never reaches `checkUserAccess`.
- * Without an attestable client id — a checkout serving the loopback shape, or a deployment
- * missing its key — the space stays open rather than allowing a list nobody can satisfy.
+ * ⭐ **The app perimeter is the managing app's answer now.** The alpha put an app allow-list on
+ * the space; the beta's managed-space policy has no such field, and `managedspace.checkAccess`
+ * receives the attested `clientId` instead. So the perimeter lives in Anthers' own gate —
+ * `services/space-gate.ts` — rather than in a policy value a space authority enforces.
  */
-function gatedSpacePolicies(
-	managingApp: ManagingAppIdentity,
-	clientId: string | null,
-): {
-	readPolicy: SpacePolicy;
-	writePolicy: SpacePolicy;
-	appAccess:
-		| { $type: "com.atproto.simplespace.defs#open" }
-		| {
-				$type: "com.atproto.simplespace.defs#allowList";
-				allowed: string[];
-		  };
-} {
-	const policy: SpacePolicy = {
-		$type: "com.atproto.simplespace.defs#managingAppPolicy",
-		managingApp: managingApp.serviceId,
-	};
+function gatedSpacePolicy(managingApp: ManagingAppIdentity): SpacePolicy {
 	return {
-		readPolicy: policy,
-		writePolicy: { ...policy },
-		appAccess: clientId
-			? { $type: "com.atproto.simplespace.defs#allowList", allowed: [clientId] }
-			: { $type: "com.atproto.simplespace.defs#open" },
+		$type: "com.atproto.managedspace.policy",
+		managingApp: managingApp.serviceId,
 	};
 }
 
@@ -175,8 +145,6 @@ export interface CreatorSpaceOptions {
 	resolveSession?: ResolveSpaceSession;
 	/** Defaults to the deployment's own identity. */
 	managingApp?: ManagingAppIdentity | null;
-	/** The client id a gated space's app perimeter allow-lists; defaults to the app's own. */
-	clientId?: string | null;
 	fetchImpl?: typeof fetch;
 	now?: Date;
 }
@@ -295,7 +263,7 @@ async function writeCreatorSpace(
 		{
 			spaceType: CREATOR_SPACE_TYPE,
 			skey: STUDIO_SPACE_SKEY,
-			...STUDIO_SPACE_POLICIES,
+			policy: STUDIO_SPACE_POLICY,
 		},
 		opts.fetchImpl,
 	);
@@ -342,10 +310,7 @@ async function writeCreatorSpace(
 		{
 			spaceType: CREATOR_SPACE_TYPE,
 			skey: String(work.publicId),
-			...gatedSpacePolicies(
-				managingApp,
-				opts.clientId !== undefined ? opts.clientId : attestableClientId(),
-			),
+			policy: gatedSpacePolicy(managingApp),
 		},
 		opts.fetchImpl,
 	);
@@ -505,24 +470,28 @@ async function ensureSpace(
 	input: {
 		spaceType: string;
 		skey: string;
-		readPolicy: SpacePolicy;
-		writePolicy: SpacePolicy;
-		appAccess: SpaceAppAccess;
+		policy: SpacePolicy;
 	},
 	fetchImpl?: typeof fetch,
 ): Promise<string> {
 	const client = spaceClientFor(session, { fetchImpl });
-	const uri = `at://${session.did}/space/${input.spaceType}/${input.skey}`;
-	const listed = await client.listSpaces({ did: session.did, spaceType: input.spaceType });
-	if (listed.spaces.some((space) => space.uri === uri)) return uri;
+	const uri = `at:space/${session.did}/${input.spaceType}/${input.skey}`;
+	const listed = await client.listSpaces({
+		spaceDid: session.did,
+		spaceType: input.spaceType,
+	});
+	if (listed.spaces.some((space) => space.space === uri)) return uri;
 
 	try {
 		const created = await client.createSpace(input);
-		return created.uri;
+		return created.space;
 	} catch (error) {
 		if (!(error instanceof SpaceRequestError) || error.error !== "SpaceAlreadyExists") throw error;
-		const again = await client.listSpaces({ did: session.did, spaceType: input.spaceType });
-		if (again.spaces.some((space) => space.uri === uri)) return uri;
+		const again = await client.listSpaces({
+			spaceDid: session.did,
+			spaceType: input.spaceType,
+		});
+		if (again.spaces.some((space) => space.space === uri)) return uri;
 		throw error;
 	}
 }

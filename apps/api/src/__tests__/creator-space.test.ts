@@ -86,9 +86,9 @@ describe("creator spaces", () => {
 		expect(result.refs.spaceUri).toBeNull();
 		expect(result.refs.manifestUri).toBeNull();
 
-		// The space is the creator's alone: the member-list policy with no members.
-		expect(ctx.pds.spaces.get(studio)?.readPolicy).toEqual({
-			$type: "com.atproto.simplespace.defs#memberListPolicy",
+		// The space is the creator's alone: the personal policy, which has no member list.
+		expect(ctx.pds.spaces.get(studio)?.policy).toEqual({
+			$type: "com.atproto.personalspace.policy",
 		});
 
 		const drafts = ctx.pds.recordsIn(studio, CREATOR_SPACE_COLLECTIONS.draft);
@@ -139,8 +139,8 @@ describe("creator spaces", () => {
 		);
 
 		// The audience is decided by Anthers on every credential request, not by a member list.
-		expect(ctx.pds.spaces.get(space)?.readPolicy).toEqual({
-			$type: "com.atproto.simplespace.defs#managingAppPolicy",
+		expect(ctx.pds.spaces.get(space)?.policy).toEqual({
+			$type: "com.atproto.managedspace.policy",
 			managingApp: MANAGING_APP.serviceId,
 		});
 

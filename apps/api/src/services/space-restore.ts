@@ -19,12 +19,7 @@
  * a record written after the capture, a member added since. The drill is the one caller that
  * passes it, after deleting the space it just captured.
  */
-import {
-	commitDigest,
-	type SpaceAppAccess,
-	type SpacePolicy,
-	SpaceRequestError,
-} from "./atproto-space.js";
+import { commitDigest, type SpacePolicy, SpaceRequestError } from "./atproto-space.js";
 import {
 	type BackupBlobIndex,
 	type BackupRecord,
@@ -97,12 +92,11 @@ export async function restoreSpace(
 	if (existing && !opts.replace) return { ok: false, reason: "space_exists" };
 	if (existing) await client.deleteSpace(spaceUri);
 
+	const policy = policyFrom(registry);
 	await client.createSpace({
 		spaceType: registry.spaceType,
 		skey,
-		readPolicy: registry.readPolicy as unknown as SpacePolicy,
-		writePolicy: registry.writePolicy as unknown as SpacePolicy,
-		appAccess: registry.appAccess as unknown as SpaceAppAccess,
+		policy,
 	});
 
 	// 1. The bytes, through the normal repository route, at the CIDs the records reference.
@@ -176,9 +170,7 @@ export async function restoreSpace(
 
 	// 5. Independent checks: the policy that came back, and the whole set's digest.
 	const description = await client.getSpace(spaceUri);
-	const policyMatches =
-		description.readPolicy.$type === (registry.readPolicy as { $type?: string }).$type &&
-		description.writePolicy.$type === (registry.writePolicy as { $type?: string }).$type;
+	const policyMatches = description.policy.$type === (registry.policy as { $type?: string }).$type;
 
 	const commit = await client
 		.getLatestCommit({ space: spaceUri, repo: session.did })
@@ -228,6 +220,28 @@ async function findSpace(
 	spaceType: string,
 	spaceUri: string,
 ): Promise<boolean> {
-	const listed = await client.listSpaces({ did, spaceType });
-	return listed.spaces.some((space) => space.uri === spaceUri);
+	const listed = await client.listSpaces({ spaceDid: did, spaceType });
+	return listed.spaces.some((space) => space.space === spaceUri);
+}
+
+/**
+ * The policy a capture was taken under.
+ *
+ * A capture from the alpha carries `readPolicy`, `writePolicy` and `appAccess`; one from the
+ * beta carries `policy`. Both are readable so a restore is not the moment an old backup stops
+ * being a backup.
+ */
+function policyFrom(registry: BackupRegistry): SpacePolicy {
+	const beta = registry.policy as { $type?: string } | undefined;
+	if (beta) return beta as SpacePolicy;
+	const legacy = registry as unknown as {
+		readPolicy?: { $type?: string; managingApp?: string };
+	};
+	if (legacy.readPolicy?.$type === "com.atproto.simplespace.defs#managingAppPolicy") {
+		return {
+			$type: "com.atproto.managedspace.policy",
+			managingApp: legacy.readPolicy.managingApp,
+		} as SpacePolicy;
+	}
+	return { $type: "com.atproto.personalspace.policy" };
 }

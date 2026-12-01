@@ -1,0 +1,18 @@
+{
+	"lexicon": 1,
+	"id": "org.anthers.userSpace",
+	"defs": {
+		"main": {
+			"type": "space",
+			"key": "literal:self",
+			"title": "Your Anthers Library",
+			"description": "The space every Anthers account gets for its own state: what it keeps, how far it got, the saves it made, and the receipts for what it bought. The account is the space authority, and Anthers reads and writes the space with the account's own session. One per account.",
+			"collections": [
+				"org.anthers.libraryItem",
+				"org.anthers.readingPosition",
+				"org.anthers.workSave",
+				"org.anthers.receipt"
+			]
+		}
+	}
+}

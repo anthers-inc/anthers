@@ -12,7 +12,7 @@ import { describe, expect, it } from "bun:test";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { didKeyFromPublicKey } from "../lib/did-key.js";
 import { createManagingAppRoutes } from "../routes/managing-app.js";
-import { CHECK_USER_ACCESS_METHOD, managingAppFor } from "../services/managing-app.js";
+import { CHECK_ACCESS_METHOD, managingAppFor } from "../services/managing-app.js";
 import type { ResolveDid } from "../services/service-auth.js";
 import type { SpaceAccessDecision } from "../services/space-gate.js";
 
@@ -44,7 +44,7 @@ function token(overrides: Record<string, unknown> = {}): string {
 	const signing = `${b64url({ typ: "JWT", alg: "ES256K" })}.${b64url({
 		iss: ISSUER,
 		aud: SERVICE,
-		lxm: CHECK_USER_ACCESS_METHOD,
+		lxm: CHECK_ACCESS_METHOD,
 		exp: Math.floor(Date.now() / 1000) + 60,
 		jti: "test",
 		...overrides,
@@ -56,12 +56,13 @@ function token(overrides: Record<string, unknown> = {}): string {
 function request(path: string, init: RequestInit = {}) {
 	const app = createManagingAppRoutes({
 		resolveDid,
-		authorize: async () => ({ authorized: true, reason: "entitled" }),
+		authorize: async () => ({ read: true, write: false, reason: "entitled" }),
 	});
 	return app.request(`${ORIGIN}${path}`, init);
 }
 
-const CHECK = `/xrpc/${CHECK_USER_ACCESS_METHOD}?space=at%3A%2F%2F${ISSUER}%2Fspace%2Forg.anthers.creatorSpace%2F42&user=did%3Aplc%3Areader&access=read`;
+const SPACE = `at:space/${ISSUER}/org.anthers.creatorSpace/42`;
+const CHECK = `/xrpc/${CHECK_ACCESS_METHOD}?space=${encodeURIComponent(SPACE)}&repo=did%3Aplc%3Areader`;
 
 describe("the managing-app identity", () => {
 	it("percent-encodes a local port into the DID, and keeps the service fragment", () => {
@@ -96,38 +97,34 @@ describe("the managing-app DID document", () => {
 	});
 });
 
-describe("checkUserAccess", () => {
+describe("checkAccess", () => {
 	it("answers the verified authority's question", async () => {
-		const seen: Array<Record<string, string>> = [];
+		const seen: Array<Record<string, unknown>> = [];
 		const app = createManagingAppRoutes({
 			resolveDid,
 			authorize: async (query) => {
 				seen.push(query);
-				return { authorized: true, reason: "entitled" };
+				return { read: true, write: false, reason: "entitled" };
 			},
 		});
 		const response = await app.request(`${ORIGIN}${CHECK}`, {
 			headers: { Authorization: `Bearer ${token()}` },
 		});
 		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({ authorized: true });
-		expect(seen).toEqual([
-			{
-				space: `at://${ISSUER}/space/org.anthers.creatorSpace/42`,
-				authority: ISSUER,
-				userDid: "did:plc:reader",
-				access: "read",
-			},
-		]);
+		expect(await response.json()).toEqual({ read: true, write: false });
+		expect(seen).toHaveLength(1);
+		expect(seen[0]?.space).toBe(SPACE);
+		expect(seen[0]?.authority).toBe(ISSUER);
+		expect(seen[0]?.userDid).toBe("did:plc:reader");
 	});
 
 	it("carries the verified client id the authority asked with", async () => {
-		const seen: Array<Record<string, string>> = [];
+		const seen: Array<Record<string, unknown>> = [];
 		const app = createManagingAppRoutes({
 			resolveDid,
 			authorize: async (query) => {
 				seen.push(query);
-				return { authorized: true, reason: "entitled" };
+				return { read: true, write: false, reason: "entitled" };
 			},
 		});
 		const clientId = "https://anthers.org/api/atproto/client-metadata.json";
@@ -139,11 +136,12 @@ describe("checkUserAccess", () => {
 		expect(seen[0]?.clientId).toBe(clientId);
 	});
 
-	it("carries a refusal as an answer rather than an error", async () => {
+	it("carries a refusal as read and write false rather than an error", async () => {
 		const app = createManagingAppRoutes({
 			resolveDid,
 			authorize: async (): Promise<SpaceAccessDecision> => ({
-				authorized: false,
+				read: false,
+				write: false,
 				reason: "not-entitled",
 			}),
 		});
@@ -151,7 +149,7 @@ describe("checkUserAccess", () => {
 			headers: { Authorization: `Bearer ${token()}` },
 		});
 		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({ authorized: false });
+		expect(await response.json()).toEqual({ read: false, write: false });
 	});
 
 	it("refuses a request with no service auth before it reads the question", async () => {
@@ -160,7 +158,7 @@ describe("checkUserAccess", () => {
 			resolveDid,
 			authorize: async () => {
 				asked = true;
-				return { authorized: true, reason: "entitled" };
+				return { read: true, write: false, reason: "entitled" };
 			},
 		});
 		const response = await app.request(`${ORIGIN}${CHECK}`);
@@ -181,7 +179,7 @@ describe("checkUserAccess", () => {
 	it("refuses a token minted for another method", async () => {
 		const response = await request(CHECK, {
 			headers: {
-				Authorization: `Bearer ${token({ lxm: "com.atproto.space.notifyWrite" })}`,
+				Authorization: `Bearer ${token({ lxm: "com.atproto.space.listSpaces" })}`,
 			},
 		});
 		expect(response.status).toBe(401);
@@ -203,7 +201,7 @@ describe("checkUserAccess", () => {
 
 	it("refuses a question missing its parameters", async () => {
 		const response = await request(
-			`/xrpc/${CHECK_USER_ACCESS_METHOD}?space=at%3A%2F%2F${ISSUER}%2Fspace%2Forg.anthers.creatorSpace%2F42`,
+			`/xrpc/${CHECK_ACCESS_METHOD}?space=${encodeURIComponent(SPACE)}`,
 			{ headers: { Authorization: `Bearer ${token()}` } },
 		);
 		expect(response.status).toBe(400);

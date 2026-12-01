@@ -65,6 +65,7 @@ export function spaceClientFor(
 ): SpaceClient {
 	return new SpaceClient({
 		baseUrl: session.pdsUrl,
+		did: session.did,
 		token: session.token,
 		fetch: opts.fetchImpl
 			? (input, init) => opts.fetchImpl?.(input.toString(), init) as Promise<Response>

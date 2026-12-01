@@ -58,7 +58,7 @@ class MapStore implements BackupStore {
 const SAVE_BYTES = new TextEncoder().encode("a reader's save bytes\n".repeat(20));
 
 describe("the space backup", () => {
-	it("restores records, a blob, the policy and the members after the space is gone", async () => {
+	it("restores records, a blob and the policy after the space is gone", async () => {
 		const ctx = await spaceContext();
 		const client = spaceClientFor(ctx.session, { fetchImpl: ctx.pds.fetch });
 
@@ -76,9 +76,6 @@ describe("the space backup", () => {
 			},
 			validate: false,
 		});
-		const member = "did:plc:another-reader";
-		await client.putMember(ctx.spaceUri, { did: member, read: true, write: false });
-
 		const store = new MapStore();
 		const captured = await captureOwnedSpaces(ctx.userId, {
 			store,
@@ -117,7 +114,7 @@ describe("the space backup", () => {
 		expect(report.records.mismatched).toEqual([]);
 		expect(report.blobs.matched).toBe(1);
 		expect(report.blobs.missing).toEqual([]);
-		expect(report.members.restored).toBe(1);
+		expect(report.members.restored).toBe(0);
 		expect(report.policy.matches).toBe(true);
 		expect(report.commit.matches).toBe(true);
 
@@ -137,11 +134,8 @@ describe("the space backup", () => {
 		});
 		expect([...bytes.bytes]).toEqual([...SAVE_BYTES]);
 
-		const members = await client.listMembers(ctx.spaceUri);
-		expect(members.members.some((entry) => entry.did === member)).toBe(true);
-
 		const description = await client.getSpace(ctx.spaceUri);
-		expect(description.readPolicy.$type).toBe("com.atproto.simplespace.defs#memberListPolicy");
+		expect(description.policy.$type).toBe("com.atproto.personalspace.policy");
 	});
 
 	it("keeps thirty daily captures and one per month for a year", async () => {
@@ -286,6 +280,7 @@ describe("the space backup", () => {
 
 			const reader = new SpaceClient({
 				baseUrl: ctx.session.pdsUrl,
+				did: ctx.did,
 				token: ctx.session.token,
 				fetch: ctx.pds.fetch,
 			});

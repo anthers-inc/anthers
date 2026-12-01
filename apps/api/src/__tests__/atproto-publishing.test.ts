@@ -233,46 +233,86 @@ describe("what the client is allowed to ask for", () => {
 						type: string;
 						title: string;
 						detail: string;
-						permissions: { resource: string; collection: string[]; action: string[] }[];
+						permissions: {
+							resource: string;
+							collection?: string[];
+							action?: string[];
+							spaceType?: string;
+							authority?: string;
+							manage?: string[];
+						}[];
 					};
 				};
 			};
 			expect(set.id).toBe(`org.anthers.${name}`);
 			expect(set.defs.main.type).toBe("permission-set");
-			expect(set.defs.main.permissions).toHaveLength(1);
-
-			const [permission] = set.defs.main.permissions;
-			expect(permission.resource).toBe("repo");
-			expect(permission.collection).not.toContain("*");
+			expect(set.defs.main.permissions.length).toBeGreaterThan(0);
 			expect(set.defs.main.title.length).toBeGreaterThan(0);
 			expect(set.defs.main.detail.length).toBeGreaterThan(0);
-			return permission;
+
+			const repo = set.defs.main.permissions.find((permission) => permission.resource === "repo");
+			expect(repo).toBeDefined();
+			expect(repo?.collection).not.toContain("*");
+			return {
+				permissions: set.defs.main.permissions,
+				repo: repo as {
+					collection: string[];
+					action: string[];
+				},
+			};
 		}
 
 		// The two record-writing tiers carry all three actions — their records are edited
 		// (a post revised, a comment rewritten), so update is genuinely needed.
 		const user = await loadPermissionSet("userPermissions");
-		expect([...user.action].sort()).toEqual(["create", "delete", "update"]);
+		expect([...user.repo.action].sort()).toEqual(["create", "delete", "update"]);
 		const creator = await loadPermissionSet("creatorPermissions");
-		expect([...creator.action].sort()).toEqual(["create", "delete", "update"]);
+		expect([...creator.repo.action].sort()).toEqual(["create", "delete", "update"]);
 
 		// The credit-confirmation set is different by design: an acceptance is assent written
 		// once, never edited — a change of heart is a withdraw and a fresh acceptance, so the
 		// grant is create and delete and nothing more.
 		const credit = await loadPermissionSet("creditConfirmation");
-		expect([...credit.action].sort()).toEqual(["create", "delete"]);
+		expect([...credit.repo.action].sort()).toEqual(["create", "delete"]);
 
 		// The user tier is spread across two permission sets: the original user records and the
 		// credit-confirmation set that lets Anthers publish an acceptance in the user's repo.
-		const userCollections = user.collection;
-		const creditCollections = credit.collection;
-		const creatorCollections = creator.collection;
+		const userCollections = user.repo.collection;
+		const creditCollections = credit.repo.collection;
+		const creatorCollections = creator.repo.collection;
 		expect([...new Set([...userCollections, ...creditCollections])].sort()).toEqual(
 			[...USER_COLLECTIONS].sort(),
 		);
 		expect([...creatorCollections].sort()).toEqual([...CREATOR_COLLECTIONS].sort());
 		// The credit-confirmation set names only the collection an acceptance record lives in.
 		expect([...creditCollections].sort()).toEqual([...CREDIT_CONFIRMATION_COLLECTIONS].sort());
+
+		// The space permissions are what the beta client writes with. The user set covers the
+		// account's own Library and the gated spaces it is a member of; the creator set covers
+		// the creator's own studio and each gated Work's space.
+		const userSpaces = user.permissions.filter((permission) => permission.resource === "space");
+		expect(userSpaces).toHaveLength(2);
+		expect(userSpaces.find((p) => p.spaceType === "org.anthers.userSpace")).toMatchObject({
+			authority: "self",
+			action: ["read", "create", "update", "delete"],
+			manage: ["create"],
+		});
+		expect(userSpaces.find((p) => p.spaceType === "org.anthers.creatorSpace")).toMatchObject({
+			authority: "*",
+			action: ["read"],
+		});
+
+		const creatorSpaces = creator.permissions.filter(
+			(permission) => permission.resource === "space",
+		);
+		expect(creatorSpaces).toHaveLength(1);
+		expect(creatorSpaces[0]).toMatchObject({
+			spaceType: "org.anthers.creatorSpace",
+			authority: "self",
+			action: ["read", "create", "update", "delete"],
+			collection: ["org.anthers.draft", "org.anthers.manifest"],
+			manage: ["create", "update", "delete"],
+		});
 	});
 });
 

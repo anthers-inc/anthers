@@ -77,9 +77,7 @@ export interface BackupRegistry {
 	did: string;
 	spaceUri: string;
 	spaceType: string;
-	readPolicy: Record<string, unknown>;
-	writePolicy: Record<string, unknown>;
-	appAccess: Record<string, unknown>;
+	policy: Record<string, unknown>;
 	members: Array<{ did: string; read: boolean; write: boolean }>;
 	verifiedAt: string | null;
 }
@@ -194,9 +192,7 @@ export async function captureSpace(
 		await db
 			.update(userSpaces)
 			.set({
-				readPolicy: artifacts.registry.readPolicy,
-				writePolicy: artifacts.registry.writePolicy,
-				appAccess: artifacts.registry.appAccess,
+				policy: artifacts.registry.policy,
 				members: artifacts.registry.members,
 				verifiedAt: capturedAt,
 				lastCheckedAt: capturedAt,
@@ -254,15 +250,13 @@ export async function readSpaceArtifacts(
 	const client = spaceClientFor(session, { fetchImpl: opts.fetchImpl });
 	const { spaceUri } = registry;
 	const description = await client.getSpace(spaceUri);
-	const members = (await client.listMembers(spaceUri).catch(() => ({ members: [] }))).members;
+	const members = (await client.listMembers(spaceUri)).members;
 
 	const snapshot: BackupRegistry = {
 		did: registry.did,
 		spaceUri,
 		spaceType: registry.spaceType,
-		readPolicy: description.readPolicy as unknown as Record<string, unknown>,
-		writePolicy: description.writePolicy as unknown as Record<string, unknown>,
-		appAccess: description.appAccess as unknown as Record<string, unknown>,
+		policy: description.policy as unknown as Record<string, unknown>,
 		members: members.map((member) => ({
 			did: member.did,
 			read: member.read,

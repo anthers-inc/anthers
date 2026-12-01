@@ -21,7 +21,7 @@ import { eq } from "drizzle-orm";
 import { SpaceClient } from "../services/atproto-space.js";
 import {
 	gatedSpaceUri,
-	STUDIO_SPACE_POLICIES,
+	STUDIO_SPACE_POLICY,
 	studioSpaceUri,
 	syncCreatorSpace,
 } from "../services/creator-space.js";
@@ -180,7 +180,7 @@ async function stage(network: Network, label: string): Promise<Staged> {
 	await client.createSpace({
 		spaceType: CREATOR_SPACE_TYPE,
 		skey: emptySkey,
-		...STUDIO_SPACE_POLICIES,
+		policy: STUDIO_SPACE_POLICY,
 	});
 	const creator = {
 		studio: studioSpaceUri(did),

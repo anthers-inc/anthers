@@ -22,12 +22,7 @@
 import { db } from "@anthers/db";
 import { hostedAccounts, users } from "@anthers/db/schema";
 import { and, eq } from "drizzle-orm";
-import {
-	commitDigest,
-	type SpaceAppAccess,
-	type SpacePolicy,
-	SpaceRequestError,
-} from "./atproto-space.js";
+import { commitDigest, type SpacePolicy, SpaceRequestError } from "./atproto-space.js";
 import { releaseHostedIdentities } from "./hosted-accounts.js";
 import { readSpaceArtifacts } from "./space-backup.js";
 import { ownedSpacesFor, spaceSkey } from "./space-registry.js";
@@ -226,9 +221,7 @@ export async function moveAccount(userId: number, opts: MoveOptions): Promise<Mo
 			await targetClient.createSpace({
 				spaceType: registry.spaceType,
 				skey,
-				readPolicy: artifacts.registry.readPolicy as unknown as SpacePolicy,
-				writePolicy: artifacts.registry.writePolicy as unknown as SpacePolicy,
-				appAccess: artifacts.registry.appAccess as unknown as SpaceAppAccess,
+				policy: artifacts.registry.policy as unknown as SpacePolicy,
 			});
 
 			// Blobs first: a record that references one can only be read after its bytes exist.

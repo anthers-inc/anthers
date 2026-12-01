@@ -1,34 +1,34 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The user's side of a gated space read, from the delegation token to a MAC-verified record.
+ * The user's side of a gated space read, on the protocol's own reader.
  *
- * The order is the protocol's and none of it can be skipped: the user's own server mints a
- * single-use delegation token for the space, the space's authority exchanges it (with the app's
- * attestation) for a credential bound to an ephemeral P-256 key, that key signs the record
- * request, and the request carries a key share the authority uses to MAC the answer for the
+ * The order is the protocol's and none of it is optional: the user's PDS mints a delegation
+ * token for the space, the space's authority exchanges it (with the app's attestation, when it
+ * asks for one) for a credential bound to a fresh P-256 key, the reader presents that
+ * credential with an HTTP message signature, and the authority MACs the answer for the
  * author's KEM key. A read that skips a step is not a read with less proof; it is a different
  * request the authority refuses.
  *
- * ⚠️ **The credential request goes to the creator's PDS, not the user's.** The user's
- * server knows the user's DID and can sign a delegation because the token names the space's
- * authority; the authority is the one that asks the managing app and issues the credential.
- * Two servers, two different calls.
+ * ⭐ **This is `@atproto/lex-space`'s `SpaceReader`, not a second implementation.** The beta
+ * changed the credential exchange to `authorizeSpaceSync` and the record MAC to
+ * `Accept-Signature`/RFC 9421, so the alpha's hand-rolled delegation, key share and MAC code
+ * was replaced rather than retyped. What stays ours is the app's attestation key and the
+ * answer to whether the user may read at all.
  */
-import type { SpaceRecord } from "./atproto-space.js";
-import { SpaceRequestError } from "./atproto-space.js";
-import type { ClientSigningKey } from "./client-attestation.js";
+import { creatorSpaceType } from "@anthers/shared/lexicons";
+import { type Agent, buildAgent } from "@atproto/lex-client";
+import { type Space, space as spaceSchema } from "@atproto/lex-schema";
 import {
-	encapsulate,
-	formatWantMacHeader,
-	generateP256Key,
-	MAC_HEADER,
-	mintClientAttestation,
-	type P256Key,
-	parseRecordMacHeader,
-	signSpaceRequest,
-	verifyRecordMac,
-	WANT_MAC_HEADER,
-} from "./space-crypto.js";
+	type AtprotoDidResolver,
+	clientAttestationProviderFor,
+	delegationTokenProviderFor,
+	SpaceReader,
+} from "@atproto/lex-space";
+import { type DidString, type NsidString, SpaceRef } from "@atproto/syntax";
+import { p256 } from "@noble/curves/nist.js";
+import type { SpaceRecord } from "./atproto-space.js";
+import { normalizeSpaceRef } from "./atproto-space.js";
+import type { ClientSigningKey } from "./client-attestation.js";
 
 /** Everything the user's session has to know: whose server, and the bearer it answers to. */
 export interface SpaceReaderSession {
@@ -40,39 +40,23 @@ export interface SpaceReaderSession {
 export interface SpaceReadInput {
 	reader: SpaceReaderSession;
 	creatorDid: string;
-	/** The space authority's host — the creator's PDS. */
-	creatorPdsUrl: string;
+	/** The space authority's host — the creator's PDS. Kept for the caller's own logging. */
+	creatorPdsUrl?: string;
 	space: string;
 	collection: string;
 	rkey: string;
-	/** The expected record address, which the MAC covers. */
+	/** The expected record address, which the caller checks the read-back against. */
 	expectedUri: string;
-	/** The creator's `#atproto_kem` key, resolved from their DID document. */
-	authorKemDidKey: string;
 	/** The app's client id and key; both are null when the app cannot attest. */
 	clientId: string | null;
 	clientKey: ClientSigningKey | null;
 	fetchImpl?: typeof fetch;
-	now?: Date;
+	/** Resolves the space authority and its KEM key; a staging test injects the private PLC. */
+	didResolver?: AtprotoDidResolver;
 }
 
 export interface SpaceReadResult {
 	record: SpaceRecord & { value: unknown };
-	credential: string;
-	key: P256Key;
-}
-
-export interface CredentialReadInput {
-	credential: string;
-	key: P256Key;
-	creatorDid: string;
-	creatorPdsUrl: string;
-	space: string;
-	collection: string;
-	rkey: string;
-	expectedUri: string;
-	authorKemDidKey: string;
-	fetchImpl?: typeof fetch;
 }
 
 /** Why a gated read could not be completed. The route maps these, never a raw message. */
@@ -93,157 +77,75 @@ export class SpaceReadError extends Error {
 	}
 }
 
-export async function readSpaceRecord(input: SpaceReadInput): Promise<SpaceReadResult> {
-	const fetchImpl = input.fetchImpl ?? fetch;
-	const key = generateP256Key();
+/** The schema a creator space is read under. */
+function creatorSpaceSchema(spaceType: string): Space {
+	if (spaceType === "org.anthers.creatorSpace") return creatorSpaceType as unknown as Space;
+	return spaceSchema("any", spaceType as NsidString, []);
+}
 
-	const delegationToken = await delegationTokenFor(input, fetchImpl);
-	const clientAttestation = attestationFor(input);
-	const credential = await spaceCredentialFor(input, fetchImpl, {
-		credentialKid: key.didKey,
-		delegationToken,
-		clientAttestation,
+/** The agent a reader acts as, over the bearer its PDS issued. */
+function readerAgent(reader: SpaceReaderSession, fetchImpl?: typeof fetch): Agent {
+	return buildAgent({
+		did: reader.did as DidString,
+		service: reader.pdsUrl,
+		headers: { Authorization: `Bearer ${reader.token}` },
+		...(fetchImpl ? { fetch: fetchImpl } : {}),
 	});
-
-	const record = await readRecordWithCredential({
-		credential,
-		key,
-		creatorDid: input.creatorDid,
-		creatorPdsUrl: input.creatorPdsUrl,
-		space: input.space,
-		collection: input.collection,
-		rkey: input.rkey,
-		expectedUri: input.expectedUri,
-		authorKemDidKey: input.authorKemDidKey,
-		fetchImpl: input.fetchImpl,
-	});
-	return { record, credential, key };
 }
 
 /**
- * Read one record with a credential already in hand, and verify its MAC.
+ * The attestation signer over the app's own P-256 key.
  *
- * ⭐ **The credential outlives the delegation that made it, and this is the function that says
- * so.** A user who is removed from a space loses the next credential immediately, but the one
- * already issued keeps reading until it expires — the tail the design promises and the lab's 05
- * measures. It is also the seam a test uses to read with the credential it already holds.
+ * The SDK builds the token's header and payload and asks for a JWS; the signature is the same
+ * ES256 one the OAuth client publishes in its JWKS, so the authority verifies it by the client
+ * id it was given.
  */
-export async function readRecordWithCredential(
-	input: CredentialReadInput,
-): Promise<SpaceRecord & { value: unknown }> {
-	const fetchImpl = input.fetchImpl ?? fetch;
-	const { keyShare, sharedSecret } = encapsulate(input.authorKemDidKey);
-	const authorization = `Atproto-Space-Credential ${input.credential}`;
-	const signatureHeaders = signSpaceRequest(input.key, {
-		authorization,
-		audience: input.creatorDid,
-	});
-
-	const url = new URL("/xrpc/com.atproto.space.getRecord", input.creatorPdsUrl);
-	url.searchParams.set("space", input.space);
-	url.searchParams.set("repo", input.creatorDid);
-	url.searchParams.set("collection", input.collection);
-	url.searchParams.set("rkey", input.rkey);
-	const response = await fetchImpl(url, {
-		method: "GET",
-		headers: {
-			...signatureHeaders,
-			[WANT_MAC_HEADER]: formatWantMacHeader(keyShare),
+function attestationSigner(key: ClientSigningKey): {
+	createJwt: (header: object, payload: object) => Promise<string>;
+} {
+	return {
+		async createJwt(header, payload) {
+			const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+			const signingInput = `${encode(header)}.${encode(payload)}`;
+			const signature = p256.sign(new TextEncoder().encode(signingInput), key.secretKey, {
+				lowS: true,
+			});
+			return `${signingInput}.${Buffer.from(signature).toString("base64url")}`;
 		},
-	});
-	if (!response.ok) throw await requestError("com.atproto.space.getRecord", response);
+	};
+}
 
-	const macHeader = response.headers.get(MAC_HEADER);
-	const record = (await response.json()) as SpaceRecord & { value: unknown };
-	if (record.uri !== input.expectedUri) {
-		throw new SpaceReadError("wrong_record", `read ${String(record.uri)} for ${input.expectedUri}`);
-	}
-	let mac: Uint8Array;
+export async function readSpaceRecord(input: SpaceReadInput): Promise<SpaceReadResult> {
+	const ref = SpaceRef.parse(normalizeSpaceRef(input.space));
+	const agent = readerAgent(input.reader, input.fetchImpl);
+
+	const clientAttestationProvider =
+		input.clientId && input.clientKey
+			? clientAttestationProviderFor(input.clientId, attestationSigner(input.clientKey) as never)
+			: undefined;
+
+	const reader = SpaceReader.openSpace(creatorSpaceSchema(ref.spaceType), ref, {
+		delegationTokenProvider: delegationTokenProviderFor(agent),
+		...(clientAttestationProvider ? { clientAttestationProvider } : {}),
+		...(input.fetchImpl ? { fetch: input.fetchImpl } : {}),
+		...(input.didResolver ? { didResolver: input.didResolver } : {}),
+	});
+
 	try {
-		mac = parseRecordMacHeader(macHeader);
+		const answer = await reader.getRecord(input.collection as NsidString, input.rkey, {
+			repo: input.creatorDid as DidString,
+		});
+		const record = answer.body as SpaceRecord & { value: unknown };
+		if (record.uri && record.uri !== input.expectedUri) {
+			throw new SpaceReadError("wrong_record", `read ${record.uri}, expected ${input.expectedUri}`);
+		}
+		return { record };
 	} catch (error) {
-		throw new SpaceReadError("mac_mismatch", "the response MAC could not be read", error);
-	}
-	if (!verifyRecordMac(sharedSecret, record.uri, record.cid, mac)) {
-		throw new SpaceReadError("mac_mismatch", "the response MAC does not cover this record");
-	}
-	return record;
-}
-
-async function delegationTokenFor(input: SpaceReadInput, fetchImpl: typeof fetch): Promise<string> {
-	const url = new URL("/xrpc/com.atproto.space.getDelegationToken", input.reader.pdsUrl);
-	url.searchParams.set("space", input.space);
-	const response = await fetchImpl(url, {
-		method: "GET",
-		headers: { Authorization: `Bearer ${input.reader.token}` },
-	});
-	if (!response.ok) throw await requestError("com.atproto.space.getDelegationToken", response);
-	const body = (await response.json()) as { token?: unknown };
-	if (typeof body.token !== "string" || body.token.length === 0) {
-		throw new SpaceReadError("request", "the delegation answer carried no token");
-	}
-	return body.token;
-}
-
-function attestationFor(input: SpaceReadInput): string | null {
-	// No client id is the open-space case: the authority's app perimeter has nothing to check,
-	// so no attestation goes on the request. An id with no key is a deployment that names
-	// itself in an allow-list and cannot prove it — a misconfiguration, refused rather than
-	// downgraded to an unattested request.
-	if (!input.clientId) return null;
-	if (!input.clientKey) {
+		if (error instanceof SpaceReadError) throw error;
 		throw new SpaceReadError(
-			"client_not_configured",
-			"the app has an attestable client id but no key to sign an attestation",
+			"request",
+			error instanceof Error ? error.message : String(error),
+			error,
 		);
 	}
-	return mintClientAttestation({
-		clientId: input.clientId,
-		kid: input.clientKey.publicJwk.kid,
-		secretKey: input.clientKey.secretKey,
-		spaceDid: input.creatorDid,
-		now: input.now,
-	});
-}
-
-async function spaceCredentialFor(
-	input: SpaceReadInput,
-	fetchImpl: typeof fetch,
-	delegation: { credentialKid: string; delegationToken: string; clientAttestation: string | null },
-): Promise<string> {
-	const response = await fetchImpl(
-		new URL("/xrpc/com.atproto.space.getSpaceCredential", input.creatorPdsUrl),
-		{
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({
-				space: input.space,
-				credentialKid: delegation.credentialKid,
-				delegationToken: delegation.delegationToken,
-				...(delegation.clientAttestation
-					? { clientAttestation: delegation.clientAttestation }
-					: {}),
-			}),
-		},
-	);
-	if (!response.ok) throw await requestError("com.atproto.space.getSpaceCredential", response);
-	const body = (await response.json()) as { credential?: unknown };
-	if (typeof body.credential !== "string" || body.credential.length === 0) {
-		throw new SpaceReadError("request", "the credential answer carried no credential");
-	}
-	return body.credential;
-}
-
-async function requestError(method: string, response: Response): Promise<SpaceReadError> {
-	let detail: { error?: string; message?: string } = {};
-	try {
-		detail = (await response.json()) as typeof detail;
-	} catch {
-		// The status is the fact when the body is not JSON.
-	}
-	return new SpaceReadError(
-		"request",
-		`${method} failed with ${response.status}${detail.error ? ` ${detail.error}` : ""}`,
-		new SpaceRequestError(method, response.status, detail.error, detail.message),
-	);
 }

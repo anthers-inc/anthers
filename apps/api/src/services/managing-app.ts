@@ -23,7 +23,7 @@ import { deploymentOrigin, publicOrigin } from "../lib/deployment.js";
 export const MANAGING_APP_SERVICE = "anthers";
 
 /** The XRPC method a space authority calls on us. */
-export const CHECK_USER_ACCESS_METHOD = "com.atproto.simplespace.checkUserAccess";
+export const CHECK_ACCESS_METHOD = "com.atproto.managedspace.checkAccess";
 
 export interface ManagingAppIdentity {
 	/** `did:web:<host>`, as the DID document's own `id`. */

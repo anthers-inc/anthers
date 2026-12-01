@@ -47,7 +47,14 @@ async function purchase(buyerId: number, workId: number): Promise<void> {
 const GATED = [{ threshold: 0, allow: false, price: "5.00" }];
 
 describe("parseCreatorSpace", () => {
-	it("reads the authority and the Work's public id", () => {
+	it("reads the authority and the Work's public id in the beta's reference", () => {
+		expect(parseCreatorSpace("at:space/did:plc:creator/org.anthers.creatorSpace/42")).toEqual({
+			authority: "did:plc:creator",
+			publicId: 42,
+		});
+	});
+
+	it("still reads the alpha's spelling while the migration is in flight", () => {
 		expect(parseCreatorSpace("at://did:plc:creator/space/org.anthers.creatorSpace/42")).toEqual({
 			authority: "did:plc:creator",
 			publicId: 42,
@@ -55,20 +62,20 @@ describe("parseCreatorSpace", () => {
 	});
 
 	it("refuses anything that is not one of our creator spaces", () => {
-		expect(parseCreatorSpace("at://did:plc:creator/space/org.anthers.userSpace/42")).toBeNull();
+		expect(parseCreatorSpace("at:space/did:plc:creator/org.anthers.userSpace/42")).toBeNull();
 		expect(
-			parseCreatorSpace("at://did:plc:creator/space/org.anthers.creatorSpace/not-a-number"),
+			parseCreatorSpace("at:space/did:plc:creator/org.anthers.creatorSpace/not-a-number"),
 		).toBeNull();
-		expect(parseCreatorSpace("at://did:plc:creator/space/org.anthers.creatorSpace/0")).toBeNull();
+		expect(parseCreatorSpace("at:space/did:plc:creator/org.anthers.creatorSpace/0")).toBeNull();
 		expect(
-			parseCreatorSpace("at://did:plc:creator/space/org.anthers.creatorSpace/1/extra"),
+			parseCreatorSpace("at:space/did:plc:creator/org.anthers.creatorSpace/1/extra"),
 		).toBeNull();
 		expect(parseCreatorSpace("https://example.com/space")).toBeNull();
 	});
 });
 
 describe("authorizeSpaceAccess", () => {
-	it("authorizes the owner, an entitled user and the refusals in between", async () => {
+	it("answers read and write for the owner, an entitled user and the refusals in between", async () => {
 		const creator = await createAccount(`gate-creator-${Date.now().toString(36)}`);
 		const reader = await createAccount(`gate-reader-${Date.now().toString(36)}`);
 		const outsider = await createAccount(`gate-outsider-${Date.now().toString(36)}`);
@@ -79,72 +86,75 @@ describe("authorizeSpaceAccess", () => {
 			access: GATED,
 		});
 		await purchase(reader.userId, work.id);
-		const space = `at://${creator.did}/space/org.anthers.creatorSpace/${work.publicId}`;
+		const space = `at:space/${creator.did}/org.anthers.creatorSpace/${work.publicId}`;
 
 		const owner = await authorizeSpaceAccess({
 			space,
 			authority: creator.did,
 			userDid: creator.did,
-			access: "read",
 		});
-		expect(owner).toEqual({ authorized: true, reason: "owner" });
+		expect(owner).toEqual({ read: true, write: true, reason: "owner" });
 
 		const entitled = await authorizeSpaceAccess({
 			space,
 			authority: creator.did,
 			userDid: reader.did,
-			access: "read",
 		});
-		expect(entitled).toEqual({ authorized: true, reason: "entitled" });
+		expect(entitled).toEqual({ read: true, write: false, reason: "entitled" });
 
 		const refused = await authorizeSpaceAccess({
 			space,
 			authority: creator.did,
 			userDid: outsider.did,
-			access: "read",
 		});
-		expect(refused).toEqual({ authorized: false, reason: "not-entitled" });
+		expect(refused).toEqual({ read: false, write: false, reason: "not-entitled" });
 
 		const stranger = await authorizeSpaceAccess({
 			space,
 			authority: creator.did,
 			userDid: "did:plc:nobodyhasthisaccount",
-			access: "read",
 		});
-		expect(stranger).toEqual({ authorized: false, reason: "unknown-user" });
+		expect(stranger).toEqual({ read: false, write: false, reason: "unknown-user" });
 
 		const notTheAuthority = await authorizeSpaceAccess({
 			space,
 			authority: outsider.did,
 			userDid: reader.did,
-			access: "read",
 		});
-		expect(notTheAuthority).toEqual({ authorized: false, reason: "not-the-authority" });
+		expect(notTheAuthority).toEqual({
+			read: false,
+			write: false,
+			reason: "not-the-authority",
+		});
 
 		const someoneElsesSpace = await authorizeSpaceAccess({
-			space: `at://${outsider.did}/space/org.anthers.creatorSpace/${work.publicId}`,
+			space: `at:space/${outsider.did}/org.anthers.creatorSpace/${work.publicId}`,
 			authority: outsider.did,
 			userDid: reader.did,
-			access: "read",
 		});
-		expect(someoneElsesSpace).toEqual({ authorized: false, reason: "unknown-space" });
+		expect(someoneElsesSpace).toEqual({ read: false, write: false, reason: "unknown-space" });
+	});
 
-		// The write question is asked about a member's own repo in a shared space. A creator
-		// space has no member writers: the creator writes, and nobody else does.
-		const readerWrite = await authorizeSpaceAccess({
-			space,
-			authority: creator.did,
-			userDid: reader.did,
-			access: "write",
+	it("refuses a client id that is not this app's", async () => {
+		const creator = await createAccount(`gate-client-creator-${Date.now().toString(36)}`);
+		const work = await insertWork({
+			creatorId: creator.userId,
+			type: "text",
+			title: "The gated one",
+			access: GATED,
 		});
-		expect(readerWrite).toEqual({ authorized: false, reason: "not-entitled" });
-		const ownerWrite = await authorizeSpaceAccess({
-			space,
+		const decision = await authorizeSpaceAccess({
+			space: `at:space/${creator.did}/org.anthers.creatorSpace/${work.publicId}`,
 			authority: creator.did,
 			userDid: creator.did,
-			access: "write",
+			clientId: "https://somebody-else.example/client.json",
+			appClientId: "https://anthers.example/api/atproto/client-metadata.json",
 		});
-		expect(ownerWrite).toEqual({ authorized: true, reason: "owner" });
+		expect(decision).toEqual({
+			read: false,
+			write: false,
+			reason: "app-not-authorized",
+		});
 	});
 
 	it("keeps a private Work out of reach even for a user who paid for it", async () => {
@@ -160,22 +170,24 @@ describe("authorizeSpaceAccess", () => {
 		await purchase(reader.userId, work.id);
 
 		const decision = await authorizeSpaceAccess({
-			space: `at://${creator.did}/space/org.anthers.creatorSpace/${work.publicId}`,
+			space: `at:space/${creator.did}/org.anthers.creatorSpace/${work.publicId}`,
 			authority: creator.did,
 			userDid: reader.did,
-			access: "read",
 		});
-		expect(decision).toEqual({ authorized: false, reason: "unreleased" });
+		expect(decision).toEqual({ read: false, write: false, reason: "unreleased" });
 	});
 
 	it("refuses a user space named at this gate", async () => {
 		const creator = await createAccount(`gate-userspace-${Date.now().toString(36)}`);
 		const decision = await authorizeSpaceAccess({
-			space: `at://${creator.did}/space/org.anthers.userSpace/1`,
+			space: `at:space/${creator.did}/org.anthers.userSpace/1`,
 			authority: creator.did,
 			userDid: creator.did,
-			access: "read",
 		});
-		expect(decision).toEqual({ authorized: false, reason: "not-a-creator-space" });
+		expect(decision).toEqual({
+			read: false,
+			write: false,
+			reason: "not-a-creator-space",
+		});
 	});
 });

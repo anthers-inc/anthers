@@ -1,0 +1,54 @@
+{
+	"lexicon": 1,
+	"id": "org.anthers.readingPosition",
+	"defs": {
+		"main": {
+			"type": "record",
+			"key": "any",
+			"description": "How far one user got in one Work, and where they were. The record key is `work-{id}`. Progress is basis points rather than a fraction because the protocol's data model has no float, and a position that round-trips exactly matters more than the storage saving.",
+			"record": {
+				"type": "object",
+				"required": ["subject", "progressBps", "position", "updatedAt"],
+				"properties": {
+					"subject": {
+						"type": "ref",
+						"ref": "#subject"
+					},
+					"progressBps": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 10000,
+						"description": "Progress in basis points, 0 through 10,000. Divide by 10,000 to read it as a fraction."
+					},
+					"position": {
+						"type": "unknown",
+						"description": "The client's own pointer into the Work: a page, a panel, an EPUB CFI, or nothing. Opaque to the service, which stores and returns it without interpreting it."
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "datetime"
+					}
+				}
+			}
+		},
+		"subject": {
+			"type": "object",
+			"required": ["kind", "id"],
+			"properties": {
+				"kind": {
+					"type": "string",
+					"knownValues": ["work"],
+					"maxLength": 32
+				},
+				"id": {
+					"type": "integer",
+					"minimum": 1
+				},
+				"uri": {
+					"type": "string",
+					"format": "at-uri"
+				}
+			}
+		}
+	}
+}

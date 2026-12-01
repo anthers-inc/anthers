@@ -18,8 +18,11 @@
 		"@anthers/db": "workspace:*",
 		"@anthers/shared": "workspace:*",
 		"@atproto/jwk-jose": "0.2.4",
+		"@atproto/lex-client": "0.7.2",
+		"@atproto/lex-schema": "0.4.0",
+		"@atproto/lex-space": "0.1.0",
 		"@atproto/oauth-client": "0.8.3",
-		"@atproto/syntax": "0.7.5",
+		"@atproto/syntax": "0.8.0",
 		"@aws-sdk/client-s3": "3.1005.0",
 		"@aws-sdk/s3-request-presigner": "3.1005.0",
 		"@hono/zod-validator": "^0.5.0",
@@ -45,6 +48,7 @@
 		"@types/culori": "4.0.1",
 		"@types/sanitize-html": "2.16.1",
 		"@types/turndown": "5.0.6",
-		"typescript": "^5.8.0"
+		"typescript": "^5.8.0",
+		"@atproto/lex-data": "0.1.11"
 	}
 }

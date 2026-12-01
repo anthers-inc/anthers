@@ -16,13 +16,17 @@
  * really published is caught there.
  *
  * ⚠️ **The rules are conservative on purpose.** Anything this cannot prove compatible is
- * reported, including a loosened constraint and an entry added to a permission set, because a
- * false alarm costs a conversation and a missed break costs somebody else's software. The things
- * it accepts are the ones the evolution rules plainly allow: rewording prose, adding an optional
- * property or a new def, and making a field optional or nullable.
+ * reported, including a loosened constraint, because a false alarm costs a conversation and a
+ * missed break costs somebody else's software. The things it accepts are the ones the evolution
+ * rules plainly allow: rewording prose, adding an optional property or a new def, making a field
+ * optional or nullable, and **appending a new permission to a permission set** — the protocol
+ * treats a permission set as a request for consent rather than a data schema, so a new entry is
+ * asked for at the next authorization and changes nobody's existing grant. Changing or removing
+ * an entry that is already published stays refused: that is a different promise to the same user.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 /** Where the Lexicon sources live, relative to the repository root. */
 export const LEXICON_DIR = "lexicons";
@@ -95,8 +99,55 @@ export function evolutionProblems(published: LexiconDoc, current: LexiconDoc | n
 		];
 	}
 	const problems: string[] = [];
+	if (isPermissionSet(published) && isPermissionSet(current)) {
+		comparePermissionSet(published, current, problems);
+		return problems;
+	}
 	compare(published, current, published.id, problems);
 	return problems;
+}
+
+/** Whether a schema is a permission set rather than a record or an XRPC method. */
+function isPermissionSet(doc: LexiconDoc): boolean {
+	const main = doc.defs.main;
+	return isPlainObject(main) && main.type === "permission-set";
+}
+
+/**
+ * Compare a permission set by its published entries.
+ *
+ * ⭐ **A new entry is additive; changing or removing an existing one is not.** The protocol
+ * re-asks for a set at the next authorization, so a new permission is a new question rather
+ * than a break in an old answer. An entry that was already published and has changed is a
+ * different grant under the same name, which is the case this still refuses.
+ */
+function comparePermissionSet(
+	published: LexiconDoc,
+	current: LexiconDoc,
+	problems: string[],
+): void {
+	const strippedPublished = structuredClone(published);
+	const strippedCurrent = structuredClone(current);
+	const publishedEntries = takePermissions(strippedPublished);
+	const currentEntries = takePermissions(strippedCurrent);
+
+	if (Array.isArray(publishedEntries) && Array.isArray(currentEntries)) {
+		for (const entry of publishedEntries) {
+			if (!currentEntries.some((candidate) => isDeepStrictEqual(candidate, entry))) {
+				problems.push(`${published.id} changed or removed a permission it already published`);
+			}
+		}
+	}
+	compare(strippedPublished, strippedCurrent, published.id, problems);
+}
+
+/** Remove the permission list from a permission set, so the rest can be compared normally. */
+function takePermissions(doc: LexiconDoc): unknown {
+	const main = doc.defs.main;
+	if (!isPlainObject(main)) return undefined;
+	const permissions = main.permissions;
+	delete main.permissions;
+	return permissions;
 }
 
 function compare(published: unknown, current: unknown, path: string, out: string[]): void {

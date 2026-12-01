@@ -25,7 +25,12 @@ import {
 	works,
 } from "@anthers/db/schema";
 import { and, eq, isNotNull, or } from "drizzle-orm";
-import { isUnsupportedSpaceServer, type SpacePolicy, SpaceRequestError } from "./atproto-space.js";
+import {
+	isUnsupportedSpaceServer,
+	parseSpaceRef,
+	type SpacePolicy,
+	SpaceRequestError,
+} from "./atproto-space.js";
 import { CREATOR_SPACE_TYPE } from "./creator-space-records.js";
 import {
 	hostedSpaceSession,
@@ -40,9 +45,7 @@ export interface RegisteredSpace {
 	did: string;
 	spaceType: string;
 	spaceUri: string;
-	readPolicy: Record<string, unknown>;
-	writePolicy: Record<string, unknown>;
-	appAccess: Record<string, unknown>;
+	policy: Record<string, unknown>;
 	members: SpaceMemberSnapshot[];
 	verifiedAt: Date | null;
 	lastCheckedAt: Date | null;
@@ -52,14 +55,14 @@ export interface RegisteredSpace {
 /**
  * The address of an account's own space.
  *
- * `at://did/space/type/key` is the branch's `space-ref` format, and `self` is the key because
+ * `at:space/{did}/{type}/{key}` is the beta's space reference, and `self` is the key because
  * an account has one space of this type rather than a set of them.
  */
 export function userSpaceUri(did: string): string {
-	return `at://${did}/space/${USER_SPACE_TYPE}/${USER_SPACE_SKEY}`;
+	return `at:space/${did}/${USER_SPACE_TYPE}/${USER_SPACE_SKEY}`;
 }
 
-/** The parts of a space address: `at://<owner did>/space/<type>/<key>`. */
+/** The parts of a space address: the authority, the type and the key. */
 export interface SpaceAddress {
 	did: string;
 	spaceType: string;
@@ -67,17 +70,18 @@ export interface SpaceAddress {
 }
 
 /**
- * Split a space URI into the four things every caller needs from it.
+ * Split a space URI into the three things every caller needs from it.
  *
  * ⚠️ **The key is read from the URI rather than assumed.** A storage prefix that hardcodes
  * `self` puts a creator's gated space on top of their Library's captures, which is exactly the
  * collision the backup format's `{did}/{type}/{skey}` shape exists to prevent.
  */
 export function parseSpaceAddress(spaceUri: string): SpaceAddress | null {
-	if (!spaceUri.startsWith("at://")) return null;
-	const [did, kind, spaceType, skey, ...extra] = spaceUri.slice("at://".length).split("/");
-	if (!did || kind !== "space" || !spaceType || !skey || extra.length > 0) return null;
-	return { did, spaceType, skey };
+	try {
+		return parseSpaceRef(spaceUri);
+	} catch {
+		return null;
+	}
 }
 
 /** The key in a space URI, which is the last segment of a well-formed address. */
@@ -99,17 +103,14 @@ export interface OwnedSpace {
 }
 
 /**
- * The policies a user space is created with.
+ * The policy a user space is created with.
  *
- * ⭐ **Member-list read and write, open app access.** The user's own state is not public:
- * only the owner and the members the design adds later may read it. App access stays open
- * until the app perimeter lands, which is the documented staging state rather than the end
- * state; a closing of it is a policy change on the space, not a new space.
+ * ⭐ **Personal, which is the beta's word for owner-only.** The user's own state is not
+ * public, and a personal space has no member list to keep: the authority reads and writes it,
+ * and an app reaches it through the account's own grant.
  */
-export const USER_SPACE_POLICIES = {
-	readPolicy: { $type: "com.atproto.simplespace.defs#memberListPolicy" } as SpacePolicy,
-	writePolicy: { $type: "com.atproto.simplespace.defs#memberListPolicy" } as SpacePolicy,
-	appAccess: { $type: "com.atproto.simplespace.defs#open" } as const,
+export const USER_SPACE_POLICY: SpacePolicy = {
+	$type: "com.atproto.personalspace.policy",
 };
 
 export type EnsureSpaceResult =
@@ -200,7 +201,7 @@ export async function reconcileUserSpace(
 	}
 
 	const repaired =
-		row.spaceUri !== found.uri ? "address repaired from listSpaces" : (row.lastError ?? null);
+		row.spaceUri !== found.space ? "address repaired from listSpaces" : (row.lastError ?? null);
 	return {
 		space: await recordSpace(userId, row.id, resolved.session, found, opts, repaired),
 		created: false,
@@ -236,10 +237,8 @@ export async function reconcileUserSpaces(
 
 /** What the PDS says an owner has, narrowed to the space this registry tracks. */
 interface FoundSpace {
-	uri: string;
-	readPolicy: SpacePolicy;
-	writePolicy: SpacePolicy;
-	appAccess: Record<string, unknown>;
+	space: string;
+	policy: SpacePolicy;
 	members: SpaceMemberSnapshot[];
 }
 
@@ -247,29 +246,34 @@ interface FoundSpace {
  * Look the account's space up by owner and type.
  *
  * ⚠️ **`listSpaces` is filtered by the type and then the address is matched by its key.** The
- * listing carries only the URI today, so a space of another type under the same owner is not
- * this one; matching on the type in the path keeps the registry from adopting a creator space
- * as the user's Library.
+ * listing carries the space reference and its revisions, so a space of another type under the
+ * same owner is not this one; matching on the type and key keeps the registry from adopting a
+ * creator space as the user's Library.
  */
 async function spaceOnPds(
 	session: SpaceSession,
 	opts: RegistryOptions,
 ): Promise<FoundSpace | null> {
 	const client = spaceClientFor(session, { fetchImpl: opts.fetchImpl });
-	const listed = await client.listSpaces({ did: session.did, spaceType: USER_SPACE_TYPE });
+	const listed = await client.listSpaces({
+		spaceDid: session.did,
+		spaceType: USER_SPACE_TYPE,
+	});
 	const match = listed.spaces.find((space) => {
-		const uri = space.uri;
-		return uri.startsWith(`at://${session.did}/space/${USER_SPACE_TYPE}/`);
+		const address = parseSpaceAddress(space.space);
+		return (
+			address?.did === session.did &&
+			address.spaceType === USER_SPACE_TYPE &&
+			address.skey === USER_SPACE_SKEY
+		);
 	});
 	if (!match) return null;
 
-	const description = await client.getSpace(match.uri);
-	const memberList = await client.listMembers(match.uri).catch(() => ({ members: [] }));
+	const description = await client.getSpace(match.space);
+	const memberList = await client.listMembers(match.space);
 	return {
-		uri: description.uri,
-		readPolicy: description.readPolicy,
-		writePolicy: description.writePolicy,
-		appAccess: description.appAccess as unknown as Record<string, unknown>,
+		space: description.space,
+		policy: description.policy,
 		members: memberList.members.map((member) => ({
 			did: member.did,
 			read: member.read,
@@ -288,9 +292,9 @@ async function createOnPds(
 		const created = await client.createSpace({
 			spaceType: USER_SPACE_TYPE,
 			skey: USER_SPACE_SKEY,
-			...USER_SPACE_POLICIES,
+			policy: USER_SPACE_POLICY,
 		});
-		return { spaceUri: created.uri };
+		return { spaceUri: created.space };
 	} catch (error) {
 		if (error instanceof SpaceRequestError && error.error === "SpaceAlreadyExists") return null;
 		throw error;
@@ -313,19 +317,17 @@ async function recordSpace(
 	lastError: string | null = null,
 ): Promise<RegisteredSpace> {
 	const now = opts.now ?? new Date();
-	const address = "spaceUri" in found ? found.spaceUri : found.uri;
+	const address = "spaceUri" in found ? found.spaceUri : found.space;
 
 	let description: FoundSpace;
 	if ("spaceUri" in found) {
-		// Freshly created: read the policies back, because the row's copy is what a restore uses.
+		// Freshly created: read the policy back, because the row's copy is what a restore uses.
 		const client = spaceClientFor(session, { fetchImpl: opts.fetchImpl });
 		const read = await client.getSpace(address);
-		const members = await client.listMembers(address).catch(() => ({ members: [] }));
+		const members = await client.listMembers(address);
 		description = {
-			uri: read.uri,
-			readPolicy: read.readPolicy,
-			writePolicy: read.writePolicy,
-			appAccess: read.appAccess as unknown as Record<string, unknown>,
+			space: read.space,
+			policy: read.policy,
 			members: members.members.map((member) => ({
 				did: member.did,
 				read: member.read,
@@ -339,10 +341,8 @@ async function recordSpace(
 	const values = {
 		did: session.did,
 		spaceType: USER_SPACE_TYPE,
-		spaceUri: description.uri,
-		readPolicy: description.readPolicy as unknown as Record<string, unknown>,
-		writePolicy: description.writePolicy as unknown as Record<string, unknown>,
-		appAccess: description.appAccess,
+		spaceUri: description.space,
+		policy: description.policy as unknown as Record<string, unknown>,
 		members: description.members,
 		verifiedAt: now,
 		lastCheckedAt: now,
@@ -377,9 +377,7 @@ function toRegistered(row: typeof userSpaces.$inferSelect): RegisteredSpace {
 		did: row.did,
 		spaceType: row.spaceType,
 		spaceUri: row.spaceUri,
-		readPolicy: row.readPolicy,
-		writePolicy: row.writePolicy,
-		appAccess: row.appAccess,
+		policy: row.policy,
 		members: row.members,
 		verifiedAt: row.verifiedAt,
 		lastCheckedAt: row.lastCheckedAt,
@@ -437,9 +435,10 @@ export async function ownedSpacesFor(
 	if (!session) return [...owned.values()];
 
 	const client = spaceClientFor(session, { fetchImpl: opts.fetchImpl });
-	let listed: Array<{ uri: string }> = [];
+	let listed: Array<{ space: string }> = [];
 	try {
-		listed = (await client.listSpaces({ did: session.did, spaceType: CREATOR_SPACE_TYPE })).spaces;
+		listed = (await client.listSpaces({ spaceDid: session.did, spaceType: CREATOR_SPACE_TYPE }))
+			.spaces;
 	} catch (error) {
 		// A server with no space endpoints has no creator spaces either; anything else is real.
 		if (!isUnsupportedSpaceServer(error)) throw error;
@@ -447,9 +446,9 @@ export async function ownedSpacesFor(
 
 	const creatorSpaces: OwnedSpace[] = [];
 	for (const space of listed) {
-		const address = parseSpaceAddress(space.uri);
-		if (!address || owned.has(space.uri)) continue;
-		creatorSpaces.push({ did: address.did, spaceUri: space.uri, spaceType: address.spaceType });
+		const address = parseSpaceAddress(space.space);
+		if (!address || owned.has(space.space)) continue;
+		creatorSpaces.push({ did: address.did, spaceUri: space.space, spaceType: address.spaceType });
 	}
 	creatorSpaces.sort((a, b) => a.spaceUri.localeCompare(b.spaceUri));
 

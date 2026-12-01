@@ -1,0 +1,55 @@
+{
+	"lexicon": 1,
+	"id": "org.anthers.libraryItem",
+	"defs": {
+		"main": {
+			"type": "record",
+			"key": "any",
+			"description": "One thing a user kept. The record key is `{kind}-{id}`, so saving the same subject again lands on the same address instead of making a second entry. `subject.uri` is the public record's address when there is one; `subject.id` is Anthers' own handle and is what a subject that was never published carries.",
+			"record": {
+				"type": "object",
+				"required": ["subject", "hidden", "sortOrder", "savedAt"],
+				"properties": {
+					"subject": {
+						"type": "ref",
+						"ref": "#subject"
+					},
+					"hidden": {
+						"type": "boolean",
+						"description": "Whether the user hid this entry from the Library's visible list without removing it."
+					},
+					"sortOrder": {
+						"type": "integer",
+						"description": "The user's own order, smallest first. Ties fall back to the subject, so a Library written by two clients still has one order."
+					},
+					"savedAt": {
+						"type": "string",
+						"format": "datetime",
+						"description": "When the user kept it."
+					}
+				}
+			}
+		},
+		"subject": {
+			"type": "object",
+			"required": ["kind", "id"],
+			"properties": {
+				"kind": {
+					"type": "string",
+					"knownValues": ["work", "project", "post"],
+					"maxLength": 32
+				},
+				"id": {
+					"type": "integer",
+					"minimum": 1,
+					"description": "Anthers' own id for the subject. Stable across a rename and present for a subject that was never published."
+				},
+				"uri": {
+					"type": "string",
+					"format": "at-uri",
+					"description": "The subject's public record address, when it has one. Preferred on the way back in, because another client can follow it."
+				}
+			}
+		}
+	}
+}
