@@ -71,6 +71,19 @@ describe("edits a published schema may take", () => {
 		});
 		expect(evolutionProblems(WORK, doc)).toEqual([]);
 	});
+
+	it("accepts a new permission appended to a permission set", () => {
+		const set = structuredClone(SET);
+		const permissions = (set.defs.main as { permissions: unknown[] }).permissions;
+		permissions.push({
+			type: "permission",
+			resource: "space",
+			spaceType: "org.anthers.userSpace",
+			authority: "self",
+			action: ["read"],
+		});
+		expect(evolutionProblems(SET, set)).toEqual([]);
+	});
 });
 
 describe("edits that break a published schema", () => {
@@ -151,7 +164,7 @@ describe("edits that break a published schema", () => {
 				perms[0].collection.push("org.anthers.comment");
 				return set;
 			})(),
-			"permissions[0].collection changed",
+			"changed or removed a permission it already published",
 		],
 	];
 
