@@ -67,7 +67,13 @@ import {
 	ratingFromRows,
 	releaseRatingRefusal,
 } from "@anthers/shared/content-rating";
-import { SALE_PERCENT_MAX, SALE_PERCENT_MIN, salePrice, saleProblem } from "@anthers/shared/sale";
+import {
+	SALE_PERCENT_MAX,
+	SALE_PERCENT_MIN,
+	SALE_SCHEDULE_MAX,
+	salePrice,
+	salesProblem,
+} from "@anthers/shared/sale";
 import { normalizeWorkTags } from "@anthers/shared/tags";
 import { useAuth } from "@anthers/web-shared/auth";
 import RatingAppeal from "@anthers/web-shared/content/RatingAppeal";
@@ -87,6 +93,7 @@ import {
 	typeLabel,
 	WORK_TYPE_DESCRIPTIONS,
 } from "@anthers/web-shared/content/works";
+import { TakeHomeInline } from "@anthers/web-shared/economics/TakeHome";
 import RichTextEditor from "@anthers/web-shared/editor/RichTextEditor";
 import { isoToLocalInput, localInputToIso } from "@anthers/web-shared/local-datetime";
 import TranscodingStatus from "@anthers/web-shared/media/TranscodingStatus";
@@ -95,6 +102,7 @@ import AccessTables, {
 	type AccessRowDraft,
 	buildAccessRows,
 	serializeAccessRows,
+	storedAccessRows,
 } from "@anthers/web-shared/post/AccessTables";
 import {
 	frameImageFile,
@@ -307,10 +315,14 @@ export default function OwnerWorkEditor({
 	// saved matrix, and the read view is the table the visitor sees.
 
 	// Access. The creator's Badge ladder is fetched below because rungs live on the
-	// creator, not on the Work — `buildAccessRows` merges the Work's stored rows onto
-	// whatever rungs exist, so the rows are the only state worth holding.
+	// creator, not on the Work. The stored rows are preserved here rather than run through
+	// `buildAccessRows` with an empty ladder: with no rungs, that merge keeps only the
+	// Everyone baseline and drops every Badge row, and the ladder fetch would then re-add
+	// each rung as unchecked and unpriced — losing a gate the creator never touched.
+	// `storedAccessRows` labels the baseline and leaves a Badge row's id and threshold for
+	// the ladder merge to name.
 	const [accessRows, setAccessRows] = useState<AccessRowDraft[]>(() =>
-		buildAccessRows([], accessRowsOf(work.access)),
+		storedAccessRows(accessRowsOf(work.access)),
 	);
 	// A co-owned Work gates only on a Badge another creator owns too, so the support it
 	// clears reaches every owner. Solo rungs are not offered in the access table; a direct
@@ -1641,15 +1653,15 @@ export default function OwnerWorkEditor({
 	const accessField = (
 		<OwnerAccessChipEditor
 			rows={accessRows}
-			sale={current.sale ?? null}
+			sales={current.sales ?? []}
 			publicAccess={publicAccessNow}
 			collabWork={collabWork}
-			onSave={async (draft, sale) => {
+			onSave={async (draft, sales) => {
 				await saveFields({
 					streamEnabled,
 					downloadEnabled,
 					access: serializeAccessRows(draft),
-					sale,
+					sales,
 				});
 				setAccessRows(draft);
 			}}
@@ -2628,11 +2640,13 @@ function OwnerKindChipEditor({
 }
 
 /**
- * The sale form's draft: the `<input type="datetime-local">` strings and the percent as
- * typed. Converted with the same helpers the release field uses, so a local wall-clock
- * time means the same thing on both surfaces.
+ * One sale's draft: the `<input type="datetime-local">` strings and the percent as typed.
+ * Converted with the same helpers the release field uses, so a local wall-clock time means
+ * the same thing on both surfaces.
  */
 interface SaleDraft {
+	/** Stable local identity for React and for edits; never sent to the server. */
+	key: string;
 	percent: string;
 	startsAt: string;
 	endsAt: string;
@@ -2640,21 +2654,38 @@ interface SaleDraft {
 
 /** A week is a useful starting window; a creator who wants another changes it. */
 const DEFAULT_SALE_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-function saleDraftOf(sale: WorkSale | null): SaleDraft {
-	if (sale) {
-		return {
-			percent: String(sale.percent),
-			startsAt: isoToLocalInput(sale.startsAt),
-			endsAt: isoToLocalInput(sale.endsAt),
-		};
-	}
-	const now = new Date();
-	const end = new Date(now.getTime() + DEFAULT_SALE_DAYS * 24 * 60 * 60 * 1000);
+function saleDraftOf(sale: WorkSale): SaleDraft {
 	return {
+		key: crypto.randomUUID(),
+		percent: String(sale.percent),
+		startsAt: isoToLocalInput(sale.startsAt),
+		endsAt: isoToLocalInput(sale.endsAt),
+	};
+}
+
+function saleDraftsOf(sales: WorkSale[]): SaleDraft[] {
+	return sales.map(saleDraftOf);
+}
+
+/**
+ * A new sale's starting values, after the last one already on the list — so adding a
+ * second sale lands the day after the first ends rather than overlapping it and being
+ * refused on save. A list whose windows are incomplete starts from now.
+ */
+function newSaleDraft(existing: SaleDraft[]): SaleDraft {
+	const latest = existing.reduce((max, sale) => {
+		const end = localInputToIso(sale.endsAt);
+		const at = end ? Date.parse(end) : Number.NaN;
+		return Number.isFinite(at) ? Math.max(max, at) : max;
+	}, Date.now());
+	const start = Math.max(latest, Date.now());
+	return {
+		key: crypto.randomUUID(),
 		percent: "25",
-		startsAt: isoToLocalInput(now.toISOString()),
-		endsAt: isoToLocalInput(end.toISOString()),
+		startsAt: isoToLocalInput(new Date(start).toISOString()),
+		endsAt: isoToLocalInput(new Date(start + DEFAULT_SALE_DAYS * DAY_MS).toISOString()),
 	};
 }
 
@@ -2666,21 +2697,21 @@ function saleDraftOf(sale: WorkSale | null): SaleDraft {
  */
 function OwnerAccessChipEditor({
 	rows,
-	sale,
+	sales,
 	publicAccess,
 	collabWork,
 	onSave,
 }: {
 	rows: AccessRowDraft[];
-	sale: WorkSale | null;
+	sales: WorkSale[];
 	publicAccess: boolean;
 	collabWork: boolean;
-	onSave: (rows: AccessRowDraft[], sale: WorkSale | null) => Promise<void>;
+	onSave: (rows: AccessRowDraft[], sales: WorkSale[]) => Promise<void>;
 }) {
 	const [open, setOpen] = useState(false);
+	const [tab, setTab] = useState<"access" | "sales">("access");
 	const [draft, setDraft] = useState<AccessRowDraft[]>(rows);
-	const [saleDraft, setSaleDraft] = useState<SaleDraft>(() => saleDraftOf(sale));
-	const [saleEnabled, setSaleEnabled] = useState(sale != null);
+	const [draftSales, setDraftSales] = useState<SaleDraft[]>(() => saleDraftsOf(sales));
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
@@ -2692,49 +2723,73 @@ function OwnerAccessChipEditor({
 	}, [open]);
 
 	/**
-	 * The sale as the form will send it, or null when it is off. `saleProblem` is the same
-	 * predicate the server runs, so the creator meets the floor here rather than as a
-	 * rejected save — and it is passed the rows currently in the table, because a discount
-	 * is only legal against the prices it will actually discount.
+	 * One sale as the form will send it, or null while a date is still blank. The whole
+	 * schedule is checked by `salesProblem`, the same predicate the server runs, so the
+	 * creator meets the floor and the non-overlap rule here rather than as a rejected save.
 	 */
-	const proposedSale = (): WorkSale | null => {
-		if (!saleEnabled) return null;
-		const startsAt = localInputToIso(saleDraft.startsAt);
-		const endsAt = localInputToIso(saleDraft.endsAt);
+	const proposedSale = (draftSale: SaleDraft): WorkSale | null => {
+		const startsAt = localInputToIso(draftSale.startsAt);
+		const endsAt = localInputToIso(draftSale.endsAt);
 		if (!startsAt || !endsAt) return null;
-		return { percent: Number(saleDraft.percent), startsAt, endsAt };
+		return { percent: Number(draftSale.percent), startsAt, endsAt };
 	};
-	const proposed = proposedSale();
-	const saleError =
-		saleEnabled && proposed
-			? saleProblem(
-					proposed,
-					draft.filter((row) => row.allow).map((row) => row.price),
-				)
-			: saleEnabled
-				? "Set a percentage and both dates for the sale."
-				: null;
-	/** One row's before-and-after, so the percentage has a figure beside it. */
-	const salePreviewRow = saleEnabled
-		? draft.find((row) => row.allow && Number(row.price) > 0)
-		: undefined;
-	const salePreviewPrice =
-		salePreviewRow &&
-		Number.isInteger(Number(saleDraft.percent)) &&
-		Number(saleDraft.percent) >= SALE_PERCENT_MIN &&
-		Number(saleDraft.percent) <= SALE_PERCENT_MAX
-			? salePrice(salePreviewRow.price, Number(saleDraft.percent))
-			: null;
+	const proposedSales = draftSales
+		.map(proposedSale)
+		.filter((sale): sale is WorkSale => sale !== null);
+	const incompleteSale = proposedSales.length !== draftSales.length;
+	const salesError = incompleteSale
+		? "Every sale needs a percentage and both dates."
+		: salesProblem(
+				proposedSales,
+				draft.filter((row) => row.allow).map((row) => row.price),
+			);
+
+	/** One row's before-and-after, so each sale's percentage has a figure beside it. */
+	const salePreview = (draftSale: SaleDraft): { list: string; sale: string } | null => {
+		const row = draft.find((candidate) => candidate.allow && Number(candidate.price) > 0);
+		const percent = Number(draftSale.percent);
+		if (
+			!row ||
+			!Number.isInteger(percent) ||
+			percent < SALE_PERCENT_MIN ||
+			percent > SALE_PERCENT_MAX
+		)
+			return null;
+		return { list: row.price, sale: salePrice(row.price, percent) };
+	};
+
+	/** What the list says about a window, judged against now. */
+	const saleState = (draftSale: SaleDraft): { label: string; className: string } | null => {
+		const startsAt = localInputToIso(draftSale.startsAt);
+		const endsAt = localInputToIso(draftSale.endsAt);
+		if (!startsAt || !endsAt) return null;
+		const now = Date.now();
+		if (Date.parse(startsAt) > now) return { label: "Scheduled", className: "badge-ghost" };
+		if (Date.parse(endsAt) <= now) return { label: "Ended", className: "badge-ghost" };
+		return { label: "Running now", className: "badge-success badge-outline" };
+	};
+
+	const updateSale = (index: number, changes: Partial<SaleDraft>) => {
+		setDraftSales((current) =>
+			current.map((sale, i) => (i === index ? { ...sale, ...changes } : sale)),
+		);
+	};
+	const removeSale = (index: number) => {
+		setDraftSales((current) => current.filter((_, i) => i !== index));
+	};
+	const addSale = () => {
+		setDraftSales((current) => [...current, newSaleDraft(current)]);
+	};
 
 	const commit = async () => {
-		if (saleError) {
-			setError(saleError);
+		if (salesError) {
+			setError(salesError);
 			return;
 		}
 		setBusy(true);
 		setError(null);
 		try {
-			await onSave(draft, proposed);
+			await onSave(draft, proposedSales);
 			dialog.current?.close();
 			setOpen(false);
 		} catch (err) {
@@ -2748,14 +2803,14 @@ function OwnerAccessChipEditor({
 		<>
 			<button
 				type="button"
-				title="Edit who can open this Work"
+				title="Edit who can open this Work, and when it is on sale"
 				className={`badge badge-sm cursor-pointer gap-1 border py-1.5 pr-2 ${
 					publicAccess ? "badge-success badge-outline" : "badge-outline"
 				}`}
 				onClick={() => {
 					setDraft(rows);
-					setSaleDraft(saleDraftOf(sale));
-					setSaleEnabled(sale != null);
+					setDraftSales(saleDraftsOf(sales));
+					setTab("access");
 					setError(null);
 					setOpen(true);
 				}}
@@ -2767,120 +2822,187 @@ function OwnerAccessChipEditor({
 				<dialog ref={dialog} className="modal" onClose={() => setOpen(false)}>
 					<div className="modal-box max-w-2xl">
 						<h3 className="text-lg font-semibold">Edit Work Access</h3>
-						<div className="mt-1 flex flex-col gap-2 text-xs text-base-content/60">
-							{/* The one place this is explained. The table used to carry the same
-							    explanation again, split from this half by a component boundary, and
-							    a creator read it twice before reaching a single field. */}
-							<p>
-								Choose which Badges have access to this work, and at what price. By default,
-								everyone can access your work for free. This is what we call Public Access.
-								Streaming works in Public Access still pay, but through users' Time Pool rather than
-								direct purchase or subscription to you.
-							</p>
-							<p>
-								To gate access behind Badge subscriptions so only users with those Badges can access
-								it, uncheck Everyone and check the specific Badge level(s) that users should be
-								required to have to access the work. To set a direct purchase price for the work,
-								add a value to the Price column. You can set different prices for different Badge
-								levels to offer discounts to users with those Badges.
-							</p>
-							{collabWork && (
-								<p>
-									This Work has more than one owner, so only Badges with more than one owner are
-									offered as gates — that is what makes the support reach everyone. Add a
-									collaborator to a solo Badge, or set a direct price instead.
-								</p>
-							)}
+						<div role="tablist" aria-label="Access and sales" className="tabs tabs-bordered mt-3">
+							<button
+								type="button"
+								role="tab"
+								aria-selected={tab === "access"}
+								className={`tab ${tab === "access" ? "tab-active" : ""}`}
+								onClick={() => setTab("access")}
+							>
+								Access
+							</button>
+							<button
+								type="button"
+								role="tab"
+								aria-selected={tab === "sales"}
+								className={`tab gap-2 ${tab === "sales" ? "tab-active" : ""}`}
+								onClick={() => setTab("sales")}
+							>
+								Sales
+								{draftSales.length > 0 && (
+									<span className="badge badge-sm">{draftSales.length}</span>
+								)}
+							</button>
 						</div>
-						<div className="mt-4 flex flex-col gap-4">
-							<AccessTables
-								rows={draft}
-								onRowsChange={setDraft}
-								salePercent={saleEnabled ? Number(saleDraft.percent) || 0 : 0}
-							/>
-							{/* The release section's warning, live here while the rows are being
-							    cut: the dialog is where the creator makes nobody able to open the
-							    Work, so it says so before the save rather than after. */}
-							{!draft.some((r) => r.allow) && (
-								<div className="alert alert-warning text-sm">
-									<span>
-										Nobody can open this yet — allow <strong>Everyone</strong> at $0 to make it
-										Public Access.
-									</span>
+						{tab === "access" ? (
+							<>
+								<div className="mt-1 flex flex-col gap-2 text-xs text-base-content/60">
+									{/* The one place this is explained. The table used to carry the same
+									    explanation again, split from this half by a component boundary, and
+									    a creator read it twice before reaching a single field. */}
+									<p>
+										Choose which Badges have access to this work, and at what price. By default,
+										everyone can access your work for free. This is what we call Public Access.
+										Streaming works in Public Access still pay, but through users' Time Pool rather
+										than direct purchase or subscription to you.
+									</p>
+									<p>
+										To gate access behind Badge subscriptions so only users with those Badges can
+										access it, uncheck Everyone and check the specific Badge level(s) that users
+										should be required to have to access the work. To set a direct purchase price
+										for the work, add a value to the Price column. You can set different prices for
+										different Badge levels to offer discounts to users with those Badges.
+									</p>
+									{collabWork && (
+										<p>
+											This Work has more than one owner, so only Badges with more than one owner are
+											offered as gates — that is what makes the support reach everyone. Add a
+											collaborator to a solo Badge, or set a direct price instead.
+										</p>
+									)}
 								</div>
-							)}
-							{/* A sale is a temporary reduction on the same table, not a second price
-							    model: it takes a percentage off every positive row, so a supporter's
-							    rung stays proportionally cheaper while it runs. */}
-							<fieldset className="rounded-lg border border-base-300 bg-base-100 p-3">
-								<legend className="px-1 text-sm font-semibold">Sale</legend>
-								<label className="flex cursor-pointer items-center gap-2 text-sm">
-									<input
-										type="checkbox"
-										className="checkbox checkbox-sm checkbox-primary"
-										checked={saleEnabled}
-										onChange={(e) => setSaleEnabled(e.target.checked)}
-									/>
-									Run a sale
-								</label>
-								<p className="mt-1 text-xs text-base-content/60">
-									A sale takes a percentage off every price above $0 in the table, from the moment
-									it starts until it ends. The Work page shows the list price struck through beside
-									the sale price, and the buyer pays the sale price.
+								<div className="mt-4 flex flex-col gap-4">
+									<AccessTables rows={draft} onRowsChange={setDraft} />
+									{/* The release section's warning, live here while the rows are being
+									    cut: the dialog is where the creator makes nobody able to open the
+									    Work, so it says so before the save rather than after. */}
+									{!draft.some((r) => r.allow) && (
+										<div className="alert alert-warning text-sm">
+											<span>
+												Nobody can open this yet — allow <strong>Everyone</strong> at $0 to make it
+												Public Access.
+											</span>
+										</div>
+									)}
+									{draft.length === 1 && user?.handle && (
+										<p className="text-xs text-base-content/50">
+											Want to gate this by monthly support?{" "}
+											<Link to={`${profileUrl(user.handle)}?tab=badges`} className="link">
+												Add Badge rungs on your profile
+											</Link>
+											.
+										</p>
+									)}
+									{tab === "access" && salesError && (
+										<p className="text-xs text-error">
+											A sale in the Sales tab needs attention before this saves.
+										</p>
+									)}
+								</div>
+							</>
+						) : (
+							<div className="mt-1 flex flex-col gap-3">
+								<p className="text-xs text-base-content/60">
+									A sale takes a percentage off every price above $0 in the Access tab, from the
+									moment it starts until it ends. The Work page shows the list price struck through
+									beside the sale price, and the buyer pays the sale price. Add up to{" "}
+									{SALE_SCHEDULE_MAX} sales as long as their windows do not overlap; the one running
+									now is what buyers pay.
 								</p>
-								{saleEnabled && (
-									<div className="mt-3 grid gap-3 sm:grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)]">
-										<label className="flex flex-col gap-1 text-xs text-base-content/60">
-											Discount (%)
-											<input
-												type="number"
-												className="input input-bordered input-sm"
-												min={SALE_PERCENT_MIN}
-												max={SALE_PERCENT_MAX}
-												step="1"
-												value={saleDraft.percent}
-												onChange={(e) => setSaleDraft((d) => ({ ...d, percent: e.target.value }))}
-											/>
-										</label>
-										<label className="flex flex-col gap-1 text-xs text-base-content/60">
-											Starts
-											<input
-												type="datetime-local"
-												className="input input-bordered input-sm"
-												value={saleDraft.startsAt}
-												onChange={(e) => setSaleDraft((d) => ({ ...d, startsAt: e.target.value }))}
-											/>
-										</label>
-										<label className="flex flex-col gap-1 text-xs text-base-content/60">
-											Ends
-											<input
-												type="datetime-local"
-												className="input input-bordered input-sm"
-												value={saleDraft.endsAt}
-												onChange={(e) => setSaleDraft((d) => ({ ...d, endsAt: e.target.value }))}
-											/>
-										</label>
+								{draftSales.length === 0 ? (
+									<div className="rounded-lg border border-base-300 bg-base-100 p-4 text-sm text-base-content/60">
+										No sales scheduled. Add one to promote the Work without moving its list price.
+									</div>
+								) : (
+									<div className="flex flex-col gap-3">
+										{draftSales.map((draftSale, i) => {
+											const state = saleState(draftSale);
+											const preview = salePreview(draftSale);
+											return (
+												<div
+													key={draftSale.key}
+													className="rounded-lg border border-base-300 bg-base-100 p-3"
+												>
+													<div className="flex items-start justify-between gap-2">
+														<span className="text-sm font-semibold">Sale {i + 1}</span>
+														<div className="flex items-center gap-2">
+															{state && (
+																<span className={`badge badge-sm ${state.className}`}>
+																	{state.label}
+																</span>
+															)}
+															<button
+																type="button"
+																className="btn btn-ghost btn-xs"
+																aria-label={`Remove sale ${i + 1}`}
+																onClick={() => removeSale(i)}
+															>
+																<TrashIcon className="size-4" />
+															</button>
+														</div>
+													</div>
+													<div className="mt-2 grid gap-3 sm:grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)]">
+														<label className="flex flex-col gap-1 text-xs text-base-content/60">
+															Discount (%)
+															<input
+																type="number"
+																className="input input-bordered input-sm"
+																min={SALE_PERCENT_MIN}
+																max={SALE_PERCENT_MAX}
+																step="1"
+																value={draftSale.percent}
+																aria-label={`Discount for sale ${i + 1}`}
+																onChange={(e) => updateSale(i, { percent: e.target.value })}
+															/>
+														</label>
+														<label className="flex flex-col gap-1 text-xs text-base-content/60">
+															Starts
+															<input
+																type="datetime-local"
+																className="input input-bordered input-sm"
+																value={draftSale.startsAt}
+																aria-label={`Start for sale ${i + 1}`}
+																onChange={(e) => updateSale(i, { startsAt: e.target.value })}
+															/>
+														</label>
+														<label className="flex flex-col gap-1 text-xs text-base-content/60">
+															Ends
+															<input
+																type="datetime-local"
+																className="input input-bordered input-sm"
+																value={draftSale.endsAt}
+																aria-label={`End for sale ${i + 1}`}
+																onChange={(e) => updateSale(i, { endsAt: e.target.value })}
+															/>
+														</label>
+													</div>
+													{preview && (
+														<div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-base-content/60">
+															<span>
+																A ${preview.list} price sells for ${preview.sale} while this sale
+																runs.
+															</span>
+															<TakeHomeInline amount={Number(preview.sale)} />
+														</div>
+													)}
+												</div>
+											);
+										})}
 									</div>
 								)}
-								{salePreviewRow && salePreviewPrice && (
-									<p className="mt-2 text-xs text-base-content/60">
-										A ${salePreviewRow.price} price sells for ${salePreviewPrice} while the sale
-										runs. Every price above $0 in the table is reduced by the same percentage.
-									</p>
-								)}
-								{saleEnabled && saleError && <p className="mt-2 text-xs text-error">{saleError}</p>}
-							</fieldset>
-							{draft.length === 1 && user?.handle && (
-								<p className="text-xs text-base-content/50">
-									Want to gate this by monthly support?{" "}
-									<Link to={`${profileUrl(user.handle)}?tab=badges`} className="link">
-										Add Badge rungs on your profile
-									</Link>
-									.
-								</p>
-							)}
-							{error && <p className="text-xs text-error">{error}</p>}
-						</div>
+								<button
+									type="button"
+									className="btn btn-outline btn-sm self-start"
+									onClick={addSale}
+									disabled={draftSales.length >= SALE_SCHEDULE_MAX}
+								>
+									Add a sale
+								</button>
+								{salesError && <p className="text-xs text-error">{salesError}</p>}
+							</div>
+						)}
+						{error && <p className="mt-3 text-xs text-error">{error}</p>}
 						<div className="modal-action">
 							<button
 								type="button"
@@ -2892,10 +3014,10 @@ function OwnerAccessChipEditor({
 							<button
 								type="button"
 								className="btn btn-primary btn-sm"
-								disabled={busy || Boolean(saleError)}
+								disabled={busy || Boolean(salesError)}
 								onClick={() => void commit()}
 							>
-								{busy ? "Saving…" : "Save Access"}
+								{busy ? "Saving…" : "Save Changes"}
 							</button>
 						</div>
 					</div>

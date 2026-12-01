@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * A temporary sale on a Work: a whole percentage off every positive price in its Access
- * table, between two instants.
+ * Temporary sales on a Work: a whole percentage off every positive price in its Access
+ * table, each between two instants. A Work may schedule several, one after another.
  *
  * 🚨 **The discount is a percentage rather than a replacement price, and that is a
  * property of the access model.** A Work can carry a different price on each Badge rung,
@@ -18,7 +18,8 @@ import { isChargeableAmount, STRIPE_MIN_CHARGE } from "./constants.js";
 
 /**
  * A sale window as the client edits it and the server stores it. The two instants are ISO
- * strings in every shape that crosses a boundary; the database reads them back as Dates.
+ * strings in every shape that crosses a boundary, including the Work's `sales` array — it
+ * is JSON on the row, so there is no Date round trip to convert.
  */
 export interface WorkSale {
 	/** Whole percent off, 1–99. */
@@ -34,6 +35,12 @@ export interface WorkSale {
  */
 export const SALE_PERCENT_MIN = 1;
 export const SALE_PERCENT_MAX = 99;
+
+/**
+ * How many sales one Work may schedule. A work calendar, not a promotion engine: the
+ * limit keeps the row's JSON bounded and the editor's list readable.
+ */
+export const SALE_SCHEDULE_MAX = 20;
 
 /** Cents after `percent` off, rounded to the nearest cent. */
 export function salePriceCents(listCents: number, percent: number): number {
@@ -55,6 +62,24 @@ export function saleIsActive(
 	const start = Date.parse(sale.startsAt);
 	const end = Date.parse(sale.endsAt);
 	return Number.isFinite(start) && Number.isFinite(end) && start < end && now >= start && now < end;
+}
+
+/**
+ * The one sale in force at `now`, or null.
+ *
+ * The schedule is validated so two sales cannot overlap, which is what makes this answer
+ * unambiguous. If a hand-written row ever did carry an overlap, the first entry in the
+ * stored order wins rather than the deepest discount: every surface reads the same one,
+ * and the write path is where the real refusal lives.
+ */
+export function activeSale(
+	sales: readonly WorkSale[] | null | undefined,
+	now: number = Date.now(),
+): WorkSale | null {
+	for (const sale of sales ?? []) {
+		if (saleIsActive(sale, now)) return sale;
+	}
+	return null;
 }
 
 /** Whole percent in the legal range, regardless of what a client sent. */
@@ -98,5 +123,33 @@ export function saleProblem(
 		}
 	}
 	if (pricedRows === 0) return "Set a price above $0 before running a sale.";
+	return null;
+}
+
+/**
+ * Why a Work's sale schedule cannot be saved, or null when it can.
+ *
+ * 🚨 **Non-overlap is the invariant that makes the buyer's price one number.** Every
+ * surface resolves the sale in force, so two windows covering the same instant would have
+ * to decide which discount wins; the write path refuses the ambiguity instead. A sale may
+ * start exactly when the previous one ends — `saleIsActive` treats the end as exclusive —
+ * so back-to-back promotions are legal.
+ */
+export function salesProblem(
+	sales: readonly WorkSale[],
+	allowedPrices: ReadonlyArray<string | number>,
+): string | null {
+	if (sales.length > SALE_SCHEDULE_MAX)
+		return `A Work can schedule at most ${SALE_SCHEDULE_MAX} sales.`;
+	for (const sale of sales) {
+		const problem = saleProblem(sale, allowedPrices);
+		if (problem) return problem;
+	}
+	const sorted = [...sales].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+	for (let i = 1; i < sorted.length; i++) {
+		if (Date.parse(sorted[i].startsAt) < Date.parse(sorted[i - 1].endsAt)) {
+			return "Sales can't overlap — a price can only have one sale running at a time.";
+		}
+	}
 	return null;
 }

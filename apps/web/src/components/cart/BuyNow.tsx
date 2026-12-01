@@ -15,6 +15,7 @@
  */
 import { useNavigate } from "@anthers/web-shared/router";
 import { BoltIcon } from "@heroicons/react/24/outline";
+import { useState } from "react";
 import { useCart } from "@/lib/cart";
 
 interface BuyNowProps {
@@ -29,32 +30,44 @@ interface BuyNowProps {
 export default function BuyNow(props: BuyNowProps) {
 	const { add } = useCart();
 	const navigate = useNavigate();
+	const [error, setError] = useState<string | null>(null);
 
 	return (
-		<button
-			type="button"
-			className="btn btn-primary w-full"
-			onClick={() => {
-				// Replace-clash handling is the cart's own behavior (the server's in
-				// server mode, the hook's in scratch mode): a cart held across creators is
-				// replaced, and Add to-cart's own notice explains it when the buyer looks.
-				// Here the cart page is where they're about to be. The add is awaited in
-				// server mode so navigation lands on the cart the server actually holds —
-				// navigating first would race the POST the page's own GET then answers.
-				void Promise.resolve(
-					add({
-						kind: "work",
-						workId: props.workId,
-						slug: props.slug,
-						title: props.title,
-						price: props.price,
-						creatorHandle: props.creatorHandle,
-						thumbnail: props.thumbnail ?? null,
-					}),
-				).then(() => navigate("/cart"));
-			}}
-		>
-			<BoltIcon className="w-4 h-4" /> Buy Now
-		</button>
+		<div className="w-full">
+			<button
+				type="button"
+				className="btn btn-primary w-full"
+				onClick={() => {
+					// Replace-clash handling is the cart's own behavior (the server's in
+					// server mode, the hook's in scratch mode): a cart held across creators is
+					// replaced, and Add to-cart's own notice explains it when the buyer looks.
+					// Here the cart page is where they're about to be. The add is awaited in
+					// server mode so navigation lands on the cart the server actually holds —
+					// navigating first would race the POST the page's own GET then answers.
+					// A refusal stops the trip and says why in place.
+					setError(null);
+					void Promise.resolve(
+						add({
+							kind: "work",
+							workId: props.workId,
+							slug: props.slug,
+							title: props.title,
+							price: props.price,
+							creatorHandle: props.creatorHandle,
+							thumbnail: props.thumbnail ?? null,
+						}),
+					).then((result) => {
+						if (!result.ok) {
+							setError(result.error);
+							return;
+						}
+						navigate("/cart");
+					});
+				}}
+			>
+				<BoltIcon className="w-4 h-4" /> Buy Now
+			</button>
+			{error && <p className="mt-1 text-xs text-error">{error}</p>}
+		</div>
 	);
 }

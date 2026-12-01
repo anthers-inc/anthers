@@ -35,6 +35,7 @@ import {
 	badges,
 	disputes,
 	invoices,
+	projects,
 	purchases,
 	stripeConnectAccounts,
 	stripeCustomers,
@@ -89,11 +90,13 @@ import {
 import {
 	addCartBadge,
 	addCartItem,
+	addCartProject,
 	clearCart,
 	clearPurchasedCartItems,
 	listCart,
 	removeCartBadge,
 	removeCartItem,
+	removeCartProject,
 	updateCartItem,
 } from "../services/cart.js";
 import { recordDisputeClosed, recordDisputeCreated } from "../services/disputes.js";
@@ -108,6 +111,11 @@ import {
 	resolvePhysicalSale,
 } from "../services/physical-sales.js";
 import { releaseStock, reserveStock } from "../services/physical-stock.js";
+import {
+	allocateBundleShares,
+	bundleRefusalMessage,
+	loadProjectBundle,
+} from "../services/project-bundles.js";
 import { settleSaleCreditOnRefund, splitChargeToCreators } from "../services/purchase-split.js";
 import {
 	sendPurchaseReceipts,
@@ -363,6 +371,24 @@ type ResolvedLine =
 			/** The rung's Stripe Product, when the resolution priced one — a quote's is null. */
 			product: string | null;
 			lineFee: Decimal;
+	  }
+	| {
+			kind: "project";
+			/** The Project the bundle belongs to — the row the page and the receipt name. */
+			project: typeof projects.$inferSelect;
+			/** What the buyer is missing, with the slice of the completion each Work carries. */
+			grants: Array<{ work: typeof works.$inferSelect; share: Decimal }>;
+			/** What completing costs — the bundle price prorated to the missing Works. */
+			amount: Decimal;
+			/** The collection's shape, for the cart line and the receipt. */
+			workCount: number;
+			ownedCount: number;
+			value: Decimal;
+			saving: Decimal;
+			remainingValue: Decimal;
+			completionSaving: Decimal;
+			/** This line's share of the charge's ONE card fee. */
+			lineFee: Decimal;
 	  };
 
 /**
@@ -389,7 +415,7 @@ type ResolvedLine =
  * already sits on the platform balance by construction; there is nowhere for a transfer
  * to go).
  */
-/** One stored cart line, as the buyer built it — a Work or a Badge rung. */
+/** One stored cart line, as the buyer built it — a Work, a Badge rung or a Project. */
 export type StoredCartRow =
 	| {
 			kind: "work";
@@ -399,7 +425,8 @@ export type StoredCartRow =
 			quantity?: number;
 			options?: Array<{ name: string; label: string }> | null;
 	  }
-	| { kind: "badge"; badgeId: number };
+	| { kind: "badge"; badgeId: number }
+	| { kind: "project"; projectId: number };
 
 async function resolveStoredCart(
 	rows: StoredCartRow[],
@@ -420,7 +447,13 @@ async function resolveStoredCart(
 	// already no-op on duplicates; this is the same defense at this door).
 	const deduped: StoredCartRow[] = Object.values(
 		rows.reduce<Record<string, StoredCartRow>>((acc, row) => {
-			acc[row.kind === "work" ? `w${row.workId}` : `b${row.badgeId}`] = row;
+			acc[
+				row.kind === "work"
+					? `w${row.workId}`
+					: row.kind === "badge"
+						? `b${row.badgeId}`
+						: `p${row.projectId}`
+			] = row;
 			return acc;
 		}, {}),
 	);
@@ -478,6 +511,48 @@ async function resolveStoredCart(
 			const one = await resolvePurchase(row.slug, userId);
 			if (!one.ok) return { ...one, itemId: row.workId };
 			items.push({ kind: "work", work: one.work, amount: one.amount, lineFee: new Decimal(0) });
+		} else if (row.kind === "project") {
+			// 🚨 **A bundle line resolves to one purchase per Work it grants, with the
+			// completion price split across them.** The line's own amount is what the buyer
+			// pays; `grants` is what the checkout turns into `purchases` rows and Stripe
+			// line items. The refusal is the project page's own sentence, at the money door.
+			const [project] = await db
+				.select()
+				.from(projects)
+				.where(eq(projects.id, row.projectId))
+				.limit(1);
+			if (!project) return { ok: false, status: 404, error: "Project not found" };
+			const bundle = await loadProjectBundle(project, userId);
+			if (bundle.refusal) {
+				const status =
+					bundle.refusal === "owner" ? 400 : bundle.refusal === "not_for_sale" ? 404 : 409;
+				return {
+					ok: false,
+					status,
+					error: bundleRefusalMessage(bundle.refusal),
+					itemId: row.projectId,
+				};
+			}
+			const shares = allocateBundleShares(bundle.remaining, bundle.completion);
+			items.push({
+				kind: "project",
+				project,
+				grants: bundle.remaining.map((member, index) => ({
+					work: member.work,
+					share: shares[index],
+				})),
+				amount: bundle.completion,
+				workCount: bundle.members.length,
+				ownedCount: bundle.members.filter((member) => member.owned).length,
+				value: bundle.value,
+				saving: bundle.saving,
+				remainingValue: bundle.remainingValue,
+				completionSaving: Decimal.max(
+					new Decimal(0),
+					bundle.remainingValue.minus(bundle.completion),
+				),
+				lineFee: new Decimal(0),
+			});
 		} else {
 			const one = await resolveBadgePurchase(row.badgeId, userId, opts);
 			if (!one.ok) return { ...one, itemId: row.badgeId };
@@ -573,7 +648,15 @@ async function resolveStoredCart(
 	// `creatorIds` is the read-side vocabulary of "whose money is on this charge", and for
 	// Anthers that is true in the same sense it is for every issuer.
 	const creatorIds = [
-		...new Set(items.map((i) => (i.kind === "work" ? i.work.creatorId : i.issuer.id))),
+		...new Set(
+			items.flatMap((i) => {
+				if (i.kind === "work") return [i.work.creatorId];
+				if (i.kind === "badge") return [i.issuer.id];
+				// A bundle's money reaches every Work's publisher; a Collab Work can name a
+				// second owner, and the split at completion reads the Work's own owner set.
+				return i.grants.map((grant) => grant.work.creatorId);
+			}),
+		),
 	];
 	return { ok: true as const, items, subtotal, fees, creatorIds };
 }
@@ -1034,7 +1117,12 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 		const boughtBadgeIds = stampedBadges
 			.map(({ row }) => row.badgeId)
 			.filter((id): id is number => id != null);
-		await clearPurchasedCartItems(buyerUserId, boughtWorkIds, boughtBadgeIds);
+		// A bundle's rows carry the Project stamp, and the cart line is keyed by the
+		// Project — the granted Works' own ids clear any duplicate individual lines too.
+		const boughtProjectIds = [
+			...new Set(stamped.map(({ row }) => row.projectId).filter((id): id is number => id != null)),
+		];
+		await clearPurchasedCartItems(buyerUserId, boughtWorkIds, boughtBadgeIds, boughtProjectIds);
 	}
 
 	// ── A physical purchase opens a shipment ─────────────────────────────────
@@ -1248,11 +1336,13 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
  * checkout. See `resolveBadgePurchase` and `resolvePurchase`.
  */
 export interface ResolvedCartItem {
-	kind: "work" | "badge";
+	kind: "work" | "badge" | "project";
 	/** The Work's id, when this is a Work row. */
 	workId?: number;
 	/** The rung's id, when this is a Badge row. */
 	badgeId?: number;
+	/** The Project's id, when this is a bundle row. */
+	projectId?: number;
 	slug?: string;
 	/** The Work's title, or the rung's own label. */
 	title: string | null;
@@ -1267,6 +1357,20 @@ export interface ResolvedCartItem {
 	/** A physical line's chosen values, and the flat shipping the line carries. */
 	options?: Array<{ name: string; label: string }> | null;
 	shipping?: string;
+	/**
+	 * A bundle line's shape: how many Works the collection holds, how many this buyer
+	 * already purchased, and the individual sum the completion is prorated against.
+	 * Present only on a Project row.
+	 */
+	bundle?: {
+		workCount: number;
+		ownedCount: number;
+		remainingCount: number;
+		value: string;
+		saving: string;
+		/** What completing saves against the missing Works bought on their own. */
+		completionSaving: string;
+	};
 	/**
 	 * Why this line cannot be bought as it stands — a count past the shelf, a value that
 	 * sold out. Present only on a physical line that failed to resolve.
@@ -1284,6 +1388,42 @@ async function resolvedCartItems(userId: number): Promise<ResolvedCartItem[]> {
 	const rows = await listCart(userId);
 	const items: ResolvedCartItem[] = [];
 	for (const row of rows) {
+		if (row.kind === "project") {
+			// A bundle that stopped being buyable is dropped silently, like an unbuyable
+			// Work: the buyer can do nothing about a Project priced above its parts or one
+			// whose Works are now hidden, and the refusals stay where the money is.
+			const [project] = await db
+				.select()
+				.from(projects)
+				.where(eq(projects.id, row.projectId))
+				.limit(1);
+			if (!project) continue;
+			const bundle = await loadProjectBundle(project, userId);
+			if (bundle.refusal) continue;
+			const ownedCount = bundle.members.filter((member) => member.owned).length;
+			items.push({
+				kind: "project",
+				projectId: row.projectId,
+				title: project.title,
+				price: bundle.completion.toFixed(2),
+				recurring: null,
+				creatorHandle: row.creatorHandle ?? "",
+				thumbnail: project.thumbnail,
+				quantity: 1,
+				bundle: {
+					workCount: bundle.members.length,
+					ownedCount,
+					remainingCount: bundle.remaining.length,
+					value: bundle.value.toFixed(2),
+					saving: bundle.saving.toFixed(2),
+					completionSaving: Decimal.max(
+						new Decimal(0),
+						bundle.remainingValue.minus(bundle.completion),
+					).toFixed(2),
+				},
+			});
+			continue;
+		}
 		if (row.kind === "badge") {
 			// Display-only: pricing is the database's read (the holdings), never a
 			// processor call — the product step is the session builder's job.
@@ -1374,6 +1514,7 @@ async function resolvedCartItems(userId: number): Promise<ResolvedCartItem[]> {
 function cartPicksKey(
 	workLines: Array<Extract<ResolvedLine, { kind: "work" }>>,
 	badgeLines: Array<Extract<ResolvedLine, { kind: "badge" }>>,
+	projectLines: Array<Extract<ResolvedLine, { kind: "project" }>> = [],
 ): string {
 	const workKeys = workLines.map((line) => {
 		const picks = (line.physical?.picks ?? [])
@@ -1384,17 +1525,34 @@ function cartPicksKey(
 		return quantity === 1 && !picks ? `w${line.work.id}` : `w${line.work.id}q${quantity}[${picks}]`;
 	});
 	const badgeKeys = badgeLines.map((line) => `b${line.badge.id}`);
-	return [...workKeys, ...badgeKeys].sort().join(",");
+	// A Project's key is the Project plus the Works this buyer is actually being granted:
+	// a buyer who purchases a Work in another tab changes what the next checkout would
+	// grant, and handing back a session built for the old completion would charge for
+	// Works they now own.
+	const projectKeys = projectLines.map(
+		(line) =>
+			`p${line.project.id}[${line.grants
+				.map((grant) => grant.work.id)
+				.sort()
+				.join(",")}]`,
+	);
+	return [...workKeys, ...badgeKeys, ...projectKeys].sort().join(",");
 }
 
 /** The content identity a cart Checkout Session was built for, read off its metadata. */
 function sessionCartContentKey(metadata: Stripe.Metadata | null): string {
-	const ids = (value: string | undefined, prefix: "w" | "b") =>
+	const ids = (value: string | undefined, prefix: "w" | "b" | "p") =>
 		(value ?? "")
 			.split(",")
 			.filter(Boolean)
 			.map((id) => `${prefix}${id}`);
-	return [...ids(metadata?.workIds, "w"), ...ids(metadata?.badgeIds, "b")].sort().join(",");
+	return [
+		...ids(metadata?.workIds, "w"),
+		...ids(metadata?.badgeIds, "b"),
+		...ids(metadata?.projectIds, "p"),
+	]
+		.sort()
+		.join(",");
 }
 
 /**
@@ -1947,16 +2105,45 @@ const paymentRoutes = new Hono()
 	.post("/cart/items", requireAuth, async (c) => {
 		const user = c.get("user");
 		const body = await c.req.json().catch(() => null);
-		// A line names a Work or a Badge rung — never both. The Badge add carries its own
-		// refusal (nobody buys their own ladder), answered the same moment the click asks.
+		// A line names exactly one thing — a Work, a Badge rung or a Project bundle. Each
+		// add carries its own refusals (own ladder, own Project, a Work a bundle already
+		// grants), answered the same moment the click asks.
 		const workId = Number(body?.workId);
 		const badgeId = Number(body?.badgeId);
+		const projectId = Number(body?.projectId);
 		const hasWork = Number.isInteger(workId) && workId > 0;
 		const hasBadge = Number.isInteger(badgeId) && badgeId > 0;
-		if (hasWork === hasBadge)
-			return c.json({ error: "Name exactly one thing: a Work id or a Badge id." }, 400);
+		const hasProject = Number.isInteger(projectId) && projectId > 0;
+		if ([hasWork, hasBadge, hasProject].filter(Boolean).length !== 1)
+			return c.json(
+				{ error: "Name exactly one thing: a Work id, a Badge id or a Project id." },
+				400,
+			);
 
-		if (hasBadge) {
+		if (hasProject) {
+			const result = await addCartProject(user.id, projectId);
+			if (!result.ok) {
+				if (result.reason === "at_capacity") {
+					return c.json({ error: "Your cart is full.", code: "at_capacity" }, 409);
+				}
+				if (result.reason === "own_project") {
+					return c.json({ error: "This is your own Project.", code: result.reason }, 400);
+				}
+				if (result.reason === "not_published") {
+					return c.json({ error: "This Project isn't for sale.", code: result.reason }, 404);
+				}
+				if (result.reason === "unavailable") {
+					return c.json(
+						{
+							error: result.message ?? "This Project isn't available as a bundle right now.",
+							code: result.reason,
+						},
+						409,
+					);
+				}
+				return c.json({ error: "Project not found", code: result.reason }, 404);
+			}
+		} else if (hasBadge) {
 			const result = await addCartBadge(user.id, badgeId);
 			if (!result.ok) {
 				if (result.reason === "at_capacity") {
@@ -1996,6 +2183,16 @@ const paymentRoutes = new Hono()
 				// the whole courtesy — the alternative was discovering both at checkout.
 				if (result.reason === "at_capacity") {
 					return c.json({ error: "Your cart is full.", code: "at_capacity" }, 409);
+				}
+				if (result.reason === "in_bundle") {
+					return c.json(
+						{
+							error:
+								"This Work is part of a bundle in your cart. Remove the bundle to buy it on its own.",
+							code: result.reason,
+						},
+						409,
+					);
 				}
 				return c.json({ error: "Work not found", code: result.reason }, 404);
 			}
@@ -2064,6 +2261,15 @@ const paymentRoutes = new Hono()
 		return c.json({ items: await resolvedCartItems(user.id) });
 	})
 
+	.delete("/cart/projects/:projectId", requireAuth, async (c) => {
+		const user = c.get("user");
+		const projectId = Number(c.req.param("projectId"));
+		if (!Number.isInteger(projectId) || projectId <= 0)
+			return c.json({ error: "Project not found" }, 404);
+		await removeCartProject(user.id, projectId);
+		return c.json({ items: await resolvedCartItems(user.id) });
+	})
+
 	.delete("/cart", requireAuth, async (c) => {
 		const user = c.get("user");
 		await clearCart(user.id);
@@ -2088,13 +2294,15 @@ const paymentRoutes = new Hono()
 			(item): StoredCartRow =>
 				item.kind === "badge"
 					? { kind: "badge", badgeId: item.badgeId as number }
-					: {
-							kind: "work",
-							workId: item.workId as number,
-							slug: item.slug as string,
-							quantity: item.quantity,
-							options: item.options ?? null,
-						},
+					: item.kind === "project"
+						? { kind: "project", projectId: item.projectId as number }
+						: {
+								kind: "work",
+								workId: item.workId as number,
+								slug: item.slug as string,
+								quantity: item.quantity,
+								options: item.options ?? null,
+							},
 		);
 		// A line the buyer can fix (a count past the shelf) is refused here, in its own
 		// words, rather than priced around: a cart total that quietly omits what the page
@@ -2125,6 +2333,24 @@ const paymentRoutes = new Hono()
 		// cycle distribution rather than a transfer, and it is the same arithmetic either way.
 		const byCreator = new Map<number, { receives: Decimal; itemCount: number }>();
 		q.items.forEach((i) => {
+			// A bundle's money is the grants' shares, and its line fee is apportioned by
+			// those shares — so each Work's publisher reads the amount the purchase row
+			// will carry, not a Project-level total that hides a Collab owner's slice.
+			if (i.kind === "project") {
+				const feeShares = allocateFeeByValue(
+					i.grants.map((grant) => grant.share),
+					i.lineFee,
+				);
+				i.grants.forEach((grant, index) => {
+					const cid = grant.work.creatorId;
+					if (cid == null) return;
+					const group = byCreator.get(cid) ?? { receives: new Decimal(0), itemCount: 0 };
+					group.receives = group.receives.plus(grant.share).minus(feeShares[index]);
+					group.itemCount += 1;
+					byCreator.set(cid, group);
+				});
+				return;
+			}
 			const cid = i.kind === "work" ? (i.work.creatorId as number) : i.issuer.id;
 			const group = byCreator.get(cid) ?? { receives: new Decimal(0), itemCount: 0 };
 			// The creator pays the carrier, so the shipping on their line is theirs — it
@@ -2165,19 +2391,40 @@ const paymentRoutes = new Hono()
 							options: i.physical?.picks ?? null,
 							shipping: (i.physical?.shippingOnLine ?? new Decimal(0)).toFixed(2),
 						}
-					: {
-							kind: "badge" as const,
-							badgeId: i.badge.id,
-							title: i.badge.label,
-							thumbnail: null,
-							processingFee: i.lineFee.toFixed(2),
-							price: i.amount.toFixed(2),
-							// The monthly price this line begins — the rung's threshold — beside
-							// the first transaction's price, so an upgrade line reads as the
-							// upgrade it is rather than a discount.
-							recurring: i.threshold.toFixed(2),
-							quantity: 1,
-						},
+					: i.kind === "project"
+						? {
+								kind: "project" as const,
+								projectId: i.project.id,
+								slug: i.project.slug,
+								title: i.project.title,
+								thumbnail: i.project.thumbnail,
+								processingFee: i.lineFee.toFixed(2),
+								// What completing costs — the prorated bundle price, not the whole.
+								price: i.amount.toFixed(2),
+								recurring: null,
+								quantity: 1,
+								bundle: {
+									workCount: i.workCount,
+									ownedCount: i.ownedCount,
+									remainingCount: i.grants.length,
+									value: i.value.toFixed(2),
+									saving: i.saving.toFixed(2),
+									completionSaving: i.completionSaving.toFixed(2),
+								},
+							}
+						: {
+								kind: "badge" as const,
+								badgeId: i.badge.id,
+								title: i.badge.label,
+								thumbnail: null,
+								processingFee: i.lineFee.toFixed(2),
+								price: i.amount.toFixed(2),
+								// The monthly price this line begins — the rung's threshold — beside
+								// the first transaction's price, so an upgrade line reads as the
+								// upgrade it is rather than a discount.
+								recurring: i.threshold.toFixed(2),
+								quantity: 1,
+							},
 			),
 			// One entry per creator the charge covers, in the order the cart named them.
 			creators: creatorIdList.map((cid) => ({
@@ -2218,13 +2465,15 @@ const paymentRoutes = new Hono()
 			(item): StoredCartRow =>
 				item.kind === "badge"
 					? { kind: "badge", badgeId: item.badgeId as number }
-					: {
-							kind: "work",
-							workId: item.workId as number,
-							slug: item.slug as string,
-							quantity: item.quantity,
-							options: item.options ?? null,
-						},
+					: item.kind === "project"
+						? { kind: "project", projectId: item.projectId as number }
+						: {
+								kind: "work",
+								workId: item.workId as number,
+								slug: item.slug as string,
+								quantity: item.quantity,
+								options: item.options ?? null,
+							},
 		);
 		const blocked = stored.find((item) => item.error);
 		if (blocked?.error) return c.json({ error: blocked.error }, 400);
@@ -2281,9 +2530,12 @@ const paymentRoutes = new Hono()
 		const badgeLinesForSession = q.items.filter(
 			(i): i is Extract<typeof i, { kind: "badge" }> => i.kind === "badge",
 		);
+		const projectLinesForSession = q.items.filter(
+			(i): i is Extract<typeof i, { kind: "project" }> => i.kind === "project",
+		);
 		const known = await resumeCartSession(
 			user.id,
-			cartPicksKey(workLinesForSession, badgeLinesForSession),
+			cartPicksKey(workLinesForSession, badgeLinesForSession, projectLinesForSession),
 		);
 		if (known?.state === "confirming") {
 			// The payment for this cart already went through and its webhook has not
@@ -2364,6 +2616,21 @@ const paymentRoutes = new Hono()
 						variant: item.physical?.picks.map((pick) => `${pick.name}: ${pick.label}`),
 					}),
 				);
+			} else if (item.kind === "project") {
+				// The bundle is itemized on the receipt by the Works it grants, each at its
+				// pinned share of the completion price and its own tax code. A zero-cent
+				// share (a cheap Work at the rounding edge) keeps its purchase row but takes
+				// no Stripe line, because a payment line has to carry a positive amount.
+				for (const grant of item.grants) {
+					const cents = Math.round(grant.share.toNumber() * 100);
+					if (cents <= 0) continue;
+					const taxCode = purchaseTaxCode(grant.work.type as WorkType);
+					if (!taxCode) {
+						await undoReservation();
+						return c.json({ error: "This work can't be taxed yet, so it can't be sold." }, 400);
+					}
+					lineItems.push(workLineItem(grant.work, cents, taxCode));
+				}
 			} else {
 				// The product was priced when the processor was configured (the guard above
 				// runs before the resolution, with `needsProduct` on its answer); the belt
@@ -2412,6 +2679,7 @@ const paymentRoutes = new Hono()
 
 		const workLines = workLinesForSession;
 		const badgeLines = badgeLinesForSession;
+		const projectLines = projectLinesForSession;
 
 		const session = await createCheckoutSession(
 			purchaseSession({
@@ -2429,11 +2697,12 @@ const paymentRoutes = new Hono()
 					kind: "direct_purchase_cart",
 					workIds: workLines.map((i) => i.work.id).join(","),
 					badgeIds: badgeLines.map((i) => i.badge.id).join(","),
+					projectIds: projectLines.map((i) => i.project.id).join(","),
 					buyerId: String(user.id),
 					// What the buyer asked for, not merely which Works: a count or a size
 					// changed between two visits is a different cart, and a session built
 					// for the old one must not be handed back (see `resumeCartSession`).
-					contentKey: cartPicksKey(workLines, badgeLines),
+					contentKey: cartPicksKey(workLines, badgeLines, projectLines),
 				},
 			}),
 		);
@@ -2486,7 +2755,46 @@ const paymentRoutes = new Hono()
 				status: "pending" as const,
 			};
 		});
-		if (purchaseRows.length > 0) await db.insert(purchases).values(purchaseRows);
+
+		/**
+		 * A bundle's rows are the same purchase shape, one per granted Work, because
+		 * access, the Library, refunds and the creator's earnings are per Work and a
+		 * Project is only the grouping. `projectId`/`projectTitle` are the receipt's stamp
+		 * of what collection the sale was; the Work's own snapshot still names what was
+		 * bought. The completion price is already split across the grants, and the line's
+		 * card-fee share is apportioned by those same shares, so the rows reconstruct the
+		 * charge exactly.
+		 */
+		const projectPurchaseRows = projectLines.flatMap(({ project, grants, lineFee }) => {
+			const feeShares = allocateFeeByValue(
+				grants.map((grant) => grant.share),
+				lineFee,
+			);
+			return grants.map((grant, index) => ({
+				buyerId: user.id,
+				workId: grant.work.id,
+				creatorId: grant.work.creatorId,
+				workTitle: grant.work.title,
+				workType: grant.work.type,
+				workPublicId: grant.work.publicId,
+				projectId: project.id,
+				projectTitle: project.title,
+				type: "digital" as const,
+				amount: grant.share.toFixed(2),
+				processingFee: feeShares[index].toFixed(2),
+				salesTax: "0.00",
+				creatorEarnings: grant.share.minus(feeShares[index]).toFixed(2),
+				quantity: 1,
+				options: null,
+				shippingAmount: "0.00",
+				handlingBusinessDays: null,
+				stripePaymentIntentId: session.id,
+				status: "pending" as const,
+			}));
+		});
+
+		const allPurchaseRows = [...purchaseRows, ...projectPurchaseRows];
+		if (allPurchaseRows.length > 0) await db.insert(purchases).values(allPurchaseRows);
 
 		/**
 		 * One row per Badge **owner** — the first transaction's money record,

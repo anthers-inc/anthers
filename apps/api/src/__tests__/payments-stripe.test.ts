@@ -19,7 +19,16 @@
  * so `/api/payments/stripe/webhook` is in `CSRF_EXEMPT_PATHS`; if that exemption is ever lost
  * the whole webhook path dies in production while every other test stays green.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	setSystemTime,
+} from "bun:test";
 import { db } from "@anthers/db/client";
 import {
 	badgeCharges,
@@ -27,6 +36,8 @@ import {
 	billingReductions,
 	cartItems,
 	charitableLedger,
+	projectItems,
+	projects,
 	purchaseReceipts,
 	purchases,
 	stripeConnectAccounts,
@@ -43,7 +54,7 @@ import {
 } from "@anthers/shared/billing-cycle";
 import { calculateFees, cardFee, reductionFor } from "@anthers/shared/fees";
 import Decimal from "decimal.js";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import Stripe from "stripe";
 import app from "../index";
 import { getStripe, setStripeClient } from "../lib/stripe";
@@ -2349,6 +2360,279 @@ describe("Cart checkout — one charge, one card fee", () => {
 	});
 });
 
+/**
+ * Project bundles — one product composed of independently purchasable Works.
+ *
+ * The cases that matter to the money: the bundle charges the Project's price (not the
+ * sum), a buyer who already purchased a Work pays that Work's share less, and a Project
+ * priced above its parts is refused rather than sold at a nonsense price. The cart's
+ * supersede rule is here too, because charging the bundle and a member Work on one
+ * charge is the defect the rule exists to prevent.
+ */
+describe("Project bundles — a collection bought as one product", () => {
+	let projectId = 0;
+	const projectTitle = `Bundle ${run}`;
+	let projectSlug = "";
+	/** Three works at $5, $10 and $15: $30 on their own, $24 as the bundle. */
+	const workIds: number[] = [];
+	const BUNDLE_PRICE = "24.00";
+	const WORK_PRICES = ["5.00", "10.00", "15.00"];
+
+	async function connectBundleCreator() {
+		await db.delete(stripeConnectAccounts).where(eq(stripeConnectAccounts.userId, creatorId));
+		await db.insert(stripeConnectAccounts).values({
+			userId: creatorId,
+			stripeAccountId: `acct_${uid()}`,
+			chargesEnabled: true,
+			payoutsEnabled: true,
+			onboardingComplete: true,
+		});
+	}
+
+	async function addProject() {
+		const res = await req("/api/payments/cart/items", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: buyerCookie },
+			body: JSON.stringify({ projectId }),
+		});
+		return {
+			res,
+			body: (await res.json().catch(() => null)) as {
+				items?: unknown[];
+				error?: string;
+			} | null,
+		};
+	}
+
+	async function addWork(workId: number) {
+		return req("/api/payments/cart/items", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: buyerCookie },
+			body: JSON.stringify({ workId }),
+		});
+	}
+
+	async function clearCart() {
+		const res = await req("/api/payments/cart", {
+			method: "DELETE",
+			headers: { Origin: ORIGIN, Cookie: buyerCookie },
+		});
+		expect(res.status, "clearing the cart").toBe(200);
+	}
+
+	async function cart(path: "quote" | "checkout") {
+		fake.reset();
+		const res = await req(`/api/payments/cart/${path}`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: buyerCookie },
+			body: JSON.stringify({}),
+		});
+		return { res, body: await res.json() };
+	}
+
+	beforeAll(async () => {
+		await connectBundleCreator();
+		for (let i = 0; i < 3; i++) {
+			const work = await insertWork({
+				creatorId,
+				type: "game",
+				title: `Bundle member ${i} ${run}`,
+				streamEnabled: false,
+				downloadEnabled: true,
+				access: [{ threshold: 0, allow: true, price: WORK_PRICES[i] }],
+			});
+			workIds.push(work.id);
+		}
+		projectSlug = `bundle-${run}`;
+		const [project] = await db
+			.insert(projects)
+			.values({
+				creatorId,
+				slug: projectSlug,
+				title: projectTitle,
+				description: "Three works, one price.",
+				price: BUNDLE_PRICE,
+				isPublished: true,
+			})
+			.returning({ id: projects.id });
+		projectId = project.id;
+		await db
+			.insert(projectItems)
+			.values(workIds.map((workId, index) => ({ projectId, workId, sortOrder: index })));
+	}, DB_SETUP_TIMEOUT);
+
+	afterAll(async () => {
+		// The suite's account cleanup detaches purchases rather than deleting them, so the
+		// rows this block writes are taken back by the Works they name.
+		await db.delete(purchases).where(inArray(purchases.workId, workIds));
+		await db.delete(projectItems).where(eq(projectItems.projectId, projectId));
+		await db.delete(projects).where(eq(projects.id, projectId));
+	});
+
+	it("charges the Project price and writes one purchase row per granted Work", async () => {
+		// The page's own read of the bundle, before any purchase: the full collection at
+		// the Project price, with the parts' sum beside it.
+		const page = await req(`/api/content/projects/${projectSlug}`);
+		expect(page.status).toBe(200);
+		const { project } = (await page.json()) as {
+			project: {
+				bundle: { price: string; value: string; completion: string; purchasable: boolean };
+			};
+		};
+		expect(project.bundle.price).toBe(BUNDLE_PRICE);
+		expect(project.bundle.value).toBe("30.00");
+		expect(project.bundle.completion).toBe(BUNDLE_PRICE);
+		expect(project.bundle.purchasable).toBe(true);
+
+		await clearCart();
+		expect((await addProject()).res.status).toBe(200);
+
+		const quoted = await cart("quote");
+		expect(quoted.res.status).toBe(200);
+		const line = (quoted.body.items as Array<Record<string, unknown>>).find(
+			(item) => item.kind === "project",
+		) as
+			| {
+					price: string;
+					bundle: { workCount: number; ownedCount: number; value: string; saving: string };
+			  }
+			| undefined;
+		expect(line?.price).toBe(BUNDLE_PRICE);
+		expect(line?.bundle.workCount).toBe(3);
+		expect(line?.bundle.ownedCount).toBe(0);
+		expect(line?.bundle.value).toBe("30.00");
+		expect(line?.bundle.saving).toBe("6.00");
+
+		const checkedOut = await cart("checkout");
+		expect(checkedOut.res.status).toBe(200);
+		const sessionId = String(checkedOut.body.clientSecret).split("_secret")[0];
+		const rows = await db
+			.select()
+			.from(purchases)
+			.where(eq(purchases.stripePaymentIntentId, sessionId));
+		expect(rows).toHaveLength(3);
+		expect(new Set(rows.map((row) => row.projectId))).toEqual(new Set([projectId]));
+		expect(rows.every((row) => row.projectTitle === projectTitle)).toBe(true);
+		const total = rows.reduce((sum, row) => sum.plus(row.amount), new Decimal(0));
+		expect(total.toFixed(2)).toBe(BUNDLE_PRICE);
+	});
+
+	it("prorates the completion for a Work the buyer already purchased", async () => {
+		// The $5 Work owned, $25 of the $30 left: $24 × 25/30 = $20.00. The owned Work
+		// must not be granted again, and the remaining two rows must sum to the completion.
+		await db.insert(purchases).values({
+			buyerId,
+			workId: workIds[0],
+			creatorId,
+			workTitle: `Bundle member 0 ${run}`,
+			workType: "game",
+			type: "digital",
+			amount: WORK_PRICES[0],
+			processingFee: "0.45",
+			creatorEarnings: "4.55",
+			stripePaymentIntentId: `pi_bundle_owned_${run}`,
+			status: "completed",
+		});
+		// The Project page's completion for this buyer, from the same data the cart reads.
+		const page = await req(`/api/content/projects/${projectSlug}`, {
+			headers: { Cookie: buyerCookie },
+		});
+		expect(page.status).toBe(200);
+		const { project } = (await page.json()) as {
+			project: { bundle: { ownedCount: number; completion: string } };
+		};
+		expect(project.bundle.ownedCount).toBe(1);
+		expect(project.bundle.completion).toBe("20.00");
+
+		await clearCart();
+		expect((await addProject()).res.status).toBe(200);
+
+		const quoted = await cart("quote");
+		expect(quoted.res.status).toBe(200);
+		const line = (quoted.body.items as Array<Record<string, unknown>>).find(
+			(item) => item.kind === "project",
+		) as { price: string; bundle: { ownedCount: number; remainingCount: number } } | undefined;
+		expect(line?.price).toBe("20.00");
+		expect(line?.bundle.ownedCount).toBe(1);
+		expect(line?.bundle.remainingCount).toBe(2);
+
+		const checkedOut = await cart("checkout");
+		expect(checkedOut.res.status).toBe(200);
+		const sessionId = String(checkedOut.body.clientSecret).split("_secret")[0];
+		const rows = await db
+			.select()
+			.from(purchases)
+			.where(eq(purchases.stripePaymentIntentId, sessionId));
+		expect(rows).toHaveLength(2);
+		expect(rows.map((row) => row.workId)).not.toContain(workIds[0]);
+		const total = rows.reduce((sum, row) => sum.plus(row.amount), new Decimal(0));
+		expect(total.toFixed(2)).toBe("20.00");
+	});
+
+	it("refuses a Project priced above the sum of its Works", async () => {
+		// A bundle already in the cart when the Project is repriced above its parts is
+		// refused at the money door, in the bundle's own sentence.
+		await clearCart();
+		expect((await addProject()).res.status).toBe(200);
+		await db.update(projects).set({ price: "40.00" }).where(eq(projects.id, projectId));
+		try {
+			// The line stops resolving, so the cart answers as empty rather than pricing a
+			// bundle that is no longer for sale — the same way an unbuyable Work leaves.
+			const quoted = await cart("quote");
+			expect(quoted.res.status).toBe(400);
+
+			// A fresh add is refused at the click, in the bundle's own sentence, rather
+			// than parking a line the quote would only drop again.
+			await clearCart();
+			const refused = await addProject();
+			expect(refused.res.status).toBe(409);
+			expect(String(refused.body?.error)).toContain("priced above its Works");
+		} finally {
+			await db.update(projects).set({ price: BUNDLE_PRICE }).where(eq(projects.id, projectId));
+		}
+	});
+
+	it("refuses a price above the Works' sum at the editor's door, and returns the recomputed bundle", async () => {
+		const patch = (price: string) =>
+			req(`/api/content/projects/${projectSlug}`, {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: creatorCookie },
+				body: JSON.stringify({ price }),
+			});
+
+		const refused = await patch("40.00");
+		expect(refused.status).toBe(400);
+		expect(String((await refused.json()).error)).toContain("can't cost more");
+
+		const accepted = await patch("21.00");
+		expect(accepted.status).toBe(200);
+		const { project } = (await accepted.json()) as {
+			project: { price: string; bundle: { saving: string; value: string } };
+		};
+		expect(project.price).toBe("21.00");
+		expect(project.bundle.value).toBe("30.00");
+		expect(project.bundle.saving).toBe("9.00");
+
+		// Restore the fixture for the tests that read the price.
+		expect((await patch(BUNDLE_PRICE)).status).toBe(200);
+	});
+
+	it("does not let the cart carry the bundle and one of its Works", async () => {
+		await clearCart();
+		expect((await addProject()).res.status).toBe(200);
+		// The Work is already granted by the bundle: refused, not silently swallowed.
+		expect((await addWork(workIds[1])).status).toBe(409);
+
+		// The other direction: a Work already in the cart is superseded by the bundle.
+		await clearCart();
+		expect((await addWork(workIds[1])).status).toBe(200);
+		const added = await addProject();
+		expect(added.res.status).toBe(200);
+		expect((added.body?.items ?? []).length).toBe(1);
+		expect(((added.body?.items ?? [])[0] as { kind?: string }).kind).toBe("project");
+	});
+});
+
 describe("Checkout — session construction under automatic tax", () => {
 	/** The fee breakdown the route should be quoting, computed independently here. */
 	const expected = calculateFees(new Decimal(PRICE), { type: "digital" });
@@ -2706,6 +2990,12 @@ describe("Webhook: the Badge first transaction's completion", () => {
 	let rungId = 0;
 	let workCreatorId = 0;
 	let cartWorkId = 0;
+
+	// This block's reductions are the mid-month kind and its figures come from `new Date()`.
+	// Pin the clock inside a month: a run on the 1st would otherwise change what the
+	// assertions mean, because a start on the 1st owes nothing and no reduction row is written.
+	beforeEach(() => setSystemTime(new Date("2026-11-15T12:00:00Z")));
+	afterEach(() => setSystemTime());
 
 	beforeAll(async () => {
 		issuerId = (await signUp(`badge_issuer_${run}`)).id;

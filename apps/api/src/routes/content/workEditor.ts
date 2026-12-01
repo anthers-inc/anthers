@@ -20,7 +20,7 @@ import {
 } from "@anthers/db/schema";
 import { hasSourceSet, isGoodsType, isOwnThumbnail } from "@anthers/shared/content";
 import { gridFor, maturityLabel, releaseRatingRefusal } from "@anthers/shared/content-rating";
-import { saleProblem } from "@anthers/shared/sale";
+import { salesProblem } from "@anthers/shared/sale";
 import { zValidator } from "@hono/zod-validator";
 import { and, countDistinct, desc, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
@@ -54,7 +54,6 @@ import { FOREIGN_FILE_REFUSAL, isOwnWorkStorageRef } from "../../services/storag
 import { queueWorkListingSync } from "../../services/work-listing.js";
 import { isWorkOwner, workOwnedBy, workOwnerIds } from "../../services/work-owners.js";
 import { preReleaseRefusal, releaseRefusal } from "../../services/work-release.js";
-import { configuredSale } from "../../services/work-sale.js";
 import {
 	appendSourceFiles,
 	comicSourceProblem,
@@ -454,28 +453,22 @@ const workEditorRoutes = new Hono()
 			updates.access = normalized.rows;
 		}
 		/**
-		 * 🚨 **A sale is checked against the rows it will actually discount, on every
-		 * write that touches either half.** A sale can be set against a price, or a price
-		 * lowered under a running sale; checking only the sale's own save would let the
-		 * second path store a discount that lands under the processor's floor, and the
-		 * failure would surface at checkout, to the buyer, about somebody else's pricing.
+		 * 🚨 **The whole schedule is checked against the rows it will actually discount, on
+		 * every write that touches either half.** A sale can be set against a price, or a
+		 * price lowered under a scheduled sale; checking only the schedule's own save would
+		 * let the second path store a discount that lands under the processor's floor, and
+		 * the failure would surface at checkout, to the buyer, about somebody else's pricing.
 		 */
-		if (data.access !== undefined || data.sale !== undefined) {
+		if (data.access !== undefined || data.sales !== undefined) {
 			const nextRows = (updates.access as AccessRow[] | undefined) ?? work.access ?? [];
-			const nextSale = data.sale === undefined ? configuredSale(work) : data.sale;
-			if (nextSale) {
-				const problem = saleProblem(
-					nextSale,
-					nextRows.filter((row) => row.allow).map((row) => row.price),
-				);
-				if (problem) return c.json({ error: problem }, 400);
-			}
+			const nextSales = data.sales === undefined ? (work.sales ?? []) : data.sales;
+			const problem = salesProblem(
+				nextSales,
+				nextRows.filter((row) => row.allow).map((row) => row.price),
+			);
+			if (problem) return c.json({ error: problem }, 400);
 		}
-		if (data.sale !== undefined) {
-			updates.salePercent = data.sale?.percent ?? null;
-			updates.saleStartsAt = data.sale ? new Date(data.sale.startsAt) : null;
-			updates.saleEndsAt = data.sale ? new Date(data.sale.endsAt) : null;
-		}
+		if (data.sales !== undefined) updates.sales = data.sales;
 		if (data.credits !== undefined) updates.credits = data.credits;
 		if (data.isPinned !== undefined) updates.isPinned = data.isPinned;
 		if (data.tags !== undefined) updates.tags = data.tags;

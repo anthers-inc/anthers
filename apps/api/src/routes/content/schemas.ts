@@ -20,7 +20,7 @@ import {
 import { RATING_APPEAL_STATEMENT_MAX } from "@anthers/shared/content-rating";
 import { imageCropSchema } from "@anthers/shared/image-frame";
 import { PROJECT_SORT_DIRECTIONS, PROJECT_SORT_MODES } from "@anthers/shared/project-sort";
-import { SALE_PERCENT_MAX, SALE_PERCENT_MIN } from "@anthers/shared/sale";
+import { SALE_PERCENT_MAX, SALE_PERCENT_MIN, SALE_SCHEDULE_MAX } from "@anthers/shared/sale";
 import { normalizeWorkTags, workTagsProblem } from "@anthers/shared/tags";
 import { isVoteDirection } from "@anthers/shared/votes";
 import { zValidator } from "@hono/zod-validator";
@@ -142,9 +142,9 @@ export const workCreditsSchema = z
 
 /**
  * A temporary sale: a whole percentage off every positive price in the Access table,
- * between two instants. The window's ordering and the processor's floor against the
- * discounted rows are checked by `saleProblem` in the route, where the rows it will
- * actually discount are known; this only pins the shape.
+ * between two instants. The window's ordering, the non-overlap rule and the processor's
+ * floor against the discounted rows are checked by `salesProblem` in the route, where the
+ * rows it will actually discount are known; this only pins the shape.
  */
 export const workSaleSchema = z.object({
 	percent: z.number().int().min(SALE_PERCENT_MIN).max(SALE_PERCENT_MAX),
@@ -251,9 +251,10 @@ export const workBaseSchema = z
 		// Access table (default "free but fully locked" applied server-side when omitted)
 		access: z.array(accessRowSchema).optional(),
 
-		// A temporary sale on every positive price in the table. Null clears it; omitted
-		// leaves it as it is. The route validates it against the rows it will discount.
-		sale: workSaleSchema.nullable().optional(),
+		// A schedule of temporary sales, each a percentage off every positive price in the
+		// table for its window. An empty array clears the schedule; omitted leaves it as it
+		// is. The route validates the windows, their non-overlap and the price floor.
+		sales: z.array(workSaleSchema).max(SALE_SCHEDULE_MAX).optional(),
 
 		// Credits — the work's liner notes (see workCreditsSchema for the rules).
 		credits: workCreditsSchema,
@@ -486,6 +487,17 @@ export const createProjectSchema = z.object({
 	worksSortDirection: z.enum(PROJECT_SORT_DIRECTIONS).optional(),
 	postsSortMode: z.enum(PROJECT_SORT_MODES).optional(),
 	postsSortDirection: z.enum(PROJECT_SORT_DIRECTIONS).optional(),
+	/**
+	 * The Project's bundle price, or null for "not for sale". The floor is the processor's,
+	 * because this is what a buyer is charged; the ceiling — the sum of the members'
+	 * Everyone prices — is checked in the route, where the Works are known.
+	 */
+	price: z
+		.string()
+		.regex(MONEY)
+		.refine((v) => isChargeableAmount(Number(v)), { message: CHARGEABLE_AMOUNT_MESSAGE })
+		.nullable()
+		.optional(),
 	isPublished: z.boolean().optional().default(false),
 });
 

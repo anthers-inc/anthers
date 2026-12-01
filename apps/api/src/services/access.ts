@@ -54,7 +54,7 @@ import {
 	type ParentalPolicy,
 	parentalRefusal,
 } from "@anthers/shared/parental-controls";
-import { salePrice as salePriceFor } from "@anthers/shared/sale";
+import { salePrice as salePriceFor, type WorkSale } from "@anthers/shared/sale";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 // The Anthers-ladder read lives with the badge seed it reads (`anthersUserId`);
 // re-exported so this module's callers keep the name they have always imported.
@@ -62,7 +62,7 @@ import { heldAnthersBadgeAmount, heldAnthersBadgeAmountInCycle } from "./anthers
 import { adultAccessFor } from "./content-preferences.js";
 import { parentalPolicyFor } from "./parental-controls.js";
 import { workOwnerIdsForWorks } from "./work-owners.js";
-import { type SaleInForce, saleInForce, type WorkSaleColumns } from "./work-sale.js";
+import { type SaleInForce, saleInForce } from "./work-sale.js";
 
 export { heldAnthersBadgeAmount, heldAnthersBadgeAmountInCycle };
 
@@ -80,18 +80,17 @@ export interface AccessibleWork {
 	downloadEnabled: boolean;
 	access: AccessRow[] | null;
 	/**
-	 * A temporary sale on the Work: a whole percentage off every positive price in
-	 * `access`, between two instants. All three are null when no sale is configured.
+	 * The Work's sale schedule: whole percentages off every positive price in `access`,
+	 * each between two instants. The array is JSON on the row, so every caller that has a
+	 * Work already has the schedule and no read path pays for a second query.
 	 *
 	 * 🚨 **Optional here rather than required, because several callers build an
-	 * `AccessibleWork` in memory** (the resolver's own tests, previews) and a missing sale
-	 * is the ordinary no-sale state — not a gap that should stop the type compiling.
-	 * `services/work-sale.ts` is the one reader of the trio, so a caller that cannot
-	 * supply them and does not get a sale priced is the safe direction.
+	 * `AccessibleWork` in memory** (the resolver's own tests, previews) and a missing
+	 * schedule is the ordinary no-sale state — not a gap that should stop the type
+	 * compiling. `saleInForce` is the one reader of the array, so a caller that cannot
+	 * supply it and does not get a sale priced is the safe direction.
 	 */
-	salePercent?: number | null;
-	saleStartsAt?: Date | string | null;
-	saleEndsAt?: Date | string | null;
+	sales?: WorkSale[] | null;
 	/**
 	 * The Work's DMCA takedown state — `active` or `taken_down`. A taken-down Work
 	 * stops delivery to EVERYONE, including the creator and buyers, because
@@ -484,7 +483,7 @@ export function unlockRoute(
  * pinned in `goods-works-access.test.ts`.
  */
 function resolveAccessBase(work: AccessibleWork, ctx: AccessContext): AccessResult {
-	const sale = saleInForce(work, ctx.now);
+	const sale = saleInForce(work.sales, ctx.now);
 	const salePercent = sale?.percent ?? 0;
 	const base = {
 		isFree: false,
@@ -785,13 +784,13 @@ export interface WorkPurchasePrice {
 }
 
 export async function purchasePriceFor(
-	work: { id: number; creatorId: number | null; access: unknown } & WorkSaleColumns,
+	work: { id: number; creatorId: number | null; access: unknown; sales?: WorkSale[] | null },
 	userId: number | null,
 	opts: { now?: number } = {},
 ): Promise<WorkPurchasePrice | null> {
 	const ctx = await buildAccessContext(userId, { workIds: [work.id] });
 	const given = work.creatorId == null ? 0 : (ctx.supportByCreator.get(work.creatorId) ?? 0);
-	const sale = saleInForce(work, opts.now);
+	const sale = saleInForce(work.sales, opts.now);
 	const offers = offersFor((work.access ?? []) as AccessRow[], given, sale?.percent ?? 0);
 	if (offers.length === 0) return null;
 	const cheapest = offers.reduce((a, b) => (b.price < a.price ? b : a));
