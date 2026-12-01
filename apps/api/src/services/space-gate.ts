@@ -24,6 +24,7 @@ import { db } from "@anthers/db/client";
 import { users, works } from "@anthers/db/schema";
 import { eq } from "drizzle-orm";
 import { type AccessibleWork, resolveAccess } from "./access.js";
+import { parseSpaceRef } from "./atproto-space.js";
 import { CREATOR_SPACE_TYPE } from "./creator-space-records.js";
 import { isWorkOwner } from "./work-owners.js";
 
@@ -37,10 +38,17 @@ export type SpaceAccessReason =
 	| "unknown-space"
 	| "not-the-authority"
 	| "not-a-creator-space"
-	| "unsupported-access";
+	| "app-not-authorized";
 
+/**
+ * The beta's answer: read and write, not one authorized flag.
+ *
+ * A managed space asks one question about each, and an owner is the only account that may
+ * write into the creator's repo. Reading is the resolver's answer.
+ */
 export interface SpaceAccessDecision {
-	authorized: boolean;
+	read: boolean;
+	write: boolean;
 	reason: SpaceAccessReason;
 }
 
@@ -51,24 +59,24 @@ export interface CreatorSpaceRef {
 }
 
 /**
- * Parse `at://<creator-did>/space/org.anthers.creatorSpace/<publicId>`.
+ * Parse `at:space/<creator-did>/org.anthers.creatorSpace/<publicId>`.
  *
- * The `at://` scheme has no URL parser that treats a DID as an authority, so this splits the
- * segments itself and refuses anything else. The `space` segment is part of the protocol's
- * space reference, not decoration: it is what separates a space from an ordinary collection.
- * A `skey` that is not a positive integer is not one of our spaces; it is not coerced into one.
+ * The beta's reference is a scheme of its own, so `SpaceRef` does the parsing and the legacy
+ * `at://` spelling is normalized first. A `skey` that is not a positive integer is not one of
+ * our spaces; it is not coerced into one.
  */
 export function parseCreatorSpace(space: string): CreatorSpaceRef | null {
-	if (!space.startsWith("at://")) return null;
-	const rest = space.slice("at://".length);
-	const [authority, kind, type, key, ...extra] = rest.split("/");
-	if (!authority || !kind || !type || !key || extra.length > 0) return null;
-	if (kind !== "space") return null;
-	if (type !== CREATOR_SPACE_TYPE) return null;
-	if (!/^[1-9]\d*$/.test(key)) return null;
-	const publicId = Number(key);
+	let ref: { did: string; spaceType: string; skey: string };
+	try {
+		ref = parseSpaceRef(space);
+	} catch {
+		return null;
+	}
+	if (ref.spaceType !== CREATOR_SPACE_TYPE) return null;
+	if (!/^[1-9]\d*$/.test(ref.skey)) return null;
+	const publicId = Number(ref.skey);
 	if (!Number.isSafeInteger(publicId)) return null;
-	return { authority, publicId };
+	return { authority: ref.did, publicId };
 }
 
 /**
@@ -82,17 +90,27 @@ export async function authorizeSpaceAccess(query: {
 	space: string;
 	authority: string;
 	userDid: string;
-	access: string;
+	/** The attested OAuth client, when the authority verified one. */
+	clientId?: string | null;
+	/** The app's own client id, for the perimeter check. Omit to skip the check. */
+	appClientId?: string | null;
 }): Promise<SpaceAccessDecision> {
-	if (query.access !== "read" && query.access !== "write") {
-		return { authorized: false, reason: "unsupported-access" };
+	const refusal = (reason: SpaceAccessReason): SpaceAccessDecision => ({
+		read: false,
+		write: false,
+		reason,
+	});
+
+	// The beta has no app allow-list on a managed space, so this is where the perimeter lives:
+	// an authority that verified a client id reaches us with it, and an app that is not the one
+	// the gate belongs to is refused before any Work is read.
+	if (query.clientId && query.appClientId && query.clientId !== query.appClientId) {
+		return refusal("app-not-authorized");
 	}
 
 	const ref = parseCreatorSpace(query.space);
-	if (!ref) return { authorized: false, reason: "not-a-creator-space" };
-	if (ref.authority !== query.authority) {
-		return { authorized: false, reason: "not-the-authority" };
-	}
+	if (!ref) return refusal("not-a-creator-space");
+	if (ref.authority !== query.authority) return refusal("not-the-authority");
 
 	const [reader] = await db
 		.select({ id: users.id })
@@ -101,7 +119,7 @@ export async function authorizeSpaceAccess(query: {
 		.limit(1);
 	// An identity with no Anthers account has nothing to resolve access against. It could
 	// still be the creator, which is why the owner checks below use the Work's own row.
-	if (!reader) return { authorized: false, reason: "unknown-user" };
+	if (!reader) return refusal("unknown-user");
 
 	const [work] = await db
 		.select({
@@ -121,23 +139,23 @@ export async function authorizeSpaceAccess(query: {
 		.innerJoin(users, eq(users.id, works.creatorId))
 		.where(eq(works.publicId, ref.publicId))
 		.limit(1);
-	if (!work) return { authorized: false, reason: "unknown-space" };
+	if (!work) return refusal("unknown-space");
 	if (work.creatorDid !== ref.authority) {
 		// The space belongs to the Work's creator. A space owned by anyone else is not this
 		// Work's gated copy, whatever it is named.
-		return { authorized: false, reason: "unknown-space" };
+		return refusal("unknown-space");
 	}
 
-	if (await isWorkOwner(work.id, reader.id)) return { authorized: true, reason: "owner" };
+	if (await isWorkOwner(work.id, reader.id)) {
+		return { read: true, write: true, reason: "owner" };
+	}
 
 	// The creator's own writes to their space are protected by repo ownership rather than by
 	// this gate; nobody else may write into it.
-	if (query.access === "write") return { authorized: false, reason: "not-entitled" };
-
-	if (work.visibility === "private") return { authorized: false, reason: "unreleased" };
+	if (work.visibility === "private") return refusal("unreleased");
 
 	const access = await resolveAccess(work as AccessibleWork, reader.id);
 	return access.canAccess
-		? { authorized: true, reason: "entitled" }
-		: { authorized: false, reason: "not-entitled" };
+		? { read: true, write: false, reason: "entitled" }
+		: refusal("not-entitled");
 }

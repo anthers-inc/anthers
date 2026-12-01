@@ -169,8 +169,7 @@ staged("the space restore drill against a staging PDS", () => {
 		expect(members.members.some((entry) => entry.did === memberDid)).toBe(true);
 
 		const description = await reader.getSpace(spaceUri);
-		expect(description.readPolicy.$type).toBe("com.atproto.simplespace.defs#memberListPolicy");
-		expect(description.writePolicy.$type).toBe("com.atproto.simplespace.defs#memberListPolicy");
+		expect(description.policy.$type).toBe("com.atproto.personalspace.policy");
 	});
 
 	it("captures and restores a creator's studio and a gated Work's space", async () => {

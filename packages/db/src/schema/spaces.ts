@@ -41,7 +41,7 @@ export interface SpaceMemberSnapshot {
 
 /**
  * The key inside a space URI. One space of a type per owner, so the key says which one
- * rather than naming a thing: `at://did:plc:…/space/org.anthers.userSpace/self`.
+ * rather than naming a thing: `at:space/did:plc:…/org.anthers.userSpace/self`.
  */
 export const USER_SPACE_SKEY = "self";
 
@@ -74,12 +74,10 @@ export const userSpaces = pgTable(
 			.references(() => users.id, { onDelete: "cascade" }),
 		did: text("did").notNull(),
 		spaceType: text("space_type").notNull().default(USER_SPACE_TYPE),
-		/** The full `at://did/space/type/skey` address, which every call takes. */
+		/** The full `at:space/did/type/skey` address, which every call takes. */
 		spaceUri: text("space_uri").notNull(),
-		/** The policies the space was created with, kept so a restore can recreate them. */
-		readPolicy: jsonb("read_policy").$type<Record<string, unknown>>().notNull(),
-		writePolicy: jsonb("write_policy").$type<Record<string, unknown>>().notNull(),
-		appAccess: jsonb("app_access").$type<Record<string, unknown>>().notNull(),
+		/** The policy the space was created with, kept so a restore can recreate it. */
+		policy: jsonb("policy").$type<Record<string, unknown>>().notNull(),
 		/**
 		 * The member list as `listMembers` last returned it — the registry's second source.
 		 *

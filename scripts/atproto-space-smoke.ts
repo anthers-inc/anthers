@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Drive the space client against a real PDS and prove the user-space round trip.
+ * Drive the space adapter against a real beta PDS and prove the user-space round trip.
  *
- * The unit tests hold the transport to the Lexicon shapes; this holds it to a
- * server. Point it at a running spaces-capable PDS, such as the lab's network,
- * and it creates an account, a space, a record, reads the record back, and checks
- * the commit and the oplog. It is the Phase 0 gate in executable form.
+ * The unit tests hold the adapter to the beta's shapes; this holds it to a server. Point it at
+ * a running beta PDS — the reference image with `PDS_DEV_MODE=true`, or the lab's network once
+ * it is on the beta — and it creates an account, a personal space, a record and a blob, reads
+ * them back, and checks the commit and the oplog. It is the Phase 0 gate in executable form.
  *
- * The account is disposable. The script prints no token and writes nothing to a
- * real network unless the operator points it at one.
+ * The account is disposable. The script prints no token and writes nothing to a real network
+ * unless the operator points it at one.
  *
  * Usage:
  *   PDS_URL=http://127.0.0.1:2683 bun run scripts/atproto-space-smoke.ts
@@ -80,21 +80,19 @@ async function session(): Promise<{ did: string; token: string; handle: string }
 
 async function main(): Promise<Record<string, unknown>> {
 	const { did, token, handle } = await session();
-	const client = new SpaceClient({ baseUrl: PDS_URL, token });
+	const client = new SpaceClient({ baseUrl: PDS_URL, did, token });
 
 	const spaceType = "org.anthers.userSpace";
 	const spaceKey = "self";
 	const created = await client.createSpace({
 		spaceType,
 		skey: spaceKey,
-		readPolicy: { $type: "com.atproto.simplespace.defs#memberListPolicy" },
-		writePolicy: { $type: "com.atproto.simplespace.defs#memberListPolicy" },
-		appAccess: { $type: "com.atproto.simplespace.defs#open" },
+		policy: { $type: "com.atproto.personalspace.policy" },
 	});
-	const space = created.uri;
+	const space = created.space;
 	check(
 		"space created under the account",
-		space === `at://${did}/space/${spaceType}/${spaceKey}`,
+		space === `at:space/${did}/${spaceType}/${spaceKey}`,
 		space,
 	);
 
@@ -131,18 +129,42 @@ async function main(): Promise<Record<string, unknown>> {
 	check("oplog contains the record", Boolean(op), ops.ops);
 	check("oplog CID matches", op?.cid === written.cid, op);
 
-	const spaces = await client.listSpaces({ did });
+	const spaces = await client.listSpaces({ spaceDid: did });
 	check(
 		"owner's space is listed",
-		spaces.spaces.some((entry) => entry.uri === space),
+		spaces.spaces.some((entry) => entry.space === space),
 		spaces.spaces,
 	);
 
 	const members = await client.listMembers(space);
-	check("the member list reads", Array.isArray(members.members), members.members);
+	check("a personal space has no member list", members.members.length === 0, members.members);
 
 	const description = await client.getSpace(space);
-	check("the space's policies read back", description.uri === space, description);
+	check("the space's policy reads back", description.space === space, description);
+	check(
+		"the policy is personal",
+		(description.policy as { $type?: string }).$type === "com.atproto.personalspace.policy",
+		description.policy,
+	);
+
+	// A blob goes through the ordinary repository, then a space record references it.
+	const bytes = new TextEncoder().encode("smoke bytes\n".repeat(8));
+	const blob = await client.uploadBlob(bytes, "text/plain");
+	await client.putRecord({
+		space,
+		repo: did,
+		collection,
+		rkey: "with-blob",
+		record: { $type: collection, createdAt: new Date().toISOString(), blob },
+		validate: false,
+	});
+	const cids = await client.listBlobs({ space, repo: did });
+	check("the blob is enumerated", cids.cids.includes(blob.ref.$link), cids.cids);
+	const fetched = await client.getBlob({ space, repo: did, cid: blob.ref.$link });
+	check("the blob bytes read back", isDeepStrictEqual([...fetched.bytes], [...bytes]), {
+		expected: bytes.length,
+		actual: fetched.bytes.length,
+	});
 
 	return {
 		ok: true,

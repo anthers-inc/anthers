@@ -16,8 +16,8 @@
  */
 import { db } from "@anthers/db";
 import { users, works } from "@anthers/db/schema";
+import type { AtprotoDidResolver } from "@atproto/lex-space";
 import { eq } from "drizzle-orm";
-import { didKeyFromVerificationMethod } from "../lib/did-key.js";
 import {
 	attestableClientId,
 	type ClientSigningKey,
@@ -28,7 +28,6 @@ import {
 	GATED_MANIFEST_RKEY,
 	type GatedManifestRecord,
 } from "./creator-space-records.js";
-import { networkDidResolver, type ResolveDid } from "./service-auth.js";
 import { readSpaceRecord, SpaceReadError, type SpaceReaderSession } from "./space-credential.js";
 import type { SpaceAccessReason } from "./space-gate.js";
 import { authorizeSpaceAccess } from "./space-gate.js";
@@ -40,13 +39,12 @@ export interface GatedManifestInput {
 	readerUserId: number;
 	/** Defaults to the hosted route. */
 	resolveSession?: ResolveSpaceSession;
-	/** Defaults to the app's real resolver. */
-	resolveDid?: ResolveDid;
 	/** Defaults to the app's own client identity. */
 	clientId?: string | null;
 	clientKey?: ClientSigningKey | null;
 	fetchImpl?: typeof fetch;
-	now?: Date;
+	/** Resolves the creator's DID and KEM key; a staging test injects the private PLC. */
+	didResolver?: AtprotoDidResolver;
 }
 
 export type GatedManifestRefusal =
@@ -55,7 +53,6 @@ export type GatedManifestRefusal =
 	| "no_manifest"
 	| "no_creator"
 	| "no_session"
-	| "no_kem_key"
 	| SpaceReadError["code"];
 
 export type GatedManifestResult =
@@ -96,32 +93,14 @@ export async function gatedManifestFor(input: GatedManifestInput): Promise<Gated
 		space: work.gatedSpaceUri,
 		authority: work.creatorDid,
 		userDid: readerRow.did,
-		access: "read",
+		clientId: input.clientId !== undefined ? input.clientId : attestableClientId(),
+		appClientId: attestableClientId(),
 	});
-	if (!decision.authorized) return { status: "refused", reason: decision.reason };
+	if (!decision.read) return { status: "refused", reason: decision.reason };
 
 	const resolveSession = input.resolveSession ?? hostedSpaceSession({ fetchImpl: input.fetchImpl });
 	const resolved = await resolveSession(input.readerUserId);
 	if (!resolved.session) return { status: "refused", reason: "no_session" };
-
-	const resolveDid = input.resolveDid ?? networkDidResolver;
-	let kemDidKey: string | null = null;
-	try {
-		const document = await resolveDid(work.creatorDid);
-		const method = document?.verificationMethod?.find(
-			(candidate) => candidate.id === "#atproto_kem" || candidate.id?.endsWith("#atproto_kem"),
-		);
-		kemDidKey = method ? didKeyFromVerificationMethod(method) : null;
-	} catch (error) {
-		return { status: "refused", reason: "no_kem_key", cause: error };
-	}
-	if (!kemDidKey) {
-		return {
-			status: "refused",
-			reason: "no_kem_key",
-			detail: "the creator's DID document publishes no #atproto_kem key",
-		};
-	}
 
 	const reader: SpaceReaderSession = resolved.session;
 	try {
@@ -133,11 +112,10 @@ export async function gatedManifestFor(input: GatedManifestInput): Promise<Gated
 			collection: CREATOR_SPACE_COLLECTIONS.manifest,
 			rkey: GATED_MANIFEST_RKEY,
 			expectedUri: work.manifestUri,
-			authorKemDidKey: kemDidKey,
 			clientId: input.clientId !== undefined ? input.clientId : attestableClientId(),
 			clientKey: input.clientKey !== undefined ? input.clientKey : clientSigningKey(),
 			fetchImpl: input.fetchImpl,
-			now: input.now,
+			...(input.didResolver ? { didResolver: input.didResolver } : {}),
 		});
 		const manifest = read.record.value as GatedManifestRecord | null;
 		if (

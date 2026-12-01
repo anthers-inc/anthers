@@ -111,7 +111,8 @@ staged("the managing-app gate against a staging PDS", () => {
 		const app = createManagingAppRoutes({
 			resolveDid,
 			authorize: async (query) => ({
-				authorized: allowed.includes(query.userDid),
+				read: allowed.includes(query.userDid),
+				write: false,
 				reason: allowed.includes(query.userDid) ? "entitled" : "not-entitled",
 			}),
 		});

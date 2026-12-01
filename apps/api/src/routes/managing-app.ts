@@ -8,9 +8,9 @@
  * `id` names the deployment's own origin — see `services/managing-app.ts` for why that is
  * configuration in a deployment and the request in a checkout, rather than either everywhere.
  *
- * `GET /xrpc/com.atproto.simplespace.checkUserAccess` is the gate itself. The caller is a
- * space authority's PDS, not a browser: it authenticates with a service-auth JWT signed by the
- * authority's `#atproto` key, and the route answers `{authorized}` from `resolveAccess`. There
+ * `GET /xrpc/com.atproto.managedspace.checkAccess` is the gate itself. The caller is a space
+ * authority's PDS, not a browser: it authenticates with a service-auth JWT signed by the
+ * authority's `#atproto` key, and the route answers `{read, write}` from `resolveAccess`. There
  * is no session on this route and no cookie, which is why it is outside every authenticated
  * surface and why its own verification is the whole of its authorization.
  *
@@ -20,8 +20,9 @@
  * signature, because that turns the route into an oracle about other people's manifests.
  */
 import { Hono } from "hono";
+import { attestableClientId } from "../services/client-attestation.js";
 import {
-	CHECK_USER_ACCESS_METHOD,
+	CHECK_ACCESS_METHOD,
 	didDocumentFor,
 	managingAppForRequest,
 } from "../services/managing-app.js";
@@ -42,9 +43,9 @@ export interface ManagingAppRouteOptions {
 		space: string;
 		authority: string;
 		userDid: string;
-		access: string;
 		/** The client id the authority verified, when it asked with an attested client. */
 		clientId?: string;
+		appClientId?: string | null;
 	}) => Promise<SpaceAccessDecision>;
 	now?: () => number;
 }
@@ -73,12 +74,12 @@ export function createManagingAppRoutes(options: ManagingAppRouteOptions = {}): 
 				"Cache-Control": "public, max-age=300",
 			});
 		})
-		.get(`/xrpc/${CHECK_USER_ACCESS_METHOD}`, async (c) => {
+		.get(`/xrpc/${CHECK_ACCESS_METHOD}`, async (c) => {
 			const limited = await checkRate(
 				// The cost a bad caller imposes is a DID resolution, which is an outbound
 				// HTTPS request. The caller is one PDS per space authority, so a minute's
 				// budget is generous for real traffic and small for anything else.
-				"space-check-user-access",
+				"space-check-access",
 				clientIp(c.req.raw.headers),
 				60,
 				60,
@@ -90,17 +91,17 @@ export function createManagingAppRoutes(options: ManagingAppRouteOptions = {}): 
 			}
 
 			const space = c.req.query("space");
-			const user = c.req.query("user");
-			const access = c.req.query("access");
-			// `clientId` is present when the authority verified a client attestation before
-			// asking. The app perimeter has already enforced the allow-list; carrying the id
-			// here is what lets the answer say which app asked, and is what the lab's 11 asserts.
+			// The beta names the account `repo`, not `user`; a caller that still sends `user`
+			// is refused rather than answered about somebody the protocol did not ask about.
+			const repo = c.req.query("repo");
+			// `clientId` is present when the authority verified a client attestation. The
+			// beta has no app allow-list on the space, so the gate compares it to this app.
 			const clientId = c.req.query("clientId");
-			if (!space || !user || !access) {
+			if (!space || !repo) {
 				return c.json(
 					{
 						error: "InvalidRequest",
-						message: "space, user and access are required",
+						message: "space and repo are required",
 					},
 					400,
 				);
@@ -116,7 +117,7 @@ export function createManagingAppRoutes(options: ManagingAppRouteOptions = {}): 
 			try {
 				const claims = await verifyServiceAuth(token, {
 					serviceId: identity.serviceId,
-					lxm: CHECK_USER_ACCESS_METHOD,
+					lxm: CHECK_ACCESS_METHOD,
 					resolveDid,
 					now: now(),
 				});
@@ -133,11 +134,11 @@ export function createManagingAppRoutes(options: ManagingAppRouteOptions = {}): 
 			const decision = await authorize({
 				space,
 				authority,
-				userDid: user,
-				access,
+				userDid: repo,
 				...(clientId ? { clientId } : {}),
+				appClientId: attestableClientId(),
 			});
-			return c.json({ authorized: decision.authorized }, 200, {
+			return c.json({ read: decision.read, write: decision.write }, 200, {
 				"Cache-Control": "no-store",
 			});
 		});

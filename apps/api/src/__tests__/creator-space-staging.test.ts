@@ -156,7 +156,7 @@ staged("the creator draft and the gated manifest against a staging PDS", () => {
 		// here; the read this suite proves is the owner's.
 		const app = createManagingAppRoutes({
 			resolveDid,
-			authorize: async () => ({ authorized: true, reason: "entitled" }),
+			authorize: async () => ({ read: true, write: false, reason: "entitled" }),
 		});
 		server = Bun.serve({ port: 0, fetch: app.fetch });
 

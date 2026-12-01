@@ -4,12 +4,20 @@
 
 export * as comment from "./anthers/comment.js";
 export * as creatorPermissions from "./anthers/creatorPermissions.js";
+export * as creatorSpace from "./anthers/creatorSpace.js";
 export * as creditAcceptance from "./anthers/creditAcceptance.js";
 export * as creditConfirmation from "./anthers/creditConfirmation.js";
+export * as draft from "./anthers/draft.js";
 export * as follow from "./anthers/follow.js";
+export * as libraryItem from "./anthers/libraryItem.js";
+export * as manifest from "./anthers/manifest.js";
 export * as post from "./anthers/post.js";
 export * as project from "./anthers/project.js";
+export * as readingPosition from "./anthers/readingPosition.js";
+export * as receipt from "./anthers/receipt.js";
 export * as review from "./anthers/review.js";
 export * as userPermissions from "./anthers/userPermissions.js";
+export * as userSpace from "./anthers/userSpace.js";
 export * as vote from "./anthers/vote.js";
 export * as work from "./anthers/work.js";
+export * as workSave from "./anthers/workSave.js";
