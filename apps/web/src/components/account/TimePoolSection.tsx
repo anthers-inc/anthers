@@ -69,7 +69,7 @@ function MonthSelector({ cycle, onChange }: { cycle: string; onChange: (cycle: s
 			</button>
 			<span className="min-w-[140px] text-center text-sm font-medium">
 				{monthLabel(cycle)}
-				{cycle === current && <span className="ml-1 text-xs text-base-content/40">(current)</span>}
+				{cycle === current && <span className="ml-1 text-xs text-base-content/70">(current)</span>}
 			</span>
 			{cycle < current ? (
 				<button
@@ -179,7 +179,7 @@ export default function TimePoolSection({
 							Time Pool
 							<InfoTip text="Half of what you give Anthers funds the Time Pool, divided among the Public Access creators you spent time with. Gated or purchased work is already paid for by whoever cleared the gate or bought it, so it draws nothing from the pool. A free account's pool comes from Anthers' Time Pool Fund." />
 						</h3>
-						<p className="text-sm text-base-content/60">
+						<p className="text-sm text-base-content/70">
 							What your time sends to creators, and what you directed by hand from the same pot.
 						</p>
 					</div>
@@ -195,35 +195,35 @@ export default function TimePoolSection({
 				)}
 
 				{loading ? (
-					<p className="mt-3 text-sm text-base-content/50">Loading the month…</p>
+					<p className="mt-3 text-sm text-base-content/70">Loading the month…</p>
 				) : distributions.data === null ? null : (
 					<>
 						<div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
 							<div>
-								<div className="text-xs uppercase text-base-content/50">Time Pool</div>
+								<div className="text-xs uppercase text-base-content/70">Time Pool</div>
 								<div className="text-lg font-bold text-success tabular-nums">
 									{fmt(totals.total)}
 								</div>
-								<div className="text-[11px] text-base-content/40">all creators</div>
+								<div className="text-[11px] text-base-content/70">all creators</div>
 							</div>
 							<div>
-								<div className="text-xs uppercase text-base-content/50">By Time</div>
+								<div className="text-xs uppercase text-base-content/70">By Time</div>
 								<div className="text-lg font-bold tabular-nums">{fmt(totals.poolAmount)}</div>
-								<div className="text-[11px] text-base-content/40">
+								<div className="text-[11px] text-base-content/70">
 									divided by Public Access time
 								</div>
 							</div>
 							<div>
-								<div className="text-xs uppercase text-base-content/50">Directed by You</div>
+								<div className="text-xs uppercase text-base-content/70">Directed by You</div>
 								<div className="text-lg font-bold tabular-nums">{fmt(totals.stickerAmount)}</div>
-								<div className="text-[11px] text-base-content/40">
+								<div className="text-[11px] text-base-content/70">
 									Stickers, out of the same pool
 								</div>
 							</div>
 						</div>
 
 						{(poolSeconds > 0 || (summary?.hoursUsed ?? 0) > 0) && (
-							<p className="mt-3 text-xs text-base-content/45">
+							<p className="mt-3 text-xs text-base-content/70">
 								{poolSeconds > 0
 									? `${formatHours(poolSeconds)} of Public Access time earned this pool.`
 									: "No Public Access time earned this pool."}
@@ -234,7 +234,7 @@ export default function TimePoolSection({
 						)}
 
 						{rows.length === 0 ? (
-							<div className="py-6 text-center text-sm text-base-content/45">
+							<div className="py-6 text-center text-sm text-base-content/70">
 								<p>No Time Pool activity in {monthLabel(cycle)}.</p>
 								<p className="mt-1">
 									The pool divides by Public Access time. Video, audio, text, and gameplay all count
@@ -251,7 +251,7 @@ export default function TimePoolSection({
 										Time Pool by creator for {monthLabel(cycle)}
 									</caption>
 									<thead>
-										<tr className="border-b border-base-content/10 text-[10px] uppercase tracking-wider text-base-content/40">
+										<tr className="border-b border-base-content/10 text-[10px] uppercase tracking-wider text-base-content/70">
 											<th scope="col" colSpan={2} className="pb-1 pl-1 text-left font-normal">
 												Creator
 											</th>
@@ -302,7 +302,7 @@ export default function TimePoolSection({
 															</span>
 														)}
 													</td>
-													<td className="py-1.5 pr-3 text-right text-xs tabular-nums text-base-content/40">
+													<td className="py-1.5 pr-3 text-right text-xs tabular-nums text-base-content/70">
 														{row.timeSeconds > 0 ? (
 															<>
 																{formatHours(row.timeSeconds)}
@@ -315,7 +315,7 @@ export default function TimePoolSection({
 													<td className="py-1.5 pr-3 text-right tabular-nums text-success">
 														{fmt(row.byTime)}
 													</td>
-													<td className="py-1.5 pr-3 text-right tabular-nums text-base-content/60">
+													<td className="py-1.5 pr-3 text-right tabular-nums text-base-content/70">
 														{row.directed > 0 ? fmt(row.directed) : "—"}
 													</td>
 													<td className="py-1.5 pr-1 text-right font-medium tabular-nums">
@@ -328,8 +328,8 @@ export default function TimePoolSection({
 									<tfoot>
 										<tr className="text-sm">
 											<td />
-											<td className="pt-2 pl-1 font-medium text-base-content/60">Totals</td>
-											<td className="pt-2 pr-3 text-right text-xs tabular-nums text-base-content/40">
+											<td className="pt-2 pl-1 font-medium text-base-content/70">Totals</td>
+											<td className="pt-2 pr-3 text-right text-xs tabular-nums text-base-content/70">
 												{poolSeconds > 0 ? formatHours(poolSeconds) : "—"}
 											</td>
 											<td className="pt-2 pr-3 text-right">

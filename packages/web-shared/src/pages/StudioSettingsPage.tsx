@@ -119,7 +119,7 @@ function CommunicationsSection() {
 		<div className="card bg-base-200">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Communications</h3>
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					What Anthers emails you about your work and your money. Each one is on unless you turn it
 					off.
 				</p>
@@ -131,57 +131,59 @@ function CommunicationsSection() {
 				)}
 				{resource.error && <RequestFailure message={resource.error} onRetry={resource.reload} />}
 				{resource.firstLoad && (
-					<p className="text-sm text-base-content/50">Loading your email settings…</p>
+					<p className="text-sm text-base-content/70">Loading your email settings…</p>
 				)}
 
 				{modes !== null && (
-					<table className="table mt-1">
-						<thead>
-							<tr>
-								<th>Alert</th>
-								<th className="text-right">Delivery</th>
-							</tr>
-						</thead>
-						<tbody>
-							{CREATOR_EMAIL_KINDS.map((kind) => {
-								const copy = CREATOR_EMAIL_COPY[kind];
-								const mode = modes[kind];
-								return (
-									<tr key={kind}>
-										<td>
-											<span className="text-sm font-medium">{copy.label}</span>
-											<p className="text-xs text-base-content/50">{copy.hint}</p>
-										</td>
-										<td className="text-right">
-											<fieldset className="join border-0 p-0 m-0">
-												<legend className="sr-only">
-													How {copy.label.toLowerCase()} reach you
-												</legend>
-												<button
-													type="button"
-													className={`btn btn-xs join-item w-16 ${mode === "none" ? "btn-primary" : "btn-outline"}`}
-													aria-pressed={mode === "none"}
-													disabled={saving}
-													onClick={() => setMode(kind, "none")}
-												>
-													None
-												</button>
-												<button
-													type="button"
-													className={`btn btn-xs join-item w-16 ${mode === "email" ? "btn-primary" : "btn-outline"}`}
-													aria-pressed={mode === "email"}
-													disabled={saving}
-													onClick={() => setMode(kind, "email")}
-												>
-													Email
-												</button>
-											</fieldset>
-										</td>
-									</tr>
-								);
-							})}
-						</tbody>
-					</table>
+					<div className="mt-1 min-w-0 overflow-x-auto">
+						<table className="table">
+							<thead>
+								<tr>
+									<th>Alert</th>
+									<th className="text-right">Delivery</th>
+								</tr>
+							</thead>
+							<tbody>
+								{CREATOR_EMAIL_KINDS.map((kind) => {
+									const copy = CREATOR_EMAIL_COPY[kind];
+									const mode = modes[kind];
+									return (
+										<tr key={kind}>
+											<td>
+												<span className="text-sm font-medium">{copy.label}</span>
+												<p className="text-xs text-base-content/70">{copy.hint}</p>
+											</td>
+											<td className="text-right">
+												<fieldset className="join border-0 p-0 m-0">
+													<legend className="sr-only">
+														How {copy.label.toLowerCase()} reach you
+													</legend>
+													<button
+														type="button"
+														className={`btn btn-xs join-item min-h-11 w-16 ${mode === "none" ? "btn-primary" : "btn-outline"}`}
+														aria-pressed={mode === "none"}
+														disabled={saving}
+														onClick={() => setMode(kind, "none")}
+													>
+														None
+													</button>
+													<button
+														type="button"
+														className={`btn btn-xs join-item min-h-11 w-16 ${mode === "email" ? "btn-primary" : "btn-outline"}`}
+														aria-pressed={mode === "email"}
+														disabled={saving}
+														onClick={() => setMode(kind, "email")}
+													>
+														Email
+													</button>
+												</fieldset>
+											</td>
+										</tr>
+									);
+								})}
+							</tbody>
+						</table>
+					</div>
 				)}
 			</div>
 		</div>
@@ -264,7 +266,7 @@ function AtmospherePublishingSection({
 			<div className="card bg-base-200">
 				<div className="card-body">
 					<h3 className="card-title text-lg">Your ATProto Connection</h3>
-					<p className="text-sm text-base-content/50">Reading your connection…</p>
+					<p className="text-sm text-base-content/70">Reading your connection…</p>
 				</div>
 			</div>
 		);
@@ -317,7 +319,7 @@ function AtmospherePublishingSection({
 			<div className="card-body">
 				<h3 className="card-title text-lg">Your ATProto Connection</h3>
 				{state.handle && (
-					<p className="text-sm text-base-content/60">
+					<p className="text-sm text-base-content/70">
 						Connected as <strong>@{state.handle}</strong>.
 					</p>
 				)}
@@ -403,37 +405,39 @@ function AtmospherePublishingSection({
 								for use elsewhere, and legible to any app that wants to interact with it. Here's
 								where you can find all of the records published to your identity from Anthers:
 							</p>
-							<table className="table table-sm mt-1">
-								<thead>
-									<tr>
-										<th>Record Type</th>
-										<th className="text-right">Published</th>
-										<th className="text-right">Taproot</th>
-									</tr>
-								</thead>
-								<tbody>
-									{state.records.map((record) => (
-										<tr key={record.kind}>
-											<td className="text-sm">{RECORD_LABELS[record.kind] ?? record.kind}</td>
-											<td className="text-right text-sm tabular-nums">{record.count}</td>
-											<td className="text-right">
-												<a
-													href={taprootUrl(state.did as string, record.collection)}
-													aria-label={`View ${RECORD_LABELS[record.kind] ?? record.kind} records`}
-													className="link link-hover text-xs"
-													target="_blank"
-													rel="noreferrer"
-												>
-													View
-												</a>
-											</td>
+							<div className="mt-1 min-w-0 overflow-x-auto">
+								<table className="table table-sm mt-1">
+									<thead>
+										<tr>
+											<th>Record Type</th>
+											<th className="text-right">Published</th>
+											<th className="text-right">Taproot</th>
 										</tr>
-									))}
-								</tbody>
-							</table>
+									</thead>
+									<tbody>
+										{state.records.map((record) => (
+											<tr key={record.kind}>
+												<td className="text-sm">{RECORD_LABELS[record.kind] ?? record.kind}</td>
+												<td className="text-right text-sm tabular-nums">{record.count}</td>
+												<td className="text-right">
+													<a
+														href={taprootUrl(state.did as string, record.collection)}
+														aria-label={`View ${RECORD_LABELS[record.kind] ?? record.kind} records`}
+														className="link link-hover text-xs"
+														target="_blank"
+														rel="noreferrer"
+													>
+														View
+													</a>
+												</td>
+											</tr>
+										))}
+									</tbody>
+								</table>
+							</div>
 						</>
 					) : (
-						<p className="mt-3 text-sm text-base-content/60">
+						<p className="mt-3 text-sm text-base-content/70">
 							Nothing has been published into your repository from Anthers yet. Releasing a Work, or
 							publishing a post or project, will appear here.
 						</p>
@@ -441,7 +445,7 @@ function AtmospherePublishingSection({
 				) : null}
 
 				{hosted && !hostedCredentialMissing && (
-					<p className="mt-3 text-xs text-base-content/50">
+					<p className="mt-3 text-xs text-base-content/70">
 						Anthers hosts this identity and holds a session for it, so there is no separate
 						permission to revoke. Closing your account is what removes it.
 					</p>
@@ -449,7 +453,7 @@ function AtmospherePublishingSection({
 
 				{!hosted && !publishingMissing && (
 					<div className="mt-3">
-						<p className="text-xs text-base-content/50">
+						<p className="text-xs text-base-content/70">
 							If you're having an issue with the ATProto connection or need to shut it off for any
 							reason, you can disconnect it here.
 						</p>
@@ -625,7 +629,7 @@ export default function StudioSettingsPage() {
 			<div className={`mb-5 ${sidebarOpen ? "md:hidden" : ""}`}>
 				<label
 					htmlFor="studio-settings-section-select"
-					className="mb-1 block text-xs font-semibold uppercase tracking-wide text-base-content/50"
+					className="mb-1 block text-xs font-semibold uppercase tracking-wide text-base-content/70"
 				>
 					Creator settings section
 				</label>
@@ -642,7 +646,7 @@ export default function StudioSettingsPage() {
 					))}
 				</select>
 			</div>
-			<p className="text-sm text-base-content/50 mb-6">
+			<p className="text-sm text-base-content/70 mb-6">
 				What Anthers emails you about, your ATProto connection, and the collaborations you share.
 				Earnings live on Payments, account settings (profile, email, identity) live on your Anthers
 				account, and the Badge ladder is on your profile.

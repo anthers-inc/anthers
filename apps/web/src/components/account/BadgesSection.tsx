@@ -161,12 +161,12 @@ function BadgeDetailCard({
 					<h4 className="text-xl font-bold leading-tight">{label}</h4>
 					<p className="mt-1 text-2xl font-semibold leading-none">
 						{fmt(threshold)}
-						<span className="ml-0.5 text-sm font-normal text-base-content/50">/mo</span>
+						<span className="ml-0.5 text-sm font-normal text-base-content/70">/mo</span>
 					</p>
 				</div>
 			</div>
 			{description && (
-				<p className="my-4 whitespace-pre-line border-y border-base-300/60 py-3 text-sm text-base-content/60">
+				<p className="my-4 whitespace-pre-line border-y border-base-300/60 py-3 text-sm text-base-content/70">
 					{description}
 				</p>
 			)}
@@ -420,7 +420,7 @@ export default function BadgesSection() {
 				<h2 id="badges-section-heading" className="text-xl font-bold">
 					Badges
 				</h2>
-				<p className="text-sm text-base-content/50">
+				<p className="text-sm text-base-content/70">
 					Every Badge you carry, from Anthers and from the creators you back.
 				</p>
 			</div>
@@ -460,15 +460,15 @@ export default function BadgesSection() {
 			<div className="card bg-base-200/60 shadow-xl p-5 mb-6">
 				<div className="flex flex-wrap items-baseline justify-between gap-2">
 					<h3 className="text-lg font-bold">Creators You Support</h3>
-					<span className="text-xs text-base-content/45">
+					<span className="text-xs text-base-content/70">
 						{creatorBadges.length} Badge{creatorBadges.length === 1 ? "" : "s"}
 					</span>
 				</div>
-				<p className="mt-1 text-sm text-base-content/55">
+				<p className="mt-1 text-sm text-base-content/70">
 					The Badges you hold from other creators. Changing one happens on the creator's page.
 				</p>
 				{creatorBadges.length === 0 ? (
-					<p className="mt-4 text-sm text-base-content/50">
+					<p className="mt-4 text-sm text-base-content/70">
 						You don't support any creators with a Badge yet. A creator's page lists the rungs they
 						offer.
 					</p>
@@ -492,7 +492,7 @@ export default function BadgesSection() {
 									/>
 									<div className="min-w-0 flex-1">
 										<p className="truncate font-medium">{nameOf(holding)}</p>
-										<p className="truncate text-xs text-base-content/50">
+										<p className="truncate text-xs text-base-content/70">
 											{holding.label} · {fmt(holding.threshold)}/mo
 										</p>
 									</div>
@@ -511,21 +511,21 @@ export default function BadgesSection() {
 
 			<div className="card bg-base-200/60 shadow-xl p-5">
 				<h3 className="text-lg font-bold">Monthly Charges</h3>
-				<p className="mt-1 text-sm text-base-content/55">
+				<p className="mt-1 text-sm text-base-content/70">
 					Every Badge combined, two months back and two ahead.
 				</p>
 
 				{monthsError ? (
-					<p className="mt-4 text-sm text-base-content/50">
+					<p className="mt-4 text-sm text-base-content/70">
 						The charge record could not load; your Badges above are unaffected.
 					</p>
 				) : months === null ? (
-					<p className="mt-4 text-sm text-base-content/50">Loading the charge record…</p>
+					<p className="mt-4 text-sm text-base-content/70">Loading the charge record…</p>
 				) : !months.some((month) => month.badges.length > 0) ? (
-					<p className="mt-4 text-sm text-base-content/50">No charges in the last five months.</p>
+					<p className="mt-4 text-sm text-base-content/70">No charges in the last five months.</p>
 				) : (
 					<>
-						<div className="mt-4 grid grid-cols-5 gap-2">
+						<div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-5">
 							{months.map((month) => {
 								const current = month.cycle === currentCycleKey();
 								const noCharge = month.badges.length === 0;
@@ -548,14 +548,14 @@ export default function BadgesSection() {
 												: "border-base-content/10 bg-base-100/40"
 										}`}
 									>
-										<p className="text-xs font-medium text-base-content/60">
+										<p className="text-xs font-medium text-base-content/70">
 											{shortMonth(month.cycle)}
 										</p>
-										<p className="text-[10px] text-base-content/35">{shortYear(month.cycle)}</p>
+										<p className="text-[10px] text-base-content/70">{shortYear(month.cycle)}</p>
 										<p
 											className={`mt-1 text-lg font-semibold tabular-nums ${
 												noCharge
-													? "text-base-content/35"
+													? "text-base-content/70"
 													: month.state === "paid"
 														? "text-success"
 														: "text-primary"
@@ -566,7 +566,7 @@ export default function BadgesSection() {
 										<span
 											className={`badge badge-sm mt-1 ${
 												noCharge
-													? "badge-ghost text-base-content/40"
+													? "badge-ghost text-base-content/70"
 													: month.state === "paid"
 														? "badge-success"
 														: "badge-outline"
@@ -586,7 +586,7 @@ export default function BadgesSection() {
 								);
 							})}
 						</div>
-						<div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-base-content/45">
+						<div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-base-content/70">
 							<span>
 								<span className="mr-1 inline-block h-2 w-2 rounded-full bg-success align-middle" />
 								Paid is money already charged.
@@ -647,7 +647,7 @@ function AnthersBadgeDetails({
 		<div>
 			<div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
 				<div>
-					<p className="text-sm text-base-content/60">
+					<p className="text-sm text-base-content/70">
 						{isPaid ? (
 							<>
 								You give Anthers <strong>{fmt(badgeView.price)}/mo</strong> as{" "}
@@ -662,7 +662,7 @@ function AnthersBadgeDetails({
 						)}
 						{creatorMonthly > 0 && <> The creator Badges you hold add {fmt(creatorMonthly)}/mo.</>}
 					</p>
-					<p className="mt-1 text-xs text-base-content/50">
+					<p className="mt-1 text-xs text-base-content/70">
 						Next charge: {fmt(badgeView.price + creatorMonthly)}/mo
 						{account.currentPeriodEnd
 							? ` on ${new Date(account.currentPeriodEnd).toLocaleDateString("en-US", {
@@ -749,28 +749,28 @@ function AnthersBadgeDetails({
 
 			<div className="mt-4 grid grid-cols-2 md:grid-cols-3 gap-4 border-t border-base-content/10 pt-4">
 				<div>
-					<div className="text-xs text-base-content/50 uppercase">Time Pool</div>
+					<div className="text-xs text-base-content/70 uppercase">Time Pool</div>
 					<div className="text-lg font-bold text-success">{fmt(badgeView.timePool)}</div>
-					<div className="text-[11px] text-base-content/40">to creators, by time</div>
+					<div className="text-[11px] text-base-content/70">to creators, by time</div>
 				</div>
 				<div>
-					<div className="text-xs text-base-content/50 uppercase">
+					<div className="text-xs text-base-content/70 uppercase">
 						Supports Anthers
 						<InfoTip
 							text={`What you give Anthers is split into named lines that add up to it: the Time Pool ($${timePoolByTimeFor(splitBase).toFixed(2)}, to creators by time), your Sticker budget ($${stickerBudgetFor(splitBase).toFixed(2)}, to creators you choose yourself, and paid out by time if you leave it unspent), your storage allowance ($${storageReserveFor(splitBase).toFixed(2)}, reserved at cost and poured into Anthers Support if you don't use it), and Anthers Support ($${supportLineFor(splitBase).toFixed(2)}, which funds the charitable programs, free access included). The card fee is inside the price. Downloads are unlimited and cost nothing, and $${publicAccessPrice} a month lifts the ${FREE_PUBLIC_ACCESS_HOURS}-hour monthly limit on Public Access.`}
 						/>
 					</div>
 					<div className="text-lg font-bold">{fmt(badgeView.supportsAnthers)}</div>
-					<div className="text-[11px] text-base-content/40">free access &amp; programs</div>
+					<div className="text-[11px] text-base-content/70">free access &amp; programs</div>
 				</div>
 				<div>
-					<div className="text-xs text-base-content/50 uppercase">Public Access</div>
+					<div className="text-xs text-base-content/70 uppercase">Public Access</div>
 					<div className="text-lg font-bold">
 						{badgeView.price >= publicAccessPrice
 							? "Unlimited"
 							: `${FREE_PUBLIC_ACCESS_HOURS} hrs/mo`}
 					</div>
-					<div className="text-[11px] text-base-content/40">
+					<div className="text-[11px] text-base-content/70">
 						downloads always free, with no allowance and no per-GiB charge
 					</div>
 				</div>

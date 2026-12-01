@@ -397,7 +397,7 @@ export default function ActivityDetailsSection({ cycle }: { cycle: string }) {
 								))}
 						</ul>
 						{datum.ranges > 0 && (
-							<p className="mt-1 text-base-content/50">click to open this day’s record</p>
+							<p className="mt-1 text-base-content/70">click to open this day’s record</p>
 						)}
 					</div>
 				);
@@ -429,7 +429,7 @@ export default function ActivityDetailsSection({ cycle }: { cycle: string }) {
 		<div className="card bg-base-200 mb-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Activity Details</h3>
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					Every stretch of time Anthers holds about what you watched, read, heard or played in the
 					month selected above, exactly as it is stored, and the same record your export contains.
 					The picture is computed for display from the credited time, split evenly where stretches
@@ -439,7 +439,7 @@ export default function ActivityDetailsSection({ cycle }: { cycle: string }) {
 
 				{summaryError && (
 					<div className="mt-2 flex flex-wrap items-center gap-2">
-						<p className="text-sm text-base-content/50">
+						<p className="text-sm text-base-content/70">
 							The month's picture could not load; the record below is unaffected.
 						</p>
 						<button type="button" className="btn btn-ghost btn-xs" onClick={summaryResource.reload}>
@@ -457,7 +457,7 @@ export default function ActivityDetailsSection({ cycle }: { cycle: string }) {
 							<p className="text-sm font-semibold">
 								{cycleLabel} · {fmtMinutes(summary.totals.seconds)}
 							</p>
-							<p className="text-xs text-base-content/50">
+							<p className="text-xs text-base-content/70">
 								computed for display: minutes per UTC day of the billing cycle, from the record
 								below
 							</p>
@@ -516,7 +516,7 @@ export default function ActivityDetailsSection({ cycle }: { cycle: string }) {
 									))}
 								</BarChart>
 							</ResponsiveContainer>
-							<p className="mt-1 text-xs text-base-content/60">
+							<p className="mt-1 text-xs text-base-content/70">
 								{chart.bars.map((b) => (
 									<span key={b.key} style={{ marginRight: 14 }}>
 										<span
@@ -539,7 +539,7 @@ export default function ActivityDetailsSection({ cycle }: { cycle: string }) {
 				)}
 				{!summaryError && summary && summary.days.some((day) => day.ranges > 0) && (
 					<div className="mt-3">
-						<p className="text-xs font-medium text-base-content/60">Days with activity</p>
+						<p className="text-xs font-medium text-base-content/70">Days with activity</p>
 						<div className="mt-1 flex flex-wrap gap-1">
 							{summary.days
 								.filter((day) => day.ranges > 0)
@@ -561,7 +561,7 @@ export default function ActivityDetailsSection({ cycle }: { cycle: string }) {
 					</div>
 				)}
 				{!summaryError && summary && summary.days.length === 0 && (
-					<p className="text-sm text-base-content/50">Nothing recorded yet in {cycleLabel}.</p>
+					<p className="text-sm text-base-content/70">Nothing recorded yet in {cycleLabel}.</p>
 				)}
 
 				{firstPage.error && <RequestFailure message={firstPage.error} onRetry={firstPage.reload} />}
@@ -575,13 +575,13 @@ export default function ActivityDetailsSection({ cycle }: { cycle: string }) {
 				)}
 				{entries == null ? (
 					firstPage.error ? null : (
-						<p className="text-sm text-base-content/50">Loading…</p>
+						<p className="text-sm text-base-content/70">Loading…</p>
 					)
 				) : entries.length === 0 ? (
 					// The month's empty picture already said the same thing; a second line
 					// under it only makes an empty card look broken.
 					summary && summary.days.length === 0 && !openDay ? null : (
-						<p className="text-sm text-base-content/50">
+						<p className="text-sm text-base-content/70">
 							{openDay ? "Nothing recorded that day." : "Nothing recorded yet."}
 						</p>
 					)
@@ -600,7 +600,7 @@ export default function ActivityDetailsSection({ cycle }: { cycle: string }) {
 									<span>{e.workTitle ?? "a Work"}</span>
 								)}{" "}
 								for {Math.max(1, Math.round(e.durationSeconds / 60))} min
-								<span className="text-base-content/50">{describeEvidence(e)}</span>
+								<span className="text-base-content/70">{describeEvidence(e)}</span>
 							</li>
 						))}
 					</ul>

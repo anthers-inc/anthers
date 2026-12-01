@@ -23,7 +23,7 @@ export default function MusicPlayerSection() {
 		<div className="card bg-base-200 mt-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Music Player</h3>
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					What the Music Player lens draws on. This is remembered in this browser.
 				</p>
 
@@ -37,7 +37,7 @@ export default function MusicPlayerSection() {
 						/>
 						<div>
 							<span className="label-text font-medium">Include spoken word</span>
-							<p className="text-xs text-base-content/50 mt-0.5">
+							<p className="text-xs text-base-content/70 mt-0.5">
 								Episodes and other spoken-word audio join your albums and tracks in the lens.
 								Turning this off leaves the Music Player to music alone.
 							</p>

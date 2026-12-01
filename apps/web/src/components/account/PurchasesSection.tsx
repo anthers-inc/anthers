@@ -61,7 +61,7 @@ function MonthSelector({ month, onChange }: { month: string; onChange: (m: strin
 		<div className="flex items-center gap-3">
 			<button
 				type="button"
-				className="btn btn-ghost btn-xs"
+				className="btn btn-ghost btn-xs min-h-11 min-w-11"
 				aria-label="Earlier month"
 				onClick={() => onChange(offsetMonth(month, -1))}
 			>
@@ -69,12 +69,12 @@ function MonthSelector({ month, onChange }: { month: string; onChange: (m: strin
 			</button>
 			<span className="text-sm font-medium min-w-[140px] text-center">
 				{monthLabel(month)}
-				{month === current && <span className="text-xs text-base-content/40 ml-1">(current)</span>}
+				{month === current && <span className="text-xs text-base-content/70 ml-1">(current)</span>}
 			</span>
 			{month < current ? (
 				<button
 					type="button"
-					className="btn btn-ghost btn-xs"
+					className="btn btn-ghost btn-xs min-h-11 min-w-11"
 					aria-label="Later month"
 					onClick={() => onChange(offsetMonth(month, 1))}
 				>
@@ -134,7 +134,7 @@ function PurchaseRow({ purchase: p }: { purchase: Purchase }) {
 							{p.creator?.handle && (
 								<Link
 									to={profileUrl(p.creator.handle)}
-									className="text-sm text-base-content/50 link link-hover"
+									className="text-sm text-base-content/70 link link-hover"
 								>
 									@{p.creator.handle}
 								</Link>
@@ -142,7 +142,7 @@ function PurchaseRow({ purchase: p }: { purchase: Purchase }) {
 							{/* A bundle row is one Work from a collection; naming the collection
 							    is what makes several rows read as the one purchase they were. */}
 							{p.projectTitle && (
-								<span className="block text-xs text-base-content/40">
+								<span className="block text-xs text-base-content/70">
 									Bought as part of {p.projectTitle}.
 								</span>
 							)}
@@ -151,7 +151,7 @@ function PurchaseRow({ purchase: p }: { purchase: Purchase }) {
 
 					<div className="text-right flex-shrink-0">
 						<div className="font-medium">{fmt(parseFloat(p.amount))}</div>
-						<div className="text-xs text-base-content/40">
+						<div className="text-xs text-base-content/70">
 							{new Date(p.createdAt).toLocaleDateString()}
 						</div>
 						{/* A physical purchase has something still happening: a parcel. The receipt
@@ -212,7 +212,7 @@ export default function PurchasesSection() {
 					<h2 id="purchases-section-heading" className="text-xl font-bold">
 						Purchases
 					</h2>
-					<p className="text-sm text-base-content/50">
+					<p className="text-sm text-base-content/70">
 						Everything you've bought outright, by the month you bought it.
 					</p>
 				</div>
@@ -241,15 +241,15 @@ export default function PurchasesSection() {
 								<span>Purchases ({purchases.length})</span>
 								<span className="font-medium">{fmt(totalSpent)}</span>
 							</div>
-							<div className="flex justify-between text-base-content/50">
+							<div className="flex justify-between text-base-content/70">
 								<span>Processing fees</span>
 								<span>{fmt(totalFees)}</span>
 							</div>
-							<div className="flex justify-between text-base-content/50">
+							<div className="flex justify-between text-base-content/70">
 								<span>To creators</span>
 								<span>{fmt(totalCreator)}</span>
 							</div>
-							<p className="text-[11px] text-base-content/30 mt-1">
+							<p className="text-[11px] text-base-content/70 mt-1">
 								You pay the listed price plus sales tax, and nothing else. Card processing comes out
 								of that price at cost — Anthers takes no cut. Downloads are free, forever, on any
 								number of devices.
@@ -259,7 +259,7 @@ export default function PurchasesSection() {
 				</>
 			) : failed ? null : (
 				<div className="card bg-base-200">
-					<div className="card-body text-center text-base-content/50">
+					<div className="card-body text-center text-base-content/70">
 						<p>No purchases in {monthLabel(selectedMonth)}.</p>
 						<p className="text-sm mt-1">
 							Direct purchases show up here — games, music downloads, digital goods, and other
