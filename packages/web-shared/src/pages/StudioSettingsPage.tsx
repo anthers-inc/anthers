@@ -29,21 +29,19 @@ import {
 	resolvedCreatorEmailDelivery,
 } from "@anthers/shared/creator-emails";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import AtprotoDisconnect from "../components/account/AtprotoDisconnect";
 import CollaborationsInbox, {
 	useCollaborationsInbox,
 } from "../components/account/CollaborationsInbox";
 import DiscordCard from "../components/account/DiscordCard";
 import SignedInAccountCard from "../components/account/SignedInAccountCard";
-import { EarningsBasis } from "../components/economics/EarningsBasis";
 import { useAuth } from "../lib/auth";
 import type { PublishingState } from "../lib/publishing";
 import { RequestFailure, useResource } from "../lib/request-state";
-import { apiFetch, client } from "../lib/rpc";
+import { apiFetch } from "../lib/rpc";
 import { useSidebar } from "../lib/sidebar";
 import { sidebarRowClass } from "../lib/sidebar-row-class";
-import type { CreatorEarnings } from "../lib/types";
 
 /** The order and copy of the Studio's Communications table. */
 const CREATOR_EMAIL_COPY: Record<CreatorEmailKind, { label: string; hint: string }> = {
@@ -56,8 +54,8 @@ const CREATOR_EMAIL_COPY: Record<CreatorEmailKind, { label: string; hint: string
 		hint: "An email each time a sale on your work is refunded.",
 	},
 	payout: {
-		label: "Payouts",
-		hint: "An email each time money moves to your Stripe balance.",
+		label: "Balance Transfers",
+		hint: "An email each time money moves from Anthers into your Stripe balance.",
 	},
 };
 
@@ -472,126 +470,10 @@ function AtmospherePublishingSection({
 	);
 }
 
-function money(amount: string | number): string {
-	return `$${Number(amount).toFixed(2)}`;
-}
-
-/**
- * What the creator earned this cycle, and where the money stands.
- *
- * ⚠️ **This card used to sit on the supporter's Badges tab**, where it answered a
- * question that page's user was not asking: the account holder's takings as a creator,
- * beside the money they give. Creator Settings is the surface for a person acting as a
- * creator, so it lives here now.
- */
-function EarningsSection() {
-	/**
-	 * 🚨 **Zero earnings and a failed read are different answers.** This card used to hide for
-	 * both, so a creator whose earnings read failed saw an empty tab and no way to ask again.
-	 */
-	const resource = useResource<CreatorEarnings>(
-		"creator-earnings",
-		async () => {
-			const res = await client.api.subscriptions.earnings.$get();
-			if (!res.ok) throw new Error("Could not load your earnings.");
-			return (await res.json()) as CreatorEarnings;
-		},
-		"Could not load your earnings.",
-	);
-	const earnings = resource.data;
-
-	if (resource.firstLoad) {
-		return (
-			<div className="card bg-base-200">
-				<div className="card-body">
-					<h3 className="card-title text-lg">Your Creator Earnings</h3>
-					<p className="text-sm text-base-content/50">Reading this cycle's earnings…</p>
-				</div>
-			</div>
-		);
-	}
-	if (resource.error || !earnings) {
-		return (
-			<div className="card bg-base-200">
-				<div className="card-body">
-					<h3 className="card-title text-lg">Your Creator Earnings</h3>
-					<RequestFailure
-						message={resource.error ?? "Could not load your earnings."}
-						onRetry={resource.reload}
-						className=""
-					/>
-				</div>
-			</div>
-		);
-	}
-	if (Number(earnings.total) <= 0) {
-		return (
-			<div className="card bg-base-200">
-				<div className="card-body">
-					<h3 className="card-title text-lg">Your Creator Earnings</h3>
-					<p className="text-sm text-base-content/60">Nothing has been earned this cycle yet.</p>
-				</div>
-			</div>
-		);
-	}
-
-	return (
-		<div className="card bg-base-200">
-			<div className="card-body">
-				<h3 className="card-title text-lg">Your Creator Earnings</h3>
-				<div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-					<div>
-						<div className="text-xs text-base-content/50 uppercase">Pool income</div>
-						<div className="text-xl font-bold text-success">{money(earnings.poolTotal)}</div>
-					</div>
-					<div>
-						<div className="text-xs text-base-content/50 uppercase">Badge income</div>
-						<div className="text-xl font-bold text-success">{money(earnings.badgeTotal)}</div>
-					</div>
-					<div>
-						<div className="text-xs text-base-content/50 uppercase">Total</div>
-						<div className="text-xl font-bold">{money(earnings.total)}</div>
-					</div>
-					<div>
-						<div className="text-xs text-base-content/50 uppercase">Supporters</div>
-						<div className="text-xl font-bold">{earnings.subscriberCount}</div>
-					</div>
-				</div>
-				{/* The transfer split — settled money still waiting out its hold, beside
-						what has already moved into the connected account. */}
-				<div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
-					<div>
-						<div className="text-xs text-base-content/50 uppercase">Held</div>
-						<div className="text-xl font-bold">{money(earnings.heldTotal)}</div>
-					</div>
-					<div>
-						<div className="text-xs text-base-content/50 uppercase">Transferred</div>
-						<div className="text-xl font-bold">{money(earnings.transferredTotal)}</div>
-					</div>
-					<div>
-						<div className="text-xs text-base-content/50 uppercase">Recovered</div>
-						<div className="text-xl font-bold">{money(earnings.nettedTotal)}</div>
-					</div>
-					<div>
-						<div className="text-xs text-base-content/50 uppercase">Still Recovering</div>
-						<div className="text-xl font-bold">{money(earnings.nettingOpenTotal)}</div>
-					</div>
-				</div>
-				{earnings.cycle && (
-					<p className="text-xs text-base-content/50 mt-2">
-						<EarningsBasis earnings={earnings} />
-					</p>
-				)}
-			</div>
-		</div>
-	);
-}
-
-type StudioSettingsTab = "general" | "earnings" | "communications" | "atproto" | "collabs";
+type StudioSettingsTab = "general" | "communications" | "atproto" | "collabs";
 
 const STUDIO_TABS: { id: StudioSettingsTab; label: string }[] = [
 	{ id: "general", label: "General" },
-	{ id: "earnings", label: "Earnings" },
 	{ id: "communications", label: "Communications" },
 	{ id: "atproto", label: "ATProto" },
 	{ id: "collabs", label: "Collabs" },
@@ -707,6 +589,10 @@ export default function StudioSettingsPage() {
 		return () => setPageContent(null);
 	}, [activeTab, selectTab, setPageContent, inbox.pending]);
 
+	// The old Earnings tab is Payments now. Kept as a redirect so a bookmark or a link in an
+	// older notification still lands on the money surface rather than on General.
+	if (tabParam === "earnings") return <Navigate to="/studio/payments" replace />;
+
 	return (
 		<div className="max-w-3xl mx-auto px-4 py-8">
 			<h1 className="text-2xl font-bold mb-2">Creator Settings</h1>
@@ -720,12 +606,6 @@ export default function StudioSettingsPage() {
 				<div hidden={activeTab !== "general"} className="flex flex-col gap-6">
 					<SignedInAccountCard />
 					<DiscordCard />
-				</div>
-			)}
-
-			{visitedTabs.has("earnings") && (
-				<div hidden={activeTab !== "earnings"}>
-					<EarningsSection />
 				</div>
 			)}
 

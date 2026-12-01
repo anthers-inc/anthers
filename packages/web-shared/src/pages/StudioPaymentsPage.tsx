@@ -19,6 +19,8 @@
 
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { EarningsSummary } from "../components/economics/EarningsSummary";
+import { RequestFailure, useResource } from "../lib/request-state";
 import { Link } from "../lib/router";
 import { client } from "../lib/rpc";
 import { studioUrl } from "../lib/studio";
@@ -103,7 +105,6 @@ export default function PaymentsPage() {
 	const stripeResult = searchParams.get("stripe");
 
 	const [status, setStatus] = useState<StripeAccountStatus | null>(null);
-	const [earnings, setEarnings] = useState<CreatorEarnings | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [connecting, setConnecting] = useState(false);
 	const [connectError, setConnectError] = useState<string | null>(null);
@@ -123,17 +124,24 @@ export default function PaymentsPage() {
 			.finally(() => {
 				if (live) setLoading(false);
 			});
-		client.api.subscriptions.earnings
-			.$get()
-			.then(async (res) => (res.ok ? ((await res.json()) as unknown as CreatorEarnings) : null))
-			.then((d) => {
-				if (live && d) setEarnings(d as CreatorEarnings);
-			})
-			.catch(() => {});
 		return () => {
 			live = false;
 		};
 	}, []);
+
+	/**
+	 * 🚨 **The earnings card carries its own state.** The old read swallowed a failure and the
+	 * ledger block vanished, which is indistinguishable from a creator who has earned nothing.
+	 */
+	const earnings = useResource<CreatorEarnings>(
+		"payments-earnings",
+		async () => {
+			const res = await client.api.subscriptions.earnings.$get();
+			if (!res.ok) throw new Error("Could not load your earnings.");
+			return (await res.json()) as CreatorEarnings;
+		},
+		"Could not load your earnings.",
+	);
 
 	const state = deriveSetupState(status);
 	// The balance rows that render, narrowed once rather than in three JSX guards.
@@ -325,35 +333,44 @@ export default function PaymentsPage() {
 					</div>
 				) : null}
 
-				{earnings && parseFloat(earnings.heldTotal) > 0 ? (
+				{earnings.firstLoad ? (
 					<div className="card bg-base-200">
 						<div className="card-body">
-							<h2 className="card-title text-lg">Anthers Ledger</h2>
-							<div className="grid grid-cols-2 gap-4">
-								<div>
-									<div className="text-xs uppercase text-base-content/50">Held</div>
-									<div className="text-xl font-bold">${earnings.heldTotal}</div>
-								</div>
-								<div>
-									<div className="text-xs uppercase text-base-content/50">Transferred</div>
-									<div className="text-xl font-bold">${earnings.transferredTotal}</div>
-								</div>
-							</div>
-							<p className="text-xs text-base-content/50">
+							<h2 className="card-title text-lg">Earnings</h2>
+							<p className="text-sm text-base-content/50">Reading your earnings…</p>
+						</div>
+					</div>
+				) : earnings.error || !earnings.data ? (
+					<div className="card bg-base-200">
+						<div className="card-body">
+							<h2 className="card-title text-lg">Earnings</h2>
+							<RequestFailure
+								message={earnings.error ?? "Could not load your earnings."}
+								onRetry={earnings.reload}
+								className=""
+							/>
+						</div>
+					</div>
+				) : (
+					<div className="card bg-base-200">
+						<div className="card-body">
+							<h2 className="card-title text-lg">Earnings</h2>
+							<EarningsSummary earnings={earnings.data} />
+							<p className="mt-3 text-xs text-base-content/50">
 								Held is money that has been earned and not yet released: support waits out its
 								14-day hold, and a good waits until its parcel is delivered and the buyer's problem
 								window closes. Transferred has already moved into your Stripe balance.
 							</p>
 						</div>
 					</div>
-				) : null}
+				)}
 
 				<p className="text-sm text-base-content/50">
-					Nothing here changes how much you earn:{" "}
+					Nothing here changes how much you earn: your profile holds your Badge ladder,{" "}
 					<Link to={studioUrl("/settings")} className="link">
-						Studio settings
+						Creator Settings
 					</Link>{" "}
-					still holds Badges and publishing, and your account's own settings live on{" "}
+					holds your ATProto connection, and your account's own settings live on{" "}
 					<Link to="/settings" className="link">
 						your Anthers account
 					</Link>

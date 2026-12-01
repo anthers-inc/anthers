@@ -191,13 +191,13 @@ test("a failed earnings read is not a cycle that earned nothing", async ({ page,
 		}
 	});
 
-	await page.goto("/studio/settings?tab=earnings");
+	await page.goto("/studio/payments");
 
 	await expect(page.getByText(/could not load your earnings/i)).toBeVisible();
-	await expect(page.getByText(/nothing has been earned this cycle yet/i)).toHaveCount(0);
+	await expect(page.getByText(/no income is recorded for this cycle yet/i)).toHaveCount(0);
 
 	await page.getByRole("button", { name: "Retry" }).click();
 
-	await expect(page.getByText(/nothing has been earned this cycle yet/i)).toBeVisible();
+	await expect(page.getByText(/no income is recorded for this cycle yet/i)).toBeVisible();
 	await expect(page.getByText(/could not load your earnings/i)).toHaveCount(0);
 });
