@@ -19,7 +19,16 @@
  * so `/api/payments/stripe/webhook` is in `CSRF_EXEMPT_PATHS`; if that exemption is ever lost
  * the whole webhook path dies in production while every other test stays green.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	setSystemTime,
+} from "bun:test";
 import { db } from "@anthers/db/client";
 import {
 	badgeCharges,
@@ -2981,6 +2990,12 @@ describe("Webhook: the Badge first transaction's completion", () => {
 	let rungId = 0;
 	let workCreatorId = 0;
 	let cartWorkId = 0;
+
+	// This block's reductions are the mid-month kind and its figures come from `new Date()`.
+	// Pin the clock inside a month: a run on the 1st would otherwise change what the
+	// assertions mean, because a start on the 1st owes nothing and no reduction row is written.
+	beforeEach(() => setSystemTime(new Date("2026-11-15T12:00:00Z")));
+	afterEach(() => setSystemTime());
 
 	beforeAll(async () => {
 		issuerId = (await signUp(`badge_issuer_${run}`)).id;
