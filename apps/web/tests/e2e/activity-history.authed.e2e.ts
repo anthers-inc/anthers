@@ -17,7 +17,7 @@ import { expect, test } from "@playwright/test";
 
 test("a person can read their own activity record in settings", async ({ page }) => {
 	// The Time tab, where the record lives beside the pool it divides by.
-	await page.goto("/settings?tab=time");
+	await page.goto("/support");
 
 	await expect(
 		page.getByRole("heading", { name: "Activity Details" }),

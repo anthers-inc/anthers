@@ -85,7 +85,7 @@ test("a failed purchases read is not a month with no purchases", async ({ page }
 		if (!(await failOnce(route, failures))) await route.fulfill({ json: { purchases: [] } });
 	});
 
-	await page.goto("/settings?tab=purchases");
+	await page.goto("/purchases");
 
 	await expect(page.getByText(/could not load your purchases/i)).toBeVisible();
 	await expect(page.getByText(/^No purchases in/)).toHaveCount(0);
@@ -116,7 +116,7 @@ test("a slow month the user moved past cannot replace the month on screen", asyn
 		await route.fulfill({ json: { purchases: [] } });
 	});
 
-	await page.goto("/settings?tab=purchases");
+	await page.goto("/purchases");
 	await expect(page.getByText(`No purchases in ${monthLabel(current)}.`)).toBeVisible();
 
 	// Ask for the previous month (which answers late), then come straight back.
@@ -153,7 +153,7 @@ test("a failed activity read keeps the failure instead of claiming nothing was r
 		});
 	});
 
-	await page.goto("/settings?tab=time");
+	await page.goto("/support");
 
 	const activity = page.locator(".card", {
 		has: page.getByRole("heading", { name: "Activity Details" }),

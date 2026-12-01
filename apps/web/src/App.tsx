@@ -108,6 +108,8 @@ const ForCreatorsPage = lazy(() => import("./pages/ForCreatorsPage"));
 const LegalPage = lazy(() => import("./pages/LegalPage"));
 const CopyrightPage = lazy(() => import("./pages/CopyrightPage"));
 const LibraryPage = lazy(() => import("./pages/LibraryPage"));
+const PurchasesPage = lazy(() => import("./pages/PurchasesPage"));
+const SupportPage = lazy(() => import("./pages/SupportPage"));
 const LoginPage = lazy(() => import("./pages/LoginPage"));
 const CartPage = lazy(() => import("./pages/CartPage"));
 const ParentsPage = lazy(() => import("./pages/ParentsPage"));
@@ -407,13 +409,13 @@ export default function App() {
 					<Route path="/cart" element={<CartPage />} />
 					{/* The old address forwards: "basket" was the name before the 2026-11-07 rename. */}
 					<Route path="/basket" element={<Navigate to="/cart" replace />} />
-					{/* Badges and Purchases are two tabs on Settings since 2026-11-06 — see
-					    `pages/SettingsPage.tsx`. `/badges`, `/subscription` and `/purchases` stay
-					    as the addresses older references and the post-subscribe redirect already
-					    name, and each forwards to the tab that now owns its subject. */}
-					<Route path="/badges" element={<Navigate to="/settings?tab=badges" replace />} />
-					<Route path="/subscription" element={<Navigate to="/settings?tab=badges" replace />} />
-					<Route path="/purchases" element={<Navigate to="/settings?tab=purchases" replace />} />
+					{/* Support and purchases are records, not settings. `/badges` and `/subscription`
+					    are the addresses older references and the post-subscribe redirect already
+					    name, so they forward to the support page rather than 404ing. */}
+					<Route path="/support" element={<SupportPage />} />
+					<Route path="/badges" element={<Navigate to="/support" replace />} />
+					<Route path="/subscription" element={<Navigate to="/support" replace />} />
+					<Route path="/purchases" element={<PurchasesPage />} />
 					{/* One physical order. Guarded, because an order is somebody's purchase: the API
 					    answers 404 to anybody else, and the page shows the same nothing. */}
 					<Route

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { currentCycleKey } from "@anthers/shared/billing-cycle";
 import {
 	type ContentNote,
 	MATURITY_DISPLAY_CHOICES,
@@ -43,10 +42,7 @@ import { sidebarRowClass } from "@anthers/web-shared/sidebar-row-class";
 import type { NotificationDeliveryMode } from "@anthers/web-shared/types";
 import { InformationCircleIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
-import ActivityDetailsSection from "../components/account/ActivityDetailsSection";
-import BadgesSection from "../components/account/BadgesSection";
-import PurchasesSection from "../components/account/PurchasesSection";
-import TimePoolSection from "../components/account/TimePoolSection";
+import { Navigate } from "react-router-dom";
 import BlueskyMark from "../components/auth/BlueskyMark";
 import MusicPlayerSection from "../components/settings/MusicPlayerSection";
 import ParentalControlsSection from "../components/settings/ParentalControlsSection";
@@ -2797,64 +2793,30 @@ function DataSection() {
  * since 2026-11-06. The tab is carried in the URL as `?tab=` so a link can point somebody
  * at the right one.
  *
- * ⭐ **Badges and Purchases are two tabs since 2026-11-06** (Parker). They shared one tab
- * from 2026-10-23, and the split is the starting point for working through the cards, the
- * layout of the cycle record and the bugs each half carries on its own. Badges is the
- * standing relationship; Purchases is the one-time receipts. Both sit between Experience
- * and Identity.
+ * 🚨 **Settings holds preferences only** (Parker, 2026-12-01). Badges, Purchases and Time
+ * left on that date: a monthly support relationship, a receipt history and an attention
+ * record are consequences of decisions made elsewhere, and putting them beside theme and
+ * filter controls made them look configurable. Badges and Time live on `/support`, Purchases
+ * on `/purchases`, and the old tab addresses redirect there.
  *
  * ⭐ **Experience is the appearance-and-playback tab** (Parker, 2026-11-06): the
- * starting tab, the per-browser media preferences, the miniplayer and the keyboard chords
- * are all "how the app feels to use", not facts about the account. The theme is not here —
- * it lives in the signed-in topbar as the same dropdown the marketing shell carries
- * (Parker, 2026-11-13). **Parents** is its own
+ * starting tab, when the desktop app opens, the per-browser media preferences, the
+ * miniplayer and the keyboard chords are all "how the app feels to use", not facts about the
+ * account. The theme is not here — it lives in the signed-in topbar as the same dropdown the
+ * marketing shell carries (Parker, 2026-11-13). **Parents** is its own
  * tab at the end because a guardian's controls are written by somebody other than the
  * account holder and deserve to be findable without reading the safety filters first.
- *
- * ⭐ **Time is its own tab below Purchases** (Parker, 2026-11-12): the Time Pool and the
- * activity record it divides by are one subject, and the Badges tab no longer carries a
- * pool table beside its Badge charges.
  */
-type SettingsTab =
-	| "account"
-	| "experience"
-	| "badges"
-	| "purchases"
-	| "time"
-	| "identity"
-	| "content"
-	| "activity"
-	| "parents";
+type SettingsTab = "account" | "experience" | "identity" | "content" | "activity" | "parents";
 
 const TAB_LABELS: { id: SettingsTab; label: string }[] = [
 	{ id: "account", label: "Account" },
 	{ id: "experience", label: "Experience" },
-	{ id: "badges", label: "Badges" },
-	{ id: "purchases", label: "Purchases" },
-	{ id: "time", label: "Time" },
 	{ id: "identity", label: "Identity & Devices" },
 	{ id: "content", label: "Content & Safety" },
-	{ id: "activity", label: "Activity & Data" },
+	{ id: "activity", label: "Notifications & Data" },
 	{ id: "parents", label: "Parents" },
 ];
-
-/**
- * The Time tab's two cards share one month.
- *
- * ⭐ **The state lives here rather than in either card** (Parker, 2026-11-12): the Time Pool
- * breakdown and the Activity Details record below it have to describe the same period, so
- * one control above both is what keeps them from drifting apart. The pool card owns the
- * selector; the activity card receives the result.
- */
-function TimeSection() {
-	const [cycle, setCycle] = useState(currentCycleKey());
-	return (
-		<>
-			<TimePoolSection cycle={cycle} onCycleChange={setCycle} />
-			<ActivityDetailsSection cycle={cycle} />
-		</>
-	);
-}
 
 function isSettingsTab(value: string | null): value is SettingsTab {
 	return TAB_LABELS.some((t) => t.id === value);
@@ -3028,6 +2990,13 @@ export default function SettingsPage() {
 		}
 	};
 
+	// The records left Settings on 2026-12-01. Their old tab addresses forward rather than
+	// falling to Account, so bookmarks and older references still land on the record.
+	if (tabParam === "badges" || tabParam === "time") {
+		return <Navigate to="/support" replace />;
+	}
+	if (tabParam === "purchases") return <Navigate to="/purchases" replace />;
+
 	// ⚠️ DaisyUI 5's `.label` ships `white-space: nowrap`, meant for labels beside input
 	// fields — the labels below carry sentences, so every toggle row adds
 	// `whitespace-normal` to let them wrap.
@@ -3114,6 +3083,26 @@ export default function SettingsPage() {
 					{/* The one saved payment method — the card and its billing address, read-only
 					    everywhere except this page and the Adult control. */}
 					<PaymentInfoSection />
+
+					{/* Records the account keeps, not preferences: the support page and the
+					    receipts. Settings links to them rather than carrying them. */}
+					<div className="card bg-base-200 mb-6">
+						<div className="card-body">
+							<h3 className="card-title text-lg">Support and Records</h3>
+							<p className="text-sm text-base-content/60">
+								The Badges you hold and the time they divide live on Your Support; everything you
+								have bought is in Purchases.
+							</p>
+							<div className="flex flex-wrap gap-2">
+								<Link to="/support" className="btn btn-sm btn-outline">
+									Your Support
+								</Link>
+								<Link to="/purchases" className="btn btn-sm btn-outline">
+									Purchases
+								</Link>
+							</div>
+						</div>
+					</div>
 				</div>
 			)}
 
@@ -3127,6 +3116,10 @@ export default function SettingsPage() {
 					    Where a session starts: one tab, chosen here rather than by the nav's
 					    arrangement, which is fixed. */}
 					<StartingTabSection />
+
+					{/* When Anthers opens by itself on the desktop. A behavior of the app, not a fact
+					    about the identity, so it sits with the other Experience rows. */}
+					<DesktopHomeSection />
 
 					{/* The per-install playback preferences — the feed-tile preview stop *Your
 					    Feed* promises, among the other remembered-by-browser settings. */}
@@ -3144,38 +3137,12 @@ export default function SettingsPage() {
 				</div>
 			)}
 
-			{visitedTabs.has("badges") && (
-				<div hidden={activeTab !== "badges"}>
-					{/* The standing relationship: the Badges this account holds, the cycle's
-					    accounting record and the supporters list. Purchases is its own tab
-					    beside this one since 2026-11-06. */}
-					<BadgesSection />
-				</div>
-			)}
-
-			{visitedTabs.has("purchases") && (
-				<div hidden={activeTab !== "purchases"}>
-					{/* The one-time receipts — what this account has bought, and its orders. */}
-					<PurchasesSection />
-				</div>
-			)}
-
-			{visitedTabs.has("time") && (
-				<div hidden={activeTab !== "time"}>
-					{/* The Time Pool breakdown and the activity record it divides by, sharing one
-					    month. Moved off the Badges tab and out of Activity & Data on 2026-11-12. */}
-					<TimeSection />
-				</div>
-			)}
-
 			{visitedTabs.has("identity") && (
 				<div hidden={activeTab !== "identity"}>
 					{/* The account's identity on the network — issued here, or brought from elsewhere. */}
 					<IdentitySection />
 
 					{/* Signed-in devices — revocation for browsers and the desktop Studio. */}
-					<DesktopHomeSection />
-
 					<DevicesSection />
 				</div>
 			)}

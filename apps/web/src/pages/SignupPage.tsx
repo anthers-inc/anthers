@@ -2718,7 +2718,7 @@ export default function SignupPage() {
 						setPendingOpen(false);
 						// `next` rides along so somebody who came from a gated Work is handed back
 						// to it; otherwise, to where the webhook's work becomes visible.
-						void leave(next ?? "/settings?tab=badges");
+						void leave(next ?? "/support");
 					}}
 					onClose={() => {
 						// The card was declined or dismissed. The account was already signed in

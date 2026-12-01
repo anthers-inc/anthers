@@ -89,7 +89,7 @@ export const NAVIGATION_INDEX: readonly NavigationEntry[] = [
 		kind: "mode",
 	},
 
-	// ── Settings' seven tabs ─────────────────────────────────────────────────
+	// ── Settings' six tabs, then the record pages they link to ─────────────
 	{
 		id: "setting-account",
 		label: "Account Settings",
@@ -115,16 +115,16 @@ export const NAVIGATION_INDEX: readonly NavigationEntry[] = [
 	},
 	{
 		id: "setting-badges",
-		label: "Badges",
-		keywords: ["settings", "badges", "support", "billing", "month", "cycle"],
-		href: "/settings?tab=badges",
+		label: "Badges and Support",
+		keywords: ["badges", "support", "billing", "month", "cycle", "record"],
+		href: "/support",
 		kind: "setting",
 	},
 	{
 		id: "setting-purchases",
 		label: "Purchases",
-		keywords: ["settings", "purchases", "receipts", "orders", "billing"],
-		href: "/settings?tab=purchases",
+		keywords: ["purchases", "receipts", "orders", "billing", "library"],
+		href: "/purchases",
 		kind: "setting",
 	},
 	{
@@ -143,15 +143,24 @@ export const NAVIGATION_INDEX: readonly NavigationEntry[] = [
 	},
 	{
 		id: "setting-time",
-		label: "Time",
-		keywords: ["settings", "time", "pool", "attention", "history", "activity"],
-		href: "/settings?tab=time",
+		label: "Time & Activity",
+		keywords: ["time", "pool", "attention", "history", "activity", "support"],
+		href: "/support",
 		kind: "setting",
 	},
 	{
 		id: "setting-activity",
-		label: "Activity & Data",
-		keywords: ["settings", "notifications", "export", "deletion", "data"],
+		label: "Notifications & Data",
+		keywords: [
+			"settings",
+			"notifications",
+			"email",
+			"alerts",
+			"inbox",
+			"export",
+			"deletion",
+			"data",
+		],
 		href: "/settings?tab=activity",
 		kind: "setting",
 	},

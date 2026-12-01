@@ -503,6 +503,13 @@ export default function LibraryPage() {
 					title="Library"
 					subtitle="Every Work you've made, and everything else you've purchased or saved, with what you've purchased staying yours."
 				/>
+				{/* The receipts are a record of the same purchases, kept one click from the
+				    collection they produced. They left Settings on 2026-12-01. */}
+				<p className="mb-6 text-sm">
+					<Link to="/purchases" className="link link-hover">
+						Your purchases and receipts
+					</Link>
+				</p>
 				{cutTo != null && (
 					<p className="mb-6 text-sm text-base-content/60">
 						Your Library holds more than {cutTo.toLocaleString()} things, and this page shows the{" "}

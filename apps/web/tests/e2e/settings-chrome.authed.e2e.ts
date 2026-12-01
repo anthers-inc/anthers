@@ -47,12 +47,9 @@ test("the settings sections are a sidebar tablist, not a row at the top of the p
 	expect(labels).toEqual([
 		"Account",
 		"Experience",
-		"Badges",
-		"Purchases",
-		"Time",
 		"Identity & Devices",
 		"Content & Safety",
-		"Activity & Data",
+		"Notifications & Data",
 		"Parents",
 	]);
 	await expect(sidebarTabs.getByRole("tab", { name: "Account" })).toHaveAttribute(
@@ -80,46 +77,42 @@ test("the settings sections are a sidebar tablist, not a row at the top of the p
 	await expect(page.getByRole("heading", { name: "Color Theme" })).toHaveCount(0);
 });
 
-test("Badges and Purchases are separate tabs, and each old address lands on its own half", async ({
-	page,
-}) => {
+test("records live outside Settings, and every old address lands on its page", async ({ page }) => {
+	// Settings carries preferences only: the records' names are not tabs any more.
+	await page.goto("/settings");
+	const settingsTabs = page.locator("aside").getByRole("tablist", { name: "Settings sections" });
+	for (const retired of ["Badges", "Purchases", "Time"]) {
+		await expect(settingsTabs.getByRole("tab", { name: retired, exact: true })).toHaveCount(0);
+	}
+
+	// Badges and the activity record share the support page, which their old tabs forward to.
 	await page.goto("/settings?tab=badges");
-	await expect(page.getByRole("tab", { name: "Badges", exact: true })).toHaveAttribute(
-		"aria-selected",
-		"true",
-	);
+	await expect(page).toHaveURL(/\/support$/);
+	await expect(page.getByRole("heading", { name: "Your Support" })).toBeVisible();
 	await expect(page.getByRole("heading", { name: "Badges", exact: true })).toBeVisible();
-	await expect(page.getByRole("heading", { name: "Purchases", exact: true })).toHaveCount(0);
 
-	await page.goto("/settings?tab=purchases");
-	await expect(page.getByRole("tab", { name: "Purchases", exact: true })).toHaveAttribute(
-		"aria-selected",
-		"true",
-	);
-	await expect(page.getByRole("heading", { name: "Purchases", exact: true })).toBeVisible();
-	await expect(page.getByRole("heading", { name: "Badges", exact: true })).toHaveCount(0);
-
-	// The two old addresses still resolve, each to the half that now owns its subject.
-	await page.goto("/badges");
-	await expect(page).toHaveURL(/\/settings\?tab=badges$/);
-	await page.goto("/purchases");
-	await expect(page).toHaveURL(/\/settings\?tab=purchases$/);
-});
-
-test("Time is its own tab, carrying the pool and the activity record it divides by", async ({
-	page,
-}) => {
 	await page.goto("/settings?tab=time");
-	await expect(page.getByRole("tab", { name: "Time", exact: true })).toHaveAttribute(
-		"aria-selected",
-		"true",
-	);
+	await expect(page).toHaveURL(/\/support$/);
 	await expect(page.getByRole("heading", { name: "Time Pool" })).toBeVisible();
 	await expect(page.getByRole("heading", { name: "Activity Details" })).toBeVisible();
 
-	// The record is no longer a card on Activity & Data; that tab keeps the notification
-	// settings and the data controls.
+	// Purchases has its own page, and both of its old doors reach it.
+	await page.goto("/settings?tab=purchases");
+	await expect(page).toHaveURL(/\/purchases$/);
+	await expect(page.getByRole("heading", { name: "Purchases", exact: true })).toBeVisible();
+	await page.goto("/purchases");
+	await expect(page).toHaveURL(/\/purchases$/);
+
+	await page.goto("/badges");
+	await expect(page).toHaveURL(/\/support$/);
+	await page.goto("/subscription");
+	await expect(page).toHaveURL(/\/support$/);
+
+	// The renamed tab keeps the notification settings and the data controls, and no record.
 	await page.goto("/settings?tab=activity");
+	await expect(
+		page.locator("aside").getByRole("tab", { name: "Notifications & Data", exact: true }),
+	).toHaveAttribute("aria-selected", "true");
 	await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible();
 	await expect(page.getByRole("heading", { name: "Activity Details" })).toHaveCount(0);
 });
