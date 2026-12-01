@@ -25,10 +25,11 @@ import { useLocation } from "react-router-dom";
  * asks for everything the account needs in one round trip.
  *
  * ⚠️ **A creator's missing publishing permission is not repeated where a setup checklist says it
- * with more room** — Studio settings, whose ATProto card carries the grant, and the Works page,
- * whose Creator Setup Checklist is the onboarding surface. Two warnings on one page read as two
- * problems. The Works page's card covers publishing only, so a missing interaction tier still
- * gets the banner there.
+ * with more room** — the ATProto tab of Studio settings, whose card carries the grant, and the
+ * Works page, whose Creator Setup Checklist is the onboarding surface. Two warnings on one page
+ * read as two problems. The suppression is the ATProto tab alone, not all of Creator Settings:
+ * the other tabs do not state the condition, so the banner has to. The Works page's card covers
+ * publishing only, so a missing interaction tier still gets the banner there.
  */
 export default function PublishingPermissionBanner() {
 	const { user, grantPublishing } = useAuth();
@@ -41,10 +42,14 @@ export default function PublishingPermissionBanner() {
 	const publishing = creatorMode && publishingPermissionMissing(state) === true;
 	const interactions = interactionPermissionMissing(state) === true;
 	if (!user) return null;
-	// Studio settings and the Works page's Creator Setup Checklist say the publishing half with
-	// more room, and two warnings on one page read as two problems. The Works page's card
-	// covers publishing only, so a missing interaction tier still gets the banner there.
-	if (pathname.startsWith("/studio/settings") && (publishing || interactions)) return null;
+	// The ATProto tab and the Works page's Creator Setup Checklist say the same thing with more
+	// room, and two warnings on one page read as two problems. Every other Creator Settings tab
+	// does not state the condition, so the banner stays there.
+	const params = new URLSearchParams(search);
+	const onAtprotoTab =
+		pathname === "/studio/settings" &&
+		(params.get("tab") === "atproto" || params.has("publishing"));
+	if (onAtprotoTab && (publishing || interactions)) return null;
 	const showPublishing = publishing && pathname !== "/studio/works";
 	const showInteractions = interactions;
 	if (!showPublishing && !showInteractions) return null;

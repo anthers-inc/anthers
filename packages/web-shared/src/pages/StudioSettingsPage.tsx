@@ -28,8 +28,8 @@ import {
 	type CreatorEmailMode,
 	resolvedCreatorEmailDelivery,
 } from "@anthers/shared/creator-emails";
-import { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import AtprotoDisconnect from "../components/account/AtprotoDisconnect";
 import CollaborationsInbox, {
 	useCollaborationsInbox,
@@ -227,19 +227,19 @@ function taprootUrl(did: string, collection: string): string {
  * rows carrying an `atproto_uri` for this identity — what Anthers believes it published,
  * which is the claim the rest of the product makes too.
  */
-function AtmospherePublishingSection() {
+function AtmospherePublishingSection({
+	active,
+	notice,
+}: {
+	/** True while the ATProto tab is the visible one. */
+	active: boolean;
+	/** The publishing grant's return leg, consumed by the page into local notice state. */
+	notice: string | null;
+}) {
 	const { grantPublishing } = useAuth();
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const [searchParams] = useSearchParams();
 
-	const outcome = searchParams.get("publishing");
-
-	/**
-	 * 🚨 **A failed read used to make this card disappear**, which is indistinguishable from
-	 * an account with nothing to connect and leaves no way back. The failure now says what
-	 * happened and offers a Retry; the card's genuine "nothing to show" cases stay silent.
-	 */
 	const resource = useResource<PublishingState>(
 		"atproto-publishing",
 		async () => {
@@ -251,6 +251,17 @@ function AtmospherePublishingSection() {
 	);
 	const state = resource.data;
 	const load = resource.reload;
+
+	/**
+	 * ⚠️ **The tab stays mounted, so its mount-time read can go stale.** Re-read whenever the
+	 * panel becomes visible again; the permission this card reports is the same one the banners
+	 * and the publishing paths act on.
+	 */
+	const wasActive = useRef(active);
+	useEffect(() => {
+		if (active && !wasActive.current) load();
+		wasActive.current = active;
+	}, [active, load]);
 
 	if (resource.firstLoad) {
 		return (
@@ -276,21 +287,20 @@ function AtmospherePublishingSection() {
 			</div>
 		);
 	}
-	// No such account — every account holds an identity, so this is a failed read, not a state.
-	if (state.route === "none") return null;
-	// Nothing granted and no way to ask — say nothing rather than warn about a closed door.
-	if (state.route === "ungranted" && !state.offered) return null;
 
-	// Either tier missing is a connection that cannot do what the account does.
-	const needsPermission = state.route === "ungranted" || state.interactions === "ungranted";
+	const publishingMissing = state.route === "ungranted";
+	const interactionsMissing = state.interactions === "ungranted";
+	const needsPermission = publishingMissing || interactionsMissing;
 	const hosted = state.route === "hosted";
+	const hostedCredentialMissing = hosted && state.hostedCredential === "missing";
+	const hasRecords = state.listed > 0 || state.records.some((record) => record.count > 0);
 
 	const handleGrant = async () => {
 		setBusy(true);
 		setError(null);
 		try {
 			await grantPublishing();
-			// A packaged shell finishes in place; a browser navigates away before this runs.
+			// A packaged shell finishes here; a browser navigates away before this runs.
 			load();
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Couldn't start the Bluesky permission.");
@@ -299,12 +309,24 @@ function AtmospherePublishingSection() {
 		}
 	};
 
+	const blocked =
+		publishingMissing && interactionsMissing
+			? "publish Works, posts or projects, or comment, review, vote or follow"
+			: publishingMissing
+				? "publish Works, posts or projects"
+				: "comment, review, vote or follow";
+
 	return (
 		<div className="card bg-base-200">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Your ATProto Connection</h3>
+				{state.handle && (
+					<p className="text-sm text-base-content/60">
+						Connected as <strong>@{state.handle}</strong>.
+					</p>
+				)}
 
-				{outcome === "on" && (
+				{notice === "on" && (
 					<div className="alert alert-success text-sm">
 						<span>Your records are on their way to your repository.</span>
 					</div>
@@ -315,58 +337,37 @@ function AtmospherePublishingSection() {
 					</div>
 				)}
 
-				<p className="text-sm text-base-content/70">
-					All of your publicly accessible Anthers content and interactions are recorded in the{" "}
-					<a
-						href="https://atproto.com"
-						className="link link-hover"
-						target="_blank"
-						rel="noreferrer"
-					>
-						Atmosphere
-					</a>
-					, an open format for social data that ensures your data is owned by you, portable for use
-					elsewhere, and legible to any app that wants to interact with it. Here's where you can
-					find all of the records published to your identity from Anthers:
-				</p>
-
-				{state.did && (
-					<table className="table table-sm mt-1">
-						<thead>
-							<tr>
-								<th>Record Type</th>
-								<th className="text-right">Published</th>
-								<th className="text-right">Taproot</th>
-							</tr>
-						</thead>
-						<tbody>
-							{state.records.map((record) => (
-								<tr key={record.kind}>
-									<td className="text-sm">{RECORD_LABELS[record.kind] ?? record.kind}</td>
-									<td className="text-right text-sm tabular-nums">{record.count}</td>
-									<td className="text-right">
-										<a
-											href={taprootUrl(state.did as string, record.collection)}
-											className="link link-hover text-xs"
-											target="_blank"
-											rel="noreferrer"
-										>
-											View
-										</a>
-									</td>
-								</tr>
-							))}
-						</tbody>
-					</table>
-				)}
-
-				{needsPermission ? (
-					<div className="rounded-box border border-warning/40 p-3">
+				{/* The blocking state and its recovery come first; the record list explains it after. */}
+				{state.route === "none" ? (
+					<div className="mt-3 rounded-box border border-warning/40 p-3">
 						<p className="text-sm">
-							{outcome === "declined" && <strong>No permission was given.</strong>} Anthers can't
-							publish or interact for you until it can write to your repository.
+							Anthers couldn't find the identity behind this account. Every account holds one, so
+							this is a read that has not caught up rather than an account without an identity.
 						</p>
-						{state.offered && (
+						<button type="button" className="btn btn-sm mt-2" onClick={load}>
+							Retry
+						</button>
+					</div>
+				) : hostedCredentialMissing ? (
+					<div className="mt-3 rounded-box border border-warning/40 p-3">
+						<p className="text-sm">
+							Anthers has no way into your identity right now, so nothing you publish, post or save
+							reaches the network until it does. Everything already there is untouched.
+						</p>
+						<p className="text-sm mt-2">
+							<Link to="/settings?tab=identity" className="link link-hover">
+								Set your identity's password
+							</Link>{" "}
+							and Anthers is back in touch with it.
+						</p>
+					</div>
+				) : needsPermission ? (
+					<div className="mt-3 rounded-box border border-warning/40 p-3">
+						<p className="text-sm font-medium">
+							Anthers can't {blocked} until you give it permission again.
+						</p>
+						{notice === "declined" && <p className="mt-1 text-sm">No permission was given.</p>}
+						{state.offered ? (
 							<button
 								type="button"
 								className="btn btn-primary btn-sm mt-2"
@@ -375,29 +376,81 @@ function AtmospherePublishingSection() {
 							>
 								{busy ? "Starting…" : "Give Permission"}
 							</button>
+						) : (
+							<p className="mt-2 text-sm">
+								{publishingMissing
+									? "Anthers isn't asking for the publishing permission right now, so publishing stays unavailable for the moment. "
+									: "Anthers isn't asking for the permission from this page right now. "}
+								<Link to="/login" className="link link-hover">
+									Sign in with your identity again
+								</Link>{" "}
+								and the permission to comment, review, vote and follow is asked for on the way in.
+							</p>
 						)}
 					</div>
-				) : hosted ? (
-					state.hostedCredential === "missing" ? (
-						<div className="rounded-box border border-warning/40 p-3">
-							<p className="text-sm">
-								Anthers has no way into your identity right now, so nothing you publish, post or
-								save reaches the network until it does. Everything already there is untouched.
+				) : null}
+
+				{state.did ? (
+					hasRecords ? (
+						<>
+							<p className="mt-3 text-sm text-base-content/70">
+								All of your publicly accessible Anthers content and interactions are recorded in the{" "}
+								<a
+									href="https://atproto.com"
+									className="link link-hover"
+									target="_blank"
+									rel="noreferrer"
+								>
+									Atmosphere
+								</a>
+								, an open format for social data that ensures your data is owned by you, portable
+								for use elsewhere, and legible to any app that wants to interact with it. Here's
+								where you can find all of the records published to your identity from Anthers:
 							</p>
-							<p className="text-sm mt-2">
-								<a href="/settings" className="link link-hover">
-									Set your identity's password
-								</a>{" "}
-								and Anthers is back in touch with it.
-							</p>
-						</div>
+							<table className="table table-sm mt-1">
+								<thead>
+									<tr>
+										<th>Record Type</th>
+										<th className="text-right">Published</th>
+										<th className="text-right">Taproot</th>
+									</tr>
+								</thead>
+								<tbody>
+									{state.records.map((record) => (
+										<tr key={record.kind}>
+											<td className="text-sm">{RECORD_LABELS[record.kind] ?? record.kind}</td>
+											<td className="text-right text-sm tabular-nums">{record.count}</td>
+											<td className="text-right">
+												<a
+													href={taprootUrl(state.did as string, record.collection)}
+													className="link link-hover text-xs"
+													target="_blank"
+													rel="noreferrer"
+												>
+													View
+												</a>
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</>
 					) : (
-						<p className="text-xs text-base-content/50">
-							Anthers hosts this identity and holds a session for it, so there is no separate
-							permission to revoke. Closing your account is what removes it.
+						<p className="mt-3 text-sm text-base-content/60">
+							Nothing has been published into your repository from Anthers yet. Releasing a Work, or
+							publishing a post or project, will appear here.
 						</p>
 					)
-				) : (
+				) : null}
+
+				{hosted && !hostedCredentialMissing && (
+					<p className="mt-3 text-xs text-base-content/50">
+						Anthers hosts this identity and holds a session for it, so there is no separate
+						permission to revoke. Closing your account is what removes it.
+					</p>
+				)}
+
+				{!hosted && !publishingMissing && (
 					<div className="mt-3">
 						<p className="text-xs text-base-content/50">
 							If you're having an issue with the ATProto connection or need to shut it off for any
@@ -594,14 +647,30 @@ export default function StudioSettingsPage() {
 	const inbox = useCollaborationsInbox();
 	const [searchParams, setSearchParams] = useSearchParams();
 	const tabParam = searchParams.get("tab");
+	// A return from the publishing-permission flow lands on the ATProto tab and leaves its
+	// outcome here once, in local state. The query parameter is then removed, so the address
+	// bar settles on the canonical `?tab=atproto` and a reload keeps the tab.
+	const [publishingNotice, setPublishingNotice] = useState<string | null>(null);
 	const publishingOutcome = searchParams.get("publishing");
-	// A return from the publishing-permission flow lands on the tab that carries its
-	// outcome, not on General. The outcome stays in the URL for the section to read.
-	const activeTab: StudioSettingsTab = publishingOutcome
-		? "atproto"
-		: isStudioSettingsTab(tabParam)
-			? tabParam
-			: "general";
+	const activeTab: StudioSettingsTab =
+		publishingOutcome || tabParam === "atproto"
+			? "atproto"
+			: isStudioSettingsTab(tabParam)
+				? tabParam
+				: "general";
+	useEffect(() => {
+		if (!publishingOutcome) return;
+		setPublishingNotice(publishingOutcome);
+		setSearchParams(
+			(prev) => {
+				const next = new URLSearchParams(prev);
+				next.delete("publishing");
+				next.set("tab", "atproto");
+				return next;
+			},
+			{ replace: true },
+		);
+	}, [publishingOutcome, setSearchParams]);
 
 	// The same visited-tab rule the account settings page uses: a tab stays mounted so a
 	// switch does not re-run its loads and reflow the page.
@@ -668,7 +737,7 @@ export default function StudioSettingsPage() {
 
 			{visitedTabs.has("atproto") && (
 				<div hidden={activeTab !== "atproto"}>
-					<AtmospherePublishingSection />
+					<AtmospherePublishingSection active={activeTab === "atproto"} notice={publishingNotice} />
 				</div>
 			)}
 
