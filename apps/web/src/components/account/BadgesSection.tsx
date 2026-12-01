@@ -54,7 +54,7 @@ import type {
 	CreatorBadgeListResponse,
 } from "@anthers/web-shared/types";
 import InfoTip from "@anthers/web-shared/ui/InfoTip";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAnthersLadder } from "../../lib/anthers-ladder";
 
 /* ------------------------------------------------------------------ */
@@ -179,7 +179,7 @@ function BadgeDetailCard({
 /* ------------------------------------------------------------------ */
 
 export default function BadgesSection() {
-	const [searchParams] = useSearchParams();
+	const [searchParams, setSearchParams] = useSearchParams();
 
 	// The seeded ladder, for what the Anthers details quote: the rungs strip and the
 	// InfoTip's claim about what a Badge to Anthers funds. The constants stand in until
@@ -203,28 +203,42 @@ export default function BadgesSection() {
 	const [error, setError] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [success, setSuccess] = useState<string | null>(null);
+	/** A checkout return that the account cannot yet confirm; not a success, so not painted green. */
+	const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
 
-	const sessionId = searchParams.get("session_id");
+	/**
+	 * A checkout return is evidence that a payment was attempted, not that it landed.
+	 *
+	 * The parameter is captured once and removed from the address bar, so a reload cannot
+	 * repeat the notice, and the success message waits for the account read to show a paid
+	 * Badge on this visit. The webhook can trail the redirect, so one re-read a couple of
+	 * seconds later is what separates "received" from "still clearing".
+	 */
+	const [checkoutReturn] = useState(() => searchParams.has("session_id"));
+	const badgeRef = useRef<Badge>("free");
+	badgeRef.current = badge;
 
 	// ── Data fetching ──
 
-	const fetchAccount = useCallback(async () => {
+	const fetchAccount = useCallback(async (): Promise<Badge | null> => {
 		try {
 			const meRes = await client.api.subscriptions.me.$get();
 			if (!meRes.ok) {
 				setError(await refusalMessage(meRes, "Failed to load your account."));
-				return;
+				return null;
 			}
 			const me = (await meRes.json()) as AccountResponse;
 			if (!me.account || !me.badge || !me.badgeView) {
 				setError("Failed to load your account.");
-				return;
+				return null;
 			}
 			setAccount(me.account);
 			setBadge(me.badge);
 			setBadgeView(me.badgeView);
+			return me.badge;
 		} catch {
 			setError("Failed to load your account.");
+			return null;
 		} finally {
 			setLoading(false);
 		}
@@ -274,16 +288,56 @@ export default function BadgesSection() {
 	}, [fetchAccount, fetchHoldings, fetchMonths]);
 
 	useEffect(() => {
-		if (sessionId) {
-			setSuccess("Payment received! Your account is updated.");
-			const timer = setTimeout(() => {
-				void fetchAccount();
-				void fetchHoldings();
-				void fetchMonths();
+		if (!searchParams.has("session_id")) return;
+		setSearchParams(
+			(prev) => {
+				const next = new URLSearchParams(prev);
+				next.delete("session_id");
+				return next;
+			},
+			{ replace: true },
+		);
+	}, [searchParams, setSearchParams]);
+
+	useEffect(() => {
+		if (!checkoutReturn || loading) return;
+		let canceled = false;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+
+		const confirm = async () => {
+			// The first read already shows the payment when the webhook beat the redirect.
+			if (badgeRef.current !== "free") {
+				setSuccess("Payment received! Your account is updated.");
+				return;
+			}
+			// Otherwise give the webhook a moment, then ask the server again. The parameter's
+			// presence never decides this message; the account's own answer does.
+			timer = setTimeout(() => {
+				void (async () => {
+					const refreshed = await fetchAccount();
+					await Promise.all([fetchHoldings(), fetchMonths()]);
+					if (canceled) return;
+					if (refreshed === null) {
+						setCheckoutNotice(
+							"We couldn't check your account just now. Reload this page to see whether the payment landed.",
+						);
+					} else if (refreshed !== "free") {
+						setSuccess("Payment received! Your account is updated.");
+					} else {
+						setCheckoutNotice(
+							"We haven't seen the payment clear yet. If you paid just now, give it a moment and reload this page.",
+						);
+					}
+				})();
 			}, 2000);
-			return () => clearTimeout(timer);
-		}
-	}, [sessionId, fetchAccount, fetchHoldings, fetchMonths]);
+		};
+
+		void confirm();
+		return () => {
+			canceled = true;
+			if (timer) clearTimeout(timer);
+		};
+	}, [checkoutReturn, loading, fetchAccount, fetchHoldings, fetchMonths]);
 
 	// ── Derived rows ──
 
@@ -435,6 +489,11 @@ export default function BadgesSection() {
 			{success && (
 				<div className="alert alert-success mb-4">
 					<span>{success}</span>
+				</div>
+			)}
+			{checkoutNotice && (
+				<div className="alert alert-info mb-4">
+					<span>{checkoutNotice}</span>
 				</div>
 			)}
 

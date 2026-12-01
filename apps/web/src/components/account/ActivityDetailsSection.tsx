@@ -432,10 +432,19 @@ export default function ActivityDetailsSection({ cycle }: { cycle: string }) {
 				<p className="text-sm text-base-content/70">
 					Every stretch of time Anthers holds about what you watched, read, heard or played in the
 					month selected above, exactly as it is stored, and the same record your export contains.
-					The picture is computed for display from the credited time, split evenly where stretches
-					overlapped, added per day and per creator. The record below is the storage itself: open
-					any bar to read the ranges its bar stands on.
+					Open any bar to read the ranges it stands on.
 				</p>
+				<details className="mt-1 text-sm text-base-content/70">
+					<summary className="cursor-pointer text-xs underline underline-offset-2">
+						How the picture is computed
+					</summary>
+					<p className="mt-1">
+						The picture is computed for display from the credited time, split evenly where stretches
+						overlapped, added per day and per creator. Where two stretches overlapped, the even
+						split is a payment calculation rather than what happened, so a day's bars can add up to
+						more than the time that passed. The record below is the storage itself.
+					</p>
+				</details>
 
 				{summaryError && (
 					<div className="mt-2 flex flex-wrap items-center gap-2">
