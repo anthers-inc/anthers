@@ -125,7 +125,7 @@ function CommunicationsSection() {
 				</p>
 
 				{error && (
-					<div className="alert alert-error text-sm">
+					<div role="alert" className="alert alert-error text-sm">
 						<span>{error}</span>
 					</div>
 				)}
@@ -323,12 +323,12 @@ function AtmospherePublishingSection({
 				)}
 
 				{notice === "on" && (
-					<div className="alert alert-success text-sm">
+					<div role="status" className="alert alert-success text-sm">
 						<span>Your records are on their way to your repository.</span>
 					</div>
 				)}
 				{error && (
-					<div className="alert alert-error text-sm">
+					<div role="alert" className="alert alert-error text-sm">
 						<span>{error}</span>
 					</div>
 				)}
@@ -419,6 +419,7 @@ function AtmospherePublishingSection({
 											<td className="text-right">
 												<a
 													href={taprootUrl(state.did as string, record.collection)}
+													aria-label={`View ${RECORD_LABELS[record.kind] ?? record.kind} records`}
 													className="link link-hover text-xs"
 													target="_blank"
 													rel="noreferrer"
@@ -496,28 +497,34 @@ function StudioSettingsSidebar({
 	pending: number;
 }) {
 	return (
-		<div
-			role="tablist"
-			aria-label="Creator settings sections"
-			aria-orientation="vertical"
-			className="flex flex-col gap-0.5"
-		>
+		<nav aria-label="Creator settings sections" className="flex flex-col gap-0.5">
 			{STUDIO_TABS.map((tab) => (
-				<button
+				<a
 					key={tab.id}
-					type="button"
-					role="tab"
-					aria-selected={active === tab.id}
+					href={`/studio/settings?tab=${tab.id}`}
+					aria-current={active === tab.id ? "page" : undefined}
 					className={sidebarRowClass(active === tab.id)}
-					onClick={() => onSelect(tab.id)}
+					onClick={(event) => {
+						if (
+							event.button !== 0 ||
+							event.metaKey ||
+							event.ctrlKey ||
+							event.shiftKey ||
+							event.altKey
+						) {
+							return;
+						}
+						event.preventDefault();
+						onSelect(tab.id);
+					}}
 				>
 					{tab.label}
 					{tab.id === "collabs" && pending > 0 && (
 						<span className="badge badge-primary badge-sm ml-2">{pending}</span>
 					)}
-				</button>
+				</a>
 			))}
-		</div>
+		</nav>
 	);
 }
 

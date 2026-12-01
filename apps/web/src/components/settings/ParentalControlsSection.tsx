@@ -224,10 +224,10 @@ export default function ParentalControlsSection() {
 		return (
 			<section className="card bg-base-100 shadow-sm">
 				<div className="card-body gap-2">
-					<h2 className="card-title gap-2 text-lg">
+					<h3 className="card-title gap-2 text-lg">
 						<LockClosedIcon className="h-5 w-5" />
 						Parental controls
-					</h2>
+					</h3>
 					{resource.error ? (
 						<RequestFailure message={resource.error} onRetry={resource.reload} className="" />
 					) : (
@@ -245,10 +245,10 @@ export default function ParentalControlsSection() {
 		return (
 			<section className="card bg-base-100 shadow-sm">
 				<div className="card-body gap-4">
-					<h2 className="card-title gap-2 text-lg">
+					<h3 className="card-title gap-2 text-lg">
 						<LockClosedIcon className="h-5 w-5" />
 						Parental controls
-					</h2>
+					</h3>
 					<p className="max-w-prose text-sm text-base-content/70">
 						Set a pin and you can lock this account's content settings, choose which creators and
 						which kinds of work it can reach, and cap how long it spends watching, reading and
@@ -262,7 +262,13 @@ export default function ParentalControlsSection() {
 						account's own inbox, which is often the inbox of the person the pin is for. If you lose
 						it, you'll need to contact us.
 					</p>
-					<div className="flex flex-wrap items-end gap-2">
+					<form
+						className="flex flex-wrap items-end gap-2"
+						onSubmit={(event) => {
+							event.preventDefault();
+							void setThePin();
+						}}
+					>
 						<label className="form-control">
 							<span className="label-text text-xs">New pin (4–8 digits)</span>
 							<input
@@ -283,16 +289,15 @@ export default function ParentalControlsSection() {
 								className="input input-bordered input-sm w-40"
 							/>
 						</label>
-						<button
-							type="button"
-							className="btn btn-primary btn-sm"
-							onClick={setThePin}
-							disabled={busy || !newPin}
-						>
+						<button type="submit" className="btn btn-primary btn-sm" disabled={busy || !newPin}>
 							Set pin
 						</button>
-					</div>
-					{error && <p className="text-sm text-error">{error}</p>}
+					</form>
+					{error && (
+						<p role="alert" className="text-sm text-error">
+							{error}
+						</p>
+					)}
 				</div>
 			</section>
 		);
@@ -319,10 +324,10 @@ export default function ParentalControlsSection() {
 	return (
 		<section className="card bg-base-100 shadow-sm">
 			<div className="card-body gap-5">
-				<h2 className="card-title gap-2 text-lg">
+				<h3 className="card-title gap-2 text-lg">
 					<LockClosedIcon className="h-5 w-5" />
 					Parental controls
-				</h2>
+				</h3>
 
 				<label className="form-control max-w-xs">
 					<span className="label-text text-xs">Pin — needed for every change below</span>

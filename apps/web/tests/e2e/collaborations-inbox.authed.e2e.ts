@@ -103,7 +103,7 @@ test("one inbox labels the three sources and counts what is waiting", async ({ p
 	await page.goto("/studio/settings?tab=collabs");
 
 	await expect(page.getByRole("heading", { name: "Collaborations" })).toBeVisible();
-	await expect(page.getByRole("tab", { name: /Collabs/ })).toHaveText(/Collabs\s*3/);
+	await expect(page.getByRole("link", { name: /Collabs/ })).toHaveText(/Collabs\s*3/);
 
 	const badges = page.getByRole("region", { name: "Badges", exact: true });
 	const works = page.getByRole("region", { name: "Works", exact: true });
@@ -206,5 +206,5 @@ test("the shared empty state appears once when every source answers with nothing
 	await page.goto("/studio/settings?tab=collabs");
 
 	await expect(page.getByText("No collaboration invitations are waiting.")).toHaveCount(1);
-	await expect(page.getByRole("tab", { name: /Collabs/ })).not.toHaveText(/\d/);
+	await expect(page.getByRole("link", { name: /Collabs/ })).not.toHaveText(/\d/);
 });

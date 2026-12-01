@@ -160,7 +160,11 @@ function AddressForm({
 	return (
 		<div className="flex flex-col gap-3">
 			<BillingAddress saved={savedAddress} />
-			{error && <p className="text-sm text-error">{error}</p>}
+			{error && (
+				<p role="alert" className="text-sm text-error">
+					{error}
+				</p>
+			)}
 			<div className="flex gap-2">
 				<button
 					type="button"
@@ -270,11 +274,15 @@ export default function PaymentInfoSection() {
 					here charges anything.
 				</p>
 				{savedJustNow && (
-					<p className="text-success text-sm" data-testid="payment-info-saved">
+					<p role="status" className="text-success text-sm" data-testid="payment-info-saved">
 						Saved — your next checkout will use it.
 					</p>
 				)}
-				{error && <p className="text-error text-sm">{error}</p>}
+				{error && (
+					<p role="alert" className="text-error text-sm">
+						{error}
+					</p>
+				)}
 				{resource.error && <RequestFailure message={resource.error} onRetry={resource.reload} />}
 
 				{mode === "address" ? (

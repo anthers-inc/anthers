@@ -42,7 +42,7 @@ test("a phone gets a labeled section selector, and choosing one closes the drawe
 	// Open the drawer and choose a section from the sidebar list.
 	await toggle.click();
 	await expect(page.getByRole("button", { name: "Close sidebar" })).toBeVisible();
-	await page.locator("aside").getByRole("tab", { name: "Content & Safety" }).click();
+	await page.locator("aside").getByRole("link", { name: "Content & Safety" }).click();
 
 	await expect(page).toHaveURL(/tab=content/);
 	await expect(
@@ -86,8 +86,8 @@ test("a deep link lands on its section at full width, with the selector hidden",
 
 	await expect(page.locator("#settings-section-parents")).toBeVisible();
 	await expect(
-		page.locator("aside").getByRole("tab", { name: "Parents", exact: true }),
-	).toHaveAttribute("aria-selected", "true");
+		page.locator("aside").getByRole("link", { name: "Parents", exact: true }),
+	).toHaveAttribute("aria-current", "page");
 	await expect(settingsSelect(page)).toBeHidden();
 });
 
@@ -111,7 +111,7 @@ test("Creator Settings has the same selector, drawer close and focus at phone wi
 	// The drawer's own list closes it too, and moves focus the same way.
 	await page.getByRole("button", { name: "Toggle sidebar" }).click();
 	await expect(page.getByRole("button", { name: "Close sidebar" })).toBeVisible();
-	await page.locator("aside").getByRole("tab", { name: "Collabs", exact: true }).click();
+	await page.locator("aside").getByRole("link", { name: "Collabs", exact: true }).click();
 	await expect(page.getByRole("button", { name: "Close sidebar" })).toHaveCount(0);
 	await expect(page.locator("#studio-settings-section-collabs")).toBeFocused();
 });

@@ -40,10 +40,12 @@ test("the settings sections are a sidebar tablist, not a row at the top of the p
 }) => {
 	await page.goto("/settings");
 
-	const sidebarTabs = page.locator("aside").getByRole("tablist", { name: "Settings sections" });
-	await expect(sidebarTabs, "the sidebar carries no settings tablist").toBeVisible();
+	const sidebarSections = page
+		.locator("aside")
+		.getByRole("navigation", { name: "Settings sections" });
+	await expect(sidebarSections, "the sidebar carries no settings section list").toBeVisible();
 
-	const labels = await sidebarTabs.getByRole("tab").allTextContents();
+	const labels = await sidebarSections.getByRole("link").allTextContents();
 	expect(labels).toEqual([
 		"Account",
 		"Experience",
@@ -52,24 +54,24 @@ test("the settings sections are a sidebar tablist, not a row at the top of the p
 		"Notifications & Data",
 		"Parents",
 	]);
-	await expect(sidebarTabs.getByRole("tab", { name: "Account" })).toHaveAttribute(
-		"aria-selected",
-		"true",
+	await expect(sidebarSections.getByRole("link", { name: "Account" })).toHaveAttribute(
+		"aria-current",
+		"page",
 	);
 
-	// The page column itself has no tablist left. The sidebar's is the only one on the page.
-	await expect(page.getByRole("tablist")).toHaveCount(1);
+	// A section list navigates rather than behaving as a tab widget, so no tablist is declared.
+	await expect(page.getByRole("tablist")).toHaveCount(0);
 
 	// The Creator Tools card was removed from user settings (Parker, 2026-11-06); the
 	// Studio is the creator's tool surface and this page no longer advertises a second one.
 	await expect(page.getByRole("heading", { name: "Creator Tools" })).toHaveCount(0);
 
 	// Choosing a section writes the URL and selects the sidebar row.
-	await sidebarTabs.getByRole("tab", { name: "Experience" }).click();
+	await sidebarSections.getByRole("link", { name: "Experience" }).click();
 	await expect(page).toHaveURL(/tab=experience/);
-	await expect(sidebarTabs.getByRole("tab", { name: "Experience" })).toHaveAttribute(
-		"aria-selected",
-		"true",
+	await expect(sidebarSections.getByRole("link", { name: "Experience" })).toHaveAttribute(
+		"aria-current",
+		"page",
 	);
 	await expect(page.getByRole("heading", { name: "Where You Start" })).toBeVisible();
 	// The theme is not a settings card any more (Parker, 2026-11-13): it lives in the
@@ -80,9 +82,11 @@ test("the settings sections are a sidebar tablist, not a row at the top of the p
 test("records live outside Settings, and every old address lands on its page", async ({ page }) => {
 	// Settings carries preferences only: the records' names are not tabs any more.
 	await page.goto("/settings");
-	const settingsTabs = page.locator("aside").getByRole("tablist", { name: "Settings sections" });
+	const settingsSections = page
+		.locator("aside")
+		.getByRole("navigation", { name: "Settings sections" });
 	for (const retired of ["Badges", "Purchases", "Time"]) {
-		await expect(settingsTabs.getByRole("tab", { name: retired, exact: true })).toHaveCount(0);
+		await expect(settingsSections.getByRole("link", { name: retired, exact: true })).toHaveCount(0);
 	}
 
 	// Badges and the activity record share the support page, which their old tabs forward to.
@@ -111,8 +115,8 @@ test("records live outside Settings, and every old address lands on its page", a
 	// The renamed tab keeps the notification settings and the data controls, and no record.
 	await page.goto("/settings?tab=activity");
 	await expect(
-		page.locator("aside").getByRole("tab", { name: "Notifications & Data", exact: true }),
-	).toHaveAttribute("aria-selected", "true");
+		page.locator("aside").getByRole("link", { name: "Notifications & Data", exact: true }),
+	).toHaveAttribute("aria-current", "page");
 	await expect(page.getByRole("heading", { name: "Notifications", exact: true })).toBeVisible();
 	await expect(page.getByRole("heading", { name: "Activity Details" })).toHaveCount(0);
 });
