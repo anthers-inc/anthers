@@ -136,6 +136,14 @@ interface AuthContextValue {
 	 * where a new account lands, and the last pair had already drifted. Tests make accounts
 	 * with `apps/api/src/__tests__/account-fixture.ts`.
 	 */
+	/**
+	 * End the session on the server, and keep the local one if it refuses.
+	 *
+	 * 🚨 **A resolved request is not a sign-out.** This used to clear the local user whatever
+	 * the server answered, so a refused or unreachable request left the person signed in on the
+	 * server with a shell that had forgotten them. It throws on a refusal, and the caller keeps
+	 * the session until the server confirms.
+	 */
 	signOut: () => Promise<void>;
 	/**
 	 * Sign in with an ATProto identity. Leaves the site: the promise only rejects, because
@@ -263,7 +271,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 	}, [user?.themePreference]);
 
 	const signOut = useCallback(async () => {
-		await client.api.auth["sign-out"].$post();
+		const res = await client.api.auth["sign-out"].$post();
+		if (!res.ok) {
+			const body = (await res.json().catch(() => null)) as { error?: string } | null;
+			throw new Error(body?.error ?? "Couldn't sign out. Try again.");
+		}
 		setUser(null);
 	}, []);
 

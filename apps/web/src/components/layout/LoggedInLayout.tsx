@@ -19,6 +19,7 @@ import { USER_TABS, userTabPath } from "../../lib/user-tabs";
 import { CREATOR_GUIDE_URL } from "../../lib/wiki";
 import { isStudioNavActive, STUDIO_NAV } from "../../studio/studio-nav";
 import PlayerBar from "../media/PlayerBar";
+import AccountMenu from "./AccountMenu";
 import AlphaNotice from "./AlphaNotice";
 import { type AppMode, useAppMode } from "./app-mode";
 import IdentityServerBanner from "./IdentityServerBanner";
@@ -411,6 +412,10 @@ export default function LoggedInLayout() {
 									)}
 								</Link>
 							)}
+							{/* The account menu, in the one header both modes share. It replaced the
+							    cards inside the settings pages, so ending a session is one click from
+							    anywhere rather than a trip to the page that happens to hold a card. */}
+							<AccountMenu />
 						</div>
 					</div>
 				</header>

@@ -3,10 +3,10 @@
  * The signed-in header is for the page in front of you, and the account's theme is a
  * header control.
  *
- * ⭐ **The header's account menu came out on 2026-10-26** (Parker). Everything the menu
- * held is reachable elsewhere — Settings is a sidebar row — so what this spec pins is the
- * absence, which nothing else in the repository can tell from a header that merely renders
- * it hidden.
+ * ⭐ **The header's account menu came out on 2026-10-26 and returned to the same header on
+ * 2026-12-01** (Parker). The first removal left sign-out on cards inside the settings pages;
+ * the menu is back as the one persistent door to Profile, Settings and Log out, and what this
+ * spec pins now is its presence beside the theme picker.
  *
  * ⭐ **The theme picker came back to the header on 2026-11-13** (Parker), after a spell as
  * a card on the Experience tab, and it is the marketing shell's own dropdown. The first
@@ -29,9 +29,9 @@ function familyOf(value: string): string {
 	return prefix.charAt(0).toUpperCase() + prefix.slice(1);
 }
 
-test("the signed-in header has a theme picker and no account menu", async ({ page }) => {
+test("the signed-in header carries the account menu and the theme picker", async ({ page }) => {
 	await page.goto("/discovery");
-	await expect(header(page).getByRole("button", { name: "Your account" })).toHaveCount(0);
+	await expect(header(page).getByRole("button", { name: "Your account" })).toBeVisible();
 	await expect(header(page).getByRole("button", { name: "Color theme" })).toBeVisible();
 });
 

@@ -1,59 +1,97 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Log out lives on both settings pages, in one card that names the account first.
+ * The account menu is the session's door, in the one header both modes share.
  *
- * 🚨 **This spec exists because the header's account menu used to be the only door out of a
- * session.** Removing that item without a replacement would have stranded every signed-in
- * person with no way to sign out, and each settings page is reachable without the other — a
- * user who never visits the Studio still needs the card on the user side, and a creator
- * working only in the Studio needs it on theirs. (The menu itself came out on 2026-10-26,
- * which leaves these two cards as the only doors.) Two pages, one shared component, so this
- * walks both rather than trusting the import.
+ * 🚨 **This spec exists because the cards it used to pin are gone.** Ending a session used to
+ * mean finding the settings page that happened to hold a Log Out button — user Account or
+ * creator General. The menu now names the account and holds Profile, Settings and Log out from
+ * every page, and both duplicated cards were removed once it existed.
  *
- * The click itself is exercised by `cart-account-scoping.authed.e2e.ts`, whose sign-out
- * walk now goes through this card. This spec asserts the card renders on both pages, names
- * the actual signed-in account, and offers the button — not that the session ends, which
- * would leave the shared `authed` cookie jar signed out for every later spec.
+ * ⚠️ **A refused sign-out must keep the session.** The local user used to be cleared whatever
+ * the server answered, so a refusal left the browser looking signed out while the cookie still
+ * opened the account. The last test refuses the request and proves the menu stays, says why, and
+ * can be retried.
  */
+import type { Page } from "@playwright/test";
 import { API_URL, expect, signInAsCreator, test } from "./fixtures";
 
-const card = (page: import("@playwright/test").Page) => page.locator("[data-signed-in-account]");
+const menuButton = (page: Page) =>
+	page.getByRole("banner").getByRole("button", { name: "Your account" });
 
-test("the user settings Account tab names the account and carries Log Out", async ({ page }) => {
-	await page.goto("/settings");
-
-	await expect(page.getByRole("tab", { name: "Account" })).toHaveAttribute("aria-selected", "true");
-
+async function signedInHandle(page: Page): Promise<string> {
 	const me = (await (await page.request.get(`${API_URL}/api/auth/me`)).json()) as {
-		user: { handle: string; displayName: string | null };
+		user: { handle: string };
 	};
-	const signedIn = card(page);
-	await expect(signedIn, "no signed-in account card on the Account tab").toBeVisible();
-	await expect(signedIn.getByText("Signed in as")).toBeVisible();
-	await expect(signedIn.getByText(`@${me.user.handle}`)).toBeVisible();
-	await expect(
-		signedIn.getByRole("button", { name: "Log Out" }),
-		"the Account tab has no way to end the session",
-	).toBeVisible();
+	return me.user.handle;
+}
+
+test("the header menu names the account and holds Profile, Settings and Log out", async ({
+	page,
+}) => {
+	await page.goto("/discovery");
+	const handle = await signedInHandle(page);
+
+	await menuButton(page).click();
+	const menu = page.getByRole("menu", { name: "Account" });
+	await expect(menu).toBeVisible();
+	await expect(menu.getByText(`@${handle}`)).toBeVisible();
+	await expect(menu.getByRole("menuitem", { name: "Profile" })).toBeVisible();
+	await expect(menu.getByRole("menuitem", { name: "Settings" })).toBeVisible();
+	await expect(menu.getByRole("menuitem", { name: "Log out" })).toBeVisible();
+
+	// Settings is the account's own page; the Studio's settings have their own sidebar row.
+	await menu.getByRole("menuitem", { name: "Settings" }).click();
+	await expect(page).toHaveURL(/\/settings$/);
+	await expect(page.getByRole("tab", { name: "Account" })).toHaveAttribute("aria-selected", "true");
 });
 
-test("the creator settings page names the account and carries Log Out", async ({ browser }) => {
-	// The `authed` project's stored state is the walker, who is not a creator, so the
-	// Studio's gate would bounce this page. A second context signs in as the creator
-	// rather than replacing the shared session.
+test("the creator settings page reaches the same menu", async ({ browser }) => {
+	// The `authed` project's stored state is the walker, who is not a creator, so the Studio's
+	// gate would bounce this page. A second context signs in as the creator.
 	const creatorContext = await browser.newContext();
 	await signInAsCreator(creatorContext);
 	const creatorPage = await creatorContext.newPage();
 	await creatorPage.goto("/studio/settings");
 
 	await expect(creatorPage.getByRole("heading", { name: "Creator Settings" })).toBeVisible();
-	const signedIn = card(creatorPage);
-	await expect(signedIn, "no signed-in account card on the creator settings page").toBeVisible();
-	await expect(signedIn.getByText("Signed in as")).toBeVisible();
-	await expect(
-		signedIn.getByRole("button", { name: "Log Out" }),
-		"the creator settings page has no way to end the session",
-	).toBeVisible();
+	await menuButton(creatorPage).click();
+	const menu = creatorPage.getByRole("menu", { name: "Account" });
+	await expect(menu.getByRole("menuitem", { name: "Log out" })).toBeVisible();
 
 	await creatorContext.close();
+});
+
+test("a refused sign-out keeps the session and reports at the menu", async ({ page }) => {
+	let release: () => void = () => {};
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let attempts = 0;
+	await page.route("**/api/auth/sign-out", async (route) => {
+		attempts += 1;
+		if (attempts === 1) {
+			await gate;
+			await route.fulfill({
+				status: 500,
+				json: { error: "The session could not be ended." },
+			});
+			return;
+		}
+		await route.fulfill({ json: { ok: true } });
+	});
+
+	await page.goto("/discovery");
+	await menuButton(page).click();
+	const menu = page.getByRole("menu", { name: "Account" });
+	await menu.getByRole("menuitem", { name: "Log out" }).click();
+	await expect(menu.getByText("Signing out…")).toBeVisible();
+	release();
+
+	await expect(menu.getByRole("alert")).toContainText("The session could not be ended.");
+	await expect(menuButton(page), "the shell forgot the session the server kept").toBeVisible();
+
+	await menu.getByRole("menuitem", { name: "Log out" }).click();
+	await expect.poll(() => attempts, { timeout: 5_000 }).toBe(2);
+	await expect(menuButton(page)).toHaveCount(0);
+	await expect(page.getByRole("link", { name: "Log In" }).first()).toBeVisible();
 });
