@@ -455,6 +455,42 @@ export async function ownedSpacesFor(
 	return [...owned.values(), ...creatorSpaces];
 }
 
+/** A server that can list an account's spaces, whichever release it runs. */
+export interface SpaceLister {
+	listSpaces(params: {
+		spaceDid?: string;
+		spaceType?: string;
+		limit?: number;
+		cursor?: string;
+	}): Promise<{ spaces: Array<{ space: string }>; cursor?: string }>;
+}
+
+/**
+ * Every space an account owns, read from one server and not from this deployment's registry.
+ *
+ * ⭐ **The move cannot use the registry row.** The row's address is the beta's
+ * `at:space/…`, and the alpha source lists `at://…`; the source is the authority for what it
+ * holds, and the row is a cache of a server that is about to be retired.
+ */
+export async function ownedSpacesFromSource(
+	source: SpaceLister,
+	did: string,
+	spaceType?: string,
+): Promise<OwnedSpace[]> {
+	const listed = await source.listSpaces({
+		spaceDid: did,
+		...(spaceType ? { spaceType } : {}),
+		limit: 100,
+	});
+	const spaces: OwnedSpace[] = [];
+	for (const entry of listed.spaces) {
+		const address = parseSpaceAddress(entry.space);
+		if (!address || address.did !== did) continue;
+		spaces.push({ did: address.did, spaceUri: entry.space, spaceType: address.spaceType });
+	}
+	return spaces.sort((a, b) => a.spaceUri.localeCompare(b.spaceUri));
+}
+
 /**
  * The accounts the nightly sweep should ask about, in id order.
  *

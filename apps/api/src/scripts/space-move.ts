@@ -1,17 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Move one identity to another PDS.
+ * Move one identity from the alpha node to a beta node.
  *
- * The operator's command for the five-step move. The export is the copy a person carries; this
- * is for an identity that has a destination, and it verifies every artifact before it retires
- * anything.
+ * The operator's command for the five-step move, and the move that has to exist because the
+ * beta image does not migrate an alpha `/pds`. The source is read with the alpha client; the
+ * target is the beta release. Every artifact — the public repo, each space's policy, members,
+ * records and blobs — is verified before anything is retired.
  *
  * Usage:
  *   SPACE_MOVE_PASSWORD=… SPACE_MOVE_PLC_TOKEN=… bun run space:move \
  *     --user 12 --to https://new-pds.example --email person@example.com [--handle name.example]
  *
- * The password and the PLC email token come from the environment rather than the command line,
- * because both are credentials and a shell history is a file.
+ * `--to` is a beta PDS. The PLC token is the code the old server emails when the move asks
+ * for a PLC operation signature. Both the password and the token come from the environment
+ * rather than the command line, because both are credentials and a shell history is a file.
+ *
+ * The rehearsal is `space-move-alpha-beta-staging.test.ts`, run against an alpha and a beta
+ * container on a private PLC; it moves a space, a blob and a record and then proves a bad PLC
+ * token leaves the alpha serving.
  */
 import { db } from "@anthers/db/client";
 import { users } from "@anthers/db/schema";
