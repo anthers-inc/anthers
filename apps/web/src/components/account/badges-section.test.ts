@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Badges and Time tabs' structural contract after the 2026-11-12 rework.
+ * The support record's structural contract after the 2026-12-01 split.
  *
  * The pieces Parker asked for are mostly arrangements rather than behaviors: one collection
  * with Anthers first, the All Badges selection, the details section and its
- * Multiple-Badges-Selected state, and the Time Pool moving to its own tab with the activity
- * record following the month above it. Each is a decision a refactor can quietly undo while
- * every card still renders, so each is pinned here — the same source-text guard family as
- * `two-tabs.test.ts`.
+ * Multiple-Badges-Selected state, and the Time Pool above the activity record that follows the
+ * month it divides. They left Settings together for `/support`, where the same arrangement is
+ * now pinned — a refactor can quietly undo any of it while every card still renders.
  */
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -19,6 +18,7 @@ const badges = read("BadgesSection.tsx");
 const timePool = read("TimePoolSection.tsx");
 const activity = read("ActivityDetailsSection.tsx");
 const settings = read("../../pages/SettingsPage.tsx");
+const support = read("../../pages/SupportPage.tsx");
 
 describe("the Badges tab is one collection", () => {
 	it("puts the Anthers tile before the creator tiles", () => {
@@ -49,21 +49,21 @@ describe("the Badges tab is one collection", () => {
 	});
 });
 
-describe("the Time tab owns the pool and the activity record", () => {
-	it("is a tab below Purchases", () => {
-		expect(settings).toContain('{ id: "time", label: "Time" }');
-		const purchases = settings.indexOf('{ id: "purchases"');
-		const time = settings.indexOf('{ id: "time"');
-		const identity = settings.indexOf('{ id: "identity"');
-		expect(purchases).toBeLessThan(time);
-		expect(time).toBeLessThan(identity);
+describe("the support page owns the pool and the activity record", () => {
+	it("is where the retired Settings tabs and public addresses forward", () => {
+		expect(settings).not.toContain('{ id: "time"');
+		expect(settings).not.toContain('{ id: "badges"');
+		expect(settings).toContain('tabParam === "badges" || tabParam === "time"');
+		expect(settings).toContain('Navigate to="/support"');
 	});
 
 	it("renders the pool above the activity record from one month", () => {
-		expect(settings).toContain("<TimeSection />");
-		expect(settings).toContain('id: "time"');
-		expect(settings).toContain("<TimePoolSection cycle={cycle}");
-		expect(settings).toContain("<ActivityDetailsSection cycle={cycle} />");
+		expect(support).toContain("useState(currentCycleKey)");
+		expect(support).toContain("<TimePoolSection cycle={cycle}");
+		expect(support).toContain("<ActivityDetailsSection cycle={cycle} />");
+		expect(support.indexOf("<TimePoolSection")).toBeLessThan(
+			support.indexOf("<ActivityDetailsSection"),
+		);
 	});
 
 	it("shows the by-time and directed halves of the same pool", () => {
@@ -79,7 +79,9 @@ describe("the Time tab owns the pool and the activity record", () => {
 		expect(activity).toContain("export default function ActivityDetailsSection({ cycle }");
 	});
 
-	it("leaves the activity record out of Activity & Data", () => {
-		expect(settings).not.toContain("<ActivityHistorySection");
+	it("leaves both records out of Settings and keeps the renamed tab", () => {
+		expect(settings).not.toContain("<TimePoolSection");
+		expect(settings).not.toContain("<ActivityDetailsSection");
+		expect(settings).toContain('{ id: "activity", label: "Notifications & Data" }');
 	});
 });

@@ -54,18 +54,14 @@ const EXPECTATIONS: Record<keyof typeof STRIPE_RETURN_PATHS, (page: Page) => Pro
 	},
 
 	/**
-	 * The Badges tab on Settings. Either heading proves the page matched, and which one
-	 * appears depends on whether the fixture creator has a billing account, which is not this
-	 * test's subject. ⚠️ **The tab must be the selected one**, not merely present: the path
-	 * now carries `?tab=badges`, and a page that ignored it would land on Account instead —
-	 * which is the quieter half of this guard's defect (see the header above).
+	 * The support page, where the Badges record moved off Settings on 2026-12-01. Either
+	 * badges heading proves the record loaded, and which one appears depends on whether the
+	 * fixture creator has a billing account, which is not this test's subject. ⚠️ **The page
+	 * heading is the guard**, not merely the address: the return path names `/support`, and a
+	 * page that ignored the move would land on Settings instead.
 	 */
 	billingPortalReturn: async (page) => {
-		await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
-		await expect(page.getByRole("tab", { name: "Badges", exact: true })).toHaveAttribute(
-			"aria-selected",
-			"true",
-		);
+		await expect(page.getByRole("heading", { name: "Your Support" })).toBeVisible();
 		await expect(
 			page.getByRole("heading", { name: /Badges|Account unavailable/ }).first(),
 		).toBeVisible();

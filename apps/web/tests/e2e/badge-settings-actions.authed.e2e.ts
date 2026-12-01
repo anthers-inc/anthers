@@ -72,7 +72,7 @@ test("a refused cancellation stays on the account, and a retry cancels it", asyn
 		await route.fulfill({ json: { account: ACCOUNT(canceledAt) } });
 	});
 
-	await page.goto("/settings?tab=badges");
+	await page.goto("/support");
 	const stop = page.getByRole("button", { name: "Stop supporting" });
 	await expect(stop).toBeVisible();
 	await stop.click();
@@ -106,7 +106,7 @@ test("a refused resumption stays canceled, and a retry resumes it", async ({ pag
 		await route.fulfill({ json: { account: ACCOUNT(canceledAt) } });
 	});
 
-	await page.goto("/settings?tab=badges");
+	await page.goto("/support");
 	const resume = page.getByRole("button", { name: "Resume supporting" });
 	await expect(resume).toBeVisible();
 	await resume.click();
@@ -147,7 +147,7 @@ test("a failed account refresh preserves the updated account and recovers on Ret
 		await route.fulfill({ json: { account: ACCOUNT(canceledAt) } });
 	});
 
-	await page.goto("/settings?tab=badges");
+	await page.goto("/support");
 	await page.getByRole("button", { name: "Stop supporting" }).click();
 
 	await expect(
@@ -184,7 +184,7 @@ test("a failed initial account read offers a retry instead of signup", async ({ 
 		route.fulfill({ json: { months: [] } }),
 	);
 
-	await page.goto("/settings?tab=badges");
+	await page.goto("/support");
 	await expect(page.getByRole("heading", { name: "Account unavailable" })).toBeVisible();
 	await expect(page.getByRole("link", { name: "Support Anthers" })).toHaveCount(0);
 	await page.getByRole("button", { name: "Try Again" }).click();

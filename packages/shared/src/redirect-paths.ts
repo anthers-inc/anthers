@@ -51,8 +51,8 @@ export const STRIPE_RETURN_PATHS = {
 	 * start again rather than merely explaining. The Payments tab does.
 	 */
 	connectRefresh: "/studio/payments?stripe=refresh",
-	/** Somebody leaving the Stripe billing portal, back to their Badges tab. */
-	billingPortalReturn: "/settings?tab=badges",
+	/** Somebody leaving the Stripe billing portal, back to the support record. */
+	billingPortalReturn: "/support",
 	/**
 	 * Where a redirect-based payment method returns a buyer mid-Checkout. The buy surfaces
 	 * host Checkout embedded (`ui_mode: "elements"`), and cards confirm in place — this

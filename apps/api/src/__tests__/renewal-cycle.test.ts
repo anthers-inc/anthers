@@ -1056,12 +1056,12 @@ describe("the Billing Portal split", () => {
 		}
 	});
 
-	it("keeps the Badges portal on the subscription return path", async () => {
+	it("keeps the support record on the subscription return path", async () => {
 		const res = await portal("/api/subscriptions/billing-portal");
 		expect(res.status).toBe(200);
 		const params = fake.lastCall("billingPortal.sessions.create")
 			?.args[0] as Stripe.BillingPortal.SessionCreateParams;
-		expect(params.return_url).toBe("http://localhost:3000/settings?tab=badges");
+		expect(params.return_url).toBe("http://localhost:3000/support");
 		expect(params.flow_data).toBeUndefined();
 	});
 });

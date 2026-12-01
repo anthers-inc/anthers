@@ -482,7 +482,7 @@ export default function BadgesTab({
 					preview={checkout.preview}
 					onComplete={() => {
 						setCheckout(null);
-						navigate("/settings?tab=badges");
+						navigate("/support");
 					}}
 					onClose={() => setCheckout(null)}
 				/>
