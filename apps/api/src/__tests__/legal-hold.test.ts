@@ -30,7 +30,13 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { pruneAttention } from "../jobs/prune-attention.js";
 import { eraseAccount } from "../services/account-deletion.js";
 import { deleteExpiredSessions } from "../services/auth.js";
-import { isUnderHold, liftHold, placeHold, preservationExpiry } from "../services/legal-hold.js";
+import {
+	holdDateExpiry,
+	isUnderHold,
+	liftHold,
+	placeHold,
+	preservationExpiry,
+} from "../services/legal-hold.js";
 import { redactClosedModerationReports } from "../services/retention.js";
 import { createAccount } from "./account-fixture";
 import { createAdminFixture } from "./admin-fixture";
@@ -152,7 +158,7 @@ describe("The hold itself", () => {
 		});
 		expect(await isUnderHold("user", userIds[1])).toBe(true);
 
-		expect(await liftHold(holdId, operatorId)).toBe(true);
+		expect(await liftHold(holdId, operatorId, "the fixture is done")).toBe(true);
 		expect(await isUnderHold("user", userIds[1])).toBe(false);
 
 		const [row] = await db.select().from(legalHolds).where(eq(legalHolds.id, holdId));
@@ -160,9 +166,23 @@ describe("The hold itself", () => {
 		expect(row.liftedAt).not.toBeNull();
 		expect(row.liftedBy).toBe(operatorId);
 		expect(row.reason).toBe("fixture");
+		// Why it was lifted sits beside why it was placed, because the row outlives both.
+		expect(row.note).toBe("Lifted: the fixture is done");
 
 		// Lifting twice must not rewrite when the preservation actually ended.
-		expect(await liftHold(holdId, operatorId)).toBe(false);
+		expect(await liftHold(holdId, operatorId, "and again, to prove the stamp stays put")).toBe(
+			false,
+		);
+	});
+
+	it("refuses to lift a hold nobody can explain, and leaves it standing", async () => {
+		const { holdId } = await placeHold({
+			subjectType: "work",
+			subjectId: 987_655,
+			reason: "fixture that stays placed",
+		});
+		await expect(liftHold(holdId, operatorId, "   ")).rejects.toThrow();
+		expect(await isUnderHold("work", 987_655)).toBe(true);
 	});
 
 	it("refuses a hold nobody can explain", async () => {
@@ -184,6 +204,47 @@ describe("The hold itself", () => {
 	it("dates a preservation one year out, per § 2258A(h)", () => {
 		const now = new Date("2026-08-25T00:00:00.000Z");
 		expect(preservationExpiry(now).toISOString()).toBe("2027-08-25T00:00:00.000Z");
+	});
+});
+
+describe("A chosen date is a calendar day in UTC", () => {
+	/**
+	 * 🚨 **The bug this replaces was a convention, not arithmetic.** The console sent
+	 * midnight UTC of the day picked and the table rendered it in the viewer's zone, so an
+	 * operator in Denver picked the 31st and read back the 30th — and the hold stopped
+	 * applying at the *start* of the 31st, which is the previous afternoon there. A chosen
+	 * date ends where that day ends, UTC, and the console renders it in UTC.
+	 */
+	it("ends at the last instant of the named day, not its first", () => {
+		expect(holdDateExpiry("2027-01-15")?.toISOString()).toBe("2027-01-15T23:59:59.999Z");
+	});
+
+	it("refuses a day that does not exist rather than rolling into a neighbor", () => {
+		for (const date of ["2027-02-30", "2027-13-01", "2027-00-10", "15/01/2027", "2027-1-5"]) {
+			expect({ date, expiry: holdDateExpiry(date) }).toEqual({ date, expiry: null });
+		}
+	});
+
+	it("shows the chosen day in a zone where midnight UTC is the day before", () => {
+		const chosen = "2027-01-15";
+		const expiry = holdDateExpiry(chosen)!;
+		const dayIn = (instant: Date, timeZone: string) =>
+			instant.toLocaleDateString("en-US", {
+				timeZone,
+				year: "numeric",
+				month: "short",
+				day: "numeric",
+			});
+
+		// The instant the old convention stored, at the START of the day, is already the
+		// previous day in Denver — the disagreement an operator actually saw.
+		expect(dayIn(new Date(`${chosen}T00:00:00.000Z`), "America/Denver")).toBe("Jan 14, 2027");
+		// End of day UTC stays on the chosen day there...
+		expect(dayIn(expiry, "America/Denver")).toBe("Jan 15, 2027");
+		// ...and east of Greenwich it drifts forward, which is exactly why the console
+		// renders the expiry in UTC rather than the viewer's zone.
+		expect(dayIn(expiry, "Pacific/Auckland")).toBe("Jan 16, 2027");
+		expect(dayIn(expiry, "UTC")).toBe("Jan 15, 2027");
 	});
 });
 
