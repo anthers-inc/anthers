@@ -135,8 +135,13 @@ describe("useSavedBillingAddress", () => {
 		try {
 			await settle();
 			expect(calls).toHaveLength(0);
-			h.rerender(createElement(Probe, { enabled: true, seen }));
-			await settle();
+			// The flip and the fetch it starts stay inside one act scope: the hook's
+			// state update lands in the microtask after the effect runs, and a bare
+			// rerender would let it land outside act and warn.
+			await act(async () => {
+				h.rerender(createElement(Probe, { enabled: true, seen }));
+				await wait(20);
+			});
 			expect(calls).toHaveLength(1);
 			expect(seen.at(-1)).not.toBeUndefined();
 		} finally {
