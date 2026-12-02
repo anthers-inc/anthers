@@ -60,12 +60,13 @@ afterAll(async () => {
 	if (dids.length) await db.delete(atprotoSessions).where(inArray(atprotoSessions.did, dids));
 });
 
-/** A hosted fixture account, with an OAuth session row when one is asked for. */
+/** A fixture account, with an OAuth session row when one is asked for. */
 async function account(
 	tag: string,
 	grant?: { scope: string | null },
+	identity: "hosted" | "brought" = "hosted",
 ): Promise<{ userId: number; did: string }> {
-	const made = await createAccount(`${RUN}${tag}`);
+	const made = await createAccount(`${RUN}${tag}`, { identity });
 	const [row] = await db
 		.select({ did: users.atprotoDid })
 		.from(users)
@@ -135,15 +136,28 @@ describe("an account with a recorded grant", () => {
 		expect(restored).toBe(0);
 	});
 
-	it("reports an authorization server that will not answer rather than writing around it", async () => {
+	it("falls back to the hub's session when a hosted identity's grant cannot be restored", async () => {
 		reset();
 		restoreFails = true;
-		const { userId } = await account("outage", { scope: GRANTED });
+		const { userId } = await account("moved", { scope: GRANTED });
 
 		const opened = await writerForAccount(userId, { collections: [WORK_COLLECTION] });
+		// A grant whose authorization server no longer answers is a credential that cannot be
+		// used, not a permission that was withheld. For a hosted identity both routes reach the
+		// same repository, so the session Anthers issued writes exactly what was granted.
+		expect(opened.writer).not.toBeNull();
+		expect(restored).toBe(1);
+	});
+
+	it("does not write around an authorization server that will not answer for an identity Anthers does not host", async () => {
+		reset();
+		restoreFails = true;
+		const { userId } = await account("brought-outage", { scope: GRANTED }, "brought");
+
+		const opened = await writerForAccount(userId, { collections: [WORK_COLLECTION] });
+		// Anthers holds no credential for that repository, so there is nothing to fall back to
+		// and nothing is written while the person's own server is unreachable.
 		expect(opened).toEqual({ writer: null, reason: "session_unusable" });
-		// The fixture's session is still on the row; using it here would have written a record
-		// while the person's own server was unreachable.
 		expect(opened.writer).toBeNull();
 	});
 });

@@ -13,7 +13,10 @@
  * another server is written through the grant its holder gave; a hosted identity can also hold a
  * grant if it authorized through OAuth, and that grant outranks the session. A narrowed or revoked
  * grant is NOT routed around by the hub's own session, because that would make the withdrawal
- * cosmetic — the person would see a permission they had taken back keep working.
+ * cosmetic — the person would see a permission they had taken back keep working. The one
+ * exception is a grant whose authorization server cannot be reached at all: that is a credential
+ * that cannot be used rather than a permission that was withheld, and for a hosted identity the
+ * session reaches the same repository.
  *
  * ⭐ **The hub's session is the first-party client's credential.** Anthers hosts the identity, so
  * it is the client of its own PDS, and the session it opened when it created the account (or the
@@ -80,17 +83,25 @@ export async function writerForAccount(
 	// cannot help.
 	if (oauth.reason === "no_identity") return oauth;
 
-	// 🚨 **A recorded authorization is an answer, even when the answer is no.** A narrowed grant,
-	// a revoked one, or an authorization server that cannot be reached at the moment is the
-	// person's grant talking, and the hub's session must not talk over it.
-	if (await hasRecordedGrant(userId)) return oauth;
+	// 🚨 **A recorded authorization is an answer when it refuses, and it is not an answer when
+	// the server that granted it cannot be reached.** A narrowed grant, a revoked one, or an
+	// authorization server saying no is the person talking, and the hub's session must not talk
+	// over it. A server that does not answer is neither — `session_unusable` is the reason
+	// enum's own word for *worth retrying* — and for a hosted identity both routes reach the
+	// same repository, so falling through writes what the person already granted rather than
+	// anything the hub decided. The case that made this matter: the node moved from
+	// `anthers.social` to `pds.anthers.social`, and every session minted by the old issuer names
+	// a host that no longer resolves metadata, so a stored grant could never be restored again.
+	if (oauth.reason !== "session_unusable" && (await hasRecordedGrant(userId))) return oauth;
 
-	// No recorded grant: a hosted identity holds the session Anthers opened when it created the
-	// account, which is the first-party client's credential.
+	// No recorded grant, or a grant whose session cannot be restored: a hosted identity holds
+	// the session Anthers opened when it created the account, which is the first-party client's
+	// credential.
 	const hosted = await hostedWriterFor(userId, { fetchImpl: opts.fetchImpl });
 	if (hosted.writer) return hosted;
 	if (hosted.reason !== "not_hosted") return { writer: null, reason: hosted.reason };
 
-	// A brought identity with no grant: the OAuth refusal is the answer.
+	// A brought identity with no grant, or with a grant whose server will not answer: the OAuth
+	// refusal is the answer, because Anthers holds no credential for that repository.
 	return oauth;
 }
