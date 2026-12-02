@@ -12,6 +12,15 @@
 					"resource": "repo",
 					"collection": ["org.anthers.project", "org.anthers.work", "org.anthers.post"],
 					"action": ["create", "update", "delete"]
+				},
+				{
+					"type": "permission",
+					"resource": "space",
+					"spaceType": "org.anthers.creatorSpace",
+					"authority": "self",
+					"action": ["read", "create", "update", "delete"],
+					"collection": ["org.anthers.draft", "org.anthers.manifest"],
+					"manage": ["create", "update", "delete"]
 				}
 			]
 		}

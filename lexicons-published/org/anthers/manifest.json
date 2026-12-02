@@ -1,0 +1,89 @@
+{
+	"lexicon": 1,
+	"id": "org.anthers.manifest",
+	"defs": {
+		"main": {
+			"type": "record",
+			"key": "any",
+			"description": "What a gated Work's audience was promised, written into the Work's own gated space. It lists the files and their storage keys, never the bytes, and it carries no CID: the media is not uploaded as a blob, so there is nothing to address. The record key is `manifest`, because one Work's space holds exactly one.",
+			"record": {
+				"type": "object",
+				"required": ["workId", "publicId", "url", "title", "kind", "files", "updatedAt"],
+				"properties": {
+					"workId": {
+						"type": "integer",
+						"minimum": 1
+					},
+					"publicId": {
+						"type": "integer",
+						"minimum": 1
+					},
+					"work": {
+						"type": "string",
+						"format": "at-uri",
+						"description": "The public `org.anthers.work` listing's address. Absent on the first publish, because the manifest is written before the listing that points at it."
+					},
+					"url": {
+						"type": "string",
+						"format": "uri"
+					},
+					"title": {
+						"type": "string",
+						"maxGraphemes": 300,
+						"maxLength": 3000
+					},
+					"kind": {
+						"type": "string",
+						"maxLength": 64
+					},
+					"files": {
+						"type": "array",
+						"items": {
+							"type": "ref",
+							"ref": "#file"
+						}
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "datetime"
+					}
+				}
+			}
+		},
+		"file": {
+			"type": "object",
+			"required": ["name", "key", "role"],
+			"properties": {
+				"name": {
+					"type": "string",
+					"maxLength": 1024
+				},
+				"key": {
+					"type": "string",
+					"description": "The storage key the file lives under, not a URL. Delivery resolves its own address and checks the ledger; a record is not a CDN."
+				},
+				"bytes": {
+					"type": "integer",
+					"minimum": 0
+				},
+				"mimeType": {
+					"type": "string",
+					"maxLength": 256
+				},
+				"role": {
+					"type": "string",
+					"knownValues": ["source", "original", "download", "build"],
+					"maxLength": 32
+				},
+				"platform": {
+					"type": "string",
+					"maxLength": 64
+				},
+				"version": {
+					"type": "string",
+					"maxLength": 128
+				}
+			}
+		}
+	}
+}
