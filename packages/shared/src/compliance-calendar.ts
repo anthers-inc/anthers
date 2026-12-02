@@ -181,7 +181,7 @@ export const COMPLIANCE_OBLIGATIONS: readonly ComplianceObligation[] = [
  * deadline is the day it stops being makable.
  */
 export function obligationInstanceIn(
-	obligation: ComplianceObligation,
+	obligation: { recurrence: CalendarRecurrence },
 	year: number,
 ): { dueAt: Date; windowStart: Date | null } {
 	switch (obligation.recurrence.kind) {

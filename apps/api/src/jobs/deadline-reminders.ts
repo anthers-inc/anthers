@@ -95,9 +95,9 @@ export function remindersDue(
 
 		// Arrival: database items arrive when the row is created, which a daily sweep sees as
 		// "the first sweep that finds it" — no horizon at all, because the row did not exist
-		// yesterday. Calendar items arrive inside the arrival horizon, so a filing two years out
-		// does not announce itself the day the module is deployed.
-		const arrivalHorizon = item.source === "compliance-calendar" ? ARRIVAL_HORIZON_DAYS : Infinity;
+		// yesterday. Recurring occurrences arrive inside the arrival horizon, so a filing two
+		// years out does not announce itself the day the module is deployed.
+		const arrivalHorizon = item.source === "recurring-obligation" ? ARRIVAL_HORIZON_DAYS : Infinity;
 		if (now.getTime() >= dueAt - arrivalHorizon * DAY_MS) {
 			out.push({ item, kind: "arrival" });
 		}

@@ -44,14 +44,15 @@ export function useAdminData<T>(path: string) {
 	return { data, loading, error, reload };
 }
 
-/** POST a JSON body to an admin endpoint, answering with the parsed body or the error to show. */
-export async function adminPost<T = unknown>(
+/** Send a JSON body to an admin endpoint, answering with the parsed body or the error to show. */
+async function adminSend<T>(
+	method: "POST" | "PUT",
 	path: string,
 	body?: unknown,
 ): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
 	try {
 		const res = await apiFetch(path, {
-			method: "POST",
+			method,
 			headers: body === undefined ? undefined : { "Content-Type": "application/json" },
 			body: body === undefined ? undefined : JSON.stringify(body),
 		});
@@ -60,6 +61,16 @@ export async function adminPost<T = unknown>(
 	} catch {
 		return { ok: false, error: "Couldn't reach the API." };
 	}
+}
+
+/** POST a JSON body to an admin endpoint. */
+export function adminPost<T = unknown>(path: string, body?: unknown) {
+	return adminSend<T>("POST", path, body);
+}
+
+/** PUT a JSON body to an admin endpoint. */
+export function adminPut<T = unknown>(path: string, body?: unknown) {
+	return adminSend<T>("PUT", path, body);
 }
 
 async function errorText(res: Response): Promise<string> {

@@ -5,9 +5,10 @@
  * The 2026-09-14 decision is that anything with a deadline reaches the operator by email and is
  * acted on in the admin app. This module is the shared half of that decision: it unifies the
  * recorded deadlines in the database (data-rights requests, DMCA windows, legal-hold expiries)
- * with the transcribed Compliance Calendar (`@anthers/shared/compliance-calendar`), so that the
- * worker's reminder sweep and the admin home's deadline list render **one** answer to "what is
- * owed, and when" rather than each carrying its own.
+ * with the recurring ledger (`services/recurring.ts`), which carries the Compliance Calendar's
+ * rows and the periodic duties, so that the worker's reminder sweep and the admin home's
+ * deadline list render **one** answer to "what is owed, and when" rather than each carrying its
+ * own.
  *
  * **One service module is the only reader of its records' deadline shape** — the same invariant the
  * other services hold for their writes. `routes/admin.ts`'s deadlines endpoint and the
@@ -15,11 +16,13 @@
  * decides which rows count, because two derivations of "what is a deadline" is how one of them
  * quietly drops a source.
  *
- * ⚠️ **Not every obligation is here, and the absences are named rather than silent.** Three kinds
+ * ⚠️ **The recurring half is a ledger, not a date list.** `services/recurring.ts` owns the
+ * catalog of periodic obligations and joins each occurrence to its completion; this module only
+ * maps the unanswered occurrences into the shared shape. That is what lets a filed return clear
+ * from the list while a genuinely missed one stays on it.
+ *
+ * ⚠️ **Not every obligation is here, and the absences are named rather than silent.** Two kinds
  * of deadline join later, each because its mechanism does not exist yet:
- * - **Sales-tax filing periods** — the frequency does not exist until the Department of Revenue
- *   assigns one at licensing, and the Calendar's § Running section is explicit that it cannot be
- *   dated yet.
  * - **Out-of-state threshold triggers** — a *derived* deadline: each state is measured over its own
  *   window and starts its own registration clock once crossed, and nothing is measured until
  *   checkout records a buyer's location.
@@ -31,24 +34,25 @@
 
 import { db } from "@anthers/db/client";
 import { disputes, dmcaNotices, legalHolds, rightsRequests } from "@anthers/db/schema";
-import { type CalendarDeadline, calendarDeadlines } from "@anthers/shared/compliance-calendar";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { gatherRecurringDeadlines } from "./recurring.js";
 
-/** Where a deadline came from. The calendar is the only source with terminal items. */
+/** Where a deadline came from. The recurring ledger carries the calendar and the periodic duties. */
 export type DeadlineSource =
 	| "rights-request"
 	| "dmca-counter-notice"
 	| "dmca-restore"
 	| "legal-hold"
 	| "dispute-evidence"
-	| "compliance-calendar";
+	| "recurring-obligation";
 
 /** A deadline the operator owes an action on (or a decision about), in the shape every user uses. */
 export interface DeadlineItem {
 	source: DeadlineSource;
 	/**
-	 * Stable natural key for the item, `<source>:<id>` — a calendar instance carries its date too,
-	 * `<source>:<id>:<instance>`, because next year's instance is a different deadline.
+	 * Stable natural key for the item, `<source>:<id>` — a recurring occurrence carries its
+	 * period too, `<source>:<id>:<period>`, because next period's instance is a different
+	 * deadline and its completion must not answer for this one.
 	 */
 	key: string;
 	title: string;
@@ -57,17 +61,16 @@ export interface DeadlineItem {
 	/** When a window opens, or null where there is no window. */
 	windowStart: Date | null;
 	/**
-	 * The Calendar's two-reminder rule applies to exactly the three terminal misses. Database
-	 * sources are never terminal: their misses are broken promises and statutory exposure, not
-	 * the dissolution, lost safe harbor and revocation the Calendar's rule is about.
+	 * The Calendar's two-reminder rule applies to exactly the three terminal misses. Event-driven
+	 * rows are never terminal: their misses are broken promises and statutory exposure, not the
+	 * dissolution, lost safe harbor and revocation the Calendar's rule is about.
 	 */
 	terminal: boolean;
 	/** What missing it costs, in the source document's own words — plain, not softened. */
 	consequence: string;
 	/**
-	 * The admin app path where it is handled, or null where none exists. Calendar items carry
-	 * null on purpose: there is no admin screen for a filing yet, and an invented route is a
-	 * reference nothing can follow.
+	 * The admin app path where it is handled, or null where none exists. A recurring occurrence
+	 * points at the ledger, whose runbook opens the worksheet or close package at the period.
 	 */
 	actUrl: string | null;
 	/** The source document's own note where the row carries one. */
@@ -80,10 +83,6 @@ export interface DeadlineItem {
 
 /** The deadline sources that join once their mechanisms exist, named so their absence is visible. */
 export const DEFERRED_DEADLINE_SOURCES: readonly { id: string; note: string }[] = [
-	{
-		id: "sales-tax-filing-periods",
-		note: "Sales-tax filing periods. The frequency does not exist until the Department of Revenue assigns one at licensing, so there is nothing to date yet.",
-	},
 	{
 		id: "out-of-state-thresholds",
 		note: "Out-of-state sales-tax threshold triggers. A derived deadline rather than a recorded one: each state is measured over its own window and starts its own registration clock once crossed, and nothing is measured until checkout records a buyer's location.",
@@ -110,12 +109,12 @@ export function longDeadlineDate(date: Date): string {
  * Every upcoming and past-due deadline, gathered from all sources.
  *
  * ⚠️ **Nothing is filtered by horizon** — a deadline is included whether it is a week or three
- * years out, because the calendar's nearest obligation is what tells the operator how quiet the
- * queue is, and a list that only shows the next 30 days would make the far ones invisible until
- * they are near. Sorting and any horizon are the caller's.
+ * years out, because the nearest obligation is what tells the operator how quiet the queue is,
+ * and a list that only shows the next 30 days would make the far ones invisible until they are
+ * near. Sorting and any horizon are the caller's.
  */
 export async function gatherDeadlines(now: Date): Promise<DeadlineItem[]> {
-	const [requests, notices, holds, openDisputes, calendar] = await Promise.all([
+	const [requests, notices, holds, openDisputes, recurring] = await Promise.all([
 		db
 			.select({
 				id: rightsRequests.id,
@@ -179,7 +178,7 @@ export async function gatherDeadlines(now: Date): Promise<DeadlineItem[]> {
 			// `warning_*` row carries no evidence window at all (Stripe sends null there),
 			// and a stale one would tell a person to answer a bank that never asked.
 			.where(and(isNull(disputes.outcome), isNotNull(disputes.evidenceDueBy))),
-		Promise.resolve(calendarDeadlines(now)),
+		gatherRecurringDeadlines(now),
 	]);
 
 	const out: DeadlineItem[] = [];
@@ -292,23 +291,26 @@ export async function gatherDeadlines(now: Date): Promise<DeadlineItem[]> {
 		});
 	}
 
-	// ── The Compliance Calendar ─────────────────────────────────────────────────
-	for (const c of calendar as CalendarDeadline[]) {
+	// ── The recurring ledger ────────────────────────────────────────────────────
+	// The calendar's dated rows and the periodic duties, already filtered to the occurrences
+	// that still owe something: a completed or skipped period is absent by construction, so a
+	// filed return does not sit here reading "Past Due" until next year's instance arrives.
+	for (const r of recurring) {
 		out.push({
-			source: "compliance-calendar",
-			key: `compliance-calendar:${c.id}:${c.instance}`,
-			title: c.title,
-			dueAt: c.dueAt,
-			windowStart: c.windowStart,
-			terminal: c.terminal,
-			consequence: c.consequence,
-			// There is no admin screen for a filing yet. Null rather than an invented route: a
-			// URL the server hands somebody is a route reference nothing can follow.
-			actUrl: null,
-			note: c.note ?? null,
-			unconfirmed: c.unconfirmed,
-			selfImposed: c.selfImposed,
-			condition: c.condition,
+			source: "recurring-obligation",
+			key: r.key,
+			title: r.title,
+			dueAt: r.dueAt,
+			windowStart: r.windowStart,
+			terminal: r.terminal,
+			consequence: r.consequence,
+			// The ledger's own screen is where the occurrence is acted on; its runbook opens the
+			// worksheet or close package at the period.
+			actUrl: "/books/recurring",
+			note: r.note,
+			unconfirmed: r.unconfirmed,
+			selfImposed: r.selfImposed,
+			condition: r.condition,
 		});
 	}
 

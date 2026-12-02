@@ -313,19 +313,19 @@ export const emailLibrary: EmailLibraryEntry[] = [
 		group: "Operations",
 		label: "Deadline reminder",
 		description:
-			"Emailed to the operator about a deadline — here a terminal calendar item inside its 14-day lead window.",
+			"Emailed to the operator about a deadline — here a terminal recurring item inside its 14-day lead window.",
 		render: () => {
 			const dueAt = new Date(EXAMPLE_DATE.getTime() + 14 * 86_400_000);
 			return renderDeadlineReminderEmail(
 				{
-					source: "compliance-calendar",
-					key: "calendar:example",
+					source: "recurring-obligation",
+					key: "recurring:example",
 					title: "EXAMPLE — Colorado periodic report",
 					dueAt,
 					windowStart: null,
 					terminal: true,
 					consequence: "The report is late; penalties accrue and standing is at risk.",
-					actUrl: null,
+					actUrl: "/books/recurring",
 					note: null,
 				},
 				"before-due-14",

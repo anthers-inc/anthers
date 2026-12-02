@@ -83,16 +83,16 @@ describe("remindersDue — the decisions, pure", () => {
 		expect(kinds).toEqual(["arrival"]);
 	});
 
-	it("owes a calendar item nothing until it enters the arrival horizon", () => {
+	it("owes a recurring item nothing until it enters the arrival horizon", () => {
 		const far = item({
 			key: `cal-far-${id}`,
-			source: "compliance-calendar",
+			source: "recurring-obligation",
 			dueAt: new Date(NOW.getTime() + (ARRIVAL_HORIZON_DAYS + 60) * DAY_MS),
 		});
 		expect(remindersDue([far], NOW)).toEqual([]);
 		const near = item({
 			key: `cal-near-${id}`,
-			source: "compliance-calendar",
+			source: "recurring-obligation",
 			dueAt: new Date(NOW.getTime() + (ARRIVAL_HORIZON_DAYS - 1) * DAY_MS),
 		});
 		expect(remindersDue([near], NOW).map((r) => r.kind)).toEqual(["arrival"]);
@@ -147,10 +147,10 @@ describe("runDeadlineReminderSweep — the sends and the dedupe", () => {
 		if (savedOperator === undefined) delete process.env.OPERATOR_EMAIL;
 		else process.env.OPERATOR_EMAIL = savedOperator;
 
-		// The dedupe rows go by their prefixes — `deadline:rights-request:` and the calendar
+		// The dedupe rows go by their prefixes — `deadline:rights-request:` and the recurring
 		// keys this run claimed — and the fixture rows by their own handles, since neither
-		// cascades from anything. A calendar reminder row is keyed on the obligation's
-		// instance date, so the prefix (everything before the kind) is what holds still.
+		// cascades from anything. A recurring reminder row is keyed on the occurrence's
+		// period, so the prefix (everything before the kind) is what holds still.
 		const rows = await db.delete(outboundEmails).returning({ key: outboundEmails.dedupeKey });
 		const ours = rows.filter((r) => r.key.startsWith("deadline:"));
 		void ours;

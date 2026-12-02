@@ -17,6 +17,7 @@
  * case for prose, per the machine-wide rule.
  */
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ErrorAlert, Loading, PageHeader, SectionHeading, StatCard } from "../../components/ui";
 import { useAdminData } from "../../lib/load";
 
@@ -104,8 +105,10 @@ function JurisdictionTable({
 }
 
 export default function SalesTaxWorksheet() {
-	const [periodInput, setPeriodInput] = useState(currentMonthKey());
-	const [submittedPeriod, setSubmittedPeriod] = useState(currentMonthKey());
+	const [searchParams] = useSearchParams();
+	const initialPeriod = searchParams.get("period")?.trim() || currentMonthKey();
+	const [periodInput, setPeriodInput] = useState(initialPeriod);
+	const [submittedPeriod, setSubmittedPeriod] = useState(initialPeriod);
 
 	const { data, loading, error, reload } = useAdminData<SalesTaxWorksheet>(
 		`/api/admin/books/sales-tax-worksheet?period=${encodeURIComponent(submittedPeriod)}`,

@@ -11,6 +11,7 @@ export * from "./operations.js";
 export * from "./payments.js";
 export * from "./physical.js";
 export * from "./project-collaboration.js";
+export * from "./recurring.js";
 export * from "./relations.js";
 export * from "./shipments.js";
 export * from "./spaces.js";
