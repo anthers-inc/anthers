@@ -47,6 +47,7 @@ import { eq, inArray } from "drizzle-orm";
 import {
 	type ReceiptLine,
 	type SendResult,
+	type SupportReceiptLine,
 	sendCreatorRefundReceiptEmail,
 	sendCreatorSaleReceiptEmail,
 	sendPayoutReceiptEmail,
@@ -342,6 +343,19 @@ export async function sendRefundReceipts(rows: PurchaseRow[]): Promise<void> {
 }
 
 /**
+ * The amount a discounted support line was reduced from, or undefined when it was not.
+ *
+ * The stored line is net of the discount, which is what settlement credits; the email
+ * renderer turns this into the note that keeps a cheaper renewal from reading as the
+ * Badge's new price.
+ */
+function originalAmountOf(line: { amount: string; discount: string }): string | undefined {
+	const discount = new Decimal(line.discount);
+	if (!discount.greaterThan(0)) return undefined;
+	return new Decimal(line.amount).plus(discount).toFixed(2);
+}
+
+/**
  * A supporter's receipt for a paid monthly Badge invoice, called from the webhook after
  * `recordPaidInvoice` has recorded it (the row's presence is the idempotency the
  * receipt rides: a redelivered `invoice.paid` no-ops there, so this is reached once).
@@ -349,7 +363,9 @@ export async function sendRefundReceipts(rows: PurchaseRow[]): Promise<void> {
  * The lines name each creator the payment reached, net of their discounts, with
  * Anthers' own line excluded — the receipt is about what the supporter gave creators,
  * and when nothing was directed the itemization says that in words rather than showing
- * an empty table.
+ * an empty table. A line the day-exact reduction touched carries the amount it was
+ * discounted from in a note, so a renewal that costs less than the Badge reads as a
+ * discount rather than as the Badge's price.
  */
 export async function sendSupportReceipt(invoiceRow: InvoiceRow): Promise<void> {
 	const buyerEmail = await emailOf(invoiceRow.userId);
@@ -360,7 +376,11 @@ export async function sendSupportReceipt(invoiceRow: InvoiceRow): Promise<void> 
 	if (Number(invoiceRow.total) <= 0) return;
 
 	const lines = await db
-		.select({ creatorId: invoiceLines.creatorId, amount: invoiceLines.amount })
+		.select({
+			creatorId: invoiceLines.creatorId,
+			amount: invoiceLines.amount,
+			discount: invoiceLines.discount,
+		})
 		.from(invoiceLines)
 		.where(eq(invoiceLines.invoiceId, invoiceRow.id));
 
@@ -378,11 +398,12 @@ export async function sendSupportReceipt(invoiceRow: InvoiceRow): Promise<void> 
 				).map((u) => [u.id, u.name ?? u.handle ?? "a creator"]),
 			)
 		: new Map<number, string>();
-	const receiptLines: ReceiptLine[] = lines
+	const receiptLines: SupportReceiptLine[] = lines
 		.filter((l) => l.creatorId != null)
 		.map((l) => ({
 			description: `Support for ${names.get(l.creatorId as number) ?? "a creator"}`,
 			amount: l.amount,
+			originalAmount: originalAmountOf(l),
 		}));
 	// An Anthers-only payment has a null line in the same table. It is named rather than
 	// left out: the supporter gave Anthers money, and a receipt with no line at all
@@ -390,7 +411,11 @@ export async function sendSupportReceipt(invoiceRow: InvoiceRow): Promise<void> 
 	const anthersLine = lines.find((l) => l.creatorId == null);
 	const anthersOnly = receiptLines.length === 0 && anthersLine != null;
 	if (anthersOnly) {
-		receiptLines.push({ description: "Support for Anthers", amount: anthersLine.amount });
+		receiptLines.push({
+			description: "Support for Anthers",
+			amount: anthersLine.amount,
+			originalAmount: originalAmountOf(anthersLine),
+		});
 	}
 
 	await sendOnce(
