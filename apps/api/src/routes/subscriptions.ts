@@ -138,6 +138,7 @@ import { notify } from "../services/notifications.js";
 import { budgetRefusal } from "../services/noun-budget.js";
 import { canBePaid } from "../services/payouts.js";
 import { loadPublicAccessBudget, loadShareLinkBudget } from "../services/public-access.js";
+import { rowsOf } from "../services/rows.js";
 import { scanInlineUpload } from "../services/safety-scan.js";
 import { resolveShareToken } from "../services/share-links.js";
 import { storage } from "../services/storage/index.js";
@@ -679,6 +680,136 @@ function shareLinkBudgetAsMeter(b: ShareLinkBudget): PublicAccessBudget {
 		limitSeconds: b.limitSeconds,
 		remainingSeconds: b.remainingSeconds,
 		allowed: b.allowed,
+	};
+}
+
+// ── Earnings by Source ───────────────────────────────────────────────────────
+
+/**
+ * Where a `creator_credits` row says its dollar came from, as the earnings card names it.
+ *
+ * ⚠️ **`netting_reversal` folds into `sale`**, because it is the money a won dispute hands
+ * back after that sale was recovered from the creator, and there is no separate
+ * "reversals" idea for a creator to read. An unrecognized kind lands in `other` rather than
+ * being dropped, so the card's rows always sum to the figures beside them.
+ */
+const EARNINGS_SOURCE_OF_KIND: Record<string, EarningsSource> = {
+	support: "support",
+	time_pool: "time_pool",
+	sticker: "sticker",
+	sale: "sale",
+	netting_reversal: "sale",
+};
+
+type EarningsSource = "support" | "time_pool" | "sticker" | "sale" | "other";
+
+/** The card's row order, matching how the cycle figures read beside it. */
+const EARNINGS_SOURCE_ORDER: readonly EarningsSource[] = [
+	"support",
+	"time_pool",
+	"sticker",
+	"sale",
+	"other",
+];
+
+/**
+ * A creator's lifetime money, divided by the kind of credit it arrived as.
+ *
+ * 🚨 **This is a division of the ledger, never a second arithmetic.** `creator_credits`
+ * already says what every dollar is, and each credit is either named by a
+ * `creator_transfer_credits` row or still held; a netting application is money recovered for
+ * a return. So each row carries the credits, the applications on them, the uncovered ones and
+ * the covered ones, and `earned − recovered = held + transferred` exactly — with a transfer's
+ * own amount already net of the recovery its set carried.
+ *
+ * ⚠️ **This is what the Lifetime grid could not say.** It showed the same four totals with no
+ * column naming a source, so a held Time Pool dollar read as an unexplained number; the rows
+ * here are those same totals, with the provenance `creator_credits.kind` already stored.
+ */
+async function earningsBySource(creatorId: number): Promise<{
+	sources: Array<{
+		source: EarningsSource;
+		earned: string;
+		recovered: string;
+		held: string;
+		transferred: string;
+	}>;
+	earnedTotal: string;
+}> {
+	const result = await db.execute(sql`
+		SELECT
+			lines.kind,
+			SUM(lines.amount) AS earned,
+			SUM(COALESCE(lines.applied, 0)) AS recovered,
+			SUM(lines.amount - COALESCE(lines.applied, 0)) FILTER (WHERE NOT lines.covered) AS held,
+			SUM(lines.amount - COALESCE(lines.applied, 0)) FILTER (WHERE lines.covered) AS transferred
+		FROM (
+			SELECT
+				creator_credits.id,
+				creator_credits.kind,
+				creator_credits.amount,
+				EXISTS (
+					SELECT 1 FROM creator_transfer_credits
+					WHERE creator_transfer_credits.credit_id = creator_credits.id
+				) AS covered,
+				(
+					SELECT SUM(creator_netting_applications.amount)
+					FROM creator_netting_applications
+					JOIN creator_nettings
+						ON creator_nettings.id = creator_netting_applications.netting_id
+					WHERE creator_netting_applications.credit_id = creator_credits.id
+						AND creator_netting_applications.reversed_at IS NULL
+						AND creator_nettings.reversed_at IS NULL
+				) AS applied
+			FROM creator_credits
+			WHERE creator_credits.creator_id = ${creatorId}
+		) AS lines
+		GROUP BY lines.kind
+	`);
+
+	const bySource = new Map<
+		EarningsSource,
+		{ earned: Decimal; recovered: Decimal; held: Decimal; transferred: Decimal }
+	>();
+	for (const row of rowsOf<{
+		kind: string;
+		earned: string;
+		recovered: string | null;
+		held: string | null;
+		transferred: string | null;
+	}>(result)) {
+		const source = EARNINGS_SOURCE_OF_KIND[row.kind] ?? "other";
+		const line = bySource.get(source) ?? {
+			earned: new Decimal(0),
+			recovered: new Decimal(0),
+			held: new Decimal(0),
+			transferred: new Decimal(0),
+		};
+		line.earned = line.earned.plus(row.earned ?? 0);
+		line.recovered = line.recovered.plus(row.recovered ?? 0);
+		line.held = line.held.plus(row.held ?? 0);
+		line.transferred = line.transferred.plus(row.transferred ?? 0);
+		bySource.set(source, line);
+	}
+
+	const sources = EARNINGS_SOURCE_ORDER.filter(
+		(source) => source !== "other" || bySource.has("other"),
+	).map((source) => {
+		const line = bySource.get(source);
+		return {
+			source,
+			earned: (line?.earned ?? new Decimal(0)).toFixed(2),
+			recovered: (line?.recovered ?? new Decimal(0)).toFixed(2),
+			held: (line?.held ?? new Decimal(0)).toFixed(2),
+			transferred: (line?.transferred ?? new Decimal(0)).toFixed(2),
+		};
+	});
+
+	return {
+		sources,
+		earnedTotal: sources
+			.reduce((total, line) => total.plus(line.earned), new Decimal(0))
+			.toFixed(2),
 	};
 }
 
@@ -1886,6 +2017,12 @@ const subscriptionRoutes = new Hono()
 			)
 			.where(and(eq(creatorNettings.creatorId, user.id), isNull(creatorNettings.reversedAt)));
 
+		// The same lifetime money, divided by the kind each dollar arrived as. It is read
+		// beside the totals rather than replacing them: those totals are what the two money
+		// pages already publish, and the rows have to reconcile to a division of the ledger
+		// rather than to a second arithmetic that could disagree with it.
+		const bySource = await earningsBySource(user.id);
+
 		return c.json({
 			poolTotal: earnings.poolTotal,
 			badgeTotal: earnings.badgeTotal,
@@ -1930,6 +2067,14 @@ const subscriptionRoutes = new Hono()
 				0,
 				new Decimal(netted.openedTotal).minus(new Decimal(netted.nettedTotal)),
 			).toFixed(2),
+			/**
+			 * Lifetime money divided by the kind of credit it arrived as — the rows the
+			 * earnings card lays out, with the held and transferred state attached to each
+			 * source rather than presented as four unexplained totals.
+			 */
+			sources: bySource.sources,
+			/** Lifetime credits across every source, before returned money is recovered. */
+			earnedTotal: bySource.earnedTotal,
 		});
 	})
 
