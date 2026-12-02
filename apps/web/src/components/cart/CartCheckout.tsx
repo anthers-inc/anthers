@@ -29,6 +29,14 @@
  * - No dead ends: a failed session fetch offers a retry in place, without a reload.
  * - Every field autofills (see `UsBillingAddressForm`) — a password manager that
  *   cannot fill the address is a failure, not a quirk.
+ *
+ * ⭐ **The two dependencies the form waits on start before the session POST finishes,
+ * not after it.** The saved billing address (`prefill`, fetched by the page) and
+ * Stripe.js (`getStripe()`) are both independent of the client secret, and both used to
+ * wait for it — the address element will not mount until the prefill answers, and the
+ * elements need the script. The page starts both as soon as there is a cart to check
+ * out, so the wait before the buyer can type is the session POST alone rather than the
+ * POST plus a fetched address plus a downloaded script.
  */
 import { client } from "@anthers/web-shared/rpc";
 import {
@@ -42,7 +50,7 @@ import { useStripeAppearance } from "../../lib/stripeCard";
 import CheckoutBillingAddressBlock from "../payments/CheckoutBillingAddressBlock";
 import CheckoutShippingAddressBlock from "../payments/CheckoutShippingAddressBlock";
 import { formatAddress } from "../payments/UsBillingAddressForm";
-import { useSavedBillingAddress } from "../payments/useSavedBillingAddress";
+import type { SavedPrefill } from "../payments/useSavedBillingAddress";
 import {
 	mayConfirm,
 	sessionTotals,
@@ -62,6 +70,13 @@ interface CartCheckoutProps {
 	contentKey: string;
 	/** Server-quoted subtotal, shown until the session's real total resolves. */
 	buyerTotal: string;
+	/**
+	 * The buyer's saved billing address, fetched by the page as soon as there was a cart
+	 * to check out (`undefined` while it is still in flight). The address element's mount
+	 * waits for it, so starting the read beside the session POST rather than after it
+	 * keeps a round trip off the wait before the buyer can type.
+	 */
+	prefill: SavedPrefill;
 	/**
 	 * The session's own totals, reported up as they resolve — the tax-inclusive total,
 	 * the tax, the rate's percentage and the address it resolved from, nulls before the
@@ -88,10 +103,10 @@ function CheckoutForm({
 	hasPhysical,
 	onComplete,
 	onTotals,
+	prefill,
 }: Omit<CartCheckoutProps, "contentKey">) {
 	const checkoutState = useCheckoutElements();
-	const savedPrefill = useSavedBillingAddress();
-	const billing = useSessionBillingAddress(checkoutState, savedPrefill);
+	const billing = useSessionBillingAddress(checkoutState, prefill);
 	const shipping = useSessionShippingAddress({ checkoutState, billing, enabled: hasPhysical });
 	const [processing, setProcessing] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -211,7 +226,7 @@ function CheckoutForm({
 			    offers no country allow-list, so this form is US by construction. Address
 			    edits resolve the session's tax automatically as they settle — this form's
 			    submit is the Pay button and nothing else. */}
-			<CheckoutBillingAddressBlock billing={billing} prefill={savedPrefill} />
+			<CheckoutBillingAddressBlock billing={billing} prefill={prefill} />
 			{hasPhysical && (
 				<CheckoutShippingAddressBlock
 					shipping={shipping}
@@ -344,6 +359,7 @@ export default function CartCheckout(props: CartCheckoutProps) {
 				hasPhysical={props.hasPhysical}
 				onTotals={props.onTotals}
 				onComplete={props.onComplete}
+				prefill={props.prefill}
 			/>
 		</CheckoutElementsProvider>
 	);
