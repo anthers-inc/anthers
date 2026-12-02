@@ -20,9 +20,10 @@
  */
 import { describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
-import { users } from "@anthers/db/schema";
+import { hostedAccounts, users } from "@anthers/db/schema";
 import { eq } from "drizzle-orm";
 import { SpaceClient } from "../services/atproto-space.js";
+import { sealedSessionValue } from "../services/hosted-session-store.js";
 import { moveAccount } from "../services/space-move.js";
 import { createAccount } from "./account-fixture.js";
 import { purgeAccountsCreatedHere } from "./cleanup.js";
@@ -39,6 +40,7 @@ const rehearsal = ALPHA_URL && ALPHA_DB && BETA_URL && PLC_URL ? describe : desc
 interface AlphaFixture {
 	did: string;
 	token: string;
+	refreshJwt: string;
 	handle: string;
 	space: string;
 	blobCid: string;
@@ -66,7 +68,7 @@ async function xrpc<T = Record<string, unknown>>(
 /** One disposable alpha account with a space, a blob and a record. */
 async function alphaFixture(label: string): Promise<AlphaFixture> {
 	const handle = `${label}-${crypto.randomUUID().slice(0, 6)}.spaces.test`;
-	const created = await xrpc<{ did: string; accessJwt: string }>(
+	const created = await xrpc<{ did: string; accessJwt: string; refreshJwt: string }>(
 		ALPHA_URL as string,
 		"com.atproto.server.createAccount",
 		{ body: { handle, email: `${handle}@example.com`, password: `move-${crypto.randomUUID()}` } },
@@ -126,6 +128,7 @@ async function alphaFixture(label: string): Promise<AlphaFixture> {
 	return {
 		did: created.did,
 		token: created.accessJwt,
+		refreshJwt: created.refreshJwt,
 		handle,
 		space: space.uri,
 		blobCid: blob.blob.ref.$link,
@@ -259,4 +262,202 @@ rehearsal("the alpha-to-beta operator move", () => {
 		const record = (await response.json()) as { value?: { hidden?: boolean } };
 		expect(record.value?.hidden).toBe(false);
 	});
+
+	it("retires the old account only after the new copy is verified", async () => {
+		const saved = {
+			pds: process.env.HOSTED_PDS_URL,
+			key: process.env.HOSTED_ACCOUNT_KEY,
+		};
+		process.env.HOSTED_PDS_URL = ALPHA_URL as string;
+		process.env.HOSTED_ACCOUNT_KEY = Buffer.from(
+			crypto.getRandomValues(new Uint8Array(32)),
+		).toString("hex");
+		try {
+			const source = await alphaFixture("rt");
+			const account = await createAccount(`move-retire-${Date.now().toString(36)}`);
+			await db
+				.update(users)
+				.set({
+					atprotoDid: source.did,
+					atprotoPdsUrl: ALPHA_URL,
+					atprotoHandle: source.handle,
+				})
+				.where(eq(users.id, account.userId));
+			await db.insert(hostedAccounts).values({
+				did: source.did,
+				userId: account.userId,
+				handle: source.handle,
+				sealedSession: sealedSessionValue({
+					accessJwt: source.token,
+					refreshJwt: source.refreshJwt,
+				}),
+			});
+
+			await xrpc(ALPHA_URL as string, "com.atproto.identity.requestPlcOperationSignature", {
+				token: source.token,
+				post: true,
+			});
+			const plcToken = await plcTokenFor(source.did);
+			const password = `move-${crypto.randomUUID()}`;
+			const result = await moveAccount(account.userId, {
+				target: {
+					pdsUrl: BETA_URL as string,
+					email: `move-retire-${Date.now().toString(36)}@example.com`,
+					password,
+					handle: source.handle,
+				},
+				plcToken,
+				resolveSession: async () => ({
+					session: { did: source.did, pdsUrl: ALPHA_URL as string, token: source.token },
+				}),
+				retire: true,
+			});
+			if (!result.ok)
+				throw new Error(`move failed: ${result.reason} ${JSON.stringify(result.stages)}`);
+			expect(result.report.retired).toBe("released");
+
+			const [row] = await db
+				.select({ did: hostedAccounts.did })
+				.from(hostedAccounts)
+				.where(eq(hostedAccounts.did, source.did));
+			expect(row).toBeUndefined();
+
+			// The alpha account is emptied and deactivated; its session cannot reach it.
+			const described = await fetch(
+				new URL(
+					`/xrpc/com.atproto.repo.describeRepo?repo=${encodeURIComponent(source.did)}`,
+					ALPHA_URL as string,
+				),
+			);
+			const body = (await described.json()) as { deactivated?: boolean; error?: string };
+			expect(described.ok && body.deactivated !== true).toBe(false);
+
+			// The account is deactivated, not deleted: its public repo and credential are gone
+			// from the hub, but the space data stays in the actor store until the host itself is
+			// retired. That is the cutover's step, not a per-identity move's.
+		} finally {
+			if (saved.pds === undefined) delete process.env.HOSTED_PDS_URL;
+			else process.env.HOSTED_PDS_URL = saved.pds;
+			if (saved.key === undefined) delete process.env.HOSTED_ACCOUNT_KEY;
+			else process.env.HOSTED_ACCOUNT_KEY = saved.key;
+		}
+	});
+
+	it("leaves the alpha serving when the target fails after the DID moved, and rolls the DID back", async () => {
+		const source = await alphaFixture("pd");
+		const account = await createAccount(`move-postdid-${Date.now().toString(36)}`);
+		await db
+			.update(users)
+			.set({
+				atprotoDid: source.did,
+				atprotoPdsUrl: ALPHA_URL,
+				atprotoHandle: source.handle,
+			})
+			.where(eq(users.id, account.userId));
+
+		await xrpc(ALPHA_URL as string, "com.atproto.identity.requestPlcOperationSignature", {
+			token: source.token,
+			post: true,
+		});
+		const plcToken = await plcTokenFor(source.did);
+
+		// Fail the target's first space write, after the DID step has succeeded.
+		const failingFetch = (async (
+			input: Parameters<typeof fetch>[0],
+			init?: Parameters<typeof fetch>[1],
+		) => {
+			const url = new URL(input.toString());
+			if (
+				url.origin === (BETA_URL as string) &&
+				url.pathname.endsWith("/com.atproto.space.createSpace")
+			) {
+				return new Response(JSON.stringify({ error: "InternalServerError", message: "injected" }), {
+					status: 500,
+					headers: { "content-type": "application/json" },
+				});
+			}
+			return fetch(input, init);
+		}) as unknown as typeof fetch;
+
+		const result = await moveAccount(account.userId, {
+			target: {
+				pdsUrl: BETA_URL as string,
+				email: `move-postdid-${Date.now().toString(36)}@example.com`,
+				password: `move-${crypto.randomUUID()}`,
+				handle: source.handle,
+			},
+			plcToken,
+			resolveSession: async () => ({
+				session: { did: source.did, pdsUrl: ALPHA_URL as string, token: source.token },
+			}),
+			retire: false,
+			fetchImpl: failingFetch,
+		});
+		expect(result.ok).toBe(false);
+		if (result.ok) throw new Error("the move should have failed at the spaces");
+		expect(result.stages.at(-1)?.name).toBe("move the spaces");
+
+		// The old copy still holds everything.
+		const alphaRead = await fetch(
+			new URL(
+				`/xrpc/com.atproto.space.getRecord?space=${encodeURIComponent(source.space)}&repo=${source.did}&collection=org.anthers.libraryItem&rkey=work-1`,
+				ALPHA_URL as string,
+			),
+			{ headers: { authorization: `Bearer ${source.token}` } },
+		);
+		expect(alphaRead.status).toBe(200);
+
+		// The DID points at the target, which is the state a rollback has to undo.
+		const atTarget = await pdsEndpointInPlc(source.did);
+		expect(atTarget).toBe(BETA_URL);
+
+		// Roll the DID back to the alpha and read the record from it again.
+		await xrpc(ALPHA_URL as string, "com.atproto.identity.requestPlcOperationSignature", {
+			token: source.token,
+			post: true,
+		});
+		const rollbackToken = await plcTokenFor(source.did);
+		const recommended = await xrpc<Record<string, unknown>>(
+			ALPHA_URL as string,
+			"com.atproto.identity.getRecommendedDidCredentials",
+			{ token: source.token },
+		);
+		const signed = await xrpc<{ operation: unknown }>(
+			ALPHA_URL as string,
+			"com.atproto.identity.signPlcOperation",
+			{ token: source.token, body: { ...recommended, token: rollbackToken } },
+		);
+		await xrpc(ALPHA_URL as string, "com.atproto.identity.submitPlcOperation", {
+			token: source.token,
+			body: { operation: signed.operation },
+		});
+		await xrpc(ALPHA_URL as string, "com.atproto.server.activateAccount", {
+			token: source.token,
+			post: true,
+		}).catch(() => undefined);
+
+		expect(await pdsEndpointInPlc(source.did)).toBe(ALPHA_URL);
+		const afterRollback = await fetch(
+			new URL(
+				`/xrpc/com.atproto.space.getRecord?space=${encodeURIComponent(source.space)}&repo=${source.did}&collection=org.anthers.libraryItem&rkey=work-1`,
+				ALPHA_URL as string,
+			),
+			{ headers: { authorization: `Bearer ${source.token}` } },
+		);
+		expect(afterRollback.status).toBe(200);
+	});
 });
+
+/** The PDS endpoint the directory currently names for a DID. */
+async function pdsEndpointInPlc(did: string): Promise<string | null> {
+	const response = await fetch(`${PLC_URL}/${encodeURIComponent(did)}`);
+	if (!response.ok) return null;
+	const document = (await response.json()) as {
+		service?: Array<{ id?: string; type?: string; serviceEndpoint?: string }>;
+	};
+	const service = document.service?.find(
+		(candidate) =>
+			candidate.id === "#atproto_pds" || candidate.type === "AtprotoPersonalDataServer",
+	);
+	return service?.serviceEndpoint?.replace(/\/+$/, "") ?? null;
+}
