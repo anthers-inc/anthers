@@ -34,6 +34,7 @@ const ALPHA_URL = process.env.MOVE_ALPHA_URL ?? null;
 const ALPHA_DB = process.env.MOVE_ALPHA_DB ?? null;
 const BETA_URL = process.env.MOVE_BETA_URL ?? null;
 const PLC_URL = process.env.MOVE_PLC_URL ?? null;
+const BETA_INVITE = process.env.MOVE_BETA_INVITE ?? null;
 
 const rehearsal = ALPHA_URL && ALPHA_DB && BETA_URL && PLC_URL ? describe : describe.skip;
 
@@ -168,6 +169,7 @@ rehearsal("the alpha-to-beta operator move", () => {
 		const result = await moveAccount(account.userId, {
 			target: {
 				pdsUrl: BETA_URL as string,
+				...(BETA_INVITE ? { inviteCode: BETA_INVITE } : {}),
 				email: `move-${Date.now().toString(36)}@example.com`,
 				password,
 				handle: source.handle,
@@ -235,6 +237,7 @@ rehearsal("the alpha-to-beta operator move", () => {
 		const result = await moveAccount(account.userId, {
 			target: {
 				pdsUrl: BETA_URL as string,
+				...(BETA_INVITE ? { inviteCode: BETA_INVITE } : {}),
 				email: `move-fail-${Date.now().toString(36)}@example.com`,
 				password: `move-${crypto.randomUUID()}`,
 				handle: source.handle,
@@ -302,6 +305,7 @@ rehearsal("the alpha-to-beta operator move", () => {
 			const result = await moveAccount(account.userId, {
 				target: {
 					pdsUrl: BETA_URL as string,
+					...(BETA_INVITE ? { inviteCode: BETA_INVITE } : {}),
 					email: `move-retire-${Date.now().toString(36)}@example.com`,
 					password,
 					handle: source.handle,
@@ -394,6 +398,7 @@ rehearsal("the alpha-to-beta operator move", () => {
 		const result = await moveAccount(account.userId, {
 			target: {
 				pdsUrl: BETA_URL as string,
+				...(BETA_INVITE ? { inviteCode: BETA_INVITE } : {}),
 				email: `move-postdid-${Date.now().toString(36)}@example.com`,
 				password: `move-${crypto.randomUUID()}`,
 				handle: source.handle,

@@ -34,6 +34,8 @@ export interface MoveTarget {
 	pdsUrl: string;
 	email: string;
 	password: string;
+	/** The target's invite code, when the target requires one for a new account. */
+	inviteCode?: string;
 	/** Defaults to the handle the account has now. */
 	handle?: string;
 }
