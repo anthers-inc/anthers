@@ -11,7 +11,11 @@
  * accounts are disposable.
  *
  *   cd ~/Anthers/anthers-spaces-lab && ./scripts/node.sh scripts/move-network.mjs
- *   MOVE_CONTROL_URL=http://127.0.0.1:2685 bun test apps/api/src/__tests__/space-move-staging.test.ts
+ *   MOVE_CONTROL_URL=http://127.0.0.1:2685 MOVE_BETA_INVITE=<printed code> \
+ *     bun test apps/api/src/__tests__/space-move-staging.test.ts
+ *
+ * The move network's new PDS requires an invite, as a production node does, so the drill exercises
+ * the account a move creates rather than only the one a lab leaves open.
  */
 
 import { describe, expect, it } from "bun:test";
@@ -41,6 +45,8 @@ import { purgeAccountsCreatedHere } from "./cleanup.js";
 import { insertWork } from "./work-fixtures.js";
 
 const CONTROL = process.env.MOVE_CONTROL_URL ?? null;
+/** The target's invite code, when the move network's new PDS requires invites. */
+const BETA_INVITE = process.env.MOVE_BETA_INVITE ?? null;
 
 purgeAccountsCreatedHere();
 
@@ -244,6 +250,7 @@ drill("the hosted-identity move against two PDSes", () => {
 				email: moved.email,
 				password: moved.password,
 				handle: moved.handle,
+				...(BETA_INVITE ? { inviteCode: BETA_INVITE } : {}),
 			},
 			plcToken: token,
 			resolveSession: moved.resolveSession,
