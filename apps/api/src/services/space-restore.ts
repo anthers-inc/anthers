@@ -19,6 +19,7 @@
  * a record written after the capture, a member added since. The drill is the one caller that
  * passes it, after deleting the space it just captured.
  */
+import { isDeepStrictEqual } from "node:util";
 import { commitDigest, type SpacePolicy, SpaceRequestError } from "./atproto-space.js";
 import {
 	type BackupBlobIndex,
@@ -102,6 +103,7 @@ export async function restoreSpace(
 	// 1. The bytes, through the normal repository route, at the CIDs the records reference.
 	const missing: string[] = [];
 	let blobsMatched = 0;
+	const uploaded: Array<{ cid: string; bytes: Uint8Array }> = [];
 	for (const [cid, meta] of Object.entries(blobs)) {
 		const bytes = await store.get(`${backup.prefix}/blobs/${cid}`);
 		if (!bytes) {
@@ -109,8 +111,11 @@ export async function restoreSpace(
 			continue;
 		}
 		const ref = await client.uploadBlob(bytes, meta.contentType);
-		if (ref.ref.$link === cid) blobsMatched++;
-		else missing.push(cid);
+		if (ref.ref.$link !== cid) {
+			missing.push(cid);
+			continue;
+		}
+		uploaded.push({ cid, bytes });
 	}
 
 	// 2. The records, at the keys the backup recorded, compared by the CID the write returns.
@@ -168,9 +173,25 @@ export async function restoreSpace(
 		else missingFiles.push(key);
 	}
 
-	// 5. Independent checks: the policy that came back, and the whole set's digest.
+	// 5. Independent checks: the bytes that came back, the policy, and the whole set's digest.
+	//
+	// 🚨 **The CID the upload answered with is what the server says it stored, not proof it kept
+	// the bytes.** The read-back runs after the records so the server has a record to resolve the
+	// blob against, and a store that answers with the CID it was handed while writing something
+	// else fails the restore here instead of passing it.
+	for (const { cid, bytes } of uploaded) {
+		const readBack = await client
+			.getBlob({ space: spaceUri, repo: session.did, cid })
+			.catch(() => null);
+		if (!readBack || !sameBytes(readBack.bytes, bytes)) {
+			missing.push(cid);
+			continue;
+		}
+		blobsMatched++;
+	}
+
 	const description = await client.getSpace(spaceUri);
-	const policyMatches = description.policy.$type === (registry.policy as { $type?: string }).$type;
+	const policyMatches = samePolicy(policy, description.policy);
 
 	const commit = await client
 		.getLatestCommit({ space: spaceUri, repo: session.did })
@@ -231,6 +252,27 @@ async function findSpace(
  * beta carries `policy`. Both are readable so a restore is not the moment an old backup stops
  * being a backup.
  */
+/**
+ * Whether a policy read back is the policy the restore asked the server to keep.
+ *
+ * 🚨 **Comparing `$type` alone passes a restore that lost the managing app or the allow list**,
+ * and those are the fields that decide who may read the space. The whole object is the claim, so
+ * a policy that comes back with a different app or a different list is a mismatch even though
+ * its type is right.
+ */
+export function samePolicy(expected: unknown, actual: unknown): boolean {
+	return isDeepStrictEqual(expected, actual);
+}
+
+/** Byte equality for a blob the store answers with, compared without trusting its CID. */
+function sameBytes(expected: Uint8Array, actual: Uint8Array): boolean {
+	if (expected.length !== actual.length) return false;
+	for (let i = 0; i < expected.length; i++) {
+		if (expected[i] !== actual[i]) return false;
+	}
+	return true;
+}
+
 function policyFrom(registry: BackupRegistry): SpacePolicy {
 	const beta = registry.policy as { $type?: string } | undefined;
 	if (beta) return beta as SpacePolicy;
