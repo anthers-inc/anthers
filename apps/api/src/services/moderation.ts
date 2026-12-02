@@ -878,9 +878,16 @@ export interface QueueItem {
 	 */
 	context: { kind: "post" | "work" | "profile"; slug: string; title: string } | null;
 	/**
-	 * Whether an operator can hide this from the console at all. False for a person —
-	 * see `hideSubject`. The console needs to know before it renders a button that
-	 * would only ever return 400.
+	 * Whether an operator can hide this from the console at all. False for a person AND
+	 * for a Work — see `hideSubject`. The console needs to know before it renders a
+	 * button that would only ever return 400.
+	 *
+	 * 🚨 **This is not the test for "is a person".** It is false for both an account and
+	 * a Work, and the two need different controls: an account is suspended, while a Work
+	 * has its rating corrected here and is removed by the DMCA or quarantine service.
+	 * Read `moderationSubjectFamily(subjectType)` to branch; a row that reads this flag
+	 * as "account" offers a Work the person actions, including a suspension that submits
+	 * the Work's numeric id as a user id.
 	 */
 	moderatable: boolean;
 	/**
