@@ -71,6 +71,14 @@ export interface ReleaseNotesEntry {
  */
 export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 	{
+		version: "2026.12.2",
+		date: "2026-12-02",
+		lede: "A creator whose identity Anthers hosts keeps publishing when the permission they gave cannot be renewed.",
+		entries: [
+			"When a hosted creator's permission to publish could not be renewed, their listings stopped updating even though Anthers held a working session for the same account. Anthers writes through that session when the server that granted the permission cannot be reached, and a permission a creator takes back still stops it.",
+		],
+	},
+	{
 		version: "2026.12.1",
 		date: "2026-12-02",
 		lede: "Anthers' identity server now runs on the atproto Spaces public beta, and a creator's earnings break down by where the money came from.",
