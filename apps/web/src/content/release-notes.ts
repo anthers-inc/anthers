@@ -71,6 +71,17 @@ export interface ReleaseNotesEntry {
  */
 export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 	{
+		version: "2026.12.1",
+		date: "2026-12-02",
+		lede: "Anthers' identity server now runs on the atproto Spaces public beta, and a creator's earnings break down by where the money came from.",
+		entries: [
+			"Anthers' identity server moved onto the atproto Spaces public beta, and every hosted identity moved with it: its public repository, its spaces, its blobs, and each space's policy and members, read back and compared before the old server was retired. The app now writes and reads space addresses in the beta's form.",
+			"A creator's lifetime earnings on the money card break down by where the money came from: Badges, the Time Pool, Stickers, and Sales, each with its own earned, recovered, held, and transferred figures. Earned minus recovered equals held plus transferred, so a held Time Pool dollar reads as what it is rather than as an unexplained total.",
+			"A support receipt for the first renewal after a mid-month Badge start now names the amount the line was discounted from and why, so a reduced charge reads as a reduction rather than as the Badge's new price.",
+			"Checkout starts reading a signed-in user's saved billing address, and loading the payment fields, as soon as that user arrives with a cart, so the billing fields wait on the checkout session alone.",
+		],
+	},
+	{
 		version: "2026.12.0",
 		date: "2026-12-01",
 		lede: "Several creators can now own one Project, Projects nest and sell as bundles, a Work can run a sale, and Settings was rebuilt to work on a phone.",
