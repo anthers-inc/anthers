@@ -12,8 +12,9 @@
  *     --user 12 --to https://new-pds.example --email person@example.com [--handle name.example]
  *
  * `--to` is a beta PDS. The PLC token is the code the old server emails when the move asks
- * for a PLC operation signature. Both the password and the token come from the environment
- * rather than the command line, because both are credentials and a shell history is a file.
+ * for a PLC operation signature; `SPACE_MOVE_INVITE` carries the target's invite code when
+ * the target requires one for a new account. All three come from the environment rather than
+ * the command line, because they are credentials and a shell history is a file.
  *
  * The rehearsal is `space-move-alpha-beta-staging.test.ts`, run against an alpha and a beta
  * container on a private PLC; it moves a space, a blob and a record and then proves a bad PLC
@@ -69,6 +70,7 @@ async function main(): Promise<void> {
 			email: args.email as string,
 			password,
 			handle: args.handle ?? user.handle,
+			...(process.env.SPACE_MOVE_INVITE ? { inviteCode: process.env.SPACE_MOVE_INVITE } : {}),
 		},
 		plcToken,
 		retire: args.retire,
