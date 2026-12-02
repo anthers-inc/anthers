@@ -126,6 +126,14 @@ import {
 	quarantineWork,
 } from "../services/quarantine.js";
 import {
+	completeRecurringInstance,
+	RecurringError,
+	type RecurringRefusal,
+	recurringWork,
+	reopenRecurringInstance,
+	setSalesTaxFrequency,
+} from "../services/recurring.js";
+import {
 	rawSessionCount,
 	trafficBySource,
 	trafficFunnel,
@@ -159,6 +167,42 @@ const listingEditSchema = z.object({
 	/** Why the correction was made — recorded in the log row and quoted to the creator. */
 	note: z.string().max(1000).optional(),
 });
+
+/**
+ * One occurrence's completion. The skip reason is required when the outcome is skipped, because
+ * "this period did not apply" is a decision the next reader has to be able to check.
+ */
+const recurringCompletionSchema = z
+	.object({
+		outcome: z.enum(["completed", "skipped"]),
+		/** ISO timestamp; omitted means now. */
+		completedAt: z.string().datetime({ offset: true }).optional(),
+		confirmation: z.string().trim().max(200).optional(),
+		amountPaid: z.string().trim().max(20).optional(),
+		notes: z.string().trim().max(2000).optional(),
+		skipReason: z.string().trim().max(500).optional(),
+	})
+	.refine((value) => value.outcome !== "skipped" || (value.skipReason?.length ?? 0) > 0, {
+		message: "Say why this period is being skipped.",
+		path: ["skipReason"],
+	});
+
+const salesTaxFrequencySchema = z.object({
+	period: z.enum(["month", "quarter", "year"]),
+});
+
+/** The refusal's words and status, in one place so the routes cannot drift apart. */
+const RECURRING_REFUSAL_WORDS: Record<RecurringRefusal, [string, number]> = {
+	unknown_obligation: ["No recurring obligation with that id.", 404],
+	unknown_period: ["That period is not part of the obligation's current schedule.", 400],
+	skip_reason_required: ["Say why this period is being skipped.", 400],
+	invalid_amount: [
+		"The amount must be a non-negative dollar figure with at most two decimal places.",
+		400,
+	],
+	invalid_date: ["That completion date is not valid.", 400],
+	not_found: ["That period has no completion to reopen.", 404],
+};
 
 /** A notice's status as an operator reads it in a refusal. */
 const NOTICE_STATUS_WORDS: Record<DmcaNoticeStatus, string> = {
@@ -704,6 +748,68 @@ const adminRoutes = new Hono<AdminEnv>()
 		if (!result.ok) return c.json({ error: result.error, code: result.code }, 400);
 		return c.json(result.package);
 	})
+
+	// ── Recurring work ──────────────────────────────────────────────────────
+	// The ledger behind the Books page: the code-owned catalog and every occurrence, joined
+	// to its completion. A completion is the only thing that takes an occurrence off the
+	// deadline list; a skip says why the period did not apply. The frequency is a history,
+	// so a change applies from the next period and a filed quarter is never rewritten.
+	.get("/recurring", async (c) => {
+		return c.json(await recurringWork(new Date()));
+	})
+	.post(
+		"/recurring/:obligationId/instances/:periodKey/complete",
+		zValidator("json", recurringCompletionSchema, invalidBody),
+		async (c) => {
+			const body = c.req.valid("json");
+			const obligationId = c.req.param("obligationId") ?? "";
+			const periodKey = c.req.param("periodKey") ?? "";
+			try {
+				const instance = await completeRecurringInstance({
+					obligationId,
+					periodKey,
+					outcome: body.outcome,
+					completedAt: body.completedAt ? new Date(body.completedAt) : undefined,
+					confirmation: body.confirmation ?? null,
+					amountPaid: body.amountPaid ?? null,
+					notes: body.notes ?? null,
+					skipReason: body.skipReason ?? null,
+					adminId: c.get("admin").id,
+				});
+				return c.json(instance);
+			} catch (err) {
+				if (!(err instanceof RecurringError)) throw err;
+				const [error, status] = RECURRING_REFUSAL_WORDS[err.reason];
+				return c.json({ error, code: err.reason }, status as ContentfulStatusCode);
+			}
+		},
+	)
+	.post("/recurring/:obligationId/instances/:periodKey/reopen", async (c) => {
+		const obligationId = c.req.param("obligationId") ?? "";
+		const periodKey = c.req.param("periodKey") ?? "";
+		try {
+			await reopenRecurringInstance({
+				obligationId,
+				periodKey,
+			});
+			return c.json({ ok: true });
+		} catch (err) {
+			if (!(err instanceof RecurringError)) throw err;
+			const [error, status] = RECURRING_REFUSAL_WORDS[err.reason];
+			return c.json({ error, code: err.reason }, status as ContentfulStatusCode);
+		}
+	})
+	.put(
+		"/recurring/sales-tax-frequency",
+		zValidator("json", salesTaxFrequencySchema, invalidBody),
+		async (c) => {
+			const setting = await setSalesTaxFrequency({
+				period: c.req.valid("json").period,
+				adminId: c.get("admin").id,
+			});
+			return c.json(setting);
+		},
+	)
 
 	// ── Financial plan ──────────────────────────────────────────────────────
 	// The planning tool's CRUD. Reads return inputs plus the computed ledger beside

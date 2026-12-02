@@ -23,6 +23,7 @@
  * prose, per the machine-wide rule.
  */
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ErrorAlert, Loading, PageHeader, SectionHeading, StatCard } from "../../components/ui";
 import { useAdminData } from "../../lib/load";
 
@@ -196,8 +197,10 @@ function ControlCard({
 }
 
 export default function ClosePackage() {
-	const [periodInput, setPeriodInput] = useState(defaultPeriodKey());
-	const [submittedPeriod, setSubmittedPeriod] = useState(defaultPeriodKey());
+	const [searchParams] = useSearchParams();
+	const initialPeriod = searchParams.get("period")?.trim() || defaultPeriodKey();
+	const [periodInput, setPeriodInput] = useState(initialPeriod);
+	const [submittedPeriod, setSubmittedPeriod] = useState(initialPeriod);
 
 	const { data, loading, error, reload } = useAdminData<ClosePackage>(
 		`/api/admin/books/close-package?period=${encodeURIComponent(submittedPeriod)}`,

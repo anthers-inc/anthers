@@ -11,6 +11,7 @@ import Accounts from "./pages/Accounts";
 import AtProtoRecords from "./pages/AtProtoRecords";
 import ClosePackage from "./pages/books/ClosePackage";
 import Disputes from "./pages/books/Disputes";
+import RecurringWork from "./pages/books/RecurringWork";
 import SalesTaxWorksheet from "./pages/books/SalesTax";
 import SalesTaxForecast from "./pages/books/SalesTaxForecast";
 import FinancialPlan from "./pages/FinancialPlan";
@@ -60,6 +61,7 @@ export default function App() {
 				<Route path="books/sales-tax" element={<SalesTaxWorksheet />} />
 				<Route path="books/sales-tax-forecast" element={<SalesTaxForecast />} />
 				<Route path="books/close-package" element={<ClosePackage />} />
+				<Route path="books/recurring" element={<RecurringWork />} />
 				<Route path="books/disputes" element={<Disputes />} />
 				<Route path="financial-plan" element={<FinancialPlan />} />
 				<Route

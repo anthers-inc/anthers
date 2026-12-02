@@ -58,7 +58,7 @@ const SOURCE_LABELS: Record<string, string> = {
 	"dmca-restore": "DMCA Restore Window",
 	"legal-hold": "Legal Hold",
 	"dispute-evidence": "Dispute Evidence",
-	"compliance-calendar": "Compliance Calendar",
+	"recurring-obligation": "Recurring Work",
 };
 
 function deadlineDueLabel(row: DeadlineRow): string {

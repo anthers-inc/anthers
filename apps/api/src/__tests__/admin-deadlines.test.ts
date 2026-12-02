@@ -8,8 +8,9 @@
  * 1. **The gate holds.** No session → 401, a signed-in Anthers account → 401, and the whole
  *    surface 404s off the admin host — the same two gates every admin route answers behind.
  * 2. **The gather is honest about what it excludes.** An open rights request, a DMCA notice with
- *    an open counter-notice window, an unexpired legal hold and the calendar's own obligations are
- *    all in; their resolved, lifted, finalized, restored and indefinite counterparts are all out.
+ *    an open counter-notice window, an unexpired legal hold and the recurring ledger's
+ *    obligations are all in; their resolved, lifted, finalized, restored and completed
+ *    counterparts are all out.
  * 3. **Urgency is the sort.** Past due first, then nearest — a missed deadline outranks a distant
  *    one however far out the distant one is.
  * 4. **The deferred sources are named rather than silently omitted.**
@@ -260,33 +261,34 @@ describe("GET /api/admin/deadlines — the gather", () => {
 		expect(keys).not.toContain(`legal-hold:${indefiniteId}`);
 	});
 
-	it("carries the calendar's own obligations, with terminal flags on exactly three", async () => {
+	it("carries the recurring ledger's obligations, with terminal flags on exactly three", async () => {
 		const body = await deadlines();
-		const calendar = body.deadlines.filter((d) => d.source === "compliance-calendar");
-		// Seven: the Calendar carries no row for the Form 1023-EZ, filed on 2026-11-02.
-		expect(calendar.length).toBeGreaterThanOrEqual(7);
+		const recurring = body.deadlines.filter((d) => d.source === "recurring-obligation");
+		// The catalog holds the Calendar's rows plus the sales-tax return and the monthly close;
+		// every obligation contributes at least one open occurrence at a time.
+		expect(recurring.length).toBeGreaterThanOrEqual(9);
 		const terminal = body.deadlines.filter((d) => d.terminal).map((d) => d.key);
 		for (const key of terminal) {
-			// A terminal flag anywhere but the calendar would widen the Calendar's rule, which
+			// A terminal flag anywhere but the ledger would widen the Calendar's rule, which
 			// names exactly three obligations.
-			expect(key.startsWith("compliance-calendar:")).toBe(true);
+			expect(key.startsWith("recurring:")).toBe(true);
 		}
-		// The three the Calendar names, as calendar keys: periodic-report, dmca-designated-agent,
-		// form-990. Instance dates vary by read time, so the assertion is on the key's head.
+		// The three the Calendar names, as ledger keys: periodic-report, dmca-designated-agent,
+		// form-990. Periods vary by read time, so the assertion is on the key's head.
 		const heads = terminal.map((k) => k.split(":")[1]);
 		expect(heads).toContain("periodic-report");
 		expect(heads).toContain("dmca-designated-agent");
 		expect(heads).toContain("form-990");
 	});
 
-	it("points each database item at its admin screen, and says honestly that calendar items have none", async () => {
+	it("points each database item at its admin screen, and points recurring work at the ledger", async () => {
 		const body = await deadlines();
 		for (const row of body.deadlines) {
 			if (row.source === "rights-request") expect(row.actUrl).toBe("/legal/rights-requests");
 			if (row.source === "dmca-counter-notice" || row.source === "dmca-restore")
 				expect(row.actUrl).toBe("/legal/dmca");
 			if (row.source === "legal-hold") expect(row.actUrl).toBe("/legal/holds");
-			if (row.source === "compliance-calendar") expect(row.actUrl).toBeNull();
+			if (row.source === "recurring-obligation") expect(row.actUrl).toBe("/books/recurring");
 		}
 	});
 });
@@ -294,7 +296,7 @@ describe("GET /api/admin/deadlines — the gather", () => {
 describe("GET /api/admin/deadlines — urgency and honesty", () => {
 	it("sorts past due first, then nearest", async () => {
 		// A past-due rights request and a future one: the past-due one must sort above every
-		// upcoming item in the list, including calendar items years out.
+		// upcoming item in the list, including recurring items years out.
 		await openRequest(PAST);
 		await openRequest(new Date(Date.now() + 40 * DAY_MS));
 
@@ -319,9 +321,11 @@ describe("GET /api/admin/deadlines — urgency and honesty", () => {
 	it("names the deferred sources rather than omitting them silently", async () => {
 		const body = await deadlines();
 		const ids = body.deferred.map((d) => d.id);
-		expect(ids).toContain("sales-tax-filing-periods");
 		expect(ids).toContain("out-of-state-thresholds");
 		expect(ids).toContain("collect-and-pay-out");
+		// The sales-tax filing periods are no longer deferred: the recurring ledger carries
+		// them, with the frequency as a setting rather than an absent date.
+		expect(ids).not.toContain("sales-tax-filing-periods");
 		for (const d of body.deferred) {
 			expect(d.note.length).toBeGreaterThan(0);
 		}

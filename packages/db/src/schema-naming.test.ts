@@ -112,6 +112,8 @@ const FAMILIES: Readonly<Record<string, { root?: string; why: string }>> = {
 	post_: { root: "posts", why: "A Post's edits" },
 	project_: { root: "projects", why: "What belongs to a Project and in what order" },
 	purchase_: { root: "purchases", why: "The receipt worklist beside a purchase" },
+	recurring_: { why: "The recurring-work ledger's completion records, one per obligation period" },
+	sales_tax_: { why: "The filing frequency the Department assigns, kept as a history" },
 	settlement_: { why: "The closed months settlement reads" },
 	shipment_: { root: "shipments", why: "A buyer's complaint against one shipment" },
 	signup_: { why: "An unfinished signup and the codes and puzzles that get there" },
