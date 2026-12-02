@@ -81,6 +81,9 @@ function Parent({ items, reportTotalsPulse }: HarnessProps) {
 	return createElement(CartCheckout, {
 		contentKey: cartContentKey([...items]), // a fresh derivation every render
 		buyerTotal: "9.99",
+		// The page owns this fetch now; these tests exercise the session POST's identity,
+		// not the prefill, and `null` is the loaded-with-nothing-saved answer.
+		prefill: null,
 		hasPhysical: false,
 		onTotals: reportTotalsPulse ? () => undefined : undefined,
 		onComplete: () => undefined,

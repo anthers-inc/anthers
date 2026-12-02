@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The buyer's saved billing address, fetched once on mount — what a purchase surface
- * prefills its address form from.
+ * The buyer's saved billing address, fetched once — what a purchase surface prefills its
+ * address form from.
  *
  * 🚨 **Undefined means still loading; null means loaded, and nothing is saved.** The
  * distinction is the prefill's guard against two failures at once: a surface must not
@@ -11,6 +11,13 @@
  * typing. The API is the same GET settings reads (`/api/accounts/me/billing-address`);
  * a refusal is swallowed on purpose — prefill is a convenience, and a failed read must
  * never block a purchase.
+ *
+ * ⭐ **The cart page starts this fetch while the checkout session is still being built,
+ * rather than after** — the address element will not mount until the prefill answers, so
+ * a fetch that begins only once the session resolves adds a full round trip to the wait
+ * before the buyer can type. `enabled` is what lets the page own that timing: it starts
+ * the read as soon as a signed-in buyer has a cart, and a page with no checkout (empty
+ * cart, signed out) never asks.
  */
 import { apiFetch } from "@anthers/web-shared/rpc";
 import type { SavedBillingAddress } from "@anthers/web-shared/types";
@@ -32,9 +39,10 @@ export function savedPrefillFrom(saved: SavedBillingAddress): UsAddressInput {
 	};
 }
 
-export function useSavedBillingAddress(): SavedPrefill {
+export function useSavedBillingAddress(enabled = true): SavedPrefill {
 	const [saved, setSaved] = useState<SavedPrefill>(undefined);
 	useEffect(() => {
+		if (!enabled) return;
 		let canceled = false;
 		apiFetch("/api/accounts/me/billing-address")
 			.then(async (res) => {
@@ -52,6 +60,6 @@ export function useSavedBillingAddress(): SavedPrefill {
 		return () => {
 			canceled = true;
 		};
-	}, []);
+	}, [enabled]);
 	return saved;
 }

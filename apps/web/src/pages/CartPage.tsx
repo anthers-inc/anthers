@@ -46,6 +46,8 @@ import { ShoppingCartIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { cartContentKey, useCart } from "@/lib/cart";
 import CartCheckout from "../components/cart/CartCheckout";
+import { useSavedBillingAddress } from "../components/payments/useSavedBillingAddress";
+import { getStripe } from "../lib/stripe";
 
 /**
  * The Sales Tax tooltip's sentence, in the two states the derivation can be in: before
@@ -194,6 +196,23 @@ export default function CartPage() {
 	// Element mid-fill (the first live checkout's worst defect). Stable identity here is
 	// the belt; CartCheckout keys on sorted CONTENT by the same key (the suspenders).
 	const contentKey = cartContentKey(items);
+
+	/**
+	 * ⭐ **The checkout's slow dependencies start here, not once the session resolves.**
+	 * The saved billing address is what the address element will not mount without, and
+	 * Stripe.js is what both elements need; neither depends on the client secret, and both
+	 * used to wait behind it. Started here they run while the page quotes the cart and the
+	 * session is built, so the buyer waits on the one call that must happen rather than on
+	 * it plus a fetched address plus a downloaded script. Gated on a signed-in buyer with
+	 * a cart, so an empty cart or a signed-out visit asks for no payment configuration and
+	 * downloads no Stripe script.
+	 */
+	const checkoutReady = Boolean(user) && count > 0;
+	const savedPrefill = useSavedBillingAddress(checkoutReady);
+	useEffect(() => {
+		if (!checkoutReady) return;
+		void getStripe();
+	}, [checkoutReady]);
 
 	// The quote's re-fire trigger is the cart's CONTENT — the kind-tagged sorted key above —
 	// and never the `items` array identity, whose churn is exactly the re-firing the
@@ -576,6 +595,7 @@ export default function CartPage() {
 							<CartCheckout
 								contentKey={contentKey}
 								buyerTotal={quote.subtotal}
+								prefill={savedPrefill}
 								hasPhysical={quote.items.some(
 									(item) => item.kind === "work" && item.type === "physical",
 								)}
