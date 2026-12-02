@@ -326,6 +326,8 @@ export default function LegalHolds() {
 			setNote("");
 			setResolution(null);
 			await load();
+			// The button that had focus is gone by now; the outcome is what to read next.
+			statusRef.current?.focus();
 		} catch {
 			setError("That hold didn't go through.");
 			setConfirmingPlace(false);
@@ -357,6 +359,8 @@ export default function LegalHolds() {
 				`Lifted the hold on ${hold.subjectLabel ?? `${SUBJECT_LABELS[hold.subjectType]} #${hold.subjectId}`}.`,
 			);
 			await load();
+			// Closing the dialog returns focus to the Lift button, which this reload removes.
+			statusRef.current?.focus();
 		} catch {
 			setError("That lift didn't go through.");
 		} finally {
