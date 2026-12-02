@@ -8,15 +8,35 @@
  * not move with the cycle at all. The old card put four lifetime figures under a monthly
  * qualifier and omitted Stickers from the row beside a Total that included them.
  *
+ * ⚠️ **The cycle block counts support only, and its heading says so.** A sale is settled money
+ * the moment it completes, so folding it into a month that is still an estimate would put two
+ * kinds of number under one qualifier. Sales is read lifetime, in the table below, where its
+ * held and transferred state is exact.
+ *
  * ⚠️ **The figures are the server's strings, formatted and never recomputed.** Every number here
  * comes from `GET /api/subscriptions/earnings`; adding them up or re-rounding them in the browser
  * would be a second arithmetic that can disagree with the ledger.
  *
+ * ⭐ **The lifetime figures are laid out by source, because a total cannot say where a dollar
+ * came from.** Each row is a division of `creator_credits` by the kind it was credited as, with
+ * that source's own held, transferred and recovered state beside it — so the held dollar a
+ * creator is looking at names its source instead of sitting under a heading as an unexplained
+ * number. The Total row is the server's own lifetime figures, not the browser's sum of the rows.
+ *
  * ⭐ **One component, two surfaces.** Payments shows it in full and Analytics reuses it, so the
  * two pages cannot drift into different totals or different words for the same thing again.
  */
-import type { CreatorEarnings } from "../../lib/types";
+import type { CreatorEarnings, CreatorEarningsSource } from "../../lib/types";
 import { EarningsBasis } from "./EarningsBasis";
+
+/** A ledger kind as a creator reads it. ⚠️ "Sales" includes a won dispute's handed-back money. */
+const SOURCE_LABELS: Record<CreatorEarningsSource, string> = {
+	support: "Badges",
+	time_pool: "Time Pool",
+	sticker: "Stickers",
+	sale: "Sales",
+	other: "Other",
+};
 
 function Figure({
 	label,
@@ -54,7 +74,7 @@ export function EarningsSummary({
 		<div className="flex flex-col gap-5">
 			<div>
 				<h4 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
-					This Cycle
+					This Cycle's Support
 				</h4>
 				<div className="mt-2 grid grid-cols-2 gap-4 md:grid-cols-5">
 					<Figure label="Pool" value={`$${earnings.poolTotal}`} size={size} />
@@ -65,7 +85,7 @@ export function EarningsSummary({
 				</div>
 				{!hasCurrent && (
 					<p className="mt-2 text-sm text-base-content/60">
-						No income is recorded for this cycle yet.
+						No support income is recorded for this cycle yet.
 					</p>
 				)}
 				{earnings.cycle && (
@@ -81,12 +101,46 @@ export function EarningsSummary({
 				<h4 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
 					Lifetime
 				</h4>
-				<div className="mt-2 grid grid-cols-2 gap-4 md:grid-cols-4">
-					<Figure label="Held" value={`$${earnings.heldTotal}`} size={size} />
-					<Figure label="Transferred" value={`$${earnings.transferredTotal}`} size={size} />
-					<Figure label="Recovered" value={`$${earnings.nettedTotal}`} size={size} />
-					<Figure label="Still Recovering" value={`$${earnings.nettingOpenTotal}`} size={size} />
+				<div className="overflow-x-auto mt-2">
+					<table className="table table-sm">
+						<thead>
+							<tr>
+								<th>Source</th>
+								<th className="text-right">Earned</th>
+								<th className="text-right">Recovered</th>
+								<th className="text-right">Held</th>
+								<th className="text-right">Transferred</th>
+							</tr>
+						</thead>
+						<tbody>
+							{earnings.sources.map((line) => (
+								<tr key={line.source}>
+									<td>{SOURCE_LABELS[line.source]}</td>
+									<td className="text-right tabular-nums">${line.earned}</td>
+									<td className="text-right tabular-nums">${line.recovered}</td>
+									<td className="text-right tabular-nums">${line.held}</td>
+									<td className="text-right tabular-nums">${line.transferred}</td>
+								</tr>
+							))}
+							{/* The server's own lifetime figures, so the rows are checked against the
+							    totals they divide rather than against a browser-side sum. */}
+							<tr className="font-semibold">
+								<td>Total</td>
+								<td className="text-right tabular-nums">${earnings.earnedTotal}</td>
+								<td className="text-right tabular-nums">${earnings.nettedTotal}</td>
+								<td className="text-right tabular-nums">${earnings.heldTotal}</td>
+								<td className="text-right tabular-nums">${earnings.transferredTotal}</td>
+							</tr>
+						</tbody>
+					</table>
 				</div>
+				{parseFloat(earnings.nettingOpenTotal) > 0 && (
+					<p
+						className={`mt-2 ${compact ? "text-xs text-base-content/40" : "text-xs text-base-content/50"}`}
+					>
+						Still recovering ${earnings.nettingOpenTotal}, which later earnings will cover.
+					</p>
+				)}
 			</div>
 		</div>
 	);

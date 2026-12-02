@@ -179,12 +179,16 @@ test("a failed earnings read is not a cycle that earned nothing", async ({ page,
 				json: {
 					poolTotal: "0",
 					badgeTotal: "0",
+					stickerTotal: "0",
 					total: "0",
 					subscriberCount: 0,
+					settled: false,
 					heldTotal: "0",
 					transferredTotal: "0",
 					nettedTotal: "0",
 					nettingOpenTotal: "0",
+					sources: [],
+					earnedTotal: "0",
 					cycle: null,
 				},
 			});
@@ -194,10 +198,10 @@ test("a failed earnings read is not a cycle that earned nothing", async ({ page,
 	await page.goto("/studio/payments");
 
 	await expect(page.getByText(/could not load your earnings/i)).toBeVisible();
-	await expect(page.getByText(/no income is recorded for this cycle yet/i)).toHaveCount(0);
+	await expect(page.getByText(/no support income is recorded/i)).toHaveCount(0);
 
 	await page.getByRole("button", { name: "Retry" }).click();
 
-	await expect(page.getByText(/no income is recorded for this cycle yet/i)).toBeVisible();
+	await expect(page.getByText(/no support income is recorded/i)).toBeVisible();
 	await expect(page.getByText(/could not load your earnings/i)).toHaveCount(0);
 });
