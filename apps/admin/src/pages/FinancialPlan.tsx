@@ -343,7 +343,7 @@ export default function FinancialPlan() {
 			})) as { id: number };
 			setActionMessage("Phase added at the end of the path.");
 			setSelectedId(created.id);
-			void plan.reload();
+			void reloadPreservingEdits();
 		} catch (error) {
 			setActionError(error instanceof Error ? error.message : "The phase was not created.");
 		} finally {
@@ -365,7 +365,7 @@ export default function FinancialPlan() {
 				setSelectedId(neighbor?.id ?? null);
 			}
 			setActionMessage(`Phase ${row.phase} (${row.label.trim() || "untitled"}) deleted.`);
-			void plan.reload();
+			void reloadPreservingEdits();
 		} catch (error) {
 			setActionError(error instanceof Error ? error.message : "The phase was not deleted.");
 		} finally {
@@ -1020,9 +1020,17 @@ function SaveBadge({ state }: { state: RowSaveState }) {
 		);
 	} else if (failed > 0) {
 		body = (
-			<span className="text-error">
-				{failed} {failed === 1 ? "row" : "rows"} failed to save
-			</span>
+			<>
+				<span className="text-error">
+					{failed} {failed === 1 ? "row" : "rows"} failed to save
+				</span>
+				{unsaved > 0 && (
+					<span className="text-warning">
+						{" · "}
+						{unsaved} with unsaved edits
+					</span>
+				)}
+			</>
 		);
 	} else if (unsaved > 0) {
 		body = (
