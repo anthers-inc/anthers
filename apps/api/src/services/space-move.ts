@@ -24,7 +24,7 @@ import { hostedAccounts, users } from "@anthers/db/schema";
 import { and, eq } from "drizzle-orm";
 import { commitDigest, type SpacePolicy, SpaceRequestError } from "./atproto-space.js";
 import { alphaSpaceClientFor, parseAlphaSpace } from "./atproto-space-alpha.js";
-import { releaseHostedIdentities } from "./hosted-accounts.js";
+import { recordHostedIdentity, releaseHostedIdentities } from "./hosted-accounts.js";
 import { readSpaceArtifacts } from "./space-backup.js";
 import { ownedSpacesFromSource } from "./space-registry.js";
 import { hostedSpaceSession, type ResolveSpaceSession, spaceClientFor } from "./space-writer.js";
@@ -107,7 +107,7 @@ export async function moveAccount(userId: number, opts: MoveOptions): Promise<Mo
 		return { ok: false, reason: "move_failed", stages };
 	};
 
-	let newSession: { pdsUrl: string; token: string } | null = null;
+	let newSession: { pdsUrl: string; token: string; refreshJwt: string } | null = null;
 	const did = old.did;
 	let handle = opts.target.handle ?? user.atprotoHandle;
 
@@ -129,24 +129,29 @@ export async function moveAccount(userId: number, opts: MoveOptions): Promise<Mo
 		);
 
 		// 2. The account on the new server, carrying the DID rather than creating a new one.
-		const created = await xrpc<{ did: string; accessJwt: string; handle: string }>(
-			targetUrl,
-			"com.atproto.server.createAccount",
-			{
-				token: serviceAuth.token,
-				body: {
-					did,
-					handle,
-					email: opts.target.email,
-					password: opts.target.password,
-				},
-				fetchImpl: opts.fetchImpl,
+		const created = await xrpc<{
+			did: string;
+			accessJwt: string;
+			refreshJwt: string;
+			handle: string;
+		}>(targetUrl, "com.atproto.server.createAccount", {
+			token: serviceAuth.token,
+			body: {
+				did,
+				handle,
+				email: opts.target.email,
+				password: opts.target.password,
 			},
-		);
+			fetchImpl: opts.fetchImpl,
+		});
 		if (created.did !== did) {
 			throw new Error(`the target created ${created.did}, not ${did}`);
 		}
-		newSession = { pdsUrl: targetUrl, token: created.accessJwt };
+		newSession = {
+			pdsUrl: targetUrl,
+			token: created.accessJwt,
+			refreshJwt: created.refreshJwt,
+		};
 		handle = created.handle ?? handle;
 		step("create account on the target", created.did);
 	} catch (error) {
@@ -315,13 +320,24 @@ export async function moveAccount(userId: number, opts: MoveOptions): Promise<Mo
 			retired = "none";
 		} else {
 			const outcome = await releaseHostedIdentities(userId);
-			if (outcome.status === "released") retired = "released";
-			else if (outcome.status === "deferred") {
+			if (outcome.status === "released" || outcome.status === "none") {
+				retired = "released";
+				// 🚨 **The old row is gone; the account now needs the target's session.** The
+				// app writes a moved identity with the session the node sealed at creation, and
+				// the move is the creation. Without this the account is live on the new node
+				// with no credential the hub can open, and every write is refused as unhosted.
+				await recordHostedIdentity(userId, {
+					did,
+					handle,
+					session: { accessJwt: newSession.token, refreshJwt: newSession.refreshJwt },
+				});
+				step("record the new hosted session", targetUrl);
+			} else if (outcome.status === "deferred") {
 				retired = "deferred";
 				retirementDetail = outcome.reason;
 			} else {
 				retired = "deferred";
-				retirementDetail = "reason" in outcome ? outcome.reason : outcome.status;
+				retirementDetail = outcome.reason;
 			}
 		}
 	}

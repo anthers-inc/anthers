@@ -23,7 +23,7 @@ import { db } from "@anthers/db/client";
 import { hostedAccounts, users } from "@anthers/db/schema";
 import { eq } from "drizzle-orm";
 import { SpaceClient } from "../services/atproto-space.js";
-import { sealedSessionValue } from "../services/hosted-session-store.js";
+import { sealedSessionValue, sessionForHostedAccount } from "../services/hosted-session-store.js";
 import { moveAccount } from "../services/space-move.js";
 import { createAccount } from "./account-fixture.js";
 import { purgeAccountsCreatedHere } from "./cleanup.js";
@@ -316,11 +316,23 @@ rehearsal("the alpha-to-beta operator move", () => {
 				throw new Error(`move failed: ${result.reason} ${JSON.stringify(result.stages)}`);
 			expect(result.report.retired).toBe("released");
 
+			// The row is the TARGET's session now: the old one was released and the move
+			// recorded the credential the new node answered with. Without it the account is
+			// live but unhosted, and every write is refused.
 			const [row] = await db
-				.select({ did: hostedAccounts.did })
+				.select({
+					did: hostedAccounts.did,
+					handle: hostedAccounts.handle,
+					sealedSession: hostedAccounts.sealedSession,
+				})
 				.from(hostedAccounts)
 				.where(eq(hostedAccounts.did, source.did));
-			expect(row).toBeUndefined();
+			expect(row?.did).toBe(source.did);
+			expect(row?.handle).toBe(source.handle);
+			expect(row?.sealedSession).toBeTruthy();
+			const opened = await sessionForHostedAccount(source.did);
+			expect(opened.token).toBeString();
+			await db.delete(hostedAccounts).where(eq(hostedAccounts.did, source.did));
 
 			// The alpha account is emptied and deactivated; its session cannot reach it.
 			const described = await fetch(
