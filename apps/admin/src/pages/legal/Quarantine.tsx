@@ -13,12 +13,18 @@
  * must not ask for it: the vendor's terms forbid its Match Data reaching generative AI, and this is
  * the surface most likely to be screenshotted into an agent. Our own `classification` is what is shown.
  *
+ * ⭐ **A Work id is an integer, and every integer is a Work id.** "Quarantine Work 412" is a sentence
+ * nobody can check, so the Work is resolved first and the confirmation names its title, its public id,
+ * the uploader and every object it owns before the button enables. The write still refuses a missing
+ * Work, so a resolution that goes stale cannot become an action against nothing.
+ *
  * Findings are grouped by Work because clearing is addressed by Work: one quarantine covers every
  * object the Work owns, and clearing it restores the visibility the creator had chosen. An object
  * with no Work (an avatar, badge art) is its own group and clears by its finding id.
  */
 import { MODERATION_NOTE_MAX } from "@anthers/shared/moderation";
-import { type FormEvent, useState } from "react";
+import { apiFetch } from "@anthers/web-shared/rpc";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { ErrorAlert, Loading, PageHeader, SectionHeading, StatCard } from "../../components/ui";
 import { adminPost, useAdminData } from "../../lib/load";
 
@@ -48,6 +54,19 @@ interface QuarantineResponse {
 	summary: { openFindings: number; works: number; objects: number };
 }
 
+/** What the API resolves a Work id to: identity and scope, never a key or a rendering. */
+interface QuarantineTarget {
+	workId: number;
+	title: string;
+	publicId: number;
+	creatorId: number | null;
+	creatorHandle: string | null;
+	visibility: string;
+	quarantineStatus: string;
+	objectKinds: { kind: string; count: number }[];
+	objectCount: number;
+}
+
 interface Group {
 	key: string;
 	workId: number | null;
@@ -72,6 +91,20 @@ function dateTime(iso: string): string {
 
 function plural(n: number, one: string, many: string): string {
 	return `${n} ${n === 1 ? one : many}`;
+}
+
+/** "source, asset and version" — the kinds a Work's objects are, in words rather than a count alone. */
+function listWords(items: string[]): string {
+	if (items.length <= 1) return items[0] ?? "";
+	if (items.length === 2) return `${items[0]} and ${items[1]}`;
+	return `${items.slice(0, -1).join(", ")}, and ${items.at(-1)}`;
+}
+
+/** How a Work's uploader is named in the confirmation: handle, id, or the fact that they are gone. */
+function uploaderWords(target: QuarantineTarget): string {
+	if (target.creatorHandle) return `@${target.creatorHandle}`;
+	if (target.creatorId != null) return `account #${target.creatorId}`;
+	return "an account that is gone";
 }
 
 /** One group per Work, and one per Work-less finding, in the API's newest-first order. */
@@ -106,13 +139,98 @@ function PlaceQuarantine({
 	const [classification, setClassification] = useState("");
 	const [reportId, setReportId] = useState("");
 	const [note, setNote] = useState("");
+	const [target, setTarget] = useState<{ workId: number; work: QuarantineTarget } | null>(null);
+	const [resolveError, setResolveError] = useState<{ workId: number; message: string } | null>(
+		null,
+	);
+	const [resolving, setResolving] = useState(false);
 	const [confirming, setConfirming] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
-	const ready = Number(workId) > 0 && classification.trim() !== "" && !busy;
+	const triggerRef = useRef<HTMLButtonElement>(null);
+	const confirmRef = useRef<HTMLButtonElement>(null);
+
+	const numericId = Number(workId);
+	// 🚨 A resolution belongs to the id it was asked about, so editing the field empties the
+	// confirmation's subject immediately rather than leaving the previous Work named on it.
+	const resolved = target?.workId === numericId ? target.work : null;
+	const problem = resolveError?.workId === numericId ? resolveError.message : null;
+	const ready = resolved != null && !resolving && classification.trim() !== "" && !busy;
+
+	// Resolve whatever Work id is on screen, discarding an answer that belongs to a superseded one.
+	useEffect(() => {
+		if (!/^[1-9]\d*$/.test(workId.trim())) {
+			setResolving(false);
+			return;
+		}
+		const id = Number(workId);
+		let cancelled = false;
+		setResolving(true);
+		setResolveError(null);
+		void (async () => {
+			try {
+				const res = await apiFetch(`/api/admin/quarantine/work?workId=${id}`, {
+					cache: "no-store",
+				});
+				const body = (await res.json().catch(() => null)) as {
+					work?: QuarantineTarget;
+					error?: string;
+				} | null;
+				if (cancelled) return;
+				if (!res.ok || !body?.work) {
+					setTarget(null);
+					setResolveError({ workId: id, message: body?.error ?? "Couldn't look that up." });
+					return;
+				}
+				setTarget({ workId: id, work: body.work });
+			} catch {
+				if (!cancelled) {
+					setTarget(null);
+					setResolveError({ workId: id, message: "Couldn't reach the API." });
+				}
+			} finally {
+				if (!cancelled) setResolving(false);
+			}
+		})();
+		return () => {
+			cancelled = true;
+		};
+	}, [workId]);
+
+	// Focus lands on the confirmation's own action. The trigger is unmounted while it is open,
+	// so returning focus to it happens in an effect once it is back — and only when the
+	// operator backed out, because a completed quarantine lands focus on its outcome.
+	const restoreTriggerFocus = useRef(false);
+	const cancelConfirmation = () => {
+		restoreTriggerFocus.current = true;
+		setConfirming(false);
+	};
+
+	useEffect(() => {
+		if (confirming) {
+			confirmRef.current?.focus();
+			return;
+		}
+		if (restoreTriggerFocus.current) {
+			restoreTriggerFocus.current = false;
+			triggerRef.current?.focus();
+		}
+	}, [confirming]);
+
+	useEffect(() => {
+		if (!confirming) return;
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key !== "Escape") return;
+			restoreTriggerFocus.current = true;
+			setConfirming(false);
+		};
+		document.addEventListener("keydown", onKey);
+		return () => document.removeEventListener("keydown", onKey);
+	}, [confirming]);
 
 	async function place() {
+		if (!resolved) return;
 		setBusy(true);
 		setError(null);
 		const result = await adminPost<{
@@ -121,7 +239,7 @@ function PlaceQuarantine({
 			objectsMissing: number;
 			holdIds: number[];
 		}>("/api/admin/quarantine", {
-			workId: Number(workId),
+			workId: resolved.workId,
 			classification: classification.trim(),
 			reportId: Number(reportId) > 0 ? Number(reportId) : undefined,
 			note: note.trim() || undefined,
@@ -141,12 +259,13 @@ function PlaceQuarantine({
 				? `${plural(objectsAlreadyParked, "object was", "objects were")} already out of reach, `
 				: "";
 		onPlaced(
-			`Work ${workId} is quarantined: ${plural(objectsMoved, "object", "objects")} moved out of reach, ${parked}${plural(objectsMissing, "object", "objects")} named by the database but missing from storage, and ${plural(holdIds.length, "preservation hold", "preservation holds")} placed.`,
+			`${resolved.title || "Untitled"} (Work #${resolved.workId}) is quarantined: ${plural(objectsMoved, "object", "objects")} moved out of reach, ${parked}${plural(objectsMissing, "object", "objects")} named by the database but missing from storage, and ${plural(holdIds.length, "preservation hold", "preservation holds")} placed.`,
 		);
 		setWorkId("");
 		setClassification("");
 		setReportId("");
 		setNote("");
+		setTarget(null);
 	}
 
 	function submit(event: FormEvent) {
@@ -170,9 +289,27 @@ function PlaceQuarantine({
 						min={1}
 						className="input input-bordered input-sm w-full"
 						value={workId}
-						onChange={(e) => setWorkId(e.target.value)}
+						onChange={(e) => {
+							setWorkId(e.target.value);
+							setConfirming(false);
+						}}
 						required
 					/>
+					{resolving ? (
+						<span className="mt-1 block text-xs text-base-content/60">Looking that up…</span>
+					) : resolved ? (
+						<span className="mt-1 block text-xs">
+							<span className="block font-medium">{resolved.title || "Untitled"}</span>
+							<span className="block text-base-content/60">
+								Work #{resolved.workId} · public id {resolved.publicId} · {uploaderWords(resolved)}{" "}
+								· {plural(resolved.objectCount, "object", "objects")}
+							</span>
+						</span>
+					) : problem ? (
+						<span className="mt-1 block text-xs text-error">{problem}</span>
+					) : workId.trim() !== "" ? (
+						<span className="mt-1 block text-xs text-error">A Work id is a whole number.</span>
+					) : null}
 				</label>
 				<label className="block">
 					<span className="mb-1 block text-sm font-medium">Classification</span>
@@ -208,28 +345,59 @@ function PlaceQuarantine({
 				/>
 			</label>
 			{error && <p className="mt-3 text-sm text-error">{error}</p>}
-			<div className="mt-3 flex flex-wrap items-center gap-2">
-				{confirming ? (
-					<>
-						<span className="text-sm">Quarantine Work {workId} now?</span>
-						<button type="button" className="btn btn-sm btn-error" onClick={place} disabled={busy}>
+			{confirming && resolved ? (
+				<div className="mt-3 rounded-box border border-base-300 bg-base-200 p-3">
+					<p className="text-sm">
+						Quarantine <strong>{resolved.title || "Untitled"}</strong> (Work #{resolved.workId},
+						public id {resolved.publicId})?
+					</p>
+					<p className="mt-1 text-sm text-base-content/70">
+						Uploaded by {uploaderWords(resolved)}. This is the whole Work:{" "}
+						{resolved.objectCount === 0
+							? "the database names no object for it, so nothing would move and only the finding would be recorded"
+							: `${plural(resolved.objectCount, "object", "objects")} move out of reach: ${listWords(
+									resolved.objectKinds.map((k) => k.kind),
+								)}`}
+						.
+					</p>
+					{resolved.quarantineStatus === "quarantined" && (
+						<p className="mt-1 text-sm text-warning">
+							This Work is already quarantined. Running it again moves anything left in place and
+							adds no second finding.
+						</p>
+					)}
+					<div className="mt-2 flex flex-wrap items-center gap-2">
+						<button
+							ref={confirmRef}
+							type="button"
+							className="btn btn-sm btn-error"
+							onClick={place}
+							disabled={busy}
+						>
 							{busy ? "Quarantining…" : "Confirm Quarantine"}
 						</button>
 						<button
 							type="button"
 							className="btn btn-sm btn-ghost"
-							onClick={() => setConfirming(false)}
+							onClick={cancelConfirmation}
 							disabled={busy}
 						>
 							Cancel
 						</button>
-					</>
-				) : (
-					<button type="submit" className="btn btn-sm btn-error btn-outline" disabled={!ready}>
+					</div>
+				</div>
+			) : (
+				<div className="mt-3">
+					<button
+						ref={triggerRef}
+						type="submit"
+						className="btn btn-sm btn-error btn-outline"
+						disabled={!ready}
+					>
 						Quarantine Work
 					</button>
-				)}
-			</div>
+				</div>
+			)}
 		</form>
 	);
 }
@@ -247,6 +415,11 @@ function ClearPanel({
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const finding = group.findings[0];
+	const workLevel = group.workId != null;
+	const openFindings = group.findings.filter((f) => f.clearedAt == null).length;
+	// 🚨 A Work's clear is one action over every finding on it, so the note is required: it is
+	// the record of somebody having checked, and it is the only thing a later reader has.
+	const noteOk = !workLevel || note.trim() !== "";
 
 	async function clear() {
 		setBusy(true);
@@ -254,7 +427,7 @@ function ClearPanel({
 		if (group.workId != null) {
 			const result = await adminPost<{ objectsRestored: number; visibility: string }>(
 				"/api/admin/quarantine/clear",
-				{ workId: group.workId, note: note.trim() || undefined },
+				{ workId: group.workId, note: note.trim() },
 			);
 			setBusy(false);
 			if (!result.ok) {
@@ -288,24 +461,54 @@ function ClearPanel({
 
 	return (
 		<div className="mt-3 rounded-box border border-base-300 bg-base-200 p-3">
-			<p className="text-sm text-base-content/80">
-				{group.workId != null
-					? "Clearing moves every object this Work owns back to its original key and restores the visibility the creator had chosen."
-					: "Clearing moves this object back to its original key. Nothing that referenced it is repaired, so the uploader has to upload it again."}{" "}
-				The preservation holds stay in place and are lifted separately under Legal Holds. The note
-				below is kept beside the one recorded when the finding was placed.
-			</p>
-			<textarea
-				className="textarea textarea-bordered mt-2 w-full"
-				rows={2}
-				maxLength={MODERATION_NOTE_MAX}
-				placeholder="Why the finding was wrong"
-				value={note}
-				onChange={(e) => setNote(e.target.value)}
-			/>
+			{workLevel ? (
+				<>
+					<p className="text-sm font-medium">
+						Clear every open finding on Work #{group.workId} ({finding.workTitle || "Untitled"})?
+					</p>
+					<p className="mt-1 text-sm text-base-content/80">
+						This clears the Work as one action, not one row at a time:{" "}
+						{plural(openFindings, "open finding", "open findings")} across{" "}
+						{plural(openFindings, "object", "objects")} move back to their original keys, and the
+						Work's visibility returns to the one its creator chose. The preservation holds stay in
+						place and are lifted separately under Legal Holds.
+					</p>
+				</>
+			) : (
+				<p className="text-sm text-base-content/80">
+					Clearing moves this object back to its original key. Nothing that referenced it is
+					repaired, so the uploader has to upload it again. The preservation holds stay in place and
+					are lifted separately under Legal Holds.
+				</p>
+			)}
+			<label className="mt-2 block">
+				<span className="mb-1 block text-sm font-medium">
+					{workLevel
+						? "Why the finding was wrong — required"
+						: "Why the finding was wrong (optional)"}
+				</span>
+				<textarea
+					className="textarea textarea-bordered w-full"
+					rows={2}
+					maxLength={MODERATION_NOTE_MAX}
+					placeholder="What made the finding wrong"
+					value={note}
+					onChange={(e) => setNote(e.target.value)}
+				/>
+			</label>
+			{workLevel && note.trim() === "" && (
+				<span className="block text-xs text-base-content/60">
+					The note is kept beside the one recorded when the finding was placed.
+				</span>
+			)}
 			{error && <p className="mt-2 text-sm text-error">{error}</p>}
 			<div className="mt-2 flex gap-2">
-				<button type="button" className="btn btn-sm btn-primary" onClick={clear} disabled={busy}>
+				<button
+					type="button"
+					className="btn btn-sm btn-primary"
+					onClick={clear}
+					disabled={busy || !noteOk}
+				>
 					{busy ? "Clearing…" : "Confirm Clear"}
 				</button>
 				<button type="button" className="btn btn-sm btn-ghost" onClick={onCancel} disabled={busy}>
@@ -425,12 +628,18 @@ export default function Quarantine() {
 	);
 	const [clearing, setClearing] = useState<string | null>(null);
 	const [message, setMessage] = useState<string | null>(null);
+	const statusRef = useRef<HTMLDivElement>(null);
 
 	function done(text: string) {
 		setMessage(text);
 		setClearing(null);
 		void reload();
 	}
+
+	// The outcome is what to read next when the panel that had focus goes away.
+	useEffect(() => {
+		if (message) statusRef.current?.focus();
+	}, [message]);
 
 	const groups = groupFindings(data?.findings ?? []);
 
@@ -444,7 +653,7 @@ export default function Quarantine() {
 			/>
 			{error && <ErrorAlert>{error}</ErrorAlert>}
 			{message && (
-				<div role="status" className="alert alert-success mb-4">
+				<div ref={statusRef} role="status" tabIndex={-1} className="alert alert-success mb-4">
 					<span>{message}</span>
 				</div>
 			)}
