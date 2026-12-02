@@ -434,7 +434,7 @@ describe("Receipts: monthly support", () => {
 			total: "1.10",
 		});
 		expect(html).toContain(
-			"This is discounted from the normal monthly price of $5.00, since your first month is always partial. Following months will be the full price.",
+			"Discounted from a normal price of $5.00, since the first month is always partial. Following months will be full price.",
 		);
 		expect(html).toContain("$1.10");
 	});

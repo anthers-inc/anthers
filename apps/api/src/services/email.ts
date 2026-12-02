@@ -1084,7 +1084,7 @@ export function renderSupportReceiptEmail(args: {
 		line.originalAmount
 			? {
 					...line,
-					note: `This is discounted from the normal monthly price of ${usd(line.originalAmount)}, since your first month is always partial. Following months will be the full price.`,
+					note: `Discounted from a normal price of ${usd(line.originalAmount)}, since the first month is always partial. Following months will be full price.`,
 				}
 			: line,
 	);
