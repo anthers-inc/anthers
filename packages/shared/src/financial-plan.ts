@@ -69,22 +69,48 @@ export { FREE_ACCESS_SHARE_DEFAULT };
 /** One editable phase of the plan — the tool's input row. */
 export interface PlanPhaseInput {
 	accounts: number;
-	/** Share of accounts giving Anthers anything, 0..1. */
+	/**
+	 * Share of accounts giving Anthers anything, **0..1** — a fraction everywhere it
+	 * is stored or computed. The admin editor displays it as a percent and converts at
+	 * the input boundary; nothing downstream ever sees the percent.
+	 */
 	payingShare: number;
 	/** The phase's planned operating spend, per month. */
 	staffing: Staffing;
 	/**
-	 * The admin budget as a share of all spending. Defaults to the locked 30% ceiling.
-	 * The plan models a balanced budget, so spending and revenue are the same base here.
+	 * The admin budget as a share of all spending, **0..1**. Defaults to the locked 30%
+	 * ceiling. The plan models a balanced budget, so spending and revenue are the same
+	 * base here.
 	 */
 	adminBudgetShare?: number;
 	/**
-	 * Free Access's share of Programs — the remainder after admin. Default 0.10.
-	 * The plan's modeling dial; the runtime Fund is the rate below.
+	 * Free Access's share of Programs — the remainder after admin, **0..1**. Default
+	 * 0.10. The plan's modeling dial; the runtime Fund is the rate below.
 	 */
 	freeAccessShare?: number;
 	/** The Time Pool Fund's service level — dollars per eligible free account. Defaults to $1.00, the Root Time Pool. */
 	timePoolRatePerUser?: number;
+}
+
+/** The plan's global settings row — the shares every phase defaults to, plus the Fund's rate. */
+export interface PlanSettings {
+	adminBudgetShare: number;
+	freeAccessShare: number;
+	timePoolRatePerUser: number;
+}
+
+/**
+ * A phase as the editor drafts it: the required inputs may be blank mid-edit, so they
+ * read as `null` here rather than disappearing from the row.
+ */
+export interface PlanPhaseDraftInput {
+	accounts: number | null;
+	payingShare: number | null;
+	staff: number | null;
+	tooling: number | null;
+	services: number | null;
+	adminBudgetShare: number | null;
+	freeAccessShare: number | null;
 }
 
 /** One computed phase — everything the tool's table and phase view draw. */
@@ -360,16 +386,29 @@ export const DEFAULT_PLAN_PHASES: readonly AuthoredPlanPhase[] = [
 	},
 ];
 
-/** A phase row's effective shares against the plan's settings row. */
-function withShares(
-	row: Pick<AuthoredPlanPhase, "adminBudgetShare" | "freeAccessShare">,
-	settings: { adminBudgetShare: number; freeAccessShare: number; timePoolRatePerUser?: number },
-) {
-	return {
+/**
+ * The ledger of a draft row — the editor's local path, and the same mapping the server's
+ * read path takes for a stored row.
+ *
+ * A blank required input falls back to the value the editor's empty cell stands for (one
+ * account, no paying share, no staffing spend), so a half-typed row still restates while
+ * it cannot save. The settings' Time Pool rate rides through into `planLedger` — omitting
+ * it here is how the editor used to draw a different Free Access line than the server
+ * held, because the model silently fell back to the default rate.
+ */
+export function planLedgerForDraft(row: PlanPhaseDraftInput, settings: PlanSettings): PlanLedger {
+	return planLedger({
+		accounts: row.accounts ?? 1,
+		payingShare: row.payingShare ?? 0,
+		staffing: {
+			staff: row.staff ?? 0,
+			tooling: row.tooling ?? 0,
+			services: row.services ?? 0,
+		},
 		adminBudgetShare: row.adminBudgetShare ?? settings.adminBudgetShare,
 		freeAccessShare: row.freeAccessShare ?? settings.freeAccessShare,
 		timePoolRatePerUser: settings.timePoolRatePerUser,
-	};
+	});
 }
 
 /** One plan row at a settings row's defaults, computed — the tool's and generators' shared mapping. */
@@ -377,10 +416,9 @@ export function planLedgerFor(
 	row: Omit<AuthoredPlanPhase, "phase" | "label">,
 	settings: { adminBudgetShare: number; freeAccessShare: number; timePoolRatePerUser?: number },
 ): PlanLedger {
-	return planLedger({
-		accounts: row.accounts,
-		payingShare: row.payingShare,
-		staffing: { staff: row.staff, tooling: row.tooling, services: row.services },
-		...withShares(row, settings),
+	return planLedgerForDraft(row, {
+		adminBudgetShare: settings.adminBudgetShare,
+		freeAccessShare: settings.freeAccessShare,
+		timePoolRatePerUser: settings.timePoolRatePerUser ?? TIME_POOL_RATE_DEFAULT,
 	});
 }
