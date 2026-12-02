@@ -754,7 +754,11 @@ function TextInput(props: {
 				aria-describedby={errorId}
 			/>
 			{props.error && (
-				<span id={errorId} className="mt-0.5 block text-left text-[10px] leading-snug text-error">
+				<span
+					id={errorId}
+					role="alert"
+					className="mt-0.5 block text-left text-[10px] leading-snug text-error"
+				>
 					{props.error}
 				</span>
 			)}
@@ -806,7 +810,11 @@ function NumberField(props: {
 				)}
 			</span>
 			{props.error && (
-				<span id={errorId} className="mt-0.5 block text-left text-[10px] leading-snug text-error">
+				<span
+					id={errorId}
+					role="alert"
+					className="mt-0.5 block text-left text-[10px] leading-snug text-error"
+				>
 					{props.error}
 				</span>
 			)}
@@ -1152,7 +1160,12 @@ function SettingsEditor(props: {
 				>
 					Save settings
 				</button>
-				<button type="button" className="btn btn-ghost btn-sm" disabled={!dirty} onClick={revert}>
+				<button
+					type="button"
+					className="btn btn-ghost btn-sm"
+					disabled={!dirty || props.busy}
+					onClick={revert}
+				>
 					Revert
 				</button>
 				{dirty ? (
@@ -1216,7 +1229,7 @@ function SettingsNumberField(props: {
 				<span className="text-xs text-base-content/60">{props.suffix}</span>
 			</span>
 			{props.error && (
-				<span id={errorId} className="mt-1 block text-xs text-error">
+				<span id={errorId} role="alert" className="mt-1 block text-xs text-error">
 					{props.error}
 				</span>
 			)}
