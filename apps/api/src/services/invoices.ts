@@ -178,7 +178,16 @@ async function recordLines(
 	// owners rather than the old routing token.
 	const ownersByBadge = await badgeOwnerIdsForBadges([...new Set(badgeOfItem.values())]);
 
-	const byCreator = new Map<number | null, Decimal>();
+	const byCreator = new Map<number | null, { amount: Decimal; discount: Decimal }>();
+	const add = (creatorId: number | null, amount: Decimal, discount: Decimal) => {
+		const held = byCreator.get(creatorId) ?? {
+			amount: new Decimal(0),
+			discount: new Decimal(0),
+		};
+		held.amount = held.amount.plus(amount);
+		held.discount = held.discount.plus(discount);
+		byCreator.set(creatorId, held);
+	};
 	for (const line of await allInvoiceLines(invoice)) {
 		const itemId = line.parent?.subscription_item_details?.subscription_item;
 		const fallbackCreatorId = itemId ? (creatorOfItem.get(itemId) ?? null) : null;
@@ -186,29 +195,42 @@ async function recordLines(
 		// 🚨 **Net of its discounts.** A line's `amount` is what it came to BEFORE the day-exact
 		// reduction was spent on it; what was actually charged for it is that less its
 		// `discount_amounts`. Crediting `amount` alone pays a creator the reduction the supporter
-		// was given back.
+		// was given back. The discount is kept beside it so a receipt can say the line was
+		// discounted rather than showing a smaller figure with no reason.
 		const discounted = (line.discount_amounts ?? []).reduce((sum, d) => sum + (d.amount ?? 0), 0);
 		const amount = dollars((line.amount ?? 0) - discounted);
+		const discount = dollars(discounted);
 		const owners = badgeId != null ? (ownersByBadge.get(badgeId) ?? []) : [];
 		if (owners.length > 1) {
-			// Split in integer cents so the rows reconcile exactly; the last owner absorbs
-			// the remainder, the same rule the card fee uses.
-			const shares = splitDollarsEvenly(amount, owners.length);
+			// Both halves split in integer cents so the rows reconcile exactly; the last owner
+			// absorbs the remainder, the same rule the card fee uses.
+			const amountShares = splitDollarsEvenly(amount, owners.length);
+			const discountShares = splitDollarsEvenly(discount, owners.length);
 			owners.forEach((ownerId, index) => {
-				const share = new Decimal(shares[index] ?? 0).dividedBy(100);
-				byCreator.set(ownerId, (byCreator.get(ownerId) ?? new Decimal(0)).plus(share));
+				add(
+					ownerId,
+					new Decimal(amountShares[index] ?? 0).dividedBy(100),
+					new Decimal(discountShares[index] ?? 0).dividedBy(100),
+				);
 			});
 			continue;
 		}
 		// One owner is the publisher; use the Badge's current owner rather than the item's
 		// routing token, which may name a creator who has since handed the role away.
 		const creatorId = owners.length === 1 ? owners[0] : fallbackCreatorId;
-		byCreator.set(creatorId, (byCreator.get(creatorId) ?? new Decimal(0)).plus(amount));
+		add(creatorId, amount, discount);
 	}
 
 	const rows = [...byCreator.entries()]
-		.filter(([, amount]) => !amount.isZero())
-		.map(([creatorId, amount]) => ({ invoiceId, creatorId, amount: amount.toFixed(2) }));
+		// A fully discounted line still has a discount to explain, and its zero amount is
+		// exactly what the receipt shows beside the note.
+		.filter(([, held]) => !held.amount.isZero() || !held.discount.isZero())
+		.map(([creatorId, held]) => ({
+			invoiceId,
+			creatorId,
+			amount: held.amount.toFixed(2),
+			discount: held.discount.toFixed(2),
+		}));
 	if (rows.length > 0) await db.insert(invoiceLines).values(rows);
 
 	/**

@@ -386,6 +386,57 @@ describe("Receipts: monthly support", () => {
 		expect(html).toContain("Support for Anthers");
 		expect(html).toContain("Thanks for supporting Anthers");
 		expect(html).not.toContain("supporters page");
+		expect(html).not.toContain("Discounted from");
+	});
+
+	it("names the amount a discounted renewal line was reduced from", async () => {
+		// The second month of a mid-month Badge: `invoice_lines.amount` is net of the
+		// day-exact reduction, so a receipt that shows only that figure makes a cheaper
+		// renewal read as the Badge's new price. The note names the amount before it.
+		const [invoiceRow] = await db
+			.insert(invoices)
+			.values({
+				userId: buyerId,
+				stripeInvoiceId: `in_rcp_${run}_discounted`,
+				stripePaymentIntentId: `pi_rcp_${run}_discounted`,
+				billingCycle: "2026-12",
+				status: "paid",
+				subtotal: "1.10",
+				discount: "3.90",
+				tax: "0.00",
+				total: "1.10",
+				processingFee: "0.35",
+				paidAt: new Date(),
+			})
+			.returning();
+		await db.insert(invoiceLines).values({
+			invoiceId: invoiceRow.id,
+			creatorId,
+			amount: "1.10",
+			discount: "3.90",
+		});
+
+		await sendSupportReceipt(invoiceRow);
+		expect(await receiptRows(`invoice:in_rcp_${run}_discounted:buyer:${buyerId}`)).toHaveLength(1);
+
+		const { html } = renderSupportReceiptEmail({
+			reference: invoiceRow.stripeInvoiceId,
+			date: new Date(),
+			billingCycle: "2026-12",
+			lines: [
+				{
+					description: "Support for a creator",
+					amount: "1.10",
+					originalAmount: "5.00",
+				},
+			],
+			tax: "0.00",
+			total: "1.10",
+		});
+		expect(html).toContain(
+			"Your support was discounted from $5.00 for the days before it started.",
+		);
+		expect(html).toContain("$1.10");
 	});
 
 	it("a detached invoice (its buyer deleted) is receipted by nobody", async () => {

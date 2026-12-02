@@ -1,0 +1,1 @@
+ALTER TABLE "invoice_lines" ADD COLUMN "discount" numeric DEFAULT '0.00' NOT NULL;
