@@ -230,7 +230,14 @@ describe("recording a paid invoice", () => {
 		const byCreator = Object.fromEntries(
 			lines.map((l) => [l.creatorId === null ? "anthers" : String(l.creatorId), Number(l.amount)]),
 		);
+		const discounts = Object.fromEntries(
+			lines.map((l) => [
+				l.creatorId === null ? "anthers" : String(l.creatorId),
+				Number(l.discount),
+			]),
+		);
 		expect(byCreator).toEqual({ anthers: 3, [String(creatorId)]: 2 });
+		expect(discounts).toEqual({ anthers: 3, [String(creatorId)]: 2 });
 		expect(Number((await rowFor(invoice.id)).subtotal)).toBe(5);
 	});
 

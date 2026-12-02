@@ -777,6 +777,14 @@ export interface ReceiptLine {
 	description: string;
 	/** The line's money figure, as a dollar string ("9.99"); a refund's lines are negative. */
 	amount: string;
+	/** An optional muted note under the description, for a line that needs explaining. */
+	note?: string;
+}
+
+/** A support line that knows what the day-exact reduction took it down from. */
+export interface SupportReceiptLine extends ReceiptLine {
+	/** The amount before the reduction, as a dollar string; absent when the line was not discounted. */
+	originalAmount?: string;
 }
 
 /**
@@ -792,8 +800,11 @@ function usd(dollars: string): string {
 
 /** One table row of the itemized body. */
 function receiptLineHtml(line: ReceiptLine): string {
+	const note = line.note
+		? `<span style="display:block;margin-top:2px;color:${MEADOW.muted};font-size:12px;">${escapeHtml(line.note)}</span>`
+		: "";
 	return `<tr>
-			<td style="padding:6px 12px 6px 0;border-bottom:1px solid ${MEADOW.hairline};color:${MEADOW.ink};font-size:14px;">${escapeHtml(line.description)}</td>
+			<td style="padding:6px 12px 6px 0;border-bottom:1px solid ${MEADOW.hairline};color:${MEADOW.ink};font-size:14px;">${escapeHtml(line.description)}${note}</td>
 			<td style="padding:6px 0 6px 12px;border-bottom:1px solid ${MEADOW.hairline};color:${MEADOW.ink};font-size:14px;text-align:right;white-space:nowrap;">${usd(line.amount)}</td>
 		</tr>`;
 }
@@ -1061,19 +1072,29 @@ export function renderSupportReceiptEmail(args: {
 	/** The month this payment is for, as cycleKeyFor spells it ("2026-10"). */
 	billingCycle: string;
 	/** Lines naming each creator this payment reached, excluding Anthers' own line. */
-	lines: ReceiptLine[];
+	lines: SupportReceiptLine[];
 	tax: string;
 	total: string;
 	/** True when the payment reached Anthers only; the intro names it rather than "creators". */
 	anthersOnly?: boolean;
 }): RenderedEmail {
+	// A discounted line's note is built here rather than in the receipt service, where the
+	// copy would be a second formatter beside this module's `usd`.
+	const lines: ReceiptLine[] = args.lines.map((line) =>
+		line.originalAmount
+			? {
+					...line,
+					note: `Discounted from a normal price of ${usd(line.originalAmount)}, since the first month is always partial. Following months will be full price.`,
+				}
+			: line,
+	);
 	return {
 		subject: `Your Anthers support receipt: ${usd(args.total)}`,
 		html: shell(
 			"Your monthly support receipt",
 			`${receiptMeta(args.date, args.reference)}
 			<p style="margin:0 0 14px;">Thanks for supporting ${args.anthersOnly ? "Anthers" : "creators"}. Here's your payment for <strong style="color:${MEADOW.ink};">${escapeHtml(args.billingCycle)}</strong>:</p>
-			${itemsTable({ lines: args.lines, tax: args.tax, totalLabel: "Total charged", total: args.total })}
+			${itemsTable({ lines, tax: args.tax, totalLabel: "Total charged", total: args.total })}
 			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">You're receiving this because a monthly support payment was made from your account.</p>`,
 		),
 	};
@@ -1086,7 +1107,7 @@ export async function sendSupportReceiptEmail(args: {
 	/** The month this payment is for, as cycleKeyFor spells it ("2026-10"). */
 	billingCycle: string;
 	/** Lines naming each creator this payment reached, excluding Anthers' own line. */
-	lines: ReceiptLine[];
+	lines: SupportReceiptLine[];
 	tax: string;
 	total: string;
 	anthersOnly?: boolean;

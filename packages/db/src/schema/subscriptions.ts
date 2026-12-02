@@ -700,6 +700,14 @@ export const invoiceLines = pgTable(
 		creatorId: integer("creator_id").references(() => users.id, { onDelete: "set null" }),
 		/** Dollars on this line, after its share of any day-exact reduction and before tax. */
 		amount: numeric("amount").notNull(),
+		/**
+		 * Dollars off this line from the day-exact reduction, before tax; `0.00` when none.
+		 *
+		 * The pair with `amount` is what lets a receipt say a line was discounted rather than
+		 * showing a smaller figure and no reason: `amount` is what was charged, and
+		 * `amount + discount` is what the line would have been without the reduction.
+		 */
+		discount: numeric("discount").notNull().default("0.00"),
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 	},
 	(table) => [index("idx_invoice_lines_invoice").on(table.invoiceId)],
