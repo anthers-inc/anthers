@@ -129,15 +129,15 @@ test.describe
 			await holds.getByLabel("What Kind").selectOption("user");
 			await holds.getByLabel("Its ID").fill("2100000000");
 			await expect(holds.getByText(/No user with id 2100000000/)).toBeVisible();
+			// 🚨 An id that names nothing keeps the write dead even with everything else
+			// filled in; only a resolution does.
+			await holds.getByLabel(/^Why/).fill(`E2E preservation, run ${RUN}`);
 			await expect(holds.getByRole("button", { name: "Place Hold" })).toBeDisabled();
 
 			await holds.getByLabel("Its ID").fill(String(subjectId));
 			// The resolved identity, before any confirmation can open: the handle and the id.
 			await expect(holds.getByText(`Account #${subjectId}`)).toBeVisible();
 			await expect(holds.getByText(`@${subjectHandle}`)).toBeVisible();
-
-			await holds.getByLabel(/^Why/).fill(`E2E preservation, run ${RUN}`);
-			// Resolved and explained — and only then does the write enable.
 			await expect(holds.getByRole("button", { name: "Place Hold" })).toBeEnabled();
 			await holds.getByRole("button", { name: "Place Hold" }).click();
 
@@ -197,6 +197,12 @@ test.describe
 			await holds.getByLabel("Its ID").fill(String(subjectId));
 			await expect(holds.getByText(`Account #${subjectId}`).first()).toBeVisible();
 			await holds.getByLabel("How Long").selectOption("date");
+			// A day already ended in UTC is refused in the form, before the server sees it.
+			const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+			await holds.getByLabel("Held Until (UTC)").fill(yesterday);
+			await expect(holds.getByText(/That day has already ended in UTC/)).toBeVisible();
+			await expect(holds.getByRole("button", { name: "Place Hold" })).toBeDisabled();
+
 			await holds.getByLabel("Held Until (UTC)").fill(chosen);
 			await holds.getByLabel(/^Why/).fill(`E2E custom date, run ${RUN}`);
 			await holds.getByRole("button", { name: "Place Hold" }).click();
