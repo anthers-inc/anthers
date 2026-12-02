@@ -165,7 +165,7 @@ function PlaceQuarantine({
 			return;
 		}
 		const id = Number(workId);
-		let cancelled = false;
+		let canceled = false;
 		setResolving(true);
 		setResolveError(null);
 		void (async () => {
@@ -177,7 +177,7 @@ function PlaceQuarantine({
 					work?: QuarantineTarget;
 					error?: string;
 				} | null;
-				if (cancelled) return;
+				if (canceled) return;
 				if (!res.ok || !body?.work) {
 					setTarget(null);
 					setResolveError({ workId: id, message: body?.error ?? "Couldn't look that up." });
@@ -185,16 +185,16 @@ function PlaceQuarantine({
 				}
 				setTarget({ workId: id, work: body.work });
 			} catch {
-				if (!cancelled) {
+				if (!canceled) {
 					setTarget(null);
 					setResolveError({ workId: id, message: "Couldn't reach the API." });
 				}
 			} finally {
-				if (!cancelled) setResolving(false);
+				if (!canceled) setResolving(false);
 			}
 		})();
 		return () => {
-			cancelled = true;
+			canceled = true;
 		};
 	}, [workId]);
 

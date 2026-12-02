@@ -180,7 +180,7 @@ export default function LegalHolds() {
 			return;
 		}
 		const key = `${subjectType}:${id}`;
-		let cancelled = false;
+		let canceled = false;
 		setResolving(true);
 		setResolveError(null);
 		void (async () => {
@@ -192,7 +192,7 @@ export default function LegalHolds() {
 					subject?: SubjectResolution;
 					error?: string;
 				} | null;
-				if (cancelled) return;
+				if (canceled) return;
 				if (!res.ok || !body?.subject) {
 					setResolution(null);
 					setResolveError({ key, message: body?.error ?? "Couldn't look that up." });
@@ -200,16 +200,16 @@ export default function LegalHolds() {
 				}
 				setResolution({ key, subject: body.subject });
 			} catch {
-				if (!cancelled) {
+				if (!canceled) {
 					setResolution(null);
 					setResolveError({ key, message: "Couldn't reach the API." });
 				}
 			} finally {
-				if (!cancelled) setResolving(false);
+				if (!canceled) setResolving(false);
 			}
 		})();
 		return () => {
-			cancelled = true;
+			canceled = true;
 		};
 	}, [subjectType, subjectId]);
 
