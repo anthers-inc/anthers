@@ -173,10 +173,14 @@ export default function Layout() {
 						</button>
 					</div>
 					<div className="flex-1 overflow-y-auto px-3 pb-5">
-						<SideNav
-							isSuperAdmin={Boolean(account?.isSuperAdmin)}
-							onNavigate={navigateFromDrawer}
-						/>
+						{/* Only while open, so a closed drawer contributes no second copy of the
+						    links to the document (and to selectors that count them). */}
+						{drawerOpen && (
+							<SideNav
+								isSuperAdmin={Boolean(account?.isSuperAdmin)}
+								onNavigate={navigateFromDrawer}
+							/>
+						)}
 					</div>
 				</div>
 			</dialog>
