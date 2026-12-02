@@ -21,6 +21,13 @@ const earnings = (overrides: Record<string, unknown> = {}) => ({
 	transferredTotal: "5.00",
 	nettedTotal: "1.00",
 	nettingOpenTotal: "0.50",
+	earnedTotal: "16.00",
+	sources: [
+		{ source: "support", earned: "10.00", recovered: "0.00", held: "5.00", transferred: "5.00" },
+		{ source: "time_pool", earned: "4.00", recovered: "1.00", held: "3.00", transferred: "0.00" },
+		{ source: "sticker", earned: "0.00", recovered: "0.00", held: "0.00", transferred: "0.00" },
+		{ source: "sale", earned: "2.00", recovered: "0.00", held: "2.00", transferred: "0.00" },
+	],
 	...overrides,
 });
 
@@ -39,15 +46,26 @@ test("Payments separates this cycle from lifetime and names every line", async (
 
 	const card = page.locator(".card", { has: page.getByRole("heading", { name: "Earnings" }) });
 	await expect(card.getByText("This Cycle")).toBeVisible();
-	await expect(card.getByText("Stickers")).toBeVisible();
+	// "Stickers" is now two things on one card: the cycle's own line and the lifetime table's
+	// source row. Scope the cycle assertion to its block rather than accepting either.
+	const thisCycle = card.getByRole("heading", { name: "This Cycle" }).locator("..");
+	await expect(thisCycle.getByText("Stickers")).toBeVisible();
 	await expect(card.getByText("$1.50")).toBeVisible();
 	await expect(card.getByText("Supporters")).toBeVisible();
 	await expect(card.getByText("$6.50")).toBeVisible();
 
 	await expect(card.getByText("Lifetime")).toBeVisible();
-	await expect(card.getByText("Still Recovering")).toBeVisible();
-	await expect(card.getByText("$0.50")).toBeVisible();
-	await expect(card.getByText("$10.00")).toBeVisible();
+	// The held total is no longer a lone figure: it names the source it came from, and the
+	// row carries the same dollars as that source's earned and transferred figures.
+	const timePool = card.getByRole("row", { name: /Time Pool/ });
+	await expect(timePool).toContainText("$4.00");
+	await expect(timePool).toContainText("$3.00");
+	await expect(
+		card.getByText("Still recovering $0.50, which later earnings will cover."),
+	).toBeVisible();
+	const total = card.getByRole("row", { name: /^Total/ });
+	await expect(total).toContainText("$16.00");
+	await expect(total).toContainText("$10.00");
 });
 
 test("a cycle with no income keeps its zero state and the lifetime figures", async ({
@@ -69,9 +87,10 @@ test("a cycle with no income keeps its zero state and the lifetime figures", asy
 	await page.goto("/studio/payments");
 
 	const card = page.locator(".card", { has: page.getByRole("heading", { name: "Earnings" }) });
-	await expect(card.getByText("No income is recorded for this cycle yet.")).toBeVisible();
-	await expect(card.getByText("$10.00")).toBeVisible();
+	await expect(card.getByText("No support income is recorded for this cycle yet.")).toBeVisible();
 	await expect(card.getByText("Lifetime")).toBeVisible();
+	const total = card.getByRole("row", { name: /^Total/ });
+	await expect(total).toContainText("$10.00");
 });
 
 test("the old Earnings address redirects to Payments", async ({ page, context }) => {
@@ -90,11 +109,18 @@ test("Analytics shows the same figures and terminology", async ({ page, context 
 	await page.goto("/studio/analytics");
 
 	const card = page.locator(".card", { has: page.getByRole("heading", { name: "Revenue" }) });
-	await expect(card.getByText("Stickers")).toBeVisible();
+	const thisCycle = card.getByRole("heading", { name: "This Cycle" }).locator("..");
+	await expect(thisCycle.getByText("Stickers")).toBeVisible();
 	await expect(card.getByText("$1.50")).toBeVisible();
 	await expect(card.getByText("Supporters")).toBeVisible();
 	await expect(card.getByText("Subscribers")).toHaveCount(0);
-	await expect(card.getByText("Still Recovering")).toBeVisible();
+	// The same by-source table as Payments, in the same words: Analytics does not get a
+	// second telling of where the money came from.
+	await expect(card.getByRole("columnheader", { name: "Held" })).toBeVisible();
+	await expect(card.getByRole("row", { name: /Time Pool/ })).toContainText("$3.00");
+	await expect(
+		card.getByText("Still recovering $0.50, which later earnings will cover."),
+	).toBeVisible();
 });
 
 test("Communications names the Stripe movement, not the later bank payout", async ({

@@ -1462,6 +1462,28 @@ export interface PoolDistribution {
 	creator?: Creator;
 }
 
+/**
+ * The kind of money a `creator_credits` row records, as the earnings read groups it.
+ *
+ * ⚠️ **`netting_reversal` is folded into `sale`** on the server, because it is a sale's money
+ * handed back after a won dispute and a creator has no separate "reversals" line to read.
+ * `other` exists so an unrecognized kind cannot drop out of the totals.
+ */
+export type CreatorEarningsSource = "support" | "time_pool" | "sticker" | "sale" | "other";
+
+/** One source's lifetime money, with where it stands attached to it. */
+export interface CreatorEarningsSourceLine {
+	source: CreatorEarningsSource;
+	/** Lifetime money credited under this source, before any returned money is recovered. */
+	earned: string;
+	/** Lifetime money of this source recovered for returns — never a bill to the creator. */
+	recovered: string;
+	/** Settled money of this source not yet transferred into the connected account. */
+	held: string;
+	/** Settled money of this source already moved into the connected account. */
+	transferred: string;
+}
+
 export interface CreatorEarnings {
 	/** The Time Pool split by attention — Public Access time, not directed money. */
 	poolTotal: string;
@@ -1497,6 +1519,14 @@ export interface CreatorEarnings {
 	nettedTotal: string;
 	/** The not-yet-recovered remainder of returned money, still open against future earnings. */
 	nettingOpenTotal: string;
+	/**
+	 * The lifetime figures above, divided by the kind of money each dollar is. These are the
+	 * rows the earnings card lays out, so a held balance says which source it came from
+	 * instead of reading as an unexplained total.
+	 */
+	sources: CreatorEarningsSourceLine[];
+	/** Lifetime credits across every source, before recovered money comes off. */
+	earnedTotal: string;
 }
 
 /**
