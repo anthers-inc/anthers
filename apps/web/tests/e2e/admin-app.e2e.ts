@@ -139,6 +139,15 @@ test.describe
 			await expect(holds.getByText(`Account #${subjectId}`)).toBeVisible();
 			await expect(holds.getByText(`@${subjectHandle}`)).toBeVisible();
 			await expect(holds.getByRole("button", { name: "Place Hold" })).toBeEnabled();
+
+			// 🚨 A resolution belongs to the id it was asked about. Editing the id drops the
+			// name the confirmation would carry and deadens the button until it resolves.
+			await holds.getByLabel("Its ID").fill("2100000000");
+			await expect(holds.getByText(`@${subjectHandle}`)).toHaveCount(0);
+			await expect(holds.getByRole("button", { name: "Place Hold" })).toBeDisabled();
+			await holds.getByLabel("Its ID").fill(String(subjectId));
+			await expect(holds.getByText(`@${subjectHandle}`)).toBeVisible();
+			await expect(holds.getByRole("button", { name: "Place Hold" })).toBeEnabled();
 			await holds.getByRole("button", { name: "Place Hold" }).click();
 
 			// The confirmation names the subject, and Escape backs out of it with focus returned.
