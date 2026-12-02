@@ -115,7 +115,11 @@ export default function Layout() {
 			mainRef.current?.focus();
 			return;
 		}
-		triggerRef.current?.focus();
+		// The trigger is hidden once the viewport is wide enough for the rail, so a drawer
+		// closed after a resize falls back to the main landmark rather than dropping focus.
+		const trigger = triggerRef.current;
+		if (trigger && trigger.offsetWidth > 0) trigger.focus();
+		else mainRef.current?.focus();
 	}
 
 	return (

@@ -182,6 +182,12 @@ test.describe
 
 			await signIn(page);
 
+			// The header still holds the account's own controls at phone width.
+			await expect(page.getByRole("button", { name: "Sign Out" })).toBeVisible();
+			await expect(
+				page.getByRole("button", { name: /^Switch to (dark|light) mode$/ }),
+			).toBeVisible();
+
 			// The rail is gone from the flow, so the page no longer widens past the phone.
 			await expect(page.getByRole("navigation", { name: "Admin Sections" })).toHaveCount(0);
 			expect(await horizontalOverflow(page), "the phone shell widens the page").toBeLessThanOrEqual(
@@ -239,6 +245,20 @@ test.describe
 				page.getByRole("navigation", { name: "Admin Sections" }),
 				"the drawer nav is out of the accessibility tree when closed",
 			).toHaveCount(0);
+
+			// PageHeader stacks its refresh control under the title at phone width, so the
+			// heading does not share a row with a button it cannot fit beside.
+			const heading = page.getByRole("heading", { name: "Users", level: 1 });
+			const refresh = page.getByRole("button", { name: "Refresh" });
+			await expect(refresh).toBeVisible();
+			const headingBox = await heading.boundingBox();
+			const refreshBox = await refresh.boundingBox();
+			if (!headingBox || !refreshBox) throw new Error("the page header has no boxes");
+			expect(
+				refreshBox.y,
+				"the refresh control should sit below the title on a phone",
+			).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
+
 			expect(
 				await horizontalOverflow(page),
 				"the closed drawer widens the page",
