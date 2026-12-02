@@ -17,6 +17,27 @@
 						"org.anthers.follow"
 					],
 					"action": ["create", "update", "delete"]
+				},
+				{
+					"type": "permission",
+					"resource": "space",
+					"spaceType": "org.anthers.userSpace",
+					"authority": "self",
+					"action": ["read", "create", "update", "delete"],
+					"collection": [
+						"org.anthers.libraryItem",
+						"org.anthers.readingPosition",
+						"org.anthers.workSave",
+						"org.anthers.receipt"
+					],
+					"manage": ["create"]
+				},
+				{
+					"type": "permission",
+					"resource": "space",
+					"spaceType": "org.anthers.creatorSpace",
+					"authority": "*",
+					"action": ["read"]
 				}
 			]
 		}
