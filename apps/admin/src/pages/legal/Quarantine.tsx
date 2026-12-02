@@ -158,7 +158,9 @@ function PlaceQuarantine({
 	const problem = resolveError?.workId === numericId ? resolveError.message : null;
 	const ready = resolved != null && !resolving && classification.trim() !== "" && !busy;
 
-	// Resolve whatever Work id is on screen, discarding an answer that belongs to a superseded one.
+	// Resolve whatever Work id is on screen, discarding an answer that belongs to a superseded
+	// one. Debounced because every keystroke of an eight-digit id is otherwise a lookup, and a
+	// Work's lookup enumerates its objects.
 	useEffect(() => {
 		if (!/^[1-9]\d*$/.test(workId.trim())) {
 			setResolving(false);
@@ -168,33 +170,36 @@ function PlaceQuarantine({
 		let canceled = false;
 		setResolving(true);
 		setResolveError(null);
-		void (async () => {
-			try {
-				const res = await apiFetch(`/api/admin/quarantine/work?workId=${id}`, {
-					cache: "no-store",
-				});
-				const body = (await res.json().catch(() => null)) as {
-					work?: QuarantineTarget;
-					error?: string;
-				} | null;
-				if (canceled) return;
-				if (!res.ok || !body?.work) {
-					setTarget(null);
-					setResolveError({ workId: id, message: body?.error ?? "Couldn't look that up." });
-					return;
+		const timer = setTimeout(() => {
+			void (async () => {
+				try {
+					const res = await apiFetch(`/api/admin/quarantine/work?workId=${id}`, {
+						cache: "no-store",
+					});
+					const body = (await res.json().catch(() => null)) as {
+						work?: QuarantineTarget;
+						error?: string;
+					} | null;
+					if (canceled) return;
+					if (!res.ok || !body?.work) {
+						setTarget(null);
+						setResolveError({ workId: id, message: body?.error ?? "Couldn't look that up." });
+						return;
+					}
+					setTarget({ workId: id, work: body.work });
+				} catch {
+					if (!canceled) {
+						setTarget(null);
+						setResolveError({ workId: id, message: "Couldn't reach the API." });
+					}
+				} finally {
+					if (!canceled) setResolving(false);
 				}
-				setTarget({ workId: id, work: body.work });
-			} catch {
-				if (!canceled) {
-					setTarget(null);
-					setResolveError({ workId: id, message: "Couldn't reach the API." });
-				}
-			} finally {
-				if (!canceled) setResolving(false);
-			}
-		})();
+			})();
+		}, 250);
 		return () => {
 			canceled = true;
+			clearTimeout(timer);
 		};
 	}, [workId]);
 

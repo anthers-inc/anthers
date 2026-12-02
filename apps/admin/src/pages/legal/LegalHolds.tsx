@@ -173,6 +173,8 @@ export default function LegalHolds() {
 	}, [load]);
 
 	// Resolve whatever id is on screen, discarding an answer that belongs to a superseded one.
+	// Debounced because every keystroke of an eight-digit id is otherwise a lookup, and the
+	// answer is only wanted once the operator has finished typing.
 	useEffect(() => {
 		const id = subjectId.trim();
 		if (!/^[1-9]\d*$/.test(id)) {
@@ -183,33 +185,37 @@ export default function LegalHolds() {
 		let canceled = false;
 		setResolving(true);
 		setResolveError(null);
-		void (async () => {
-			try {
-				const res = await apiFetch(`/api/admin/legal-holds/subject?type=${subjectType}&id=${id}`, {
-					cache: "no-store",
-				});
-				const body = (await res.json().catch(() => null)) as {
-					subject?: SubjectResolution;
-					error?: string;
-				} | null;
-				if (canceled) return;
-				if (!res.ok || !body?.subject) {
-					setResolution(null);
-					setResolveError({ key, message: body?.error ?? "Couldn't look that up." });
-					return;
+		const timer = setTimeout(() => {
+			void (async () => {
+				try {
+					const res = await apiFetch(
+						`/api/admin/legal-holds/subject?type=${subjectType}&id=${id}`,
+						{ cache: "no-store" },
+					);
+					const body = (await res.json().catch(() => null)) as {
+						subject?: SubjectResolution;
+						error?: string;
+					} | null;
+					if (canceled) return;
+					if (!res.ok || !body?.subject) {
+						setResolution(null);
+						setResolveError({ key, message: body?.error ?? "Couldn't look that up." });
+						return;
+					}
+					setResolution({ key, subject: body.subject });
+				} catch {
+					if (!canceled) {
+						setResolution(null);
+						setResolveError({ key, message: "Couldn't reach the API." });
+					}
+				} finally {
+					if (!canceled) setResolving(false);
 				}
-				setResolution({ key, subject: body.subject });
-			} catch {
-				if (!canceled) {
-					setResolution(null);
-					setResolveError({ key, message: "Couldn't reach the API." });
-				}
-			} finally {
-				if (!canceled) setResolving(false);
-			}
-		})();
+			})();
+		}, 250);
 		return () => {
 			canceled = true;
+			clearTimeout(timer);
 		};
 	}, [subjectType, subjectId]);
 
