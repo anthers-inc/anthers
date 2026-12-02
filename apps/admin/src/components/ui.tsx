@@ -16,15 +16,17 @@ export function PageHeader({
 	loading?: boolean;
 }) {
 	return (
-		<div className="mb-6 flex items-start justify-between gap-4">
-			<div>
-				<h1 className="text-2xl font-bold">{title}</h1>
-				{description && <p className="mt-1 text-sm text-base-content/60">{description}</p>}
+		<div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+			<div className="min-w-0">
+				<h1 className="text-2xl font-bold break-words">{title}</h1>
+				{description && (
+					<p className="mt-1 text-sm text-pretty text-base-content/70">{description}</p>
+				)}
 			</div>
 			{onRefresh && (
 				<button
 					type="button"
-					className="btn btn-ghost btn-sm gap-2"
+					className="btn btn-ghost btn-sm w-fit shrink-0 gap-2"
 					onClick={onRefresh}
 					disabled={loading}
 				>
@@ -43,9 +45,9 @@ export function SectionHeading({ children }: { children: ReactNode }) {
 export function StatCard({ title, value, sub }: { title: string; value: string; sub?: string }) {
 	return (
 		<div className="rounded-box border border-base-300 bg-base-100 p-4">
-			<div className="text-xs uppercase tracking-wide text-base-content/50">{title}</div>
+			<div className="text-xs uppercase tracking-wide text-base-content/70">{title}</div>
 			<div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
-			{sub && <div className="mt-0.5 text-xs text-base-content/60">{sub}</div>}
+			{sub && <div className="mt-0.5 text-xs text-base-content/70">{sub}</div>}
 		</div>
 	);
 }
@@ -60,8 +62,9 @@ export function ErrorAlert({ children }: { children: ReactNode }) {
 
 export function Loading() {
 	return (
-		<div className="flex justify-center py-16">
+		<div role="status" aria-label="Loading" className="flex justify-center py-16">
 			<LoadingSpinner size="lg" />
+			<span className="sr-only">Loading…</span>
 		</div>
 	);
 }
