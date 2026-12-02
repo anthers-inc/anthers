@@ -163,6 +163,14 @@ test.describe
 			);
 			await page.screenshot({ path: `.screenshots/admin-shell-desktop-${RUN}.png` });
 
+			// One nav item is active, and the Infrastructure parent does not light up
+			// beside its child (the missing `end` regression the ATProto page exposed).
+			await page.getByRole("link", { name: "ATProto Records", exact: true }).click();
+			await expect(page).toHaveTitle("ATProto Records — Anthers Admin");
+			const rail = page.getByRole("navigation", { name: "Admin Sections" });
+			await expect(rail.locator(".menu-active")).toHaveCount(1);
+			await expect(rail.locator(".menu-active")).toHaveText("ATProto Records");
+
 			// The theme toggle still rewrites the document and survives a reload.
 			await page.getByRole("button", { name: "Switch to dark mode" }).click();
 			await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
