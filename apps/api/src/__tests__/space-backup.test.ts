@@ -27,7 +27,7 @@ import {
 	pruneSpaceBackups,
 } from "../services/space-backup.js";
 import { USER_SPACE_COLLECTIONS } from "../services/space-records.js";
-import { restoreSpace } from "../services/space-restore.js";
+import { restoreSpace, samePolicy } from "../services/space-restore.js";
 import { spaceClientFor } from "../services/space-writer.js";
 import { storage } from "../services/storage/index.js";
 import { purgeAccountsCreatedHere } from "./cleanup.js";
@@ -136,6 +136,71 @@ describe("the space backup", () => {
 
 		const description = await client.getSpace(ctx.spaceUri);
 		expect(description.policy.$type).toBe("com.atproto.personalspace.policy");
+	});
+
+	it("treats a policy that changed its app or its list as a mismatch", () => {
+		// $type alone is the check that passed a restore with the wrong managing app.
+		const managed = {
+			$type: "com.atproto.managedspace.policy",
+			managingApp: "did:web:one.example",
+		};
+		expect(samePolicy(managed, { ...managed })).toBe(true);
+		expect(samePolicy(managed, { ...managed, managingApp: "did:web:two.example" })).toBe(false);
+
+		const personal = { $type: "com.atproto.personalspace.policy" };
+		expect(samePolicy(personal, { $type: "com.atproto.managedspace.policy" })).toBe(false);
+	});
+
+	it("does not count a blob whose bytes do not read back", async () => {
+		const ctx = await spaceContext();
+		const client = spaceClientFor(ctx.session, { fetchImpl: ctx.pds.fetch });
+		const blob = await client.uploadBlob(SAVE_BYTES, "text/plain");
+		await client.putRecord({
+			space: ctx.spaceUri,
+			repo: ctx.did,
+			collection: USER_SPACE_COLLECTIONS.workSave,
+			rkey: "work-1",
+			record: {
+				$type: USER_SPACE_COLLECTIONS.workSave,
+				work: `at://${ctx.did}/${USER_SPACE_COLLECTIONS.libraryItem}/work-${ctx.workId}`,
+				blob,
+			},
+			validate: false,
+		});
+		const store = new MapStore();
+		const captured = await captureOwnedSpaces(ctx.userId, {
+			store,
+			resolveSession: ctx.resolveSession,
+			fetchImpl: ctx.pds.fetch,
+		});
+		if (!captured.ok) throw new Error(`capture failed: ${captured.reason}`);
+		const [backup] = captured.backups;
+		if (!backup) throw new Error("the Library space was not captured");
+		await client.deleteSpace(ctx.spaceUri);
+
+		// The upload answers with the right CID; the bytes read back are somebody else's.
+		const corruptingFetch = (async (
+			input: Parameters<typeof fetch>[0],
+			init?: Parameters<typeof fetch>[1],
+		) => {
+			const url = new URL(input.toString());
+			if (url.pathname.endsWith("/com.atproto.space.getBlob")) {
+				return new Response(new TextEncoder().encode("not the saved bytes"), {
+					status: 200,
+					headers: { "content-type": "text/plain" },
+				});
+			}
+			return ctx.pds.fetch(input, init);
+		}) as unknown as typeof fetch;
+
+		const restored = await restoreSpace(backup.id, {
+			store,
+			resolveSession: ctx.resolveSession,
+			fetchImpl: corruptingFetch,
+		});
+		if (!restored.ok) throw new Error(`restore refused: ${restored.reason}`);
+		expect(restored.report.blobs.matched).toBe(0);
+		expect(restored.report.blobs.missing).toContain(blob.ref.$link);
 	});
 
 	it("keeps thirty daily captures and one per month for a year", async () => {
