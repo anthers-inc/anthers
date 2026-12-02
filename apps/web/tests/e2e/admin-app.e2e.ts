@@ -191,6 +191,8 @@ test.describe
 			await expect(lifted, "a lifted hold must stay on the page").toBeVisible();
 			await expect(lifted.getByText("lifted", { exact: true })).toBeVisible();
 			await expect(lifted.getByText("Lifted: The request was withdrawn.")).toBeVisible();
+			// The row's Lift button is gone; focus lands on the outcome rather than the body.
+			await expect(page.getByRole("status")).toBeFocused();
 
 			// 🚨 A chosen date is a UTC calendar day, and the browser is in Denver. The date
 			// picked and the date read back must be the same one, and the hold must still be
