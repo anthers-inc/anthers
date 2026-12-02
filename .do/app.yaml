@@ -535,7 +535,7 @@ services:
       # component copy able to shadow an app-level value.
       - key: HOSTED_PDS_URL
         scope: RUN_TIME
-        value: https://anthers.social
+        value: https://pds.anthers.social
       # The credential the node requires of anybody creating an account on it.
       #
       # 🚨 **An invite code and deliberately NOT the node's admin password.** Both would work.
@@ -685,7 +685,7 @@ workers:
       # the job still watches every identity it already knows about, and discovers none.
       - key: HOSTED_PDS_URL
         scope: RUN_TIME
-        value: https://anthers.social
+        value: https://pds.anthers.social
       # Where operational alerts go. 🛑 Deliberately NOT `abuse@`, which summons a person to
       # look at reported content and must not be diluted. There is no default in code,
       # because a default is a guess at a mailbox that may not exist and an alert to a
