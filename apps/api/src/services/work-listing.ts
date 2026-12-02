@@ -206,8 +206,12 @@ export async function syncWorkListing(
  *
  * The key is `${contributorDid}|${role}` so the mapper can match a stored credit row to an
  * acceptance without re-parsing the contributor string.
+ *
+ * ⚠️ **Exported because the drift report derives the same record this writer derives**, and a
+ * DID credit publishes only once it is in this set — a derivation that skipped it would call
+ * every credited Work drifted and no re-sync could clear it. One loader, both readers.
  */
-async function loadConfirmedCredits(
+export async function loadConfirmedCredits(
 	workId: number,
 	credits: WorkCredit[] | null,
 ): Promise<Set<string>> {

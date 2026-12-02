@@ -17,7 +17,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { db } from "@anthers/db";
-import { moderationActions, posts, projects, works } from "@anthers/db/schema";
+import { moderationActions, posts, projects, workCreditDecisions, works } from "@anthers/db/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import { QUEUES, queue } from "../jobs/queue";
 import { driftReport, resyncRecord } from "../services/atproto-drift.js";
@@ -205,6 +205,85 @@ describe("the drift report", () => {
 			status: "released",
 			releasedAt: (w.releasedAt ?? new Date()).toISOString(),
 			access: { state: "gated" },
+			credits: [
+				{
+					role: "Made by",
+					contributor: { $type: "org.anthers.work#namedContributor", name: "Fixture Creator" },
+					types: ["created"],
+				},
+			],
+		});
+
+		const report = await driftReport({ fetchImpl: fakeFetch, limit: 1000 });
+		const row = report.rows.find((r) => r.kind === "work" && r.id === w.id);
+		expect(row?.status).toBe("match");
+	});
+
+	it("🚨 derives a Work with an accepted DID credit the way the writer does, so its record reads as match", async () => {
+		// The writer publishes a DID credit only once `work_credit_decisions` holds an
+		// acceptance, so a derivation that skipped that set called every credited Work drifted
+		// — and no re-sync could clear it, because the writer kept writing the credit.
+		const w = await insertWork({
+			creatorId,
+			type: "game",
+			credits: [{ role: "Created by", contributor: DID, types: ["created"] }],
+		});
+		made.works.push(w.id);
+		await db.insert(workCreditDecisions).values({
+			workId: w.id,
+			contributorDid: DID,
+			role: "Created by",
+			decision: "accepted",
+		});
+		await db
+			.update(works)
+			.set({ atprotoUri: `at://${DID}/org.anthers.work/dc` })
+			.where(eq(works.id, w.id));
+		putRecord("org.anthers.work", "dc", {
+			$type: "org.anthers.work",
+			kind: "game",
+			title: w.title,
+			url: `https://anthers.org/works/${w.slug}-${w.publicId}`,
+			status: "released",
+			releasedAt: (w.releasedAt ?? new Date()).toISOString(),
+			access: { state: "gated" },
+			credits: [
+				{
+					role: "Created by",
+					contributor: { $type: "org.anthers.work#didContributor", did: DID },
+					types: ["created"],
+				},
+			],
+		});
+
+		const report = await driftReport({ fetchImpl: fakeFetch, limit: 1000 });
+		const row = report.rows.find((r) => r.kind === "work" && r.id === w.id);
+		expect(row?.status).toBe("match");
+	});
+
+	it("🚨 derives a gated Work's space and manifest from the stored pointers, so its record reads as match", async () => {
+		// `access.space` and `access.manifest` are written by the creator-space sync and stored
+		// on the row; a derivation that omitted them reported every gated Work as drifted.
+		const w = await insertWork({ creatorId, type: "game" });
+		made.works.push(w.id);
+		const space = `at://${DID}/space/org.anthers.creatorSpace/1`;
+		const manifest = `${space}/did:plc:fixture/org.anthers.manifest/manifest`;
+		await db
+			.update(works)
+			.set({
+				atprotoUri: `at://${DID}/org.anthers.work/gs`,
+				gatedSpaceUri: space,
+				manifestUri: manifest,
+			})
+			.where(eq(works.id, w.id));
+		putRecord("org.anthers.work", "gs", {
+			$type: "org.anthers.work",
+			kind: "game",
+			title: w.title,
+			url: `https://anthers.org/works/${w.slug}-${w.publicId}`,
+			status: "released",
+			releasedAt: (w.releasedAt ?? new Date()).toISOString(),
+			access: { state: "gated", space, manifest },
 			credits: [
 				{
 					role: "Made by",

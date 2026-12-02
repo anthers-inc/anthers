@@ -16,6 +16,15 @@
  * disagree with what a re-sync would write — a report saying "drift" is a report that
  * "re-sync now" would settle exactly.
  *
+ * ⚠️ **Which means a Work is derived with everything the writer passes, including the two
+ * inputs that are not columns on the row**: the accepted-credit set, which decides whether a
+ * DID credit publishes at all, and the stored space and manifest pointers, which appear only
+ * on a gated listing. Deriving without them flagged every gated Work carrying pointers, and
+ * every Work whose credits name a DID, as drifted — records that were already correct, which
+ * no re-sync could clear because the writer went on writing the fuller record. The stored
+ * pointers are what the writer itself falls back to when the creator-space write fails, so a
+ * row genuinely in step reads equal.
+ *
  * 🚨 **A fetched record is validated against its own Lexicon before it is diffed.** The
  * network record is whatever whoever wrote there left; validating first means the diff
  * reports a malformed record as malformed rather than producing nonsense field comparisons
@@ -59,7 +68,7 @@ import {
 } from "./atproto-records.js";
 import { recordFetchUrlFor, WORK_COLLECTION } from "./atproto-repo.js";
 import { syncPostRecord, syncProjectRecord } from "./creator-record-listing.js";
-import { syncWorkListing } from "./work-listing.js";
+import { loadConfirmedCredits, syncWorkListing } from "./work-listing.js";
 
 /** How many rows one report will walk, per kind — the same shape of ceiling the sweep uses. */
 const REPORT_LIMIT = 500;
@@ -286,6 +295,10 @@ export async function driftReport(
 			downloadEnabled: works.downloadEnabled,
 			access: works.access,
 			credits: works.credits,
+			// The gated listing's two pointers, stored by the creator-space sync — part of the
+			// derived record exactly as the writer writes it.
+			gatedSpaceUri: works.gatedSpaceUri,
+			manifestUri: works.manifestUri,
 			atprotoUri: works.atprotoUri,
 			handle: users.atprotoHandle,
 			pdsUrl: users.atprotoPdsUrl,
@@ -298,8 +311,18 @@ export async function driftReport(
 	for (const w of workRows) {
 		counts.works++;
 		const reason = unpublishableReason(w as PublishableWork);
+		// The writer's two non-row inputs, read here so the two derivations cannot disagree:
+		// the accepted-credit set (a DID credit publishes only once accepted) and the stored
+		// space and manifest pointers (present only on a gated listing).
+		const confirmedCredits = await loadConfirmedCredits(w.id, w.credits);
 		const derived =
-			reason === null ? workToRecord(w as PublishableWork, { baseUrl: baseUrl() }) : null;
+			reason === null
+				? workToRecord(w as PublishableWork, {
+						baseUrl: baseUrl(),
+						confirmedCredits,
+						accessPointers: { space: w.gatedSpaceUri, manifest: w.manifestUri },
+					})
+				: null;
 		const fetched = w.atprotoUri ? await fetchRecord(w.atprotoUri, w.pdsUrl, fetchImpl) : null;
 		const { status, fetchedShaped } = classify(
 			reason,
