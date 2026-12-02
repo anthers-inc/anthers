@@ -973,6 +973,71 @@ export type HostedRelease =
 	| { status: "stranded"; reason: string };
 
 /**
+ * Retire one identity after it has moved: stop the old copy answering, and let go of it.
+ *
+ * 🚨 **This is not `purgeHostedIdentity`, and the difference is what the move needs.** A move
+ * keeps the person's account and changes the server that answers for it; the erasure path empties
+ * the repository, renames the handle and replaces the address. That last step is the one a move
+ * must not ask for: a node refuses to replace a confirmed address without a token it emails to
+ * the person, which is a security-looking message that arrives after the move has already
+ * finished and asks them to do nothing. Retirement needs one thing from the old node — that it
+ * stops answering for a DID another server now owns — so it deactivates and nothing more.
+ *
+ * ⚠️ **The old copy's records stay until the host is destroyed**, which the cutover runbook owns.
+ * Deactivation is what makes the leftover inert, and the rows go because the hub no longer holds
+ * a credential to a server the account has left.
+ */
+export async function retireHostedIdentity(
+	did: string,
+	opts: { fetchImpl?: typeof fetch } = {},
+): Promise<HostedPurgeOutcome> {
+	if (!pdsUrl()) return { status: "unusable", reason: "no HOSTED_PDS_URL is configured" };
+	const doFetch = opts.fetchImpl ?? fetch;
+
+	const opened = await sessionForHostedAccount(did, { fetchImpl: doFetch });
+	if (opened.token === null) {
+		if (opened.error === "not_hosted") return { status: "absent" };
+		if (opened.authorizationLost) return { status: "unusable", reason: opened.error };
+		return { status: "unreachable", reason: opened.error };
+	}
+
+	const off = await nodeCall(
+		"/xrpc/com.atproto.server.deactivateAccount",
+		{ method: "POST", token: opened.token, body: JSON.stringify({}) },
+		doFetch,
+	);
+	if (!off.ok) {
+		if (off.retryable) {
+			return { status: "unreachable", reason: `deactivateAccount: ${off.error}` };
+		}
+		// An account the node no longer has, or already deactivated, is answering for nothing —
+		// which is the whole point. Any other refusal is a credential the hub cannot use.
+		if (off.error !== "AccountNotFound" && off.error !== "RepoDeactivated") {
+			return { status: "unusable", reason: `deactivateAccount: ${off.error}` };
+		}
+	}
+
+	await db.delete(hostedAccounts).where(eq(hostedAccounts.did, did));
+	await db.delete(hostedIdentities).where(eq(hostedIdentities.did, did));
+	return { status: "purged" };
+}
+
+/**
+ * Replace the sealed session for an identity the hub already holds.
+ *
+ * 🚨 **A move whose retirement deferred still has to leave the hub able to write.** The row has
+ * to stay because the old node has not been dealt with, but the credential in it belongs to a
+ * server the account no longer answers from, so every write through it fails. The target's
+ * session — the one the move created the account with — takes its place.
+ */
+export async function replaceHostedSession(did: string, session: HostedSessionPair): Promise<void> {
+	await db
+		.update(hostedAccounts)
+		.set({ sealedSession: sealedSessionValue(session) })
+		.where(eq(hostedAccounts.did, did));
+}
+
+/**
  * Release every hosted identity belonging to one Anthers account.
  *
  * 🚨 **Read before the account row goes.** `hosted_accounts.user_id` is `set null` rather than

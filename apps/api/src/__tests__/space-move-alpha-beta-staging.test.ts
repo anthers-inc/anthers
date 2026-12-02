@@ -362,6 +362,119 @@ rehearsal("the alpha-to-beta operator move", () => {
 		}
 	});
 
+	it("keeps the target's session when the old node refuses to retire", async () => {
+		const saved = {
+			pds: process.env.HOSTED_PDS_URL,
+			key: process.env.HOSTED_ACCOUNT_KEY,
+		};
+		process.env.HOSTED_PDS_URL = ALPHA_URL as string;
+		process.env.HOSTED_ACCOUNT_KEY = Buffer.from(
+			crypto.getRandomValues(new Uint8Array(32)),
+		).toString("hex");
+		try {
+			const source = await alphaFixture("df");
+			const account = await createAccount(`move-defer-${Date.now().toString(36)}`);
+			await db
+				.update(users)
+				.set({
+					atprotoDid: source.did,
+					atprotoPdsUrl: ALPHA_URL,
+					atprotoHandle: source.handle,
+				})
+				.where(eq(users.id, account.userId));
+			const inserted = await db
+				.insert(hostedAccounts)
+				.values({
+					did: source.did,
+					userId: account.userId,
+					handle: source.handle,
+					sealedSession: sealedSessionValue({
+						accessJwt: source.token,
+						refreshJwt: source.refreshJwt,
+					}),
+				})
+				.returning({ sealedSession: hostedAccounts.sealedSession });
+
+			await xrpc(ALPHA_URL as string, "com.atproto.identity.requestPlcOperationSignature", {
+				token: source.token,
+				post: true,
+			});
+			const plcToken = await plcTokenFor(source.did);
+
+			// The old node refuses the one call retirement makes.
+			const refusingFetch = (async (
+				input: Parameters<typeof fetch>[0],
+				init?: Parameters<typeof fetch>[1],
+			) => {
+				const url = new URL(input.toString());
+				if (
+					url.origin === (ALPHA_URL as string) &&
+					url.pathname.endsWith("/com.atproto.server.deactivateAccount")
+				) {
+					return new Response(JSON.stringify({ error: "InternalServerError" }), {
+						status: 500,
+						headers: { "content-type": "application/json" },
+					});
+				}
+				return fetch(input, init);
+			}) as unknown as typeof fetch;
+
+			const result = await moveAccount(account.userId, {
+				target: {
+					pdsUrl: BETA_URL as string,
+					...(BETA_INVITE ? { inviteCode: BETA_INVITE } : {}),
+					email: `move-defer-${Date.now().toString(36)}@example.com`,
+					password: `move-${crypto.randomUUID()}`,
+					handle: source.handle,
+				},
+				plcToken,
+				resolveSession: async () => ({
+					session: { did: source.did, pdsUrl: ALPHA_URL as string, token: source.token },
+				}),
+				retire: true,
+				fetchImpl: refusingFetch,
+			});
+			if (!result.ok)
+				throw new Error(`move failed: ${result.reason} ${JSON.stringify(result.stages)}`);
+			expect(result.report.retired).toBe("deferred");
+			expect(result.report.retirementDetail).toContain("deactivateAccount");
+
+			// The row stays — the old node was not dealt with — but its credential is the
+			// target's, because every write through the old one would be refused.
+			const [row] = await db
+				.select({
+					did: hostedAccounts.did,
+					sealedSession: hostedAccounts.sealedSession,
+				})
+				.from(hostedAccounts)
+				.where(eq(hostedAccounts.did, source.did));
+			expect(row?.did).toBe(source.did);
+			expect(row?.sealedSession).toBeTruthy();
+			// 🚨 **The row was rewritten.** Both lab nodes share one JWT secret and answer on the
+			// same host, so a target token issued in the same second is byte-identical to the
+			// source's and comparing them proves nothing. A row the move never touched is still
+			// byte-identical, because sealing draws a fresh IV every time.
+			expect(row?.sealedSession).not.toBe(inserted[0]?.sealedSession);
+			const opened = await sessionForHostedAccount(source.did);
+			expect(opened.token).toBeString();
+			await db.delete(hostedAccounts).where(eq(hostedAccounts.did, source.did));
+
+			// The old copy still answers: a retirement that failed retired nothing.
+			const described = await fetch(
+				new URL(
+					`/xrpc/com.atproto.repo.describeRepo?repo=${encodeURIComponent(source.did)}`,
+					ALPHA_URL as string,
+				),
+			);
+			expect(described.ok).toBe(true);
+		} finally {
+			if (saved.pds === undefined) delete process.env.HOSTED_PDS_URL;
+			else process.env.HOSTED_PDS_URL = saved.pds;
+			if (saved.key === undefined) delete process.env.HOSTED_ACCOUNT_KEY;
+			else process.env.HOSTED_ACCOUNT_KEY = saved.key;
+		}
+	});
+
 	it("leaves the alpha serving when the target fails after the DID moved, and rolls the DID back", async () => {
 		const source = await alphaFixture("pd");
 		const account = await createAccount(`move-postdid-${Date.now().toString(36)}`);
