@@ -24,7 +24,11 @@ import { hostedAccounts, users } from "@anthers/db/schema";
 import { and, eq } from "drizzle-orm";
 import { commitDigest, type SpacePolicy, SpaceRequestError } from "./atproto-space.js";
 import { alphaSpaceClientFor, parseAlphaSpace } from "./atproto-space-alpha.js";
-import { recordHostedIdentity, releaseHostedIdentities } from "./hosted-accounts.js";
+import {
+	recordHostedIdentity,
+	replaceHostedSession,
+	retireHostedIdentity,
+} from "./hosted-accounts.js";
 import { readSpaceArtifacts } from "./space-backup.js";
 import { ownedSpacesFromSource } from "./space-registry.js";
 import { hostedSpaceSession, type ResolveSpaceSession, spaceClientFor } from "./space-writer.js";
@@ -322,8 +326,12 @@ export async function moveAccount(userId: number, opts: MoveOptions): Promise<Mo
 		if (!hosted) {
 			retired = "none";
 		} else {
-			const outcome = await releaseHostedIdentities(userId);
-			if (outcome.status === "released" || outcome.status === "none") {
+			// ⭐ **Retirement is deactivation, not erasure.** The person keeps their account; the
+			// old copy only has to stop answering. `releaseHostedIdentities` is the erasure path,
+			// and it replaces the address — which a node refuses without emailing the holder a
+			// token, a message that asks them to do nothing after the move has already finished.
+			const outcome = await retireHostedIdentity(did, { fetchImpl: opts.fetchImpl });
+			if (outcome.status === "purged" || outcome.status === "absent") {
 				retired = "released";
 				// 🚨 **The old row is gone; the account now needs the target's session.** The
 				// app writes a moved identity with the session the node sealed at creation, and
@@ -335,12 +343,17 @@ export async function moveAccount(userId: number, opts: MoveOptions): Promise<Mo
 					session: { accessJwt: newSession.token, refreshJwt: newSession.refreshJwt },
 				});
 				step("record the new hosted session", targetUrl);
-			} else if (outcome.status === "deferred") {
-				retired = "deferred";
-				retirementDetail = outcome.reason;
 			} else {
 				retired = "deferred";
 				retirementDetail = outcome.reason;
+				// The row stays because the old node has not been dealt with, but the credential
+				// in it points at a server this account no longer answers from. Swap it, so a
+				// retirement that deferred does not leave the account unable to write.
+				await replaceHostedSession(did, {
+					accessJwt: newSession.token,
+					refreshJwt: newSession.refreshJwt,
+				});
+				step("record the new hosted session", targetUrl);
 			}
 		}
 	}
