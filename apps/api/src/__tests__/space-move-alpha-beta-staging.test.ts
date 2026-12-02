@@ -16,6 +16,9 @@
  *   MOVE_BETA_URL=http://localhost:3001 MOVE_PLC_URL=http://localhost:2682 \
  *     bun test apps/api/src/__tests__/space-move-alpha-beta-staging.test.ts
  *
+ * `MOVE_BETA_INVITE` names an invite code on the beta, for a target running with invites required
+ * — which a production node does, so the drill should be run that way before a cutover.
+ *
  * Nothing here touches the real network.
  */
 import { describe, expect, it } from "bun:test";

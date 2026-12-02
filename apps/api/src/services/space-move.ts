@@ -143,6 +143,7 @@ export async function moveAccount(userId: number, opts: MoveOptions): Promise<Mo
 				handle,
 				email: opts.target.email,
 				password: opts.target.password,
+				...(opts.target.inviteCode ? { inviteCode: opts.target.inviteCode } : {}),
 			},
 			fetchImpl: opts.fetchImpl,
 		});
