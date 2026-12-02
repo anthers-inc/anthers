@@ -35,9 +35,9 @@
  *   bun run scripts/atproto-publish-lexicon.ts --write \
  *     --service http://localhost:2583 --identifier alice.test     # rehearse inside make dev
  *   bun run scripts/atproto-publish-lexicon.ts --write \
- *     --service https://bsky.social --identifier anthers.org      # asks, then publishes
+ *     --service https://pds.anthers.social --identifier anthers.org   # asks, then publishes
  *   bun run scripts/atproto-publish-lexicon.ts --write --retire <nsid> \
- *     --service https://bsky.social --identifier anthers.org      # asks, then removes one
+ *     --service https://pds.anthers.social --identifier anthers.org   # asks, then removes one
  *
  * ⚠️ **Retiring removes a schema from the network, and is refused for anything the repository
  * still carries.** The file has to be gone from `lexicons/` — and so has everything that asks for

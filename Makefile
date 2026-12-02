@@ -389,10 +389,11 @@ spec-apply: ## Apply .do/app.yaml, preserving live secrets (APPLY=1 sends, FROM_
 
 # The Lexicon publish door (scripts/atproto-publish-lexicon.ts), make-shaped. Plain
 # `make lex-publish` prints every schema's status and plan and writes nothing — the moment
-# to read the Lexicon. WRITE=1 publishes to bsky.social as anthers.org: 🛑 irreversible,
+# to read the Lexicon. WRITE=1 publishes to the node that holds anthers.org — its identity
+# server, `pds.anthers.social` — as that account: 🛑 irreversible,
 # and a person's act. The gates stay with the script, which holds them under any wrapper —
 # it refuses a run without a terminal or under CI, makes the runner type each changed NSID
-# back, and takes the app password hidden (never a flag; it lives in Bitwarden) — so this
+# back, and takes the identity's password hidden (never a flag) — so this
 # recipe carries no gate of its own and relaxes none of the script's. A rehearsal runs
 # against a dev session's own network, by hand or in an agent session: the same command
 # with `--service http://localhost:<that session's PDS port> --identifier <a dev account>`
@@ -400,7 +401,7 @@ spec-apply: ## Apply .do/app.yaml, preserving live secrets (APPLY=1 sends, FROM_
 # publish, commit the refreshed copy the script writes into `lexicons-published/`.
 # Retiring is a hand-run `--retire`, never this target.
 lex-publish: ## Publish org.anthers.* Lexicons (dry run by default; WRITE=1 to publish — irreversible, person-gated by the script)
-	bun run scripts/atproto-publish-lexicon.ts $(if $(WRITE),--write,) --service https://bsky.social --identifier anthers.org
+	bun run scripts/atproto-publish-lexicon.ts $(if $(WRITE),--write,) --service https://pds.anthers.social --identifier anthers.org
 
 # Compare the commit App Platform is actually serving against what `release` points
 # at. `deploy_on_push` is false on every component, so a push to release that the CI
