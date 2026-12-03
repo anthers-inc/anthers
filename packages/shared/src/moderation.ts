@@ -412,6 +412,19 @@ export type ModerationActorRole = "operator" | "creator" | "automated";
 export const REPORT_DETAILS_MAX = 1000;
 export const MODERATION_NOTE_MAX = 1000;
 
+/**
+ * The one sentence the People read gives for an id that names no account.
+ *
+ * ⚠️ **Shared rather than written twice**, because the console has to tell "this account does
+ * not exist" apart from "the request failed": the load helper hands the page the server's
+ * `error` string and no status, and a page that guessed at that difference would either frame
+ * an outage as a not-found or show a not-found as a red failure. Both sides import this, so a
+ * later reword moves the 404 body and the frame together. It is the answer for a malformed
+ * id as well as an absent one — neither names an account, and the distinction between them
+ * is not one the operator can act on differently.
+ */
+export const PERSON_NOT_FOUND_MESSAGE = "No account with that id";
+
 /** A report's lifecycle. Resolution is a fact about the report, not about the content. */
 export type ReportStatus = "open" | "resolved" | "dismissed";
 

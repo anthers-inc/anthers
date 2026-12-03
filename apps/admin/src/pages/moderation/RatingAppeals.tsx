@@ -17,16 +17,36 @@
  * violence or sexuality is not rated for its subject. Whoever is clearing this queue at
  * three in the morning is the person those rules are addressed to.
  *
- * ⭐ **Upholding an appeal takes a note.** An appeal refused with no answer is the version
- * of this feature that teaches creators not to file one, and a queue of unfiled appeals
- * looks exactly like a queue of correct decisions.
+ * ⭐ **Upholding an appeal takes a note, and the server refuses one without it.** An appeal
+ * refused with no answer is the version of this feature that teaches creators not to file
+ * one, and a queue of unfiled appeals looks exactly like a queue of correct decisions. The
+ * client waits for the note; `services/content-rating.ts` refuses it a second time so no
+ * other caller can close an appeal silently.
+ *
+ * 🚨 **The decision is shown on the Work's own evidence, not only the creator's argument.**
+ * Each row carries the content notes the Work declares, the operator correction the appeal
+ * contests, and the rating the Work holds today. Where the rating is Adult, the reach
+ * consequence is printed at the decision rather than discovered from the button label: the
+ * grant takes the Work out of a place only opted-in, verified adults can reach.
  */
 
-import { maturityLabel, RATING_NOTE_MAX } from "@anthers/shared/content-rating";
+import {
+	contentNoteLabel,
+	maturityLabel,
+	RATING_NOTE_MAX,
+	requiresAdultVerification,
+} from "@anthers/shared/content-rating";
 import { apiFetch } from "@anthers/web-shared/rpc";
 import { ArrowPathIcon } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "../../lib/session";
+
+/** The operator correction the appeal contests, as `loadOpenAppeals` reads it. */
+interface Correction {
+	note: string;
+	createdAt: string;
+	actor: string | null;
+}
 
 interface Appeal {
 	id: number;
@@ -38,29 +58,79 @@ interface Appeal {
 	workTitle: string | null;
 	workSlug: string;
 	workPublicId: number;
+	/** The Work's own content notes, already normalized by the service. */
+	workNotes: string[];
+	/** What the Work is rated right now, which can differ from what the appeal recorded. */
+	workMaturity: string;
+	correction: Correction | null;
+}
+
+function dateTime(iso: string): string {
+	return new Date(iso).toLocaleString(undefined, {
+		year: "numeric",
+		month: "short",
+		day: "numeric",
+		hour: "numeric",
+		minute: "2-digit",
+	});
+}
+
+/**
+ * The reach a grant would change, in the one sentence the decision needs.
+ *
+ * Reads `requiresAdultVerification` rather than comparing against `"adult"`, so a rung this
+ * build does not recognize is treated as restrictive here exactly as every gate treats it.
+ * The second half is not reassurance padding: the rung restricts who may reach a Work and
+ * touches nothing about what its creator may charge or earn, and an operator conceding an
+ * appeal should know that is not what they are giving away.
+ */
+function grantConsequence(appeal: Appeal): string {
+	// The Work's rating as it stands, not the one the appeal recorded: a rating can change
+	// after an appeal is filed, and the decision changes who can reach the Work today.
+	const fromAdult = requiresAdultVerification(appeal.workMaturity);
+	const toAdult = requiresAdultVerification(appeal.requestedMaturity);
+	if (fromAdult && !toAdult) {
+		return `The Work is ${maturityLabel(appeal.workMaturity)} today: only accounts that opted in and verified they are adults can reach it. Granting rates it ${maturityLabel(appeal.requestedMaturity)}, which opens it to the audience that rating allows. Its price, Public Access standing and Time Pool earnings do not change.`;
+	}
+	if (!fromAdult && toAdult) {
+		return `Granting rates the Work ${maturityLabel(appeal.requestedMaturity)}: only accounts that opted in and verified they are adults will be able to reach it. Its price, Public Access standing and Time Pool earnings do not change.`;
+	}
+	if (fromAdult && toAdult) {
+		return `Both ratings need a verified adult to reach the Work, so granting does not change who can see it.`;
+	}
+	return `Granting rates the Work ${maturityLabel(appeal.requestedMaturity)}. Neither rating restricts who can reach it.`;
 }
 
 export default function RatingAppeals() {
 	const { siteLink } = useSession();
 	const [appeals, setAppeals] = useState<Appeal[] | null>(null);
 	const [loading, setLoading] = useState(false);
+	const [loadError, setLoadError] = useState<string | null>(null);
 	const [notes, setNotes] = useState<Record<number, string>>({});
 	const [busy, setBusy] = useState<number | null>(null);
-	const [error, setError] = useState<string | null>(null);
+	/** The appeal whose grant is under review; only one confirmation is open at a time. */
+	const [confirming, setConfirming] = useState<number | null>(null);
+	const [actionError, setActionError] = useState<{ id: number; message: string } | null>(null);
+	const [status, setStatus] = useState<string | null>(null);
+	/** Which row's Grant button focus returns to once its review closes. */
+	const [returnFocus, setReturnFocus] = useState<number | null>(null);
+	const statusRef = useRef<HTMLDivElement>(null);
+	const confirmRef = useRef<HTMLButtonElement>(null);
+	const grantRefs = useRef(new Map<number, HTMLButtonElement>());
 
 	const load = useCallback(async () => {
 		setLoading(true);
-		setError(null);
+		setLoadError(null);
 		try {
 			const res = await apiFetch("/api/admin/rating-appeals");
 			if (!res.ok) {
-				setError("Couldn't load the appeals.");
+				setLoadError("Couldn't load the appeals.");
 				return;
 			}
 			const body = (await res.json()) as { appeals: Appeal[] };
 			setAppeals(body.appeals ?? []);
 		} catch {
-			setError("Couldn't load the appeals.");
+			setLoadError("Couldn't load the appeals.");
 		} finally {
 			setLoading(false);
 		}
@@ -70,9 +140,32 @@ export default function RatingAppeals() {
 		load();
 	}, [load]);
 
+	// The confirmation opens under the button that asked for it, so the operator's next
+	// control is the one they just chose; a grant cannot be reached by a second press of the
+	// button that opened the review. Closing it returns focus to that button, which stays
+	// mounted (disabled) while the review is open; a completed decision removes the row, and
+	// the status effect below takes focus instead.
+	useEffect(() => {
+		if (confirming != null) {
+			confirmRef.current?.focus();
+			return;
+		}
+		if (returnFocus != null) {
+			grantRefs.current.get(returnFocus)?.focus();
+			setReturnFocus(null);
+		}
+	}, [confirming, returnFocus]);
+
+	// The row a decision was made on is gone by the time the request returns, so the outcome
+	// is the one thing left to read. Focus follows it rather than falling back to the page.
+	useEffect(() => {
+		if (status) statusRef.current?.focus();
+	}, [status]);
+
 	const resolve = async (appeal: Appeal, outcome: "granted" | "upheld") => {
 		setBusy(appeal.id);
-		setError(null);
+		setActionError(null);
+		setStatus(null);
 		try {
 			const res = await apiFetch("/api/admin/rating-appeals/resolve", {
 				method: "POST",
@@ -80,12 +173,27 @@ export default function RatingAppeals() {
 				body: JSON.stringify({ appealId: appeal.id, outcome, note: notes[appeal.id] ?? "" }),
 			});
 			if (!res.ok) {
-				setError("That didn't go through.");
+				const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+				setActionError({
+					id: appeal.id,
+					message: typeof body?.error === "string" ? body.error : "That didn't go through.",
+				});
 				return;
 			}
 			setAppeals((prev) => (prev ?? []).filter((a) => a.id !== appeal.id));
+			setNotes((prev) => {
+				const next = { ...prev };
+				delete next[appeal.id];
+				return next;
+			});
+			setConfirming(null);
+			setStatus(
+				outcome === "granted"
+					? `Granted. “${appeal.workTitle || "the Work"}” is now rated ${maturityLabel(appeal.requestedMaturity)}; the rating is the creator's again, and the correction stays in the record.`
+					: `Left as it is. The rating stays ${maturityLabel(appeal.correctedMaturity)}; your answer is saved with the appeal and the creator reads it.`,
+			);
 		} catch {
-			setError("That didn't go through.");
+			setActionError({ id: appeal.id, message: "Couldn't reach the API." });
 		} finally {
 			setBusy(null);
 		}
@@ -111,9 +219,14 @@ export default function RatingAppeals() {
 				</p>
 			</div>
 
-			{error && (
+			{loadError && (
 				<div className="alert alert-error mb-4">
-					<span>{error}</span>
+					<span>{loadError}</span>
+				</div>
+			)}
+			{status && (
+				<div ref={statusRef} role="status" tabIndex={-1} className="alert alert-success mb-4">
+					<span>{status}</span>
 				</div>
 			)}
 
@@ -122,61 +235,179 @@ export default function RatingAppeals() {
 			)}
 
 			<ul className="flex flex-col gap-3">
-				{(appeals ?? []).map((appeal) => (
-					<li key={appeal.id} className="rounded-box border border-base-300 p-4">
-						<div className="flex flex-wrap items-baseline gap-2">
-							<a
-								className="link font-semibold"
-								href={siteLink(`/works/${appeal.workSlug}-${appeal.workPublicId}`)}
-								rel="noreferrer noopener"
-								target="_blank"
-							>
-								{appeal.workTitle || "Untitled"}
-							</a>
-							<span className="text-sm text-base-content/60">
-								{maturityLabel(appeal.correctedMaturity)} →{" "}
-								{maturityLabel(appeal.requestedMaturity)}
-							</span>
-						</div>
-						<p className="mt-2 whitespace-pre-wrap text-sm text-base-content/80">
-							{appeal.statement}
-						</p>
-						<textarea
-							className="textarea textarea-bordered mt-3 w-full"
-							rows={2}
-							maxLength={RATING_NOTE_MAX}
-							placeholder="Your answer — the creator reads this."
-							value={notes[appeal.id] ?? ""}
-							onChange={(e) => setNotes((prev) => ({ ...prev, [appeal.id]: e.target.value }))}
-						/>
-						<div className="mt-2 flex gap-2">
-							<button
-								type="button"
-								className="btn btn-sm btn-primary"
-								disabled={busy === appeal.id}
-								onClick={() => resolve(appeal, "granted")}
-							>
-								Grant — rate it {maturityLabel(appeal.requestedMaturity)}
-							</button>
-							<button
-								type="button"
-								className="btn btn-sm btn-outline"
-								// An upheld appeal with no answer is the failure this queue is trying to
-								// avoid, so the button waits for one. Granting needs none: the creator can
-								// see the rating changed.
-								disabled={busy === appeal.id || !(notes[appeal.id] ?? "").trim()}
-								onClick={() => resolve(appeal, "upheld")}
-								title={
-									(notes[appeal.id] ?? "").trim()
-										? undefined
-										: "Say why before leaving the rating as it is"
-								}
-							>
-								Leave It as It Is
-							</button>
-						</div>
-					</li>
-				))}
+				{(appeals ?? []).map((appeal) => {
+					const noteId = `appeal-${appeal.id}-note`;
+					const noteHintId = `appeal-${appeal.id}-note-hint`;
+					const consequenceId = `appeal-${appeal.id}-consequence`;
+					const note = notes[appeal.id] ?? "";
+					const adultToday = requiresAdultVerification(appeal.workMaturity);
+					const drifted = appeal.workMaturity !== appeal.correctedMaturity;
+					return (
+						<li key={appeal.id} className="rounded-box border border-base-300 p-4">
+							<div className="flex flex-wrap items-baseline gap-2">
+								<a
+									className="link font-semibold"
+									href={siteLink(`/works/${appeal.workSlug}-${appeal.workPublicId}`)}
+									rel="noreferrer noopener"
+									target="_blank"
+								>
+									{appeal.workTitle || "Untitled"}
+								</a>
+								<span className="text-sm text-base-content/60">
+									{maturityLabel(appeal.correctedMaturity)} → asking for{" "}
+									{maturityLabel(appeal.requestedMaturity)}
+								</span>
+								{adultToday && (
+									<span className="badge badge-sm badge-warning">Adult: limited reach</span>
+								)}
+							</div>
+
+							<dl className="mt-3 grid gap-x-3 gap-y-2 rounded-box bg-base-200 p-3 text-sm sm:grid-cols-[max-content_1fr]">
+								<dt className="font-medium text-base-content/70">What the Work Says Is in It</dt>
+								<dd>
+									{appeal.workNotes.length > 0
+										? appeal.workNotes.map(contentNoteLabel).join(" · ")
+										: "No content notes; the Work declares nothing in it."}
+								</dd>
+								<dt className="font-medium text-base-content/70">The Correction This Contests</dt>
+								<dd>
+									{appeal.correction ? (
+										<>
+											{appeal.correction.note || "No note was written with the correction."}{" "}
+											<span className="text-base-content/60">
+												By {appeal.correction.actor ?? "an operator"},{" "}
+												{dateTime(appeal.correction.createdAt)}
+											</span>
+										</>
+									) : (
+										"No correction note is on the record for this Work."
+									)}
+								</dd>
+								<dt className="font-medium text-base-content/70">The Work Today</dt>
+								<dd>
+									{maturityLabel(appeal.workMaturity)}
+									{drifted && (
+										<span className="text-warning">
+											{" "}
+											(changed since this appeal was filed, which recorded{" "}
+											{maturityLabel(appeal.correctedMaturity)})
+										</span>
+									)}
+								</dd>
+							</dl>
+
+							<p className="mt-3 text-xs font-medium uppercase tracking-wide text-base-content/60">
+								The Creator's Argument
+							</p>
+							<p className="mt-1 whitespace-pre-wrap text-sm text-base-content/80">
+								{appeal.statement}
+							</p>
+
+							{adultToday && (
+								<div className="mt-3 rounded-box border border-warning/40 bg-warning/10 p-3 text-sm">
+									<p className="font-semibold">What Adult Costs the Work</p>
+									<p className="mt-1 text-base-content/80">
+										Only accounts that opted in and verified they are adults can reach it. Nothing
+										about the creator's price, Public Access standing or Time Pool earnings changes;
+										the rung restricts reach and nothing else.
+									</p>
+								</div>
+							)}
+
+							<div className="mt-3">
+								<label htmlFor={noteId} className="block text-sm font-medium mb-1">
+									Your Answer to the Creator
+								</label>
+								<textarea
+									id={noteId}
+									className="textarea textarea-bordered w-full"
+									rows={2}
+									maxLength={RATING_NOTE_MAX}
+									aria-describedby={noteHintId}
+									placeholder="Say what decided it."
+									value={note}
+									onChange={(e) => setNotes((prev) => ({ ...prev, [appeal.id]: e.target.value }))}
+								/>
+								<p id={noteHintId} className="mt-1 text-xs text-base-content/60">
+									The creator reads this. A note is required to leave the rating as it is; granting
+									needs none, because the creator can see the rating change.
+								</p>
+							</div>
+
+							{actionError?.id === appeal.id && (
+								<div role="alert" className="alert alert-error mt-3">
+									<span>{actionError.message}</span>
+								</div>
+							)}
+
+							<div className="mt-3 flex flex-wrap gap-2">
+								<button
+									ref={(el) => {
+										if (el) grantRefs.current.set(appeal.id, el);
+										else grantRefs.current.delete(appeal.id);
+									}}
+									type="button"
+									className="btn btn-sm btn-primary"
+									disabled={busy === appeal.id || confirming === appeal.id}
+									onClick={() => {
+										setActionError(null);
+										setConfirming(appeal.id);
+									}}
+								>
+									Grant: rate it {maturityLabel(appeal.requestedMaturity)}
+								</button>
+								<button
+									type="button"
+									className="btn btn-sm btn-outline"
+									// An upheld appeal with no answer is the failure this queue is trying to
+									// avoid, so the button waits for one. Granting needs none: the creator can
+									// see the rating changed. The server refuses the same case again.
+									disabled={busy === appeal.id || confirming === appeal.id || !note.trim()}
+									onClick={() => resolve(appeal, "upheld")}
+									title={note.trim() ? undefined : "Say why before leaving the rating as it is"}
+								>
+									Leave It as It Is
+								</button>
+							</div>
+
+							{confirming === appeal.id && (
+								<fieldset className="mt-3 rounded-box border border-primary/40 bg-primary/5 p-3">
+									<legend className="px-1 font-semibold">Grant this appeal?</legend>
+									<p id={consequenceId} className="mt-1 text-sm text-base-content/80">
+										{grantConsequence(appeal)}
+									</p>
+									<p className="mt-1 text-sm text-base-content/80">
+										The correction stays in the Work's record; the rating becomes the creator's own
+										again.
+									</p>
+									<div className="mt-3 flex flex-wrap gap-2">
+										<button
+											ref={confirmRef}
+											type="button"
+											className="btn btn-sm btn-primary"
+											disabled={busy === appeal.id}
+											aria-describedby={consequenceId}
+											onClick={() => resolve(appeal, "granted")}
+										>
+											{busy === appeal.id ? "Granting…" : "Confirm Grant"}
+										</button>
+										<button
+											type="button"
+											className="btn btn-sm btn-ghost"
+											disabled={busy === appeal.id}
+											onClick={() => {
+												setReturnFocus(appeal.id);
+												setConfirming(null);
+											}}
+										>
+											Keep Reviewing
+										</button>
+									</div>
+								</fieldset>
+							)}
+						</li>
+					);
+				})}
 			</ul>
 		</section>
 	);

@@ -29,6 +29,7 @@ import {
 	isModerationReason,
 	isModerationSubjectType,
 	MODERATION_NOTE_MAX,
+	PERSON_NOT_FOUND_MESSAGE,
 } from "@anthers/shared/moderation";
 import type { ResourceBand } from "@anthers/shared/resource-thresholds";
 import { RESOURCE_THRESHOLDS } from "@anthers/shared/resource-thresholds";
@@ -256,7 +257,20 @@ const suspendSchema = z.object({
 
 const unsuspendSchema = z.object({
 	userId: z.number().int().positive(),
-	note: z.string().max(MODERATION_NOTE_MAX).optional(),
+	/**
+	 * Why the suspension is ending, in the operator's words.
+	 *
+	 * 🚨 **Required, not optional.** The lift is a second recorded decision rather than an
+	 * edit of the first, and the note is what makes it auditable: an `unsuspend` row with an
+	 * empty note says only that something changed, which is exactly what an appeal a year
+	 * later cannot use. The expiry sweep does not come through here — it calls the service
+	 * directly and records the clock as its own reason.
+	 */
+	note: z
+		.string()
+		.trim()
+		.min(1, "Say why the suspension is ending; the record keeps it.")
+		.max(MODERATION_NOTE_MAX),
 });
 
 /**
@@ -1164,13 +1178,25 @@ const adminRoutes = new Hono<AdminEnv>()
 
 	.get("/people", async (c) => {
 		const query = c.req.query("q")?.trim();
-		return c.json({ people: await loadPeople({ query: query || undefined }) });
+		// The page carries its own total and truncation flag: the list stops at
+		// `QUEUE_LIMIT`, and an operator reading the last row has to know whether it is
+		// the last account rather than the last one that fitted.
+		return c.json(await loadPeople({ query: query || undefined }));
 	})
 
 	.get("/people/:id", async (c) => {
-		const id = Number(c.req.param("id"));
+		// 🚨 An id that is not a whole number names no account, and it must answer that way
+		// rather than falling through to the database as `NaN` — which is a serialization
+		// error and a 500, telling the operator the console broke when the link was wrong.
+		// The same sentence covers a malformed id and an absent one: neither is an account,
+		// and the console frames both as a not-found rather than as a failure.
+		const raw = c.req.param("id");
+		const id = Number(raw);
+		if (!/^[1-9]\d*$/.test(raw)) {
+			return c.json({ error: PERSON_NOT_FOUND_MESSAGE, code: "not_found" }, 404);
+		}
 		const detail = await loadPersonDetail(id);
-		if (!detail) return c.json({ error: "No account with that id" }, 404);
+		if (!detail) return c.json({ error: PERSON_NOT_FOUND_MESSAGE, code: "not_found" }, 404);
 		// The payout hold reads beside the moderation detail because the two answer
 		// one question — what does an operator need before acting on this person?
 		// Null for an account whose payout was never held; the view treats it as absent.
@@ -1412,6 +1438,20 @@ const adminRoutes = new Hono<AdminEnv>()
 			const admin = c.get("admin");
 			const { appealId, outcome, note } = c.req.valid("json");
 			const result = await resolveRatingAppeal({ appealId, adminId: admin.id, outcome, note });
+			// The service refuses this even though the console already waits for the note: a
+			// client-side guard is a guard on one client, and an upheld appeal with no answer
+			// is the record this queue exists to prevent. The sentence is what the operator
+			// acts on, not a bare 400.
+			if (result === "note-required") {
+				return c.json(
+					{
+						error:
+							"An upheld appeal needs an answer the creator reads. Say what decided it, then leave the rating as it is.",
+						code: "note_required",
+					},
+					400,
+				);
+			}
 			if (!result) return c.json({ error: "No open appeal with that id" }, 404);
 			return c.json({
 				appealId: result.appeal.id,
