@@ -489,7 +489,11 @@ test.describe
 			await page.getByRole("button", { name: "Next month: September 2026" }).click();
 			await expect(page).toHaveURL(/period=2026-09$/);
 			await expect(page.getByText("September 2026", { exact: true })).toBeVisible();
-			await expect(page.getByText("No taxable sales this period.", { exact: false })).toBeVisible();
+			await expect(
+				page.getByText("No completed purchases or collected renewals this period.", {
+					exact: false,
+				}),
+			).toBeVisible();
 			await expect(
 				page.getByRole("alert").filter({ hasText: "Name the filing period" }),
 			).toHaveCount(0);
@@ -533,9 +537,11 @@ test.describe
 			await page.getByRole("button", { name: "Show Worksheet" }).click();
 			await expect(page).toHaveURL(/period=not-a-period$/);
 			await expect(page.getByText(/Name the filing period as a month/)).toBeVisible();
-			await expect(page.getByText("No taxable sales this period.", { exact: false })).toHaveCount(
-				0,
-			);
+			await expect(
+				page.getByText("No completed purchases or collected renewals this period.", {
+					exact: false,
+				}),
+			).toHaveCount(0);
 			await expect(page.locator("main div.grid.gap-3")).toHaveCount(0);
 
 			// The export carries the same period and the same figures, and nothing from another one.

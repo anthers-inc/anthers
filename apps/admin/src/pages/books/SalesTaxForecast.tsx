@@ -337,7 +337,7 @@ export default function SalesTaxForecast() {
 		<div>
 			<PageHeader
 				title="Sales-Tax Forecast"
-				description="Each state's facilitated sales counted against its own marketplace-facilitator threshold. Where both prongs exist, the row names the one that crosses first at the current pace; every projection says where the window ends if nothing changes."
+				description="Each state's facilitated sales are counted against its own marketplace-facilitator threshold. Where both prongs exist, the row names the one that crosses first at the current pace; every projection says where the window ends if nothing changes."
 				onRefresh={reload}
 				loading={loading}
 			/>

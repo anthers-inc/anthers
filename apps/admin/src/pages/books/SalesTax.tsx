@@ -310,7 +310,7 @@ export default function SalesTaxWorksheet() {
 		<div>
 			<PageHeader
 				title="Sales-Tax Worksheet"
-				description="Totals by jurisdiction for one filing period, assembled from the purchase and invoice records. Delta and Telluride are flagged when they appear, because each is filed directly, outside SUTS."
+				description="Totals by jurisdiction for one filing period are assembled from the purchase and invoice records. Delta and Telluride are flagged when they appear, because a return goes to each of them directly, outside SUTS."
 				onRefresh={reload}
 				loading={loading}
 			/>
@@ -418,9 +418,9 @@ export default function SalesTaxWorksheet() {
 					{worksheet.empty && (
 						<div role="alert" className="alert alert-info">
 							<span>
-								No taxable sales this period. This is a complete zero worksheet; a zero return is
-								still owed, since a missed one accrues penalties the same as a missed filing with
-								tax due.
+								No completed purchases or collected renewals this period. This is a complete zero
+								worksheet; a zero return is still owed, since a missed one accrues penalties the
+								same as a missed filing with tax due.
 							</span>
 						</div>
 					)}
@@ -526,7 +526,7 @@ export default function SalesTaxWorksheet() {
 						<section>
 							<SectionHeading>Direct-File Cities</SectionHeading>
 							<p className="mb-2 text-sm text-base-content/60">
-								Each city below is filed with directly, outside SUTS.
+								File a return directly with each city below, outside SUTS.
 							</p>
 							<ul className="space-y-1 text-sm">
 								{worksheet.directFileCities.map((c) => (
