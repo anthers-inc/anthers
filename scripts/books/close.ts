@@ -39,7 +39,7 @@ const { values, positionals } = parseArgs({
 	allowPositionals: true,
 });
 
-/** One journal line per CSV row, in the shape the QBO-era export already used. */
+/** One journal line per CSV row, in the shape Wave's journal-entry screen actually asks for. */
 function entryCsv(pkg: ClosePackage): string {
 	// Post at the month end, not at settlement: the entry belongs to the month being
 	// closed, and a settlement-date posting would push October's entry into November's
@@ -47,6 +47,8 @@ function entryCsv(pkg: ClosePackage): string {
 	const [year, month] = pkg.period.key.split("-").map(Number);
 	const date = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
 	const cell = (v: string) => `"${v.replaceAll('"', '""')}"`;
+	// Wave's line items are Description/Account/Debit/Credit/Tags, with no line memo: the
+	// event text goes in Description, and the longer memos go in the notes file below.
 	const rows = pkg.entry.lines
 		.filter((l) => !l.unbuilt)
 		.map((l) =>
@@ -56,10 +58,18 @@ function entryCsv(pkg: ClosePackage): string {
 				cell(l.account),
 				l.debit === "0.00" ? "" : l.debit,
 				l.credit === "0.00" ? "" : l.credit,
-				cell(l.memo),
 			].join(","),
 		);
-	return ["Date,Description,Account,Debits,Credits,Memo", ...rows, ""].join("\n");
+	return ["Date,Description,Account,Debits,Credits", ...rows, ""].join("\n");
+}
+
+/** The line memos Wave has no field for, kept beside the entry rather than dropped. */
+function entryNotes(pkg: ClosePackage): string {
+	const lines = pkg.entry.lines
+		.filter((l) => !l.unbuilt)
+		.map((l) => `- ${l.event} | ${l.account} | ${l.memo}`)
+		.join("\n");
+	return `# ${pkg.period.label} — journal entry notes\n\n${pkg.readiness.summary}\n\n${lines}\n`;
 }
 
 function money(v: string) {
@@ -88,9 +98,11 @@ async function main() {
 	const dir = join(values.out, period);
 	await mkdir(dir, { recursive: true });
 	const jsonPath = join(dir, `close-package-${period}.json`);
-	const csvPath = join(dir, `close-package-${period}.csv`);
+	const csvPath = join(dir, `journal-entry-${period}.csv`);
+	const notesPath = join(dir, `journal-entry-${period}.notes.md`);
 	await writeFile(jsonPath, `${JSON.stringify(pkg, null, "\t")}\n`);
 	await writeFile(csvPath, entryCsv(pkg));
+	await writeFile(notesPath, entryNotes(pkg));
 
 	console.log(
 		`\n${pkg.period.label} — ${pkg.entry.lines.length} lines, balanced ${pkg.entry.balanced}`,
