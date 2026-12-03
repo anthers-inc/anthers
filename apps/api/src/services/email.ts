@@ -447,14 +447,21 @@ export function renderAdminInvitationEmail(invitedBy: string, adminUrl: string):
 	};
 }
 
+/**
+ * Send the invitation to a newly created admin account.
+ *
+ * Returns the provider's answer rather than swallowing it: the account is created whether or
+ * not the mail goes, and the Accounts section reports those two facts separately.
+ */
 export async function sendAdminInvitationEmail(
 	to: string,
 	invitedBy: string,
 	adminUrl: string,
-): Promise<void> {
+): Promise<SendResult> {
 	const { subject, html } = renderAdminInvitationEmail(invitedBy, adminUrl);
-	const { sent } = await sendEmail({ to, subject, html });
-	if (!sent) console.warn(`[email] admin invitation for ${redactAddress(to)} was not sent`);
+	const result = await sendEmail({ to, subject, html });
+	if (!result.sent) console.warn(`[email] admin invitation for ${redactAddress(to)} was not sent`);
+	return result;
 }
 
 // ─── What a DMCA complainant is told ─────────────────────────────────────────
