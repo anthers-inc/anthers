@@ -192,9 +192,12 @@ function healthReading(input: {
 	preservationError: string | null;
 	resources: Resources | null;
 	resourcesError: string | null;
+	/** True only while the page is still waiting on its first answer from any section. */
+	firstLoad: boolean;
 	loading: boolean;
 }): HealthReading {
-	const { jobs, jobsError, preservationError, resources, resourcesError, loading } = input;
+	const { jobs, jobsError, preservationError, resources, resourcesError, firstLoad, loading } =
+		input;
 	const findings: HealthFinding[] = [];
 	const unread: string[] = [];
 	if (jobsError) unread.push("the job queues");
@@ -300,7 +303,7 @@ function healthReading(input: {
 		}
 	}
 
-	if (loading && !jobs && !resources) {
+	if (firstLoad) {
 		return {
 			tone: "unknown",
 			label: "Reading Current Health",
@@ -319,6 +322,14 @@ function healthReading(input: {
 		};
 	}
 	if (unread.length > 0) {
+		if (!jobs && !resources) {
+			return {
+				tone: "unknown",
+				label: "Health Unavailable",
+				summary: "None of the job, preservation, or resource reads answered. Try Refresh.",
+				findings,
+			};
+		}
 		return {
 			tone: "warn",
 			label: "Partial Reading",
@@ -358,6 +369,7 @@ function CurrentHealth({
 	preservationError,
 	resources,
 	resourcesError,
+	firstLoad,
 	loading,
 }: {
 	jobs: Jobs | null;
@@ -365,6 +377,7 @@ function CurrentHealth({
 	preservationError: string | null;
 	resources: Resources | null;
 	resourcesError: string | null;
+	firstLoad: boolean;
 	loading: boolean;
 }) {
 	const health = healthReading({
@@ -373,6 +386,7 @@ function CurrentHealth({
 		preservationError,
 		resources,
 		resourcesError,
+		firstLoad,
 		loading,
 	});
 
@@ -820,6 +834,7 @@ export default function Infrastructure() {
 				preservationError={preservation.error}
 				resources={resources.data}
 				resourcesError={resources.error}
+				firstLoad={loading && (!jobs.data || !preservation.data || !resources.data)}
 				loading={loading}
 			/>
 

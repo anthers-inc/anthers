@@ -314,6 +314,17 @@ describe("the verdict the page leads with", () => {
 		expect(pageText()).toContain("api");
 	});
 
+	test("says health is unavailable when none of the reads answered", async () => {
+		api.jobsStatus = 500;
+		api.preservationStatus = 500;
+		api.resourcesStatus = 500;
+		await mountAdminPage(<Infrastructure />);
+
+		await waitFor(() => pageText().includes("Health Unavailable"), "reported no readings at all");
+		expect(pageText()).toContain("None of the job, preservation, or resource reads answered.");
+		expect(pageText()).not.toContain("No Problems Detected");
+	});
+
 	test("names a queue failure and a failed media job as attention", async () => {
 		api.jobs = {
 			pgboss: {
