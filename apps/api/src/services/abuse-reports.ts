@@ -322,6 +322,13 @@ export interface AbuseQueueItem {
 	createdAt: string;
 }
 
+/**
+ * The most reports the operator queue returns, in either view. The console states this figure
+ * whenever the total is larger, because a capped list that does not say so reads as the whole
+ * queue.
+ */
+export const ABUSE_QUEUE_LIMIT = 200;
+
 /** The operator's list of public reports. Open ones first, newest first. */
 export async function loadAbuseQueue(
 	opts: { includeClosed?: boolean; limit?: number } = {},
@@ -335,7 +342,7 @@ export async function loadAbuseQueue(
 		.leftJoin(adminAccounts, eq(abuseReports.resolvedBy, adminAccounts.id))
 		.where(opts.includeClosed ? undefined : eq(abuseReports.status, "open"))
 		.orderBy(desc(abuseReports.createdAt))
-		.limit(opts.limit ?? 200);
+		.limit(opts.limit ?? ABUSE_QUEUE_LIMIT);
 
 	// The alert evidence lives on the mail ledger; one query answers the page.
 	const escalatedAtById = new Map<number, Date>();
@@ -370,4 +377,24 @@ export async function loadAbuseQueue(
 		resolutionNote: r.report.resolutionNote,
 		createdAt: r.report.createdAt.toISOString(),
 	}));
+}
+
+/**
+ * How many reports the queue holds, so the console can state what its row cap left out.
+ * Both figures are needed because the two views ask different questions: the open view
+ * counts open reports, and the closed-inclusive view counts every report.
+ */
+export async function abuseSummary(): Promise<{ open: number; total: number }> {
+	const rows = await db
+		.select({ status: abuseReports.status, n: sql<number>`count(*)::int` })
+		.from(abuseReports)
+		.groupBy(abuseReports.status);
+	let open = 0;
+	let total = 0;
+	for (const row of rows) {
+		const n = Number(row.n);
+		total += n;
+		if (row.status === "open") open += n;
+	}
+	return { open, total };
 }
