@@ -9,9 +9,16 @@
  *
  * 🚨 **The notice a detail screen shows is the one in its address**, not a selection held in this
  * component. A notice can therefore be linked to, bookmarked, reloaded, and returned to without
- * the screen guessing which one was meant, and a failed load lands on a framed state with the way
- * back rather than on a blank pane. The list's status filter rides in the query string for the same
- * reason: entering a notice and coming back restores the view the operator left.
+ * the screen guessing which one was meant, and a failed load lands on the failure with its Retry
+ * and the way back rather than on a blank pane. A notice that no longer exists keeps its own framed
+ * answer. The list's status filter rides in the query string for the same reason: entering a notice
+ * and coming back restores the view the operator left.
+ *
+ * A failed read of the queue says only that it failed, with no empty view and no zeroed counts,
+ * because either under an error tells an operator no notice is waiting when nobody managed to look.
+ * A failed refresh keeps the last good answer under the time it arrived with a Retry, and closes the
+ * actions that change a notice, since one may have been acted on, rejected or restored by somebody
+ * else in the meantime.
  *
  * The filter is a labeled group of pressed buttons over one results region rather than a tab
  * strip. The page has no tab panels — the same table changes its rows — and `role="tab"` without
@@ -34,7 +41,8 @@ import { MODERATION_NOTE_MAX } from "@anthers/shared/moderation";
 import { ArrowLeftIcon } from "@heroicons/react/24/outline";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { ErrorAlert, Loading, PageHeader, SectionHeading, StatCard } from "../../components/ui";
+import { ReadFailure, StaleRead } from "../../components/read-state";
+import { Loading, PageHeader, SectionHeading, StatCard } from "../../components/ui";
 import { adminPost, useAdminData } from "../../lib/load";
 import { useSession } from "../../lib/session";
 
@@ -223,6 +231,13 @@ function expectedIn(filter: NoticeFilter, summary: QueueResponse["summary"]): nu
  */
 const MAX_NOTICE_ID = 2_147_483_647;
 
+/**
+ * The API's own sentence for an id that names no notice. It is not a read that failed, and
+ * retrying it repeats the same answer, so it keeps the framed page with the way back rather
+ * than a failure banner with a Retry.
+ */
+const NOTICE_NOT_FOUND_MESSAGE = "No DMCA notice has that id.";
+
 function noticeIdFrom(value: string | undefined): number | null {
 	if (!value || !/^\d+$/.test(value)) return null;
 	const id = Number(value);
@@ -373,23 +388,27 @@ function acknowledgmentFor(
 /**
  * A counter-notice whose copy has not reached the complainant. The restore sweep holds the Work
  * down until it has, so this offers the two ways to settle it: another attempt through the email
- * provider, or recording a copy the operator sent from their own mailbox.
+ * provider, or recording a copy the operator sent from their own mailbox. Both stay closed while
+ * the notice is stale, because a copy recorded twice puts two dates on the same step.
  */
 function UnsentCopy({
 	noticeId,
 	complainantEmail,
 	copyWindow,
+	stale,
 	onSent,
 }: {
 	noticeId: number;
 	complainantEmail: string;
 	copyWindow: { from: string; by: string } | null;
+	stale: boolean;
 	onSent: (sentByHand: boolean) => Promise<void>;
 }) {
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
 	async function forward(sentByHand: boolean) {
+		if (stale) return;
 		setBusy(true);
 		setError(null);
 		const result = await adminPost(`/api/admin/dmca/${noticeId}/forward`, { sentByHand });
@@ -417,12 +436,17 @@ function UnsentCopy({
 				</p>
 			)}
 			{error && <p className="mt-2 text-error">{error}</p>}
+			{stale && (
+				<p className="mt-2 text-warning">
+					Sending or recording the copy is disabled until the notice refreshes.
+				</p>
+			)}
 			<div className="mt-3 flex flex-wrap gap-2">
 				<button
 					type="button"
 					className="btn btn-sm btn-primary"
 					onClick={() => forward(false)}
-					disabled={busy}
+					disabled={busy || stale}
 				>
 					Send the Copy Again
 				</button>
@@ -430,7 +454,7 @@ function UnsentCopy({
 					type="button"
 					className="btn btn-sm btn-outline"
 					onClick={() => forward(true)}
-					disabled={busy}
+					disabled={busy || stale}
 				>
 					I Sent the Copy Myself
 				</button>
@@ -505,7 +529,7 @@ function NoticeDetail({ rawId }: { rawId: string }) {
 }
 
 function LoadedNotice({ id, backTo }: { id: number; backTo: string }) {
-	const { data, loading, error, reload } = useAdminData<NoticeDetail>(`/api/admin/dmca/${id}`);
+	const { state, data, reload } = useAdminData<NoticeDetail>(`/api/admin/dmca/${id}`);
 	const [pending, setPending] = useState<Action | null>(null);
 	const [note, setNote] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -515,12 +539,16 @@ function LoadedNotice({ id, backTo }: { id: number; backTo: string }) {
 		text: string;
 	} | null>(null);
 	const statusRef = useRef<HTMLDivElement>(null);
+	// Nothing on this page may change a notice whose read is stale: somebody else may have
+	// acted on, rejected or restored it since the answer on screen.
+	const stale = state.kind === "stale";
 
 	useEffect(() => {
 		if (acknowledgment) statusRef.current?.focus();
 	}, [acknowledgment]);
 
 	async function run(action: Action) {
+		if (stale) return;
 		setBusy(true);
 		setActionError(null);
 		const result =
@@ -548,7 +576,7 @@ function LoadedNotice({ id, backTo }: { id: number; backTo: string }) {
 	const down = n?.status === "actioned" || n?.status === "counter_noticed";
 	const clock = n ? clockLine(n) : null;
 
-	if (loading && !data) {
+	if (state.kind === "loading") {
 		return (
 			<div>
 				<BackToQueue to={backTo} />
@@ -557,14 +585,22 @@ function LoadedNotice({ id, backTo }: { id: number; backTo: string }) {
 		);
 	}
 
-	if (error && !data) {
+	// A notice the API no longer has is framed with the way back even when an older answer was
+	// on screen; retrying a deleted notice repeats the same answer rather than producing a
+	// newer one.
+	if (
+		(state.kind === "failed" || state.kind === "stale") &&
+		state.error === NOTICE_NOT_FOUND_MESSAGE
+	) {
+		return <NoticeUnavailable id={String(id)} backTo={backTo} message={NOTICE_NOT_FOUND_MESSAGE} />;
+	}
+
+	if (state.kind === "failed") {
 		return (
-			<NoticeUnavailable
-				id={String(id)}
-				backTo={backTo}
-				message={`${error} Nothing was loaded, so no notice is showing in its place.`}
-				onRetry={reload}
-			/>
+			<div>
+				<BackToQueue to={backTo} />
+				<ReadFailure what={`notice #${id}`} error={state.error} onRetry={reload} />
+			</div>
 		);
 	}
 
@@ -572,7 +608,11 @@ function LoadedNotice({ id, backTo }: { id: number; backTo: string }) {
 		return (
 			<div>
 				<BackToQueue to={backTo} />
-				<Loading />
+				<ReadFailure
+					what={`notice #${id}`}
+					error="The API answered with a different notice than this address names."
+					onRetry={reload}
+				/>
 			</div>
 		);
 	}
@@ -580,6 +620,9 @@ function LoadedNotice({ id, backTo }: { id: number; backTo: string }) {
 	return (
 		<div>
 			<BackToQueue to={backTo} />
+			{state.kind === "stale" && (
+				<StaleRead what={`notice #${id}`} asOf={state.asOf} error={state.error} onRetry={reload} />
+			)}
 			{acknowledgment && (
 				<div
 					ref={statusRef}
@@ -590,7 +633,6 @@ function LoadedNotice({ id, backTo }: { id: number; backTo: string }) {
 					<span>{acknowledgment.text}</span>
 				</div>
 			)}
-			{error && <ErrorAlert>{error}</ErrorAlert>}
 			<div className="space-y-6">
 				<div className="flex flex-wrap items-center gap-3">
 					<h1 className="text-2xl font-bold">Notice #{n.id}</h1>
@@ -629,12 +671,17 @@ function LoadedNotice({ id, backTo }: { id: number; backTo: string }) {
 								/>
 							)}
 							{actionError && <p className="mt-2 text-sm text-error">{actionError}</p>}
+							{stale && (
+								<p className="mt-2 text-sm text-warning">
+									Actions are disabled until the notice refreshes.
+								</p>
+							)}
 							<div className="mt-3 flex gap-2">
 								<button
 									type="button"
 									className={`btn btn-sm ${CONFIRM_COPY[pending].tone}`}
 									onClick={() => run(pending)}
-									disabled={busy || (pending === "reject" && !note.trim())}
+									disabled={busy || stale || (pending === "reject" && !note.trim())}
 								>
 									{busy ? "Working…" : CONFIRM_COPY[pending].button}
 								</button>
@@ -652,49 +699,58 @@ function LoadedNotice({ id, backTo }: { id: number; backTo: string }) {
 							</div>
 						</div>
 					) : (
-						<div className="flex flex-wrap gap-2">
-							{undecided && (
-								<>
-									<button
-										type="button"
-										className="btn btn-sm btn-error"
-										onClick={() => setPending("act")}
-										disabled={n.workId == null}
-										title={
-											n.workId == null ? "The Work this notice named has been deleted" : undefined
-										}
-									>
-										Take Down Work
-									</button>
+						<>
+							<div className="flex flex-wrap gap-2">
+								{undecided && (
+									<>
+										<button
+											type="button"
+											className="btn btn-sm btn-error"
+											onClick={() => setPending("act")}
+											disabled={stale || n.workId == null}
+											title={
+												n.workId == null ? "The Work this notice named has been deleted" : undefined
+											}
+										>
+											Take Down Work
+										</button>
+										<button
+											type="button"
+											className="btn btn-sm btn-outline"
+											onClick={() => setPending("reject")}
+											disabled={stale}
+										>
+											Reject Notice
+										</button>
+									</>
+								)}
+								{down && (
 									<button
 										type="button"
 										className="btn btn-sm btn-outline"
-										onClick={() => setPending("reject")}
+										onClick={() => setPending("restore")}
+										disabled={stale || n.workId == null}
 									>
-										Reject Notice
+										Restore Work
 									</button>
-								</>
+								)}
+								{n.status === "counter_noticed" && !n.suitFiledAt && (
+									<button
+										type="button"
+										className="btn btn-sm btn-outline"
+										onClick={() => setPending("suit")}
+										disabled={stale}
+									>
+										Record Suit
+									</button>
+								)}
+							</div>
+							{stale && (
+								<p className="mt-2 text-sm text-warning">
+									Actions are disabled until the notice refreshes.
+								</p>
 							)}
-							{down && (
-								<button
-									type="button"
-									className="btn btn-sm btn-outline"
-									onClick={() => setPending("restore")}
-									disabled={n.workId == null}
-								>
-									Restore Work
-								</button>
-							)}
-							{n.status === "counter_noticed" && !n.suitFiledAt && (
-								<button
-									type="button"
-									className="btn btn-sm btn-outline"
-									onClick={() => setPending("suit")}
-								>
-									Record Suit
-								</button>
-							)}
-						</div>
+						</>
 					)}
 				</section>
 
@@ -747,6 +803,7 @@ function LoadedNotice({ id, backTo }: { id: number; backTo: string }) {
 						noticeId={n.id}
 						complainantEmail={n.complainantEmail}
 						copyWindow={data.copyWindowIfSentNow}
+						stale={stale}
 						onSent={async (sentByHand) => {
 							setAcknowledgment({
 								tone: "success",
@@ -825,8 +882,10 @@ function NoticeQueue() {
 	const [params, setParams] = useSearchParams();
 	const filter = activeFilter(params.get("status"));
 	const status = filterParam(params.get("status"));
-	const { data, loading, error, reload } = useAdminData<QueueResponse>("/api/admin/dmca");
+	const { state, data, loading, reload } = useAdminData<QueueResponse>("/api/admin/dmca");
 
+	// Only a successful read, current or stale, licenses a row, a count or "No notice is in this
+	// view." Without one the page says only that the read failed.
 	const items = (data?.items ?? []).filter(
 		(item) => !filter.statuses || filter.statuses.includes(item.status),
 	);
@@ -853,7 +912,12 @@ function NoticeQueue() {
 				onRefresh={reload}
 				loading={loading}
 			/>
-			{error && <ErrorAlert>{error}</ErrorAlert>}
+			{state.kind === "failed" && (
+				<ReadFailure what="the DMCA queue" error={state.error} onRetry={reload} />
+			)}
+			{state.kind === "stale" && (
+				<StaleRead what="the DMCA queue" asOf={state.asOf} error={state.error} onRetry={reload} />
+			)}
 
 			{data && (
 				<div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-5">
@@ -901,9 +965,9 @@ function NoticeQueue() {
 			</div>
 
 			<section id={RESULTS_ID} aria-label="DMCA notices in this view">
-				{loading && !data ? (
+				{state.kind === "loading" ? (
 					<Loading />
-				) : items.length === 0 ? (
+				) : data === null ? null : items.length === 0 ? (
 					<p className="text-sm text-base-content/60">No notice is in this view.</p>
 				) : (
 					<div className="overflow-x-auto rounded-box border border-base-300 bg-base-100">
