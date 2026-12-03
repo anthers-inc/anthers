@@ -68,8 +68,27 @@ const BUN_GLOBALS = [
 
 let registered = false;
 
+/**
+ * The marker both apps' render helpers agree on (see `apps/admin/src/lib/render-hooks.ts`).
+ *
+ * 🚨 **A second `GlobalRegistrator.register()` in one Bun process throws**, and every suite
+ * in the repository shares that process, so whichever helper runs second joins the DOM
+ * already registered. It must not re-pin either: by then the live globals are Bun's own
+ * again, and snapshotting them would capture happy-dom's as the originals.
+ */
+const DOM_MARKER = "__ANTHERS_TEST_DOM__";
+
 function ensureDom(): void {
 	if (registered) return;
+	const globals = globalThis as {
+		__ANTHERS_TEST_DOM__?: boolean;
+		IS_REACT_ACT_ENVIRONMENT?: boolean;
+	};
+	if (globals[DOM_MARKER]) {
+		globals.IS_REACT_ACT_ENVIRONMENT = true;
+		registered = true;
+		return;
+	}
 	const descriptors = Object.fromEntries(
 		BUN_GLOBALS.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]),
 	);
@@ -85,7 +104,8 @@ function ensureDom(): void {
 			Object.defineProperty(globalThis, key, d);
 		}
 	}
-	(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+	globals.IS_REACT_ACT_ENVIRONMENT = true;
+	globals[DOM_MARKER] = true;
 	registered = true;
 }
 
