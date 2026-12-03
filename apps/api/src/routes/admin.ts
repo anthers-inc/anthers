@@ -47,7 +47,7 @@ import { disputeStanding, loadDispute, loadDisputes } from "../services/admin-di
 // ── ATProto records (drift report, re-sync, listing correction) ─────────────────────────
 import { driftReport, resyncRecord } from "../services/atproto-drift.js";
 import { parseFilingPeriod, salesTaxForecast, salesTaxWorksheet } from "../services/books.js";
-import { closePackage } from "../services/close-package.js";
+import { closePackage, settledClosePeriods } from "../services/close-package.js";
 import { correctRating, loadOpenAppeals, resolveRatingAppeal } from "../services/content-rating.js";
 import {
 	DEFERRED_DEADLINE_SOURCES,
@@ -798,7 +798,11 @@ const adminRoutes = new Hono<AdminEnv>()
 	// The third Books tool: the monthly close package. One settled month's journal
 	// entry, the schedules behind it, and the two reconciliation controls — a
 	// person posts the export into the books in Wave by hand; nothing writes to
-	// any API. An unsettled month is refused rather than estimated.
+	// any API. An unsettled month is refused rather than estimated, and this list
+	// is the recovery that refusal names: the months a package will answer for.
+	.get("/books/close-package/periods", async (c) => {
+		return c.json({ periods: await settledClosePeriods() });
+	})
 	.get("/books/close-package", async (c) => {
 		const result = await closePackage(c.req.query("period") ?? "");
 		if (!result.ok) return c.json({ error: result.error, code: result.code }, 400);
