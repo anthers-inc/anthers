@@ -21,11 +21,18 @@
  * Findings are grouped by Work because clearing is addressed by Work: one quarantine covers every
  * object the Work owns, and clearing it restores the visibility the creator had chosen. An object
  * with no Work (an avatar, badge art) is its own group and clears by its finding id.
+ *
+ * A failed read says only that it failed, with no empty findings and no zeroed counts, because
+ * either under an error tells an operator the quarantine is clear when nobody managed to look. A
+ * failed refresh keeps the last good findings, stamps them with when they arrived, and closes
+ * clearing until a read succeeds, because a finding may have been cleared by somebody else in the
+ * meantime.
  */
 import { MODERATION_NOTE_MAX } from "@anthers/shared/moderation";
 import { apiFetch } from "@anthers/web-shared/rpc";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { ErrorAlert, Loading, PageHeader, SectionHeading, StatCard } from "../../components/ui";
+import { ReadFailure, StaleRead } from "../../components/read-state";
+import { Loading, PageHeader, SectionHeading, StatCard } from "../../components/ui";
 import { adminPost, useAdminData } from "../../lib/load";
 
 interface Finding {
@@ -407,12 +414,20 @@ function PlaceQuarantine({
 	);
 }
 
+/**
+ * The clear confirmation, whose note is required for a Work because the clear is one action
+ * over every open finding on it. While the list is stale the confirm stays closed: another
+ * operator may have cleared the same finding since the last read, and a clear cannot be taken
+ * back.
+ */
 function ClearPanel({
 	group,
+	stale,
 	onCleared,
 	onCancel,
 }: {
 	group: Group;
+	stale: boolean;
 	onCleared: (message: string) => void;
 	onCancel: () => void;
 }) {
@@ -427,6 +442,7 @@ function ClearPanel({
 	const noteOk = !workLevel || note.trim() !== "";
 
 	async function clear() {
+		if (stale) return;
 		setBusy(true);
 		setError(null);
 		if (group.workId != null) {
@@ -507,12 +523,17 @@ function ClearPanel({
 				</span>
 			)}
 			{error && <p className="mt-2 text-sm text-error">{error}</p>}
+			{stale && (
+				<p className="mt-2 text-sm text-warning">
+					Clearing is disabled until the findings refresh.
+				</p>
+			)}
 			<div className="mt-2 flex gap-2">
 				<button
 					type="button"
 					className="btn btn-sm btn-primary"
 					onClick={clear}
-					disabled={busy || !noteOk}
+					disabled={busy || !noteOk || stale}
 				>
 					{busy ? "Clearing…" : "Confirm Clear"}
 				</button>
@@ -527,12 +548,14 @@ function ClearPanel({
 function FindingGroup({
 	group,
 	clearing,
+	stale,
 	onStartClear,
 	onCancelClear,
 	onCleared,
 }: {
 	group: Group;
 	clearing: boolean;
+	stale: boolean;
 	onStartClear: () => void;
 	onCancelClear: () => void;
 	onCleared: (message: string) => void;
@@ -566,11 +589,21 @@ function FindingGroup({
 				</span>
 				<span className="text-sm text-base-content/60">Uploaded by {uploaders.join(", ")}</span>
 				{open && !clearing && (
-					<button type="button" className="btn btn-xs btn-outline ml-auto" onClick={onStartClear}>
+					<button
+						type="button"
+						className="btn btn-xs btn-outline ml-auto"
+						onClick={onStartClear}
+						disabled={stale}
+					>
 						Clear Finding
 					</button>
 				)}
 			</div>
+			{stale && open && !clearing && (
+				<p className="mt-2 text-sm text-warning">
+					Clearing is disabled until the findings refresh.
+				</p>
+			)}
 
 			<div className="mt-3 overflow-x-auto">
 				<table className="table table-sm">
@@ -621,14 +654,16 @@ function FindingGroup({
 				</table>
 			</div>
 
-			{clearing && <ClearPanel group={group} onCleared={onCleared} onCancel={onCancelClear} />}
+			{clearing && (
+				<ClearPanel group={group} stale={stale} onCleared={onCleared} onCancel={onCancelClear} />
+			)}
 		</li>
 	);
 }
 
 export default function Quarantine() {
 	const [showCleared, setShowCleared] = useState(false);
-	const { data, loading, error, reload } = useAdminData<QuarantineResponse>(
+	const { state, data, loading, reload } = useAdminData<QuarantineResponse>(
 		showCleared ? "/api/admin/quarantine?cleared=1" : "/api/admin/quarantine",
 	);
 	const [clearing, setClearing] = useState<string | null>(null);
@@ -646,6 +681,9 @@ export default function Quarantine() {
 		if (message) statusRef.current?.focus();
 	}, [message]);
 
+	// Only a successful read, current or stale, licenses a finding, a count or an empty list.
+	// Without one the page says only that the read failed.
+	const stale = state.kind === "stale";
 	const groups = groupFindings(data?.findings ?? []);
 
 	return (
@@ -656,7 +694,17 @@ export default function Quarantine() {
 				onRefresh={reload}
 				loading={loading}
 			/>
-			{error && <ErrorAlert>{error}</ErrorAlert>}
+			{state.kind === "failed" && (
+				<ReadFailure what="the quarantine findings" error={state.error} onRetry={reload} />
+			)}
+			{state.kind === "stale" && (
+				<StaleRead
+					what="the quarantine findings"
+					asOf={state.asOf}
+					error={state.error}
+					onRetry={reload}
+				/>
+			)}
 			{message && (
 				<div ref={statusRef} role="status" tabIndex={-1} className="alert alert-success mb-4">
 					<span>{message}</span>
@@ -689,9 +737,9 @@ export default function Quarantine() {
 						Show Cleared Findings
 					</label>
 				</div>
-				{loading && !data ? (
+				{state.kind === "loading" ? (
 					<Loading />
-				) : groups.length === 0 ? (
+				) : data === null ? null : groups.length === 0 ? (
 					<p className="text-sm text-base-content/60">
 						{showCleared ? "Nothing has ever been quarantined." : "No finding is open."}
 					</p>
@@ -702,6 +750,7 @@ export default function Quarantine() {
 								key={group.key}
 								group={group}
 								clearing={clearing === group.key}
+								stale={stale}
 								onStartClear={() => {
 									setMessage(null);
 									setClearing(group.key);

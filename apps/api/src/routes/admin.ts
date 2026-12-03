@@ -99,7 +99,12 @@ import {
 	updatePhase,
 	updatePlanSettings,
 } from "../services/financial-plan.js";
-import { ingestIssueReport, loadIssueQueue } from "../services/issue-reports.js";
+import {
+	ISSUE_QUEUE_LIMIT,
+	ingestIssueReport,
+	issueSummary,
+	loadIssueQueue,
+} from "../services/issue-reports.js";
 import {
 	describeSubject,
 	holdDateExpiry,
@@ -1753,7 +1758,13 @@ const adminRoutes = new Hono<AdminEnv>()
 	// report item, and the work item lives in the project's task tracker.
 	.get("/issue-reports", async (c) => {
 		const includeIngested = c.req.query("ingested") === "1";
-		return c.json({ reports: await loadIssueQueue({ includeIngested }) });
+		// The total and the cap travel with the rows for the same reason the abuse queue's do:
+		// a list that stopped at the cap and said nothing would read as the whole queue.
+		const [reports, summary] = await Promise.all([
+			loadIssueQueue({ includeIngested }),
+			issueSummary(),
+		]);
+		return c.json({ reports, summary, limit: ISSUE_QUEUE_LIMIT });
 	})
 
 	.post("/issue-reports/ingest", zValidator("json", ingestIssueSchema, invalidBody), async (c) => {

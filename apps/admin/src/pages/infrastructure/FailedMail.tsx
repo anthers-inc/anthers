@@ -33,7 +33,8 @@
  * operator takes is off-platform (reply to the address, check the provider's dashboard)
  * and the page says so rather than pretending a button would be safe.
  */
-import { ErrorAlert, Loading, PageHeader, SectionHeading } from "../../components/ui";
+import { ReadFailure, StaleRead } from "../../components/read-state";
+import { Loading, PageHeader, SectionHeading } from "../../components/ui";
 import { useAdminData } from "../../lib/load";
 
 interface FailureBase {
@@ -256,14 +257,51 @@ function RepeatChip({ count }: { count: number }) {
 	);
 }
 
+/** What the page is, independent of what any one read found. */
+const PAGE_DESCRIPTION =
+	"Sends the app intended that did not complete, and mail the provider accepted that later failed. Nothing here re-sends from this page. Reply to the address or check the provider's dashboard, and fix the underlying cause.";
+
 export default function FailedMail() {
-	const { data, loading, error, reload } =
+	const { state, data, loading, reload } =
 		useAdminData<FailedMailResponse>("/api/admin/failed-mail");
+	const total =
+		data === null
+			? null
+			: data.failedNotes.length + data.refusedReceipts.length + data.bouncedOrWorse.length;
 
-	if (loading) return <Loading />;
-	if (error) return <ErrorAlert>{error}</ErrorAlert>;
-	if (!data) return <ErrorAlert>No response.</ErrorAlert>;
+	return (
+		<div>
+			<PageHeader
+				title="Failed Mail"
+				description={
+					total === null
+						? PAGE_DESCRIPTION
+						: total === 0
+							? "No failed notifications or receipts in this read."
+							: PAGE_DESCRIPTION
+				}
+				onRefresh={reload}
+				loading={loading}
+			/>
 
+			{/* Only a successful read licenses a list, a repeat count, the coverage note or the
+			    empty claim; a failed refresh keeps the last good answer under the banner's
+			    as-of time, and a Retry is offered either way. */}
+			{state.kind === "failed" && (
+				<ReadFailure what="the failed mail" error={state.error} onRetry={reload} />
+			)}
+			{state.kind === "stale" && (
+				<StaleRead what="the failed mail" asOf={state.asOf} error={state.error} onRetry={reload} />
+			)}
+			{state.kind === "loading" && <Loading />}
+
+			{data && <FailedMailReport data={data} />}
+		</div>
+	);
+}
+
+/** The page's answer, rendered only from a successful read or the last good one. */
+function FailedMailReport({ data }: { data: FailedMailResponse }) {
 	const total = data.failedNotes.length + data.refusedReceipts.length + data.bouncedOrWorse.length;
 	const counts = repeatCounts(data);
 	const repeats = [...counts.entries()]
@@ -271,18 +309,7 @@ export default function FailedMail() {
 		.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 
 	return (
-		<div>
-			<PageHeader
-				title="Failed Mail"
-				description={
-					total === 0
-						? "No failed notifications or receipts in this read."
-						: "Sends the app intended that did not complete, and mail the provider accepted that later failed. Nothing here re-sends from this page. Reply to the address or check the provider's dashboard, and fix the underlying cause."
-				}
-				onRefresh={reload}
-				loading={loading}
-			/>
-
+		<>
 			<CoverageNote data={data} />
 
 			{total === 0 && (
@@ -463,6 +490,6 @@ export default function FailedMail() {
 					</ul>
 				</section>
 			)}
-		</div>
+		</>
 	);
 }
