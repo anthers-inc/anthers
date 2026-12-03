@@ -413,6 +413,15 @@ export const REPORT_DETAILS_MAX = 1000;
 export const MODERATION_NOTE_MAX = 1000;
 
 /**
+ * The shortest note that can explain closing a public abuse report.
+ *
+ * Closing is a decision somebody may have to defend long after the operator has forgotten
+ * it, so "dismissed" with no words is not a record. The service enforces this floor and
+ * the review form reads the same value, so the console cannot offer a close the API refuses.
+ */
+export const ABUSE_OUTCOME_NOTE_MIN = 10;
+
+/**
  * The one sentence the People read gives for an id that names no account.
  *
  * ⚠️ **Shared rather than written twice**, because the console has to tell "this account does
