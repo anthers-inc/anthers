@@ -92,7 +92,7 @@
  */
 
 import { db } from "@anthers/db/client";
-import { badgeCharges, charitableLedger, invoiceLines } from "@anthers/db/schema";
+import { charitableLedger, invoiceLines } from "@anthers/db/schema";
 import Decimal from "decimal.js";
 import { inArray, sql } from "drizzle-orm";
 import { anthersUserId } from "./anthers-badges.js";
@@ -547,8 +547,10 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 	);
 	const anthersBadges = badgeRows.filter((r) => r.creator_id === platformId);
 	const creatorBadges = badgeRows.filter((r) => r.creator_id !== platformId);
-	const sumBadge = (rows: typeof badgeRows, column: "charged_amount" | "sales_tax" | "processing_fee") =>
-		rows.reduce((s, r) => s.plus(D(r[column])), ZERO);
+	const sumBadge = (
+		rows: typeof badgeRows,
+		column: "charged_amount" | "sales_tax" | "processing_fee",
+	) => rows.reduce((s, r) => s.plus(D(r[column])), ZERO);
 
 	// The settlement's support credits, split the same way: Anthers' own account's credit is
 	// its own money rather than a liability, so only the other issuers' credits count here.

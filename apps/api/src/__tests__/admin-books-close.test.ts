@@ -94,6 +94,17 @@ interface Package {
 	schedules: {
 		invoices: { rows: unknown[]; count: number; totals: Record<string, string> };
 		purchases: { rows: unknown[]; count: number; totals: Record<string, string> };
+		badgeCharges: {
+			rows: unknown[];
+			count: number;
+			totals: {
+				chargedAmount: string;
+				salesTax: string;
+				processingFee: string;
+				anthersLine: string;
+				creatorLines: string;
+			};
+		};
 		settlement: {
 			credits: { kind: string; fundedBy: string; count: number; total: string }[];
 			remainder: unknown[];
@@ -387,9 +398,7 @@ describe("Admin close package", () => {
 		// The Time Pool books one line per funding — a supporter's pool is a pass-through
 		// against Badge revenue, a free account's is Anthers' own money spent.
 		const poolLines = pkg.entry.lines.filter(
-			(l) =>
-				l.event === "The Time Pool is distributed" &&
-				l.account === "Time Pool Distributions",
+			(l) => l.event === "The Time Pool is distributed" && l.account === "Time Pool Distributions",
 		);
 		expect(poolLines.map((l) => l.debit).sort()).toEqual(["0.25", "3.00"]);
 
@@ -416,7 +425,9 @@ describe("Admin close package", () => {
 				(l) => l.account === "Payment Processing Fees" && l.event === "A refund or chargeback",
 			),
 		).toMatchObject({ debit: "0.88" });
-		expect(line(pkg, "A refund or chargeback", "Due to Creators – Unsettled Support")).toMatchObject({
+		expect(
+			line(pkg, "A refund or chargeback", "Due to Creators – Unsettled Support"),
+		).toMatchObject({
 			debit: "8.00",
 		});
 		expect(line(pkg, "A refund or chargeback", "Badge Revenue")).toMatchObject({ debit: "4.00" });
@@ -586,9 +597,9 @@ describe("Admin close package", () => {
 			debit: "2.75",
 		});
 		// The other issuer is a liability, held gross until the month settles.
-		expect(line(pkg, "A creator's Badge is charged", "Due to Creators – Unsettled Support")).toMatchObject(
-			{ credit: "3.00" },
-		);
+		expect(
+			line(pkg, "A creator's Badge is charged", "Due to Creators – Unsettled Support"),
+		).toMatchObject({ credit: "3.00" });
 		// The control excludes Anthers' own balance: the fixture's 12.96 plus this creator's
 		// 2.61, and never Anthers' own 2.61 — the figure that would read 18.18 if it leaked in.
 		expect(pkg.controls.dueToCreators.expected).toBe("15.57");

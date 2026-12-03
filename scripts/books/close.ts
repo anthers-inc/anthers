@@ -92,15 +92,21 @@ async function main() {
 	await writeFile(jsonPath, `${JSON.stringify(pkg, null, "\t")}\n`);
 	await writeFile(csvPath, entryCsv(pkg));
 
-	console.log(`\n${pkg.period.label} — ${pkg.entry.lines.length} lines, balanced ${pkg.entry.balanced}`);
+	console.log(
+		`\n${pkg.period.label} — ${pkg.entry.lines.length} lines, balanced ${pkg.entry.balanced}`,
+	);
 	console.log(`  debits ${money(pkg.entry.totalDebits)}  credits ${money(pkg.entry.totalCredits)}`);
 	for (const l of pkg.entry.lines) {
 		const d = l.debit === "0.00" ? "" : l.debit.padStart(10);
 		const c = l.credit === "0.00" ? "" : l.credit.padStart(10);
 		console.log(`  ${l.event} | ${l.account} | D${d} | C${c}${l.unbuilt ? " | unbuilt" : ""}`);
 	}
-	console.log(`\n  Stripe Clearing implied balance: ${money(pkg.controls.stripeClearing.impliedBalance)}`);
-	console.log(`  Due to Creators: implied ${money(pkg.controls.dueToCreators.implied)} against ${money(pkg.controls.dueToCreators.expected)} of creator credits — ${pkg.controls.dueToCreators.state}`);
+	console.log(
+		`\n  Stripe Clearing implied balance: ${money(pkg.controls.stripeClearing.impliedBalance)}`,
+	);
+	console.log(
+		`  Due to Creators: implied ${money(pkg.controls.dueToCreators.implied)} against ${money(pkg.controls.dueToCreators.expected)} of creator credits — ${pkg.controls.dueToCreators.state}`,
+	);
 	console.log(`\n  ${pkg.readiness.summary}`);
 	for (const n of pkg.notes) console.log(`  note: ${n}`);
 	console.log(`\n  wrote ${jsonPath}`);
