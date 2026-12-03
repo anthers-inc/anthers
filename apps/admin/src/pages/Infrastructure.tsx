@@ -194,10 +194,8 @@ function healthReading(input: {
 	resourcesError: string | null;
 	/** True only while the page is still waiting on its first answer from any section. */
 	firstLoad: boolean;
-	loading: boolean;
 }): HealthReading {
-	const { jobs, jobsError, preservationError, resources, resourcesError, firstLoad, loading } =
-		input;
+	const { jobs, jobsError, preservationError, resources, resourcesError, firstLoad } = input;
 	const findings: HealthFinding[] = [];
 	const unread: string[] = [];
 	if (jobsError) unread.push("the job queues");
@@ -387,7 +385,6 @@ function CurrentHealth({
 		resources,
 		resourcesError,
 		firstLoad,
-		loading,
 	});
 
 	return (
