@@ -342,13 +342,15 @@ test.describe
 
 			// Home reads queues first and the date-bearing sections last. The order is the
 			// page's own decision, so it gets an assertion rather than a screenshot alone.
+			// Deadlines carries a past-due badge inside its own heading when anything is
+			// late — the seeded monthly close is past due once its period ends, and the text
+			// then reads "Deadlines1 past due" — so a section is matched by the words it
+			// leads with rather than by exact text, which reads the badge as a missing section.
 			const sectionTitles = await page.locator("main h2").allTextContents();
-			// By prefix: the Deadlines heading carries a past-due badge when the ledger has one
-			// (the seeded monthly close is past due after its period ends), and its text then
-			// reads "Deadlines1 past due". The order is what this asserts, not the badge.
-			const deadlines = sectionTitles.findIndex((title) => title.startsWith("Deadlines"));
-			expect(deadlines).toBeGreaterThan(sectionTitles.indexOf("Activity"));
-			expect(sectionTitles.indexOf("Dispute Standing")).toBeGreaterThan(deadlines);
+			const sectionAt = (title: string) =>
+				sectionTitles.findIndex((text) => text.trim().startsWith(title));
+			expect(sectionAt("Deadlines")).toBeGreaterThan(sectionAt("Activity"));
+			expect(sectionAt("Dispute Standing")).toBeGreaterThan(sectionAt("Deadlines"));
 
 			await page.locator("main").screenshot({ path: `.screenshots/admin-home-${RUN}.png` });
 
