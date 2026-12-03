@@ -353,6 +353,46 @@ describe("the recurring ledger in the admin app", () => {
 		}
 	});
 
+	it("states the deadline move when the frequency changes", async () => {
+		recurring.settings.salesTax = {
+			...recurring.settings.salesTax,
+			confirmedAt: "2026-10-01T00:00:00.000Z",
+		};
+		const view = mount();
+		try {
+			await settle();
+
+			const select = document.querySelector("select") as HTMLSelectElement | null;
+			if (!select) throw new Error("no frequency select");
+			act(() => {
+				select.value = "month";
+				select.dispatchEvent(new Event("change", { bubbles: true }));
+			});
+
+			click(buttonNamed("Save Frequency"));
+			flushEffects();
+
+			const dialog = document.querySelector('[role="dialog"]');
+			expect(dialog?.textContent).toContain("Change the Frequency");
+			expect(dialog?.textContent).toContain(
+				"Changing from Quarterly to Monthly applies from January 1, 2027.",
+			);
+			expect(dialog?.textContent).toContain(
+				"Periods that begin before January 1, 2027 keep the quarterly schedule",
+			);
+			expect(dialog?.textContent).toContain(
+				"deadlines from that date move to the monthly schedule",
+			);
+
+			click(buttonNamed("Confirm Monthly"));
+			await settle();
+			expect(posts).toHaveLength(1);
+			expect(posts[0].body).toEqual({ period: "month" });
+		} finally {
+			view.unmount();
+		}
+	});
+
 	it("says what an unchanged frequency save does before it writes", async () => {
 		const view = mount();
 		try {
