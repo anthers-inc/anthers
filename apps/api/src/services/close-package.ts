@@ -878,11 +878,11 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 	const readiness: ClosePackage["readiness"] = {
 		ready,
 		summary: ready
-			? "Every control this package can check passes. The Stripe clearing reconciliation is still yours to do before the entry is posted."
+			? "Every control this package can check passes. The Stripe clearing reconciliation remains the operator's step before the entry is posted."
 			: "Do not post this package until the failed controls are resolved.",
 		blockers,
 		manualSteps: [
-			`Reconcile Stripe clearing — $${money(impliedClearing)} implied by these entries — against the Stripe dashboard before posting; the package cannot verify Stripe's own balance.`,
+			`Reconcile Stripe clearing ($${money(impliedClearing)} implied by these entries) against the Stripe dashboard before posting; the package cannot verify Stripe's own balance.`,
 		],
 	};
 

@@ -730,9 +730,8 @@ function CompletedTable({
 					fallbackFocus={fallbackFocus}
 				>
 					<p id={descriptionId} className="mt-2 text-sm text-base-content/70">
-						{reopening.obligation.title} — {periodLabel(reopening.instance)} returns to the open
-						list. The completion record, its evidence and your reason stay in the ledger as a
-						reversal; nothing is deleted.
+						This period returns to the open list. The completion record, its evidence and your
+						reason stay in the ledger as a reversal; nothing is deleted.
 					</p>
 					<label className="form-control mt-4">
 						<div className="mb-1 text-xs uppercase tracking-wide text-base-content/50">

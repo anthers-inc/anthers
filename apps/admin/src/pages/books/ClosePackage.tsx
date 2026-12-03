@@ -167,7 +167,7 @@ export function journalCsv(pkg: ClosePackage): string {
 	const head = ["Date", "Description", "Account", "Debits", "Credits", "Memo"];
 	const verdict = pkg.readiness.ready
 		? `Ready to post after reconciling Stripe clearing ($${pkg.controls.stripeClearing.impliedBalance} implied) against the Stripe dashboard.`
-		: `DO NOT POST — ${pkg.readiness.blockers.join(" ")}`;
+		: `DO NOT POST: ${pkg.readiness.blockers.join(" ")}`;
 	const readinessRow = ["", verdict, "", "", "", ""];
 	const rows = pkg.entry.lines
 		// An unbuilt line is a stated absence, not money — exporting it would post a zero row
@@ -296,11 +296,19 @@ function ClosePackageBody({
 	);
 
 	// A URL that names another month (Back, a pasted link) is the selection, not just a hint.
+	// An empty one means the default: the newest settled month, or the fallback when none is known.
 	useEffect(() => {
-		if (!explicitPeriod || explicitPeriod === submittedPeriod) return;
-		setPeriodInput(explicitPeriod);
-		setSubmittedPeriod(explicitPeriod);
-	}, [explicitPeriod, submittedPeriod]);
+		if (explicitPeriod) {
+			if (explicitPeriod === submittedPeriod) return;
+			setPeriodInput(explicitPeriod);
+			setSubmittedPeriod(explicitPeriod);
+			return;
+		}
+		const fallback = settled[0]?.key ?? initialPeriod;
+		if (!fallback || fallback === submittedPeriod) return;
+		setPeriodInput(fallback);
+		setSubmittedPeriod(fallback);
+	}, [explicitPeriod, initialPeriod, settled, submittedPeriod]);
 
 	function showPeriod(next: string) {
 		const key = next.trim();
@@ -356,6 +364,7 @@ function ClosePackageBody({
 					type="button"
 					className="btn btn-sm btn-primary"
 					onClick={() => showPeriod(periodInput)}
+					disabled={!periodInput.trim()}
 				>
 					Show Package
 				</button>
@@ -391,8 +400,7 @@ function ClosePackageBody({
 				)}
 			</form>
 			<p className="mb-6 text-xs text-base-content/50">
-				The package answers only for a month the settlement run has marked. The picker lists those
-				months, newest first.
+				The package answers only for a month the settlement run has marked.
 				{periodsError ? " That list could not be loaded; type a month in the field instead." : ""}
 			</p>
 
