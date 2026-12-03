@@ -367,7 +367,7 @@ test.describe
 			await expect(detail.getByText(/\$\d/).first()).toBeVisible();
 			await detail.getByRole("button", { name: "Conclude with No Finding" }).click();
 			await expect(detail.getByText("Release the whole hold?")).toBeVisible();
-			await detail.getByRole("button", { name: "Confirm — Release the Hold" }).click();
+			await detail.getByRole("button", { name: "Confirm Release" }).click();
 			await expect(
 				detail.getByText("Review concluded with no finding. The held amount pays out in full."),
 			).toBeVisible();
