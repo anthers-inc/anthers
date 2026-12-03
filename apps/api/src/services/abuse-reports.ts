@@ -26,11 +26,13 @@
  */
 
 import { db } from "@anthers/db/client";
-import { abuseReports, outboundEmails, works } from "@anthers/db/schema";
+import { abuseReports, adminAccounts, outboundEmails, works } from "@anthers/db/schema";
 import { ABUSE_EMAIL } from "@anthers/shared/constants";
 import {
+	ABUSE_OUTCOME_NOTE_MIN,
 	isLegalReason,
 	LEGAL_MODERATION_REASONS,
+	MODERATION_NOTE_MAX,
 	moderationReasonLabel,
 } from "@anthers/shared/moderation";
 import { and, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
@@ -254,6 +256,9 @@ export async function redactClosedAbuseReports(
 	return { redacted: rows.length };
 }
 
+/** Why a close was refused, or that it landed. */
+export type AbuseCloseResult = "closed" | "not_found" | "note_required";
+
 /**
  * Close a public report, with or without having acted on what it named.
  *
@@ -262,6 +267,12 @@ export async function redactClosedAbuseReports(
  * no way to say *"I looked."* The two outcomes mirror `services/moderation.ts`:
  * `resolved` means something was done about the content, `dismissed` means it was read and
  * needed nothing.
+ *
+ * ⭐ **The note is required and the service enforces it**, not only the route's schema,
+ * because the record is the point: a closed row has to answer "what happened to this
+ * report?" to whoever reads it later, and that reader cannot ask the operator. The
+ * console composes the note beside the two outcomes so the decision and its reason are
+ * taken in one reviewed action.
  *
  * ⚠️ **Closing a report does not un-owe its alert**, and that asymmetry is deliberate.
  * `pendingAbuseEscalations` ignores `status` on purpose, because *"somebody dismissed it
@@ -273,20 +284,28 @@ export async function closeAbuseReport(input: {
 	/** The admin account acting. */
 	adminId: number;
 	outcome: "resolved" | "dismissed";
-}): Promise<boolean> {
+	note: string;
+}): Promise<AbuseCloseResult> {
+	const note = input.note.trim().slice(0, MODERATION_NOTE_MAX);
+	if (note.length < ABUSE_OUTCOME_NOTE_MIN) return "note_required";
+
 	const rows = await db
 		.update(abuseReports)
 		.set({
 			status: input.outcome,
 			resolvedAt: new Date(),
 			resolvedBy: input.adminId,
+			resolutionNote: note,
 		})
 		.where(and(eq(abuseReports.id, input.reportId), eq(abuseReports.status, "open")))
 		.returning({ id: abuseReports.id });
-	return rows.length > 0;
+	return rows.length > 0 ? "closed" : "not_found";
 }
 
-/** What the operator's list carries. Metadata and the reporter's words — never a rendering. */
+/**
+ * What the operator's list carries. Metadata and the reporter's words — never a rendering —
+ * plus, once a report is closed, who closed it, when, and the note they left.
+ */
 export interface AbuseQueueItem {
 	id: number;
 	url: string;
@@ -296,6 +315,10 @@ export interface AbuseQueueItem {
 	reporterEmail: string;
 	status: string;
 	escalatedAt: string | null;
+	resolvedAt: string | null;
+	/** The admin account that closed it, by display name; null while open or if it left. */
+	resolvedByName: string | null;
+	resolutionNote: string;
 	createdAt: string;
 }
 
@@ -304,8 +327,12 @@ export async function loadAbuseQueue(
 	opts: { includeClosed?: boolean; limit?: number } = {},
 ): Promise<AbuseQueueItem[]> {
 	const rows = await db
-		.select()
+		.select({
+			report: abuseReports,
+			resolvedByName: adminAccounts.displayName,
+		})
 		.from(abuseReports)
+		.leftJoin(adminAccounts, eq(abuseReports.resolvedBy, adminAccounts.id))
 		.where(opts.includeClosed ? undefined : eq(abuseReports.status, "open"))
 		.orderBy(desc(abuseReports.createdAt))
 		.limit(opts.limit ?? 200);
@@ -319,7 +346,7 @@ export async function loadAbuseQueue(
 			.where(
 				inArray(
 					outboundEmails.dedupeKey,
-					rows.map((r) => `abuse-escalation:${r.id}`),
+					rows.map((r) => `abuse-escalation:${r.report.id}`),
 				),
 			);
 		for (const mail of mails) {
@@ -330,14 +357,17 @@ export async function loadAbuseQueue(
 	}
 
 	return rows.map((r) => ({
-		id: r.id,
-		url: r.url,
-		workId: r.workId,
-		reason: r.reason,
-		details: r.details,
-		reporterEmail: r.reporterEmail,
-		status: r.status,
-		escalatedAt: escalatedAtById.get(r.id)?.toISOString() ?? null,
-		createdAt: r.createdAt.toISOString(),
+		id: r.report.id,
+		url: r.report.url,
+		workId: r.report.workId,
+		reason: r.report.reason,
+		details: r.report.details,
+		reporterEmail: r.report.reporterEmail,
+		status: r.report.status,
+		escalatedAt: escalatedAtById.get(r.report.id)?.toISOString() ?? null,
+		resolvedAt: r.report.resolvedAt?.toISOString() ?? null,
+		resolvedByName: r.resolvedByName,
+		resolutionNote: r.report.resolutionNote,
+		createdAt: r.report.createdAt.toISOString(),
 	}));
 }

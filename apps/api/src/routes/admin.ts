@@ -29,9 +29,11 @@ import {
 	isModerationReason,
 	isModerationSubjectType,
 	MODERATION_NOTE_MAX,
+	PERSON_NOT_FOUND_MESSAGE,
 } from "@anthers/shared/moderation";
 import type { ResourceBand } from "@anthers/shared/resource-thresholds";
 import { RESOURCE_THRESHOLDS } from "@anthers/shared/resource-thresholds";
+import { RIGHTS_ANSWER_MIN } from "@anthers/shared/rights";
 import { zValidator } from "@hono/zod-validator";
 import { and, desc, eq, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -257,7 +259,20 @@ const suspendSchema = z.object({
 
 const unsuspendSchema = z.object({
 	userId: z.number().int().positive(),
-	note: z.string().max(MODERATION_NOTE_MAX).optional(),
+	/**
+	 * Why the suspension is ending, in the operator's words.
+	 *
+	 * 🚨 **Required, not optional.** The lift is a second recorded decision rather than an
+	 * edit of the first, and the note is what makes it auditable: an `unsuspend` row with an
+	 * empty note says only that something changed, which is exactly what an appeal a year
+	 * later cannot use. The expiry sweep does not come through here — it calls the service
+	 * directly and records the clock as its own reason.
+	 */
+	note: z
+		.string()
+		.trim()
+		.min(1, "Say why the suspension is ending; the record keeps it.")
+		.max(MODERATION_NOTE_MAX),
 });
 
 /**
@@ -279,10 +294,15 @@ const quarantineSchema = z.object({
 	note: z.string().max(MODERATION_NOTE_MAX).optional(),
 });
 
-/** Closing a public report says which of the two outcomes it got — never just "done". */
+/**
+ * Closing a public report says which of the two outcomes it got — never just "done" — and
+ * why. The note's floor is enforced by `closeAbuseReport`; it is optional here only so the
+ * service's own sentence reaches the operator rather than a generic invalid-body error.
+ */
 const closeAbuseSchema = z.object({
 	reportId: z.number().int().positive(),
 	outcome: z.enum(["resolved", "dismissed"]),
+	note: z.string().max(MODERATION_NOTE_MAX).optional(),
 });
 
 /** Marking an issue report ingested — the queue's one action. */
@@ -1019,13 +1039,39 @@ const adminRoutes = new Hono<AdminEnv>()
 		zValidator("json", z.object({ note: z.string().max(2000).optional() }), invalidBody),
 		async (c) => {
 			const id = Number(c.req.param("id"));
+			const note = (c.req.valid("json").note ?? "").trim();
+
+			// Read the request before writing, because whether the account still exists
+			// decides whether the note is the answer itself or a record of one. A deleted
+			// account's captured address is the only route left to the requester, so a
+			// blank or one-word note would close the request with nothing to send. The
+			// screen refuses this too; this is the write that makes it true.
+			const [existing] = await db
+				.select({ userId: rightsRequests.userId, status: rightsRequests.status })
+				.from(rightsRequests)
+				.where(eq(rightsRequests.id, id))
+				.limit(1);
+			if (existing?.status !== "open") {
+				return c.json({ error: "Not found or already resolved" }, 404);
+			}
+			if (existing.userId == null && note.length < RIGHTS_ANSWER_MIN) {
+				return c.json(
+					{
+						error:
+							"Write the answer itself. The account is gone, so this email is the only copy the requester will receive.",
+						code: "note_required",
+					},
+					400,
+				);
+			}
+
 			const [row] = await db
 				.update(rightsRequests)
 				.set({
 					status: "resolved",
 					resolvedAt: new Date(),
 					resolvedBy: c.get("admin").id,
-					resolutionNote: (c.req.valid("json").note ?? "").trim(),
+					resolutionNote: note,
 				})
 				.where(and(eq(rightsRequests.id, id), eq(rightsRequests.status, "open")))
 				.returning();
@@ -1165,13 +1211,25 @@ const adminRoutes = new Hono<AdminEnv>()
 
 	.get("/people", async (c) => {
 		const query = c.req.query("q")?.trim();
-		return c.json({ people: await loadPeople({ query: query || undefined }) });
+		// The page carries its own total and truncation flag: the list stops at
+		// `QUEUE_LIMIT`, and an operator reading the last row has to know whether it is
+		// the last account rather than the last one that fitted.
+		return c.json(await loadPeople({ query: query || undefined }));
 	})
 
 	.get("/people/:id", async (c) => {
-		const id = Number(c.req.param("id"));
+		// 🚨 An id that is not a whole number names no account, and it must answer that way
+		// rather than falling through to the database as `NaN` — which is a serialization
+		// error and a 500, telling the operator the console broke when the link was wrong.
+		// The same sentence covers a malformed id and an absent one: neither is an account,
+		// and the console frames both as a not-found rather than as a failure.
+		const raw = c.req.param("id");
+		const id = Number(raw);
+		if (!/^[1-9]\d*$/.test(raw)) {
+			return c.json({ error: PERSON_NOT_FOUND_MESSAGE, code: "not_found" }, 404);
+		}
 		const detail = await loadPersonDetail(id);
-		if (!detail) return c.json({ error: "No account with that id" }, 404);
+		if (!detail) return c.json({ error: PERSON_NOT_FOUND_MESSAGE, code: "not_found" }, 404);
 		// The payout hold reads beside the moderation detail because the two answer
 		// one question — what does an operator need before acting on this person?
 		// Null for an account whose payout was never held; the view treats it as absent.
@@ -1413,6 +1471,20 @@ const adminRoutes = new Hono<AdminEnv>()
 			const admin = c.get("admin");
 			const { appealId, outcome, note } = c.req.valid("json");
 			const result = await resolveRatingAppeal({ appealId, adminId: admin.id, outcome, note });
+			// The service refuses this even though the console already waits for the note: a
+			// client-side guard is a guard on one client, and an upheld appeal with no answer
+			// is the record this queue exists to prevent. The sentence is what the operator
+			// acts on, not a bare 400.
+			if (result === "note-required") {
+				return c.json(
+					{
+						error:
+							"An upheld appeal needs an answer the creator reads. Say what decided it, then leave the rating as it is.",
+						code: "note_required",
+					},
+					400,
+				);
+			}
 			if (!result) return c.json({ error: "No open appeal with that id" }, 404);
 			return c.json({
 				appealId: result.appeal.id,
@@ -1526,11 +1598,30 @@ const adminRoutes = new Hono<AdminEnv>()
 
 	// Close one. `resolved` means something was done about what it named; `dismissed`
 	// means it was read and needed nothing. Without this the list could only ever grow.
+	// The note is what makes the closed row reviewable tomorrow, so its refusal answers
+	// with the words the operator has to act on rather than a bare 400.
 	.post("/abuse-reports/close", zValidator("json", closeAbuseSchema, invalidBody), async (c) => {
 		const admin = c.get("admin");
-		const { reportId, outcome } = c.req.valid("json");
-		const closed = await closeAbuseReport({ reportId, adminId: admin.id, outcome });
-		if (!closed) return c.json({ error: "No open report with that id" }, 404);
+		const { reportId, outcome, note } = c.req.valid("json");
+		const result = await closeAbuseReport({
+			reportId,
+			adminId: admin.id,
+			outcome,
+			note: note ?? "",
+		});
+		if (result === "note_required") {
+			return c.json(
+				{
+					error:
+						"Write the outcome note: say what was done about the report, or why nothing was needed.",
+					code: "note_required",
+				},
+				400,
+			);
+		}
+		if (result === "not_found") {
+			return c.json({ error: "No open report with that id" }, 404);
+		}
 		return c.json({ closed: true, outcome });
 	})
 

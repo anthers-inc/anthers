@@ -294,7 +294,11 @@ test.describe
 					.getByRole("navigation", { name: "Admin Sections" })
 					.getByText("Overview", { exact: true });
 				const accountName = page.getByText(OPERATOR_NAME);
-				const card = page.locator("main div.rounded-box", { hasText: "Creators" }).first();
+				const card = page
+					.locator("main div.rounded-box", {
+						has: page.getByText("Creators", { exact: true }),
+					})
+					.first();
 				const cardTitle = card.getByText("Creators", { exact: true });
 				const cardSub = card.getByText(/\d+ admin accounts?$/);
 				await expect(cardSub).toBeVisible();
