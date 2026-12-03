@@ -315,7 +315,7 @@ function ReportCard({
 							rows={3}
 							maxLength={1000}
 							value={note}
-							onChange={(e) => setNote(e.target.value)}
+							onInput={(e) => setNote(e.currentTarget.value)}
 						/>
 
 						{error && (

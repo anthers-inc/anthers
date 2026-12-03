@@ -233,7 +233,7 @@ function OpenRequest({
 				maxLength={RIGHTS_DETAILS_MAX}
 				placeholder="What was done. The requester reads this note as the body of the message."
 				value={note}
-				onChange={(e) => setNote(e.target.value)}
+				onInput={(e) => setNote(e.currentTarget.value)}
 			/>
 
 			{reviewing ? (
