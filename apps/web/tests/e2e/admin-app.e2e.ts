@@ -66,6 +66,30 @@ let subjectId = 0;
 /** The subject account's issued handle, which is what a hold's label now prints. */
 let subjectHandle = "";
 
+/**
+ * A People page at its cap, as `/api/admin/people` returns it. The one row is enough to
+ * render the table; the count is what the surface has to state rather than hide.
+ */
+const PEOPLE_PAGE = {
+	people: [
+		{
+			id: 7101,
+			handle: "e2e_reported_page",
+			displayName: "E2E Reported Page",
+			bio: null,
+			creatorMode: false,
+			isCreator: false,
+			suspendedAt: null,
+			suspendedUntil: null,
+			openReports: 2,
+			totalReports: 2,
+			reasons: ["harassment"],
+		},
+	],
+	total: 101,
+	hasMore: true,
+};
+
 test.beforeAll(async () => {
 	execFileSync(
 		"bun",
@@ -443,6 +467,33 @@ test.describe
 				outcome: "upheld",
 				note: "The depiction is explicit, not the subject being difficult.",
 			});
+
+			await page.getByRole("button", { name: "Sign Out" }).click();
+			await expect(page.getByRole("button", { name: "Send a Code" })).toBeVisible();
+
+			expect(errors, `console errors: ${errors.join("\n")}`).toEqual([]);
+		});
+
+		test("the People list states its total and never hides that it was cut short", async ({
+			page,
+		}) => {
+			// 🚨 A list that stops at a hundred rows without saying so reads as "nobody else is
+			// suspended or reported". The count and the truncation sentence are the surface's
+			// half of `loadPeople`'s total and hasMore.
+			const errors = trackErrorsStrict(page, [/status of 401/]);
+			await page.route(/\/api\/admin\/people$/, (route) => route.fulfill({ json: PEOPLE_PAGE }));
+
+			await page.goto(ADMIN_ORIGIN);
+			await page.getByLabel("Email Address").fill(OPERATOR_EMAIL);
+			await page.getByRole("button", { name: "Send a Code" }).click();
+			await page.getByLabel("Code").fill(await emailedCode(OPERATOR_EMAIL, 15_000, Date.now()));
+			await page.getByRole("button", { name: "Sign In" }).click();
+			await expect(page.getByText(`E2E Operator ${RUN}`)).toBeVisible();
+
+			await page.getByRole("link", { name: "People" }).click();
+			await expect(page.getByText(/101 accounts under moderation/)).toBeVisible();
+			await expect(page.getByText(/showing the first 1; narrow it with a search/)).toBeVisible();
+			await expect(page.getByRole("cell", { name: "E2E Reported Page" })).toBeVisible();
 
 			await page.getByRole("button", { name: "Sign Out" }).click();
 			await expect(page.getByRole("button", { name: "Send a Code" })).toBeVisible();
