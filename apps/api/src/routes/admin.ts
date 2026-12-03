@@ -52,7 +52,7 @@ import { disputeStanding, loadDispute, loadDisputes } from "../services/admin-di
 // ── ATProto records (drift report, re-sync, listing correction) ─────────────────────────
 import { driftReport, resyncRecord } from "../services/atproto-drift.js";
 import { parseFilingPeriod, salesTaxForecast, salesTaxWorksheet } from "../services/books.js";
-import { closePackage } from "../services/close-package.js";
+import { closePackage, settledClosePeriods } from "../services/close-package.js";
 import { correctRating, loadOpenAppeals, resolveRatingAppeal } from "../services/content-rating.js";
 import {
 	DEFERRED_DEADLINE_SOURCES,
@@ -201,11 +201,24 @@ const salesTaxFrequencySchema = z.object({
 	period: z.enum(["month", "quarter", "year"]),
 });
 
+/**
+ * Reopening captures why. The reason is the audit trail's sentence, so an empty one is refused
+ * at the edge as well as in the service — this is the record the next reader checks.
+ */
+const recurringReopenSchema = z.object({
+	reason: z.string().trim().min(1, "Say why this record is being reopened.").max(500),
+});
+
 /** The refusal's words and status, in one place so the routes cannot drift apart. */
 const RECURRING_REFUSAL_WORDS: Record<RecurringRefusal, [string, number]> = {
 	unknown_obligation: ["No recurring obligation with that id.", 404],
 	unknown_period: ["That period is not part of the obligation's current schedule.", 400],
 	skip_reason_required: ["Say why this period is being skipped.", 400],
+	confirmation_required: [
+		"A terminal obligation needs its confirmation number or reference before it can be recorded as done.",
+		400,
+	],
+	reason_required: ["Say why this record is being reopened.", 400],
 	invalid_amount: [
 		"The amount must be a non-negative dollar figure with at most two decimal places.",
 		400,
@@ -804,7 +817,11 @@ const adminRoutes = new Hono<AdminEnv>()
 	// The third Books tool: the monthly close package. One settled month's journal
 	// entry, the schedules behind it, and the two reconciliation controls — a
 	// person posts the export into the books in Wave by hand; nothing writes to
-	// any API. An unsettled month is refused rather than estimated.
+	// any API. An unsettled month is refused rather than estimated, and this list
+	// is the recovery that refusal names: the months a package will answer for.
+	.get("/books/close-package/periods", async (c) => {
+		return c.json({ periods: await settledClosePeriods() });
+	})
 	.get("/books/close-package", async (c) => {
 		const result = await closePackage(c.req.query("period") ?? "");
 		if (!result.ok) return c.json({ error: result.error, code: result.code }, 400);
@@ -846,21 +863,27 @@ const adminRoutes = new Hono<AdminEnv>()
 			}
 		},
 	)
-	.post("/recurring/:obligationId/instances/:periodKey/reopen", async (c) => {
-		const obligationId = c.req.param("obligationId") ?? "";
-		const periodKey = c.req.param("periodKey") ?? "";
-		try {
-			await reopenRecurringInstance({
-				obligationId,
-				periodKey,
-			});
-			return c.json({ ok: true });
-		} catch (err) {
-			if (!(err instanceof RecurringError)) throw err;
-			const [error, status] = RECURRING_REFUSAL_WORDS[err.reason];
-			return c.json({ error, code: err.reason }, status as ContentfulStatusCode);
-		}
-	})
+	.post(
+		"/recurring/:obligationId/instances/:periodKey/reopen",
+		zValidator("json", recurringReopenSchema, invalidBody),
+		async (c) => {
+			const obligationId = c.req.param("obligationId") ?? "";
+			const periodKey = c.req.param("periodKey") ?? "";
+			try {
+				await reopenRecurringInstance({
+					obligationId,
+					periodKey,
+					reason: c.req.valid("json").reason,
+					adminId: c.get("admin").id,
+				});
+				return c.json({ ok: true });
+			} catch (err) {
+				if (!(err instanceof RecurringError)) throw err;
+				const [error, status] = RECURRING_REFUSAL_WORDS[err.reason];
+				return c.json({ error, code: err.reason }, status as ContentfulStatusCode);
+			}
+		},
+	)
 	.put(
 		"/recurring/sales-tax-frequency",
 		zValidator("json", salesTaxFrequencySchema, invalidBody),
