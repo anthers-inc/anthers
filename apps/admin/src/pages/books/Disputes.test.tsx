@@ -135,7 +135,8 @@ describe("Disputes", () => {
 
 			expect(pageText()).toContain("The Long Winter");
 			expect(pageText()).toContain("Open Disputes");
-			expect(pageText()).toContain("Showing the dispute list as of");
+			// The as-of line carries a real timestamp, not just the words.
+			expect(pageText()).toMatch(/Showing the dispute list as of [^.]*\d/);
 			expect(pageText()).toContain("A refresh failed: The database did not answer.");
 			expect(pageText()).not.toContain("No disputes have been recorded");
 

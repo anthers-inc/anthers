@@ -121,7 +121,9 @@ describe("Issue Reports", () => {
 
 			// The last good answer is still on screen, and no longer claims to be current.
 			expect(pageText()).toContain(OPEN_REPORT.summary);
-			expect(pageText()).toContain("Showing the issue queue as of");
+			// The as-of line carries a real timestamp, not just the words: a stale answer
+			// that cannot say when it arrived still reads as current.
+			expect(pageText()).toMatch(/Showing the issue queue as of [^.]*\d/);
 			expect(pageText()).toContain("A refresh failed: The operations database did not answer.");
 			expect(pageText()).not.toContain("No issue report is open");
 			expect(button("Retry")).toBeDefined();
