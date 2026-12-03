@@ -377,7 +377,7 @@ function CurrentHealth({
 	});
 
 	return (
-		<section className="mb-10" aria-labeledby="current-health">
+		<section className="mb-10" aria-labelledby="current-health">
 			<div className="rounded-box border border-base-300 bg-base-100 p-4 sm:p-5">
 				<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
 					<h2 id="current-health" className="text-lg font-semibold">
