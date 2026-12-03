@@ -23,6 +23,7 @@
  * API would return. The evidence read is answered the same way.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { act } from "../../lib/render-hooks";
 import {
 	button,
 	check,
@@ -91,6 +92,17 @@ function exactButtons(label: string): HTMLButtonElement[] {
 	return [...document.querySelectorAll("button")].filter(
 		(entry) => (entry.textContent ?? "").trim() === label,
 	);
+}
+
+/** Edit the open form's evidence the way a browser does: set the value, then fire `input`. */
+function editDescription(value: string): void {
+	const area = document.querySelector("textarea") as HTMLTextAreaElement | null;
+	const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+	if (!area || !setter) throw new Error("The open contest form has no description field.");
+	act(() => {
+		setter.call(area, value);
+		area.dispatchEvent(new Event("input", { bubbles: true }));
+	});
 }
 
 describe("Disputes", () => {
@@ -300,6 +312,13 @@ describe("Disputes", () => {
 			);
 
 			// Nothing is submittable until the explicit acknowledgment is checked.
+			expect(button("Submit Evidence to Contest")?.disabled).toBe(true);
+			check();
+			expect(button("Submit Evidence to Contest")?.disabled).toBe(false);
+
+			// Editing the evidence after the review withdraws the acknowledgment: what the
+			// person attested to is no longer what the form would send.
+			editDescription("A changed description of what was sold.");
 			expect(button("Submit Evidence to Contest")?.disabled).toBe(true);
 			check();
 			expect(button("Submit Evidence to Contest")?.disabled).toBe(false);

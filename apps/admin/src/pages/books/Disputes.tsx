@@ -449,8 +449,8 @@ export default function Disputes() {
 				Processor status is Stripe's word for where the dispute stands in its process, printed
 				verbatim. Anthers outcome is our own record: Open until the bank rules, then Won or Lost,
 				and Not a Dispute for a warning row, which is radar rather than a chargeback that landed. A
-				Stripe dispute id opens that dispute in the Stripe account that processed the charge, and
-				Copy puts the id on the clipboard for anyone working in another tool.
+				Stripe dispute id opens that dispute in the Stripe account and mode that processed the
+				charge, and Copy puts the id on the clipboard for anyone working in another tool.
 			</p>
 
 			<div className="mt-4">
@@ -1008,7 +1008,11 @@ function ContestForm({
 	);
 	const [email, setEmail] = useState("");
 	const [extra, setExtra] = useState("");
-	/** The explicit reviewed acknowledgment. Nothing is sent until a person checks it. */
+	/**
+	 * The explicit reviewed acknowledgment. Nothing is sent until a person checks it, and
+	 * any edit to the evidence withdraws it: the acknowledgment names what will be sent,
+	 * so a changed field is a review that has to be read again.
+	 */
 	const [acknowledged, setAcknowledged] = useState(false);
 	const [busy, setBusy] = useState(false);
 	/** True between an accepted submission and the refreshed row replacing this form. */
@@ -1075,7 +1079,10 @@ function ContestForm({
 						maxLength={20_000}
 						placeholder="The product or service the buyer paid for, in plain words"
 						value={description}
-						onChange={(e) => setDescription(e.target.value)}
+						onChange={(e) => {
+							setDescription(e.target.value);
+							setAcknowledged(false);
+						}}
 					/>
 				</div>
 				<div className="grid gap-2">
@@ -1089,7 +1096,10 @@ function ContestForm({
 							className="input input-bordered w-full"
 							placeholder="The address Anthers holds, if any"
 							value={email}
-							onChange={(e) => setEmail(e.target.value)}
+							onChange={(e) => {
+								setEmail(e.target.value);
+								setAcknowledged(false);
+							}}
 						/>
 					</div>
 					<div className="form-control">
@@ -1101,7 +1111,10 @@ function ContestForm({
 							type="text"
 							className="input input-bordered w-full"
 							value={serviceDate}
-							onChange={(e) => setServiceDate(e.target.value)}
+							onChange={(e) => {
+								setServiceDate(e.target.value);
+								setAcknowledged(false);
+							}}
 						/>
 					</div>
 				</div>
@@ -1117,7 +1130,10 @@ function ContestForm({
 					maxLength={20_000}
 					placeholder="The open field: anything the record holds that the bank should see"
 					value={extra}
-					onChange={(e) => setExtra(e.target.value)}
+					onChange={(e) => {
+						setExtra(e.target.value);
+						setAcknowledged(false);
+					}}
 				/>
 			</div>
 
