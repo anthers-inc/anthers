@@ -68,14 +68,18 @@ async function openRequest(values: { userId: number | null; email: string }): Pr
 	return row.id;
 }
 
-async function resolve(requestId: number, note: string) {
-	const res = await app.fetch(
+function attempt(requestId: number, note: string) {
+	return app.fetch(
 		new Request(`http://localhost/api/admin/rights-requests/${requestId}/resolve`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: adminCookie },
 			body: JSON.stringify({ note }),
 		}),
 	);
+}
+
+async function resolve(requestId: number, note: string) {
+	const res = await attempt(requestId, note);
 	expect(res.status).toBe(200);
 	return (await res.json()) as { resolved: boolean; emailed: boolean };
 }
@@ -100,13 +104,49 @@ describe("resolving a request whose account is gone", () => {
 		const requestId = await openRequest({ userId: null, email: address });
 		const sends = spyOnSends(false);
 
-		const body = await resolve(requestId, "Answered.");
+		const body = await resolve(requestId, "We answered the request in full.");
 
 		// Still resolved — the answer was given — but the one message that carries it did not go,
 		// and the operator is the only person left who can send it another way. The send has to
 		// have been attempted, or a route that never emails would satisfy this test too.
 		expect(sends.mock.calls.map(([args]) => args.to)).toEqual([address]);
 		expect(body).toEqual({ resolved: true, emailed: false });
+	});
+});
+
+describe("a deleted account's answer is the only copy", () => {
+	it("refuses to resolve without a substantive answer, and sends nothing", async () => {
+		const address = `blank-${id}@example.com`;
+		const requestId = await openRequest({ userId: null, email: address });
+		const sends = spyOnSends(true);
+
+		const res = await attempt(requestId, "   ");
+
+		// 🚨 The screen refuses this too, but the screen is not the record. Resolving here
+		// would close the request and email an empty answer to the one address left, so the
+		// route has to be the thing that says no.
+		expect(res.status).toBe(400);
+		const body = (await res.json()) as { error: string; code: string };
+		expect(body.code).toBe("note_required");
+		expect(body.error).toContain("only copy");
+		expect(sends.mock.calls, "a refused resolve still tried to send").toHaveLength(0);
+
+		const [row] = await db
+			.select({ status: rightsRequests.status, note: rightsRequests.resolutionNote })
+			.from(rightsRequests)
+			.where(eq(rightsRequests.id, requestId));
+		expect(row.status).toBe("open");
+		expect(row.note).toBe("");
+	});
+
+	it("keeps a live account's note optional, because the app is a copy the requester can still read", async () => {
+		const account = await createAccount(`rights_note_${id}`);
+		const requestId = await openRequest({ userId: account.userId, email: account.email });
+		spyOnSends(true);
+
+		const body = await resolve(requestId, "");
+
+		expect(body).toEqual({ resolved: true, emailed: true });
 	});
 });
 
