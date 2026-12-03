@@ -254,6 +254,21 @@ async function serveDmca(page: Page, fixture: DmcaFixture): Promise<void> {
 			return;
 		}
 
+		if (action === "forward" && item) {
+			const forwardedAt = "2026-12-01T12:10:00.000Z";
+			const restoreNoEarlierThan = "2026-12-15T12:00:00.000Z";
+			const detail = fixture.details.get(id);
+			if (detail) {
+				fixture.details.set(id, {
+					...detail,
+					counterNoticeForwardedAt: forwardedAt,
+					restoreNoEarlierThan,
+				});
+			}
+			await json(route, { forwarded: true, restoreNoEarlierThan });
+			return;
+		}
+
 		const detail = fixture.details.get(id);
 		if (!detail) {
 			await json(route, { error: "No DMCA notice has that id.", code: "not_found" }, 404);
@@ -264,7 +279,12 @@ async function serveDmca(page: Page, fixture: DmcaFixture): Promise<void> {
 			workTitle: detail.workTitle,
 			workSlug: detail.workSlug,
 			workPublicId: detail.workPublicId,
-			copyWindowIfSentNow: null,
+			// The real route computes this from the filed date; a fixed window is enough for the
+			// screen, which only has to print the dates the API gives it.
+			copyWindowIfSentNow:
+				detail.counterNotice && !detail.counterNoticeForwardedAt
+					? { from: "2026-12-15T12:00:00.000Z", by: "2026-12-21T12:00:00.000Z" }
+					: null,
 		});
 	});
 }
@@ -488,6 +508,52 @@ test.describe
 				page.getByText(
 					"The complainant was not emailed this decision, because the email was not accepted.",
 				),
+			).toHaveCount(0);
+
+			expect(errors, `console errors: ${errors.join("\n")}`).toEqual([]);
+		});
+
+		test("sending an unsent counter-notice copy acknowledges the provider's acceptance", async ({
+			page,
+		}) => {
+			const errors = trackErrorsStrict(page, [/status of 401/]);
+			const filedAt = "2026-11-24T16:00:00.000Z";
+			const item = row(707, "counter_noticed", {
+				actionedAt: "2026-11-21T16:00:00.000Z",
+				counterNoticeFiledAt: filedAt,
+				restoreNoEarlierThan: "2026-12-09T16:00:00.000Z",
+			});
+			const fixture = new DmcaFixture([item]);
+			fixture.detail(item, {
+				counterNoticeFiledAt: filedAt,
+				restoreNoEarlierThan: "2026-12-09T16:00:00.000Z",
+				counterNotice: {
+					subscriberName: "Uploader Legal Name",
+					subscriberAddress: "9 Elm Road, Springfield, US",
+					subscriberPhone: "555-0199",
+					jurisdictionConsent: "I consent to the jurisdiction of the federal district court.",
+					goodFaithStatement: "I swear the material was removed by mistake.",
+					attestationTextSnapshot: "The counter-notice attestation.",
+					filedAt,
+				},
+			});
+			await serveDmca(page, fixture);
+			await signIn(page);
+
+			await page.goto(`${ADMIN_ORIGIN}/legal/dmca/707?status=counter`);
+			await expect(
+				page.getByText("The counter-notice has not been forwarded to the complainant"),
+			).toBeVisible();
+			await page.getByRole("button", { name: "Send the Copy Again" }).click();
+
+			await expect(page.getByRole("status")).toContainText(
+				"Notice #707: the email provider accepted the counter-notice copy for the complainant",
+			);
+			await expect(
+				page.getByText("Counter-notice copy to the complainant accepted by the email provider"),
+			).toBeVisible();
+			await expect(
+				page.getByText("The counter-notice has not been forwarded to the complainant"),
 			).toHaveCount(0);
 
 			expect(errors, `console errors: ${errors.join("\n")}`).toEqual([]);
