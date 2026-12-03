@@ -366,6 +366,25 @@ describe("DMCA reject — a first-class outcome", () => {
 	});
 });
 
+describe("DMCA queue", () => {
+	it("states the server's row cap, so the console can say when a view is cut", async () => {
+		const res = await req("/api/admin/dmca", { headers: { Cookie: admin } });
+		expect(res.status).toBe(200);
+		const body = await res.json();
+		expect(body.limit).toBe(100);
+		expect(body.items.length).toBeLessThanOrEqual(body.limit);
+		// The summary counts every notice, while `items` stops at the cap; the console compares the
+		// two to state truncation rather than presenting the returned rows as the whole queue.
+		expect(body.summary.total).toBeGreaterThanOrEqual(body.items.length);
+	});
+
+	it("names an id that resolves to no notice, for the framed not-found state", async () => {
+		const res = await req("/api/admin/dmca/2100000000", { headers: { Cookie: admin } });
+		expect(res.status).toBe(404);
+		expect((await res.json()).error).toBe("No DMCA notice has that id.");
+	});
+});
+
 describe("DMCA admin gate", () => {
 	it("an Anthers account gets 401, because its session is not an admin session", async () => {
 		const res = await req("/api/admin/dmca", { headers: { Cookie: creator } });

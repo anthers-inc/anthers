@@ -22,6 +22,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import { legalHolds, users } from "@anthers/db/schema";
+import type { HoldSubjectType } from "@anthers/shared/moderation";
 import { and, eq, sql } from "drizzle-orm";
 import app from "../index";
 import { createAccount } from "./account-fixture";
@@ -29,6 +30,7 @@ import { type AdminFixture, createAdminFixture } from "./admin-fixture";
 import { purgeAccountsCreatedHere, purgeAdminAccountsCreatedHere } from "./cleanup";
 import { handleOf } from "./handles.js";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
+import { insertWork } from "./work-fixtures.js";
 
 // Every account this suite creates is taken back afterward, on success or failure.
 purgeAccountsCreatedHere();
@@ -57,11 +59,11 @@ async function userId(username: string): Promise<number> {
 }
 
 /** How many holds exist against this subject, whatever their state. */
-async function holdCount(subjectId: number): Promise<number> {
+async function holdCount(subjectType: HoldSubjectType, subjectId: number): Promise<number> {
 	const rows = await db
 		.select({ id: legalHolds.id })
 		.from(legalHolds)
-		.where(and(eq(legalHolds.subjectType, "user"), eq(legalHolds.subjectId, subjectId)));
+		.where(and(eq(legalHolds.subjectType, subjectType), eq(legalHolds.subjectId, subjectId)));
 	return rows.length;
 }
 
@@ -70,6 +72,7 @@ interface HoldRow {
 	subjectId: number;
 	subjectLabel: string | null;
 	reason: string;
+	note: string;
 	state: string;
 	expiresAt: string | null;
 	placedBy: string | null;
@@ -87,6 +90,11 @@ let adminCookie: string;
 let plainCookie: string;
 let plainToken: string;
 let subjectId: number;
+/** A Work owned by the subject account, for the resolution and Work-subject cases. */
+let workId: number;
+let workPublicId: number;
+/** The hold the lift tests act on, so a second hold on the same subject cannot be mistaken for it. */
+let liftedHoldId: number;
 /** An id no row can have, for the case the whole surface exists to prevent. */
 const MISSING_ID = 2_100_000_000;
 
@@ -100,10 +108,20 @@ describe("the legal hold console", () => {
 		// An operator is an admin account, which no Anthers account can become.
 		operator = await createAdminFixture("holdop");
 		adminCookie = operator.cookie;
+		const work = await insertWork({
+			creatorId: subjectId,
+			type: "software",
+			title: `Hold subject ${RUN}`,
+		});
+		workId = work.id;
+		workPublicId = work.publicId;
 	}, DB_SETUP_TIMEOUT);
 
 	afterAll(async () => {
 		await db.delete(legalHolds).where(eq(legalHolds.subjectId, subjectId));
+		await db
+			.delete(legalHolds)
+			.where(and(eq(legalHolds.subjectType, "work"), eq(legalHolds.subjectId, workId)));
 		await db.execute(
 			sql`DELETE FROM users WHERE email IN (${sql.join([sql`${`${plainName}@example.com`}`, sql`${`${subjectName}@example.com`}`], sql`, `)})`,
 		);
@@ -121,10 +139,69 @@ describe("the legal hold console", () => {
 		).toBe(404);
 	});
 
+	it("resolves a subject to a name and a second line before anything is written", async () => {
+		const res = await req(`/api/admin/legal-holds/subject?type=user&id=${subjectId}`, {
+			headers: { Cookie: adminCookie },
+		});
+		expect(res.status).toBe(200);
+		const { subject } = (await res.json()) as {
+			subject: { subjectType: string; subjectId: number; label: string; detail: string };
+		};
+		expect(subject.subjectType).toBe("user");
+		expect(subject.subjectId).toBe(subjectId);
+		// The label is what the table prints; the detail is what catches a valid but wrong id.
+		expect(subject.label).toBe(`@${await handleOf(subjectName)}`);
+		expect(subject.detail).toContain(`Account #${subjectId}`);
+	});
+
+	it("resolves a Work with its public id and its creator", async () => {
+		const res = await req(`/api/admin/legal-holds/subject?type=work&id=${workId}`, {
+			headers: { Cookie: adminCookie },
+		});
+		expect(res.status).toBe(200);
+		const { subject } = (await res.json()) as {
+			subject: { label: string; detail: string };
+		};
+		expect(subject.label).toBe(`Hold subject ${RUN}`);
+		expect(subject.detail).toBe(
+			`Work #${workId} · public id ${workPublicId} · @${await handleOf(subjectName)}`,
+		);
+	});
+
+	it("🚨 refuses to resolve an id that names nothing, and an id that cannot name anything", async () => {
+		const missing = await req(`/api/admin/legal-holds/subject?type=user&id=${MISSING_ID}`, {
+			headers: { Cookie: adminCookie },
+		});
+		expect(missing.status).toBe(404);
+		expect((await missing.json()).code).toBe("no_such_subject");
+
+		// A zero, a negative and a fractional id are refused at the edge rather than asked
+		// of the database, so the console's "resolve" button cannot be fed one either.
+		for (const id of ["0", "-4", "1.5", "not-a-number"]) {
+			const res = await req(`/api/admin/legal-holds/subject?type=user&id=${id}`, {
+				headers: { Cookie: adminCookie },
+			});
+			expect({ id, status: res.status }).toEqual({ id, status: 400 });
+		}
+	});
+
+	it("refuses the resolution to anyone who is not an operator", async () => {
+		expect((await req(`/api/admin/legal-holds/subject?type=user&id=${subjectId}`)).status).toBe(
+			401,
+		);
+		expect(
+			(
+				await req(`/api/admin/legal-holds/subject?type=user&id=${subjectId}`, {
+					headers: { Cookie: plainCookie },
+				})
+			).status,
+		).toBe(401);
+	});
+
 	it("🚨 refuses a hold on an id that names nothing, and writes no row", async () => {
 		// The one that matters. A row here would preserve nothing while looking exactly
 		// like a hold that works, and nobody finds out until the records are needed.
-		const before = await holdCount(MISSING_ID);
+		const before = await holdCount("user", MISSING_ID);
 		const res = await req("/api/admin/legal-holds", {
 			method: "POST",
 			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: adminCookie },
@@ -137,7 +214,7 @@ describe("the legal hold console", () => {
 		});
 		expect(res.status).toBe(404);
 		expect((await res.json()).code).toBe("no_such_subject");
-		expect(await holdCount(MISSING_ID)).toBe(before);
+		expect(await holdCount("user", MISSING_ID)).toBe(before);
 	});
 
 	it("🚨 refuses a blank reason at the edge rather than throwing in the service", async () => {
@@ -151,7 +228,7 @@ describe("the legal hold console", () => {
 			});
 			expect(res.status, JSON.stringify(reason)).toBe(400);
 		}
-		expect(await holdCount(subjectId)).toBe(0);
+		expect(await holdCount("user", subjectId)).toBe(0);
 	});
 
 	it("places a preservation hold and echoes back what it actually held", async () => {
@@ -195,9 +272,11 @@ describe("the legal hold console", () => {
 
 	it("⭐ keeps a lifted hold in the list, because the record outlives the preservation", async () => {
 		const before = (await listHolds(adminCookie)).find((h) => h.subjectId === subjectId)!;
+		liftedHoldId = before.id;
 		const res = await req(`/api/admin/legal-holds/${before.id}/lift`, {
 			method: "POST",
-			headers: { Origin: ORIGIN, Cookie: adminCookie },
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: adminCookie },
+			body: JSON.stringify({ reason: "The preservation request was withdrawn." }),
 		});
 		expect(res.status).toBe(200);
 
@@ -206,15 +285,48 @@ describe("the legal hold console", () => {
 		expect(after!.state).toBe("lifted");
 		expect(after!.reason).toBe(before.reason);
 		expect(after!.liftedBy).toBe(operator.displayName);
+		// 🚨 The lift's own reason is a record, and it sits beside the placement's rather
+		// than replacing it — the row survives the preservation, and so must both answers.
+		expect(after!.note).toContain("Lifted: The preservation request was withdrawn.");
+	});
+
+	it("🚨 refuses a lift with no reason, and leaves the hold standing", async () => {
+		const placed = await req("/api/admin/legal-holds", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: adminCookie },
+			body: JSON.stringify({
+				subjectType: "user",
+				subjectId,
+				reason: "Preservation request that stays placed",
+				duration: "preservation",
+			}),
+		});
+		expect(placed.status).toBe(201);
+		const { holdId } = (await placed.json()) as { holdId: number };
+
+		for (const body of [{}, { reason: "   " }]) {
+			const res = await req(`/api/admin/legal-holds/${holdId}/lift`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: adminCookie },
+				body: JSON.stringify(body),
+			});
+			expect({ body, status: res.status }).toEqual({ body, status: 400 });
+		}
+		const [row] = await db
+			.select({ liftedAt: legalHolds.liftedAt, note: legalHolds.note })
+			.from(legalHolds)
+			.where(eq(legalHolds.id, holdId));
+		expect(row.liftedAt).toBeNull();
+		expect(row.note).toBe("");
 	});
 
 	it("refuses to lift the same hold twice, so the stamp is never rewritten", async () => {
 		// A second lift would move `liftedAt` forward and quietly rewrite when the
 		// preservation actually ended.
-		const hold = (await listHolds(adminCookie)).find((h) => h.subjectId === subjectId)!;
-		const res = await req(`/api/admin/legal-holds/${hold.id}/lift`, {
+		const res = await req(`/api/admin/legal-holds/${liftedHoldId}/lift`, {
 			method: "POST",
-			headers: { Origin: ORIGIN, Cookie: adminCookie },
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: adminCookie },
+			body: JSON.stringify({ reason: "A second attempt on an already-lifted hold." }),
 		});
 		expect(res.status).toBe(404);
 		expect((await res.json()).code).toBe("not_active");
@@ -238,5 +350,76 @@ describe("the legal hold console", () => {
 			.from(legalHolds)
 			.where(eq(legalHolds.id, holdId));
 		expect(row.expiresAt).toBeNull();
+	});
+
+	it("stores a chosen date as the end of that day, UTC", async () => {
+		// Two years out, so this assertion does not expire with the calendar.
+		const chosen = new Date(Date.now() + 2 * 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+		const res = await req("/api/admin/legal-holds", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: adminCookie },
+			body: JSON.stringify({
+				subjectType: "work",
+				subjectId: workId,
+				reason: "§ 2703(f) preservation request, case 26-114873",
+				duration: chosen,
+			}),
+		});
+		expect(res.status).toBe(201);
+		const { holdId } = (await res.json()) as { holdId: number };
+		const [row] = await db
+			.select({ expiresAt: legalHolds.expiresAt })
+			.from(legalHolds)
+			.where(eq(legalHolds.id, holdId));
+		// 🚨 End of the named day, not its first instant. The day selected, the day the
+		// table renders (in UTC) and the moment the hold stops applying are then one.
+		expect(row.expiresAt?.toISOString()).toBe(`${chosen}T23:59:59.999Z`);
+	});
+
+	it("🚨 refuses a date that has already passed, whichever way it is written", async () => {
+		const before = await holdCount("work", workId);
+		for (const duration of ["2001-01-01", "2001-01-01T00:00:00.000Z"]) {
+			const res = await req("/api/admin/legal-holds", {
+				method: "POST",
+				headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: adminCookie },
+				body: JSON.stringify({
+					subjectType: "work",
+					subjectId: workId,
+					reason: "A date in the past preserves nothing forward",
+					duration,
+				}),
+			});
+			expect({ duration, status: res.status }).toEqual({ duration, status: 400 });
+		}
+		// The calendar-date shape reaches the past-date refusal rather than failing on shape,
+		// which is what makes it a decision about the date rather than about the string. The
+		// instant shape in the loop above is the old contract's, and is refused as a shape.
+		const past = await req("/api/admin/legal-holds", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: adminCookie },
+			body: JSON.stringify({
+				subjectType: "work",
+				subjectId: workId,
+				reason: "A date in the past preserves nothing forward",
+				duration: "2001-01-01",
+			}),
+		});
+		expect((await past.json()).code).toBe("date_in_past");
+		expect(await holdCount("work", workId)).toBe(before);
+	});
+
+	it("refuses a day that does not exist", async () => {
+		const res = await req("/api/admin/legal-holds", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: adminCookie },
+			body: JSON.stringify({
+				subjectType: "work",
+				subjectId: workId,
+				reason: "February has no thirtieth",
+				duration: "2027-02-30",
+			}),
+		});
+		expect(res.status).toBe(400);
+		expect((await res.json()).code).toBe("invalid_date");
 	});
 });

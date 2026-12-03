@@ -22,6 +22,20 @@
  *    own implementations and never see happy-dom's.
  * 2. `IS_REACT_ACT_ENVIRONMENT` is set here rather than in each test, because `act`
  *    warns (or worse, doesn't flush) without it outside a testing-framework harness.
+ *
+ * The registrator itself is process-global, so a harness that mounts React before this
+ * one has already registered the DOM (the admin app's financial-plan leave guard does).
+ * In that case this harness adopts the existing window instead of registering a second
+ * time and throwing; a second registration would also tear the window out from under the
+ * shared React scheduler when it unregistered.
+ *
+ * ⚠️ **Two signals mean "a DOM is already up", and both are checked**: this repository's
+ * `__ANTHERS_TEST_DOM__` marker, which a harness that re-pinned Bun's globals sets, and
+ * `GlobalRegistrator.isRegistered`, which a test file that registered directly (the admin
+ * app's financial-plan and legal-page tests do) also sets. Whichever harness runs first
+ * determines the window; every later one joins it without registering again and without
+ * re-pinning, because by then the live globals are Bun's own again and snapshotting them
+ * would capture happy-dom's as the originals.
  */
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
@@ -69,12 +83,12 @@ const BUN_GLOBALS = [
 let registered = false;
 
 /**
- * The marker both apps' render helpers agree on (see `apps/admin/src/lib/render-hooks.ts`).
+ * The marker every render helper in this repository agrees on (see
+ * `apps/admin/src/lib/render-hooks.ts`).
  *
  * 🚨 **A second `GlobalRegistrator.register()` in one Bun process throws**, and every suite
  * in the repository shares that process, so whichever helper runs second joins the DOM
- * already registered. It must not re-pin either: by then the live globals are Bun's own
- * again, and snapshotting them would capture happy-dom's as the originals.
+ * already registered rather than registering its own.
  */
 const DOM_MARKER = "__ANTHERS_TEST_DOM__";
 
@@ -84,8 +98,11 @@ function ensureDom(): void {
 		__ANTHERS_TEST_DOM__?: boolean;
 		IS_REACT_ACT_ENVIRONMENT?: boolean;
 	};
-	if (globals[DOM_MARKER]) {
+	// Each harness that registers owns the re-pin below; a later one joins both the
+	// marker path and a direct registration (`GlobalRegistrator.isRegistered`) untouched.
+	if (globals[DOM_MARKER] || GlobalRegistrator.isRegistered) {
 		globals.IS_REACT_ACT_ENVIRONMENT = true;
+		globals[DOM_MARKER] = true;
 		registered = true;
 		return;
 	}

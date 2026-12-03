@@ -274,7 +274,7 @@ describe("DMCA notices past the clock", () => {
 		expect(held?.counterNotice?.subscriberAddress).toBe("1 Creator Way, Anytown, US");
 		expect(held?.redactedAt).toBeNull();
 
-		await liftHold(holdId, operatorId);
+		await liftHold(holdId, operatorId, "the preservation order ends here");
 		await redactSettledDmcaNotices();
 		const lifted = await reloadNotice(before.id);
 		expect(lifted?.complainantAddress).toBe("");

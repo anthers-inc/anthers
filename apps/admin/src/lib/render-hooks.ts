@@ -83,6 +83,11 @@ let registered = false;
  * the DOM already registered rather than register its own. It must also skip the re-pin
  * below: at that point the live globals are Bun's own again, and snapshotting them would
  * capture happy-dom's as the originals instead.
+ *
+ * A test file can also register directly, and does: the admin app's financial-plan and
+ * legal-page tests check `GlobalRegistrator.isRegistered` and register at module load. So
+ * that signal means the same thing here — a DOM is already up and its registrant already
+ * re-pinned Bun's globals — and both are checked before registering.
  */
 const DOM_MARKER = "__ANTHERS_TEST_DOM__";
 
@@ -92,8 +97,9 @@ function ensureDom(): void {
 		__ANTHERS_TEST_DOM__?: boolean;
 		IS_REACT_ACT_ENVIRONMENT?: boolean;
 	};
-	if (globals[DOM_MARKER]) {
+	if (globals[DOM_MARKER] || GlobalRegistrator.isRegistered) {
 		globals.IS_REACT_ACT_ENVIRONMENT = true;
+		globals[DOM_MARKER] = true;
 		registered = true;
 		return;
 	}
@@ -101,7 +107,10 @@ function ensureDom(): void {
 		BUN_GLOBALS.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]),
 	);
 	const hadKey = Object.fromEntries(BUN_GLOBALS.map((key) => [key, key in globalThis]));
-	GlobalRegistrator.register();
+	// A real page URL matters: `apiFetch` resolves its origin from `location`, so an
+	// `about:blank` document sends relative URLs. Tests that fake `fetch` resolve those
+	// against this same origin, and the financial-plan and legal-page fakes already do.
+	GlobalRegistrator.register({ url: "http://localhost:3000/" });
 	for (const key of BUN_GLOBALS) {
 		const d = descriptors[key] as PropertyDescriptor | undefined;
 		// Absent on Bun before registration: delete whatever happy-dom left, so a test
