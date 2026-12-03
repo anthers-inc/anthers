@@ -113,6 +113,11 @@ const QUEUE = {
 			},
 		},
 	],
+	// The page states how much of the queue it is showing, so the fixture is a page of a
+	// counted list rather than a bare array.
+	total: 4,
+	hasMore: false,
+	limit: 100,
 	summary: {
 		openReports: 4,
 		reportedSubjects: 4,

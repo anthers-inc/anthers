@@ -1120,8 +1120,8 @@ const adminRoutes = new Hono<AdminEnv>()
 			? (requested as QueueFilter)
 			: "reported";
 
-		const [items, summary] = await Promise.all([loadQueue(filter), moderationSummary()]);
-		return c.json({ filter, items, summary });
+		const [page, summary] = await Promise.all([loadQueue(filter), moderationSummary()]);
+		return c.json({ filter, ...page, summary });
 	})
 
 	// `not_moderatable` is what a person report gets, and it is a 400 rather than a 501
@@ -1464,7 +1464,7 @@ const adminRoutes = new Hono<AdminEnv>()
 		});
 	})
 
-	.get("/rating-appeals", async (c) => c.json({ appeals: await loadOpenAppeals() }))
+	.get("/rating-appeals", async (c) => c.json(await loadOpenAppeals()))
 
 	// Granting an appeal hands the rating back to the creator, because conceding the
 	// point and keeping the restriction would be neither. Upholding it changes nothing

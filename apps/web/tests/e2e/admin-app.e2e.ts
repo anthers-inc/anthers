@@ -449,7 +449,9 @@ test.describe
 
 			let resolved: { appealId?: number; outcome?: string; note?: string } | null = null;
 			await page.route(/\/api\/admin\/rating-appeals$/, (route) =>
-				route.fulfill({ json: { appeals: [APPEAL] } }),
+				route.fulfill({
+					json: { appeals: [APPEAL], total: 1, hasMore: false, limit: 100 },
+				}),
 			);
 			await page.route(/\/api\/admin\/rating-appeals\/resolve$/, (route) => {
 				resolved = route.request().postDataJSON() as typeof resolved;
