@@ -34,7 +34,7 @@
  */
 
 import { db } from "@anthers/db/client";
-import { moderationActions, workRatingAppeals, works } from "@anthers/db/schema";
+import { adminAccounts, moderationActions, workRatingAppeals, works } from "@anthers/db/schema";
 import {
 	type ContentNote,
 	type DeclarableMaturity,
@@ -48,7 +48,7 @@ import {
 	type RatingGrid,
 	ratingFromRows,
 } from "@anthers/shared/content-rating";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { notify } from "./notifications.js";
 import { queueWorkListingSync } from "./work-listing.js";
 
@@ -309,9 +309,17 @@ export async function fileRatingAppeal(input: {
  * Granting it applies the rating the creator asked for and hands the rating back to them, so
  * the lock is lifted by the same act that concedes the point — leaving it locked would mean
  * conceding the argument and keeping the restriction. Upholding it changes nothing about the
- * Work and closes the appeal, which is why the resolution note is worth having: an appeal
- * that is refused with no answer is the version of this feature that teaches people not to
- * bother.
+ * Work and closes the appeal, which is why the resolution note is required for that outcome
+ * rather than merely wanted: an appeal refused with no answer is the version of this feature
+ * that teaches people not to bother, and a queue of unfiled appeals looks exactly like a
+ * queue of correct decisions. Granting needs no note because the creator can see the rating
+ * change; upholding is the outcome whose only visible answer is the operator's words.
+ *
+ * 🚨 **The note is refused here rather than only in the console.** A client-side guard is a
+ * guard on one client; a route, a script or a future caller would all reach this service
+ * without it, and an upheld appeal with an empty `resolution_note` is the record this queue
+ * exists to prevent. `"note-required"` is a named refusal so the route can answer with a
+ * sentence the operator can act on instead of a bare 400.
  */
 export async function resolveRatingAppeal(input: {
 	appealId: number;
@@ -320,7 +328,7 @@ export async function resolveRatingAppeal(input: {
 	outcome: "granted" | "upheld";
 	note?: string;
 	now?: Date;
-}): Promise<{ appeal: RatingAppealRow; work: WorkRow | null } | null> {
+}): Promise<{ appeal: RatingAppealRow; work: WorkRow | null } | "note-required" | null> {
 	const now = input.now ?? new Date();
 	const [appeal] = await db
 		.select()
@@ -328,13 +336,16 @@ export async function resolveRatingAppeal(input: {
 		.where(eq(workRatingAppeals.id, input.appealId));
 	if (appeal?.status !== "open") return null;
 
+	const note = (input.note ?? "").trim().slice(0, 1000);
+	if (input.outcome === "upheld" && !note) return "note-required";
+
 	const [resolved] = await db
 		.update(workRatingAppeals)
 		.set({
 			status: input.outcome,
 			resolvedBy: input.adminId,
 			resolvedAt: now,
-			resolutionNote: (input.note ?? "").slice(0, 1000),
+			resolutionNote: note,
 		})
 		.where(eq(workRatingAppeals.id, input.appealId))
 		.returning();
@@ -371,9 +382,24 @@ export async function resolveRatingAppeal(input: {
 	return { appeal: resolved, work };
 }
 
-/** Open appeals, oldest first — the operator queue's whole read. */
+/**
+ * What the operator queue reads: the open appeals, oldest first, with the evidence the
+ * decision turns on beside each one.
+ *
+ * 🚨 **An appeal is decided on the Work, not only on the creator's paragraph.** The rating
+ * notes are the Work's own declaration of what it depicts, and the correction is the operator
+ * judgment the appeal contests — its note, its author and its date. A queue that showed only
+ * the creator's statement would ask the next operator to re-derive a decision from the losing
+ * side's account of it. `workMaturity` is read as it stands now, because a Work's rating can
+ * change after an appeal is filed; where it no longer matches `correctedMaturity`, the screen
+ * says so rather than letting the recorded pair stand in for the Work.
+ *
+ * `correction` is null when no `reclassify` record survives for the Work — an older correction
+ * predating the log, or a row whose Work moved. Null is a fact the screen states, not a gap to
+ * paper over.
+ */
 export async function loadOpenAppeals(limit = 100) {
-	return db
+	const appeals = await db
 		.select({
 			id: workRatingAppeals.id,
 			workId: workRatingAppeals.workId,
@@ -386,12 +412,56 @@ export async function loadOpenAppeals(limit = 100) {
 			workSlug: works.slug,
 			workPublicId: works.publicId,
 			workNotes: works.maturityNotes,
+			workMaturity: works.maturity,
 		})
 		.from(workRatingAppeals)
 		.innerJoin(works, eq(workRatingAppeals.workId, works.id))
 		.where(eq(workRatingAppeals.status, "open"))
 		.orderBy(workRatingAppeals.createdAt)
 		.limit(limit);
+
+	if (appeals.length === 0) return [];
+
+	// One read for the corrections behind every open appeal rather than one per row: the
+	// page renders at most `limit` rows, and the log for a Work is append-only, so the newest
+	// `reclassify` is the one that produced the rating under appeal.
+	const workIds = [...new Set(appeals.map((appeal) => appeal.workId))];
+	const corrections = await db
+		.select({
+			workId: moderationActions.subjectId,
+			note: moderationActions.note,
+			createdAt: moderationActions.createdAt,
+			actor: adminAccounts.displayName,
+		})
+		.from(moderationActions)
+		.leftJoin(adminAccounts, eq(moderationActions.adminActorId, adminAccounts.id))
+		.where(
+			and(
+				eq(moderationActions.subjectType, "work"),
+				eq(moderationActions.action, "reclassify"),
+				inArray(moderationActions.subjectId, workIds),
+			),
+		)
+		.orderBy(desc(moderationActions.createdAt));
+
+	const correctionByWork = new Map<
+		number,
+		{ note: string; createdAt: string; actor: string | null }
+	>();
+	for (const row of corrections) {
+		if (correctionByWork.has(row.workId)) continue;
+		correctionByWork.set(row.workId, {
+			note: row.note,
+			createdAt: row.createdAt.toISOString(),
+			actor: row.actor,
+		});
+	}
+
+	return appeals.map((appeal) => ({
+		...appeal,
+		workNotes: normalizeContentNotes(appeal.workNotes ?? []),
+		correction: correctionByWork.get(appeal.workId) ?? null,
+	}));
 }
 
 /** A Work's own appeal history, newest first — what its creator is shown. */

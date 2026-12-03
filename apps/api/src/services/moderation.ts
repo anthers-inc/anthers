@@ -1511,7 +1511,29 @@ export interface PersonRow {
 }
 
 /** The list of accounts the People surface shows: suspended, reported, or named in a search. */
-export async function loadPeople(input: { query?: string }): Promise<PersonRow[]> {
+export interface PeoplePage {
+	people: PersonRow[];
+	/** How many accounts match the read at all, before the page cap. */
+	total: number;
+	/** True when `total` names more accounts than this page shows. */
+	hasMore: boolean;
+}
+
+/**
+ * The list of accounts the People surface shows: suspended, reported, or named in a search.
+ *
+ * 🚨 **The list is capped, and the cap is stated rather than silent.** An operator looking at
+ * a 100-row list needs to know whether it is all of them: a page that quietly stops reads as
+ * "nobody else is suspended or reported", which is the one inference this queue must not
+ * invite. `total` and `hasMore` are computed from the same predicate as the page, so the
+ * count cannot describe a different set than the rows.
+ *
+ * `limit` is the page cap the route leaves at `QUEUE_LIMIT`; a suite with three matching
+ * accounts uses it to prove the truncation flag without minting a hundred.
+ */
+export async function loadPeople(
+	input: { query?: string; limit?: number } = {},
+): Promise<PeoplePage> {
 	// 🚨 The correlated references below are written as `users.id` by hand rather than
 	// through `${users.id}`: in a select list Drizzle renders that interpolation
 	// UNQUALIFIED, and a bare `"id"` inside these subqueries binds to
@@ -1529,65 +1551,97 @@ export async function loadPeople(input: { query?: string }): Promise<PersonRow[]
 		)`,
 	);
 
-	const rows = await db
-		.select({
-			id: users.id,
-			handle: users.atprotoHandle,
-			displayName: users.displayName,
-			bio: users.bio,
-			creatorMode: users.creatorMode,
-			isCreator: isCreatorWhere(users.id),
-			suspendedAt: users.suspendedAt,
-			suspendedUntil: users.suspendedUntil,
-			openReports: sql<number>`(
-				SELECT count(*)::int FROM moderation_reports mr
-				WHERE mr.subject_type = 'user'
-					AND mr.subject_id = users.id
-					AND mr.status = 'open'
-			)`,
-			totalReports: sql<number>`(
-				SELECT count(*)::int FROM moderation_reports mr
-				WHERE mr.subject_type = 'user'
-					AND mr.subject_id = users.id
-			)`,
-			reasons: sql<string[]>`COALESCE((
-				SELECT array_agg(DISTINCT mr.reason) FROM moderation_reports mr
-				WHERE mr.subject_type = 'user'
-					AND mr.subject_id = users.id
-					AND mr.status = 'open'
-			), '{}')`,
-		})
-		.from(users)
-		.where(
-			input.query
-				? or(
-						ilike(users.atprotoHandle, `%${input.query}%`),
-						ilike(users.displayName, `%${input.query}%`),
-						// A report names an id, and an operator holding one types the number
-						// they have rather than going to find the handle first.
-						sql`${users.id}::text = ${input.query}`,
-					)
-				: suspendedOrReported,
-		)
-		.orderBy(desc(users.suspendedAt), desc(users.createdAt))
-		.limit(QUEUE_LIMIT);
+	const match = input.query
+		? or(
+				ilike(users.atprotoHandle, `%${input.query}%`),
+				ilike(users.displayName, `%${input.query}%`),
+				// A report names an id, and an operator holding one types the number
+				// they have rather than going to find the handle first.
+				sql`${users.id}::text = ${input.query}`,
+			)
+		: suspendedOrReported;
 
-	return rows.map((r) => ({
-		...r,
-		// Same nullable-default reads as `loadPersonDetail`.
-		displayName: r.displayName ?? "",
-		creatorMode: r.creatorMode === true,
-		isCreator: Boolean(r.isCreator),
-		suspendedAt: r.suspendedAt?.toISOString() ?? null,
-		suspendedUntil: r.suspendedUntil?.toISOString() ?? null,
-		reasons: (r.reasons ?? []).filter((reason) => reason !== ""),
-	}));
+	const [rows, [counted]] = await Promise.all([
+		db
+			.select({
+				id: users.id,
+				handle: users.atprotoHandle,
+				displayName: users.displayName,
+				bio: users.bio,
+				creatorMode: users.creatorMode,
+				isCreator: isCreatorWhere(users.id),
+				suspendedAt: users.suspendedAt,
+				suspendedUntil: users.suspendedUntil,
+				openReports: sql<number>`(
+					SELECT count(*)::int FROM moderation_reports mr
+					WHERE mr.subject_type = 'user'
+						AND mr.subject_id = users.id
+						AND mr.status = 'open'
+				)`,
+				totalReports: sql<number>`(
+					SELECT count(*)::int FROM moderation_reports mr
+					WHERE mr.subject_type = 'user'
+						AND mr.subject_id = users.id
+				)`,
+				reasons: sql<string[]>`COALESCE((
+					SELECT array_agg(DISTINCT mr.reason) FROM moderation_reports mr
+					WHERE mr.subject_type = 'user'
+						AND mr.subject_id = users.id
+						AND mr.status = 'open'
+				), '{}')`,
+			})
+			.from(users)
+			.where(match)
+			.orderBy(desc(users.suspendedAt), desc(users.createdAt))
+			.limit(input.limit ?? QUEUE_LIMIT),
+		db
+			.select({ total: count(users.id) })
+			.from(users)
+			.where(match),
+	]);
+
+	const total = Number(counted?.total ?? 0);
+	return {
+		people: rows.map((r) => ({
+			...r,
+			// Same nullable-default reads as `loadPersonDetail`.
+			displayName: r.displayName ?? "",
+			creatorMode: r.creatorMode === true,
+			isCreator: Boolean(r.isCreator),
+			suspendedAt: r.suspendedAt?.toISOString() ?? null,
+			suspendedUntil: r.suspendedUntil?.toISOString() ?? null,
+			reasons: (r.reasons ?? []).filter((reason) => reason !== ""),
+		})),
+		total,
+		hasMore: total > rows.length,
+	};
+}
+
+/** An open report naming the account, as the People detail reads it. */
+export interface PersonReport {
+	id: number;
+	/** A `MODERATION_REASONS` value; `moderationReasonLabel` turns it into words. */
+	reason: string;
+	/** The reporter's own words, required at intake for a person. Empty once retention redacts them. */
+	details: string;
+	createdAt: string;
+	/** Set when retention removed the reporter's words and identity; `details` is then empty. */
+	redactedAt: string | null;
+	/** The reporter's handle, or null once the account is gone or retention drops the identity. */
+	reporter: string | null;
 }
 
 /**
  * The console's full view of one account: the person, their recorded moderation
- * history, and the open reports naming them — everything an operator reads before
- * acting on a person rather than a thing they made.
+ * history, the open reports naming them, and the payout standing — everything an operator
+ * reads before acting on a person rather than a thing they made.
+ *
+ * 🚨 **The reports are the evidence a suspension is decided on, so they travel with the
+ * decision surface rather than behind a queue filter that does not exist.** A person report
+ * names no artifact; its `details` are the whole of what the reporter saw, and an operator
+ * deciding whether to suspend cannot weigh a reason code alone. Only open reports are
+ * returned: a resolved one is history, and suspending a person resolves the open ones in the
+ * same act.
  *
  * Returns null for an id that names nobody. The actions are ordered oldest first so
  * the log reads as the sequence it is.
@@ -1602,6 +1656,7 @@ export async function loadPersonDetail(userId: number): Promise<{
 		createdAt: string;
 		actor: string | null;
 	}[];
+	reports: PersonReport[];
 } | null> {
 	// Directly, not through loadPeople: the detail is by id, and bending the search
 	// to it would make an account that is neither suspended nor reported unreachable
@@ -1622,16 +1677,40 @@ export async function loadPersonDetail(userId: number): Promise<{
 		.limit(1);
 	if (!row) return null;
 
-	const [reports] = await db
-		.select({
-			open: sql<number>`count(*) FILTER (WHERE ${moderationReports.status} = 'open')::int`,
-			total: count(moderationReports.id),
-			reasons: sql<
-				string[]
-			>`COALESCE(array_agg(DISTINCT ${moderationReports.reason}) FILTER (WHERE ${moderationReports.status} = 'open'), '{}')`,
-		})
-		.from(moderationReports)
-		.where(and(eq(moderationReports.subjectType, "user"), eq(moderationReports.subjectId, userId)));
+	const [[reports], reportRows, actions] = await Promise.all([
+		db
+			.select({
+				open: sql<number>`count(*) FILTER (WHERE ${moderationReports.status} = 'open')::int`,
+				total: count(moderationReports.id),
+				reasons: sql<
+					string[]
+				>`COALESCE(array_agg(DISTINCT ${moderationReports.reason}) FILTER (WHERE ${moderationReports.status} = 'open'), '{}')`,
+			})
+			.from(moderationReports)
+			.where(
+				and(eq(moderationReports.subjectType, "user"), eq(moderationReports.subjectId, userId)),
+			),
+		db
+			.select({
+				id: moderationReports.id,
+				reason: moderationReports.reason,
+				details: moderationReports.details,
+				createdAt: moderationReports.createdAt,
+				redactedAt: moderationReports.redactedAt,
+				reporter: users.atprotoHandle,
+			})
+			.from(moderationReports)
+			.leftJoin(users, eq(moderationReports.reporterId, users.id))
+			.where(
+				and(
+					eq(moderationReports.subjectType, "user"),
+					eq(moderationReports.subjectId, userId),
+					eq(moderationReports.status, "open"),
+				),
+			)
+			.orderBy(moderationReports.createdAt),
+		loadPersonActions(userId),
+	]);
 
 	return {
 		person: {
@@ -1647,7 +1726,17 @@ export async function loadPersonDetail(userId: number): Promise<{
 			totalReports: Number(reports?.total ?? 0),
 			reasons: (reports?.reasons ?? []).filter((reason) => reason !== ""),
 		},
-		actions: await loadPersonActions(userId),
+		actions,
+		reports: reportRows.map((report) => ({
+			id: report.id,
+			reason: report.reason,
+			// Retention blanks the words and stamps `redactedAt`; a blank row without the
+			// stamp is a reporter who said nothing beyond the reason.
+			details: report.details,
+			createdAt: report.createdAt.toISOString(),
+			redactedAt: report.redactedAt?.toISOString() ?? null,
+			reporter: report.reporter,
+		})),
 	};
 }
 

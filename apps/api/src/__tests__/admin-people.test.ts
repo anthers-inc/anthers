@@ -21,9 +21,11 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
-import { moderationActions, moderationReports } from "@anthers/db/schema";
+import { moderationActions, moderationReports, users } from "@anthers/db/schema";
+import { PERSON_NOT_FOUND_MESSAGE } from "@anthers/shared/moderation";
 import { and, eq } from "drizzle-orm";
 import app from "../index";
+import { loadPeople } from "../services/moderation.js";
 import { createAccount } from "./account-fixture";
 import { createAdminFixture } from "./admin-fixture";
 import { purgeAccountsCreatedHere, purgeAdminAccountsCreatedHere } from "./cleanup";
@@ -82,14 +84,32 @@ describe("Admin People surface", () => {
 		suspendedCreatorId = suspender.userId;
 		made.push(suspender.userId);
 
-		// One open report naming the reported account, from the quiet account. `spam` is
-		// not a legal reason, so nothing here escalates anything anywhere.
+		// Two open reports naming the reported account, from two reporters: the evidence a
+		// suspension is decided on. `spam` and `harassment` are not legal reasons, so nothing
+		// here escalates anything anywhere.
 		await db.insert(moderationReports).values({
 			subjectType: "user",
 			subjectId: reportedId,
 			reporterId: quietId,
 			reason: "spam",
-			details: `people fixture ${run}`,
+			details: `people fixture ${run} — the first report`,
+		});
+		await db.insert(moderationReports).values({
+			subjectType: "user",
+			subjectId: reportedId,
+			reporterId: suspendedCreatorId,
+			reason: "harassment",
+			details: `They keep messaging people who asked them to stop (${run}).`,
+		});
+		// A report about the account this suite suspends. `suspendAccount` resolves every open
+		// report naming its subject, which is why the detail below must show none of it while
+		// the account's total still remembers the report.
+		await db.insert(moderationReports).values({
+			subjectType: "user",
+			subjectId: suspendedCreatorId,
+			reporterId: quietId,
+			reason: "spam",
+			details: `people fixture ${run} — about the suspended account`,
 		});
 
 		// Suspended by the service, the way the console's Suspend action reaches it.
@@ -119,7 +139,7 @@ describe("Admin People surface", () => {
 		expect(ids).toContain(reportedId);
 		expect(ids).toContain(suspendedCreatorId);
 		const reported = body.people.find((p) => p.id === reportedId)!;
-		expect(reported.openReports).toBe(1);
+		expect(reported.openReports).toBe(2);
 		expect(reported.suspendedAt).toBeNull();
 		const suspended = body.people.find((p) => p.id === suspendedCreatorId)!;
 		expect(suspended.suspendedAt).not.toBeNull();
@@ -132,10 +152,17 @@ describe("Admin People surface", () => {
 				headers: { Cookie: adminCookie },
 			});
 			expect(res.status).toBe(200);
-			const body = (await res.json()) as { people: { id: number }[] };
+			const body = (await res.json()) as {
+				people: { id: number }[];
+				total: number;
+				hasMore: boolean;
+			};
 			const ids = body.people.map((p) => p.id);
 			expect(ids).toContain(quietId);
-			// And the search is the only way it appears: the bare list already excluded it.
+			// The search is the only way it appears: the bare list already excluded it. And the
+			// narrow result states its own size rather than leaving the row count to be inferred.
+			expect(body.total).toBe(1);
+			expect(body.hasMore).toBe(false);
 		},
 		DB_SETUP_TIMEOUT,
 	);
@@ -153,10 +180,14 @@ describe("Admin People surface", () => {
 		const body = (await res.json()) as {
 			person: { id: number; suspendedAt: string; suspendedUntil: string | null };
 			actions: { action: string }[];
+			reports: unknown[];
 			payout: { heldAmount: string; resolvedAt: string | null; releasesAt: string } | null;
 		};
 		expect(body.person.id).toBe(suspendedCreatorId);
 		expect(body.person.suspendedUntil).toBeNull();
+		// Suspending resolved the report that named this account, so the detail carries none:
+		// the evidence list is the OPEN reports, not a history that would outlive the decision.
+		expect(body.reports).toEqual([]);
 		// The suspension is in the log the detail renders.
 		expect(body.actions.map((a) => a.action)).toContain("suspend");
 		// The payout read is for the same account the detail is about.
@@ -174,9 +205,56 @@ describe("Admin People surface", () => {
 		expect(body.payout).toBeNull();
 	});
 
-	it("answers 404 for an id that names nobody", async () => {
+	it("carries the open reports, with their words, as the evidence for a suspension", async () => {
+		// 🚨 A person report names no artifact, so its own words are the whole of what the
+		// reporter saw. An operator deciding whether to suspend cannot weigh a reason code
+		// alone, and there is no per-person queue filter to send them to instead.
+		const res = await req(`/api/admin/people/${reportedId}`, {
+			headers: { Cookie: adminCookie },
+		});
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as {
+			reports: { reason: string; details: string; reporter: string | null }[];
+		};
+		expect(body.reports).toHaveLength(2);
+		const byReason = new Map(body.reports.map((report) => [report.reason, report]));
+		expect(byReason.get("spam")?.details).toContain("the first report");
+		expect(byReason.get("harassment")?.details).toContain("asked them to stop");
+		expect(byReason.get("spam")?.reporter).toBe(quietHandle);
+	});
+
+	it("answers the framed not-found for a malformed id instead of a 500", async () => {
+		// 🚨 `Number("abc")` is `NaN`, which used to reach the database as a serialization
+		// error and answer 500 — the console told the operator it had broken when the link
+		// was wrong. Every non-account id answers the same sentence an absent one does.
+		for (const raw of ["abc", "0", "-3", "1.5", "1e3", "12abc"]) {
+			const res = await req(`/api/admin/people/${encodeURIComponent(raw)}`, {
+				headers: { Cookie: adminCookie },
+			});
+			expect(res.status, `id ${raw}`).toBe(404);
+			const body = (await res.json()) as { error: string; code: string };
+			expect(body.error).toBe(PERSON_NOT_FOUND_MESSAGE);
+			expect(body.code).toBe("not_found");
+		}
+	});
+
+	it("answers 404 for an id that names nobody, in the same framed shape", async () => {
 		const res = await req("/api/admin/people/999999999", { headers: { Cookie: adminCookie } });
 		expect(res.status).toBe(404);
+		const body = (await res.json()) as { error: string; code: string };
+		expect(body.error).toBe(PERSON_NOT_FOUND_MESSAGE);
+		expect(body.code).toBe("not_found");
+	});
+
+	it("states the size of the matching set and flags a page that is cut short", async () => {
+		// The bare list holds at least this suite's reported and suspended accounts. A page
+		// cap of one makes the truncation observable without minting the hundred accounts a
+		// full People list would need; the narrow search above proves `total` counts the same
+		// set the page is drawn from.
+		const page = await loadPeople({ limit: 1 });
+		expect(page.total).toBeGreaterThanOrEqual(2);
+		expect(page.people).toHaveLength(1);
+		expect(page.hasMore).toBe(true);
 	});
 
 	it(
@@ -235,5 +313,87 @@ describe("Admin People surface", () => {
 			body: JSON.stringify({ taintedAmount: "twelve dollars" }),
 		});
 		expect(res.status).toBe(400);
+	});
+
+	it("re-suspends in place, without an unsuspended state at any point", async () => {
+		// 🚨 The console's "Suspend Again" must update the suspension rather than lift and
+		// re-apply it: a lift between the two would make the account, its presence and its
+		// Works public for the width of a request. The record proves the path taken — two
+		// suspensions and still no lift.
+		const res = await req("/api/admin/moderation/suspend", {
+			method: "POST",
+			headers: {
+				Cookie: adminCookie,
+				"Content-Type": "application/json",
+				Origin: "http://localhost:3000",
+			},
+			body: JSON.stringify({
+				userId: suspendedCreatorId,
+				reason: "harassment",
+				note: `Re-suspended for the stronger reason, fixture ${run}.`,
+				until: new Date(Date.now() + 3 * 86_400_000).toISOString(),
+			}),
+		});
+		expect(res.status).toBe(200);
+
+		const [row] = await db
+			.select({ suspendedAt: users.suspendedAt, suspendedUntil: users.suspendedUntil })
+			.from(users)
+			.where(eq(users.id, suspendedCreatorId));
+		expect(row?.suspendedAt).not.toBeNull();
+		expect(row?.suspendedUntil).not.toBeNull();
+
+		const rows = await db
+			.select({ action: moderationActions.action })
+			.from(moderationActions)
+			.where(
+				and(
+					eq(moderationActions.subjectType, "user"),
+					eq(moderationActions.subjectId, suspendedCreatorId),
+				),
+			);
+		expect(rows.filter((action) => action.action === "suspend")).toHaveLength(2);
+		expect(rows.filter((action) => action.action === "unsuspend")).toHaveLength(0);
+	});
+
+	it("requires a note for a lift, and records it with the decision", async () => {
+		// 🚨 The lift is a second recorded decision, not an edit of the first. A row that says
+		// only that the state changed is exactly what an appeal a year later cannot use.
+		const refused = await req("/api/admin/moderation/unsuspend", {
+			method: "POST",
+			headers: {
+				Cookie: adminCookie,
+				"Content-Type": "application/json",
+				Origin: "http://localhost:3000",
+			},
+			body: JSON.stringify({ userId: suspendedCreatorId, note: "   " }),
+		});
+		expect(refused.status).toBe(400);
+		const refusal = (await refused.json()) as { error: string };
+		expect(refusal.error).toContain("why the suspension is ending");
+
+		const note = `Reinstated after the review, fixture ${run}.`;
+		const lifted = await req("/api/admin/moderation/unsuspend", {
+			method: "POST",
+			headers: {
+				Cookie: adminCookie,
+				"Content-Type": "application/json",
+				Origin: "http://localhost:3000",
+			},
+			body: JSON.stringify({ userId: suspendedCreatorId, note }),
+		});
+		expect(lifted.status).toBe(200);
+
+		const rows = await db
+			.select({ action: moderationActions.action, note: moderationActions.note })
+			.from(moderationActions)
+			.where(
+				and(
+					eq(moderationActions.subjectType, "user"),
+					eq(moderationActions.subjectId, suspendedCreatorId),
+				),
+			);
+		const lift = rows.find((row) => row.action === "unsuspend");
+		expect(lift?.note).toBe(note);
 	});
 });
