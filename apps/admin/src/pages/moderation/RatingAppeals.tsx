@@ -85,10 +85,12 @@ function dateTime(iso: string): string {
  * appeal should know that is not what they are giving away.
  */
 function grantConsequence(appeal: Appeal): string {
-	const fromAdult = requiresAdultVerification(appeal.correctedMaturity);
+	// The Work's rating as it stands, not the one the appeal recorded: a rating can change
+	// after an appeal is filed, and the decision changes who can reach the Work today.
+	const fromAdult = requiresAdultVerification(appeal.workMaturity);
 	const toAdult = requiresAdultVerification(appeal.requestedMaturity);
 	if (fromAdult && !toAdult) {
-		return `The Work is ${maturityLabel(appeal.correctedMaturity)} today: only accounts that opted in and verified they are adults can reach it. Granting rates it ${maturityLabel(appeal.requestedMaturity)}, which opens it to the audience that rating allows. Its price, Public Access standing and Time Pool earnings do not change.`;
+		return `The Work is ${maturityLabel(appeal.workMaturity)} today: only accounts that opted in and verified they are adults can reach it. Granting rates it ${maturityLabel(appeal.requestedMaturity)}, which opens it to the audience that rating allows. Its price, Public Access standing and Time Pool earnings do not change.`;
 	}
 	if (!fromAdult && toAdult) {
 		return `Granting rates the Work ${maturityLabel(appeal.requestedMaturity)}: only accounts that opted in and verified they are adults will be able to reach it. Its price, Public Access standing and Time Pool earnings do not change.`;
@@ -238,7 +240,7 @@ export default function RatingAppeals() {
 					const noteHintId = `appeal-${appeal.id}-note-hint`;
 					const consequenceId = `appeal-${appeal.id}-consequence`;
 					const note = notes[appeal.id] ?? "";
-					const adultToday = requiresAdultVerification(appeal.correctedMaturity);
+					const adultToday = requiresAdultVerification(appeal.workMaturity);
 					const drifted = appeal.workMaturity !== appeal.correctedMaturity;
 					return (
 						<li key={appeal.id} className="rounded-box border border-base-300 p-4">
