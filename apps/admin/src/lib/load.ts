@@ -8,7 +8,7 @@
  * error, or three zeroed cards under one, tells the operator the queue is clear when nobody
  * has managed to look — the failure the state contract below exists to prevent. The rule: a
  * screen may render an empty state, or any figure, **only after a successful read**, and only
- * the last good answer may be shown while a later read fails, labelled stale and timestamped.
+ * the last good answer may be shown while a later read fails, labeled stale and timestamped.
  *
  * The states are a discriminated union rather than flags, so a screen cannot be loading and
  * failed at once, and `data` does not exist at all in the two states that have no answer.

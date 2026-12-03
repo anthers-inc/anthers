@@ -99,7 +99,7 @@ export function button(label: string): HTMLButtonElement | undefined {
 /** Click a button by label, inside `act` so the re-render it causes is committed. */
 export function click(label: string): void {
 	const target = button(label);
-	if (!target) throw new Error(`No button labelled "${label}" is on the page.`);
+	if (!target) throw new Error(`No button labeled "${label}" is on the page.`);
 	act(() => target.click());
 }
 
