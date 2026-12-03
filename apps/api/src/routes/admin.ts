@@ -48,7 +48,12 @@ import {
 	closeAbuseReport,
 	loadAbuseQueue,
 } from "../services/abuse-reports.js";
-import { disputeStanding, loadDispute, loadDisputes } from "../services/admin-disputes.js";
+import {
+	disputeStanding,
+	loadDispute,
+	loadDisputeEvidence,
+	loadDisputes,
+} from "../services/admin-disputes.js";
 // ── ATProto records (drift report, re-sync, listing correction) ─────────────────────────
 import { driftReport, resyncRecord } from "../services/atproto-drift.js";
 import { parseFilingPeriod, salesTaxForecast, salesTaxWorksheet } from "../services/books.js";
@@ -1095,6 +1100,18 @@ const adminRoutes = new Hono<AdminEnv>()
 			return c.json({ dispute });
 		},
 	)
+
+	// The evidence a contest submitted, opened on demand from the row's receipt. One shot
+	// means the record is the only copy of what Anthers told the bank, so it has to stay
+	// readable long after the submission; the list carries who and when, and this carries
+	// the words. Reads only — nothing here writes or resubmits.
+	.get("/disputes/:id/evidence", async (c) => {
+		const id = Number(c.req.param("id"));
+		if (!Number.isInteger(id)) return c.json({ error: "No dispute with that id" }, 404);
+		const record = await loadDisputeEvidence(id);
+		if (!record) return c.json({ error: "No dispute with that id" }, 404);
+		return c.json(record);
+	})
 
 	// ── Data-rights requests ────────────────────────────────────────────────
 	// The operator's side of the Privacy Policy's 30-day promise. This exists because a deadline
