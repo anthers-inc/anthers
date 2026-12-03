@@ -465,7 +465,8 @@ test.describe
 			await page.getByRole("button", { name: "Sign In" }).click();
 			await expect(page.getByText(`E2E Operator ${RUN}`)).toBeVisible();
 
-			await page.getByRole("link", { name: "Rating Appeals" }).click();
+			// Exact, because the mocked appeal also puts a "Rating Appeals 1" card on Home.
+			await page.getByRole("link", { name: "Rating Appeals", exact: true }).click();
 			const appeals = page
 				.locator("section", { has: page.getByRole("heading", { name: "Rating Appeals" }) })
 				.first();
