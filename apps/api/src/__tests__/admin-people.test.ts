@@ -14,6 +14,13 @@
  *    `payout_review` row lands in `moderation_actions` naming who concluded it and what
  *    (if anything) they found tainted. Before this surface shipped, the finding was
  *    accepted by the service and written nowhere.
+ * 4. **The open reports travel with the detail**, because a person report's own words are
+ *    the evidence a suspension answers and there is no per-person queue filter to link to.
+ * 5. **A person id that names no account is a framed not-found**, malformed or absent,
+ *    never a 500 from a `NaN` reaching the database.
+ * 6. **The list states its size and its truncation**, and the two decisions added beside the
+ *    suspension leave the record they promise: a re-suspension with no lift in between, and
+ *    a lift that carries the reason it is ending.
  *
  * ⚠️ Reports are inserted directly rather than through the public intake — this suite
  * tests the operator's half, and `fileReport`'s escalation path is not what it exercises.
