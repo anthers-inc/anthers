@@ -88,6 +88,12 @@ test.afterAll(async () => {
 	}
 });
 
+// 🚨 **The browser sits west of Greenwich on purpose.** A hold's chosen date used to be sent
+// as midnight UTC and rendered in the viewer's zone, so an operator in Denver picked the
+// 31st and read back the 30th. A UTC-day convention is only proved in a zone that would
+// shift it, and this is the zone the bug was described from.
+test.use({ timezoneId: "America/Denver" });
+
 // 🚨 Serial on purpose: both tests share this file's operator account and subject
 // account, and `fullyParallel` gives each test its own worker — which re-runs the
 // beforeAll and collides on the admin account's unique email. One worker, one
@@ -96,8 +102,9 @@ test.describe
 	.serial("Admin app", () => {
 		test("an operator signs in by emailed code, places a hold and lifts it", async ({ page }) => {
 			// A signed-out load asks who is signed in and is told nobody (401), which Chromium logs as an
-			// error. That one answer is expected; anything else is not.
-			const errors = trackErrorsStrict(page, [/status of 401/]);
+			// error. That is expected, and so is the 404 from deliberately resolving an id that names
+			// nothing — the case below. Anything else is not.
+			const errors = trackErrorsStrict(page, [/status of 401/, /status of 404/]);
 
 			await page.goto(ADMIN_ORIGIN);
 			await page.getByLabel("Email Address").fill(OPERATOR_EMAIL);
@@ -117,13 +124,44 @@ test.describe
 				.first();
 			await expect(holds).toBeVisible();
 
+			// 🚨 An id that names nothing must not enable the write. The server's own sentence is
+			// what the operator acts on, and the button stays dead until a subject resolves.
 			await holds.getByLabel("What Kind").selectOption("user");
-			await holds.getByLabel("Its ID").fill(String(subjectId));
+			await holds.getByLabel("Its ID").fill("2100000000");
+			await expect(holds.getByText(/No user with id 2100000000/)).toBeVisible();
+			// 🚨 An id that names nothing keeps the write dead even with everything else
+			// filled in; only a resolution does.
 			await holds.getByLabel(/^Why/).fill(`E2E preservation, run ${RUN}`);
+			await expect(holds.getByRole("button", { name: "Place Hold" })).toBeDisabled();
+
+			await holds.getByLabel("Its ID").fill(String(subjectId));
+			// The resolved identity, before any confirmation can open: the handle and the id.
+			await expect(holds.getByText(`Account #${subjectId}`)).toBeVisible();
+			await expect(holds.getByText(`@${subjectHandle}`)).toBeVisible();
+			await expect(holds.getByRole("button", { name: "Place Hold" })).toBeEnabled();
+
+			// 🚨 A resolution belongs to the id it was asked about. Editing the id drops the
+			// name the confirmation would carry and deadens the button until it resolves.
+			await holds.getByLabel("Its ID").fill("2100000000");
+			await expect(holds.getByText(`@${subjectHandle}`)).toHaveCount(0);
+			await expect(holds.getByRole("button", { name: "Place Hold" })).toBeDisabled();
+			await holds.getByLabel("Its ID").fill(String(subjectId));
+			await expect(holds.getByText(`@${subjectHandle}`)).toBeVisible();
+			await expect(holds.getByRole("button", { name: "Place Hold" })).toBeEnabled();
 			await holds.getByRole("button", { name: "Place Hold" }).click();
 
+			// The confirmation names the subject, and Escape backs out of it with focus returned.
+			const confirmation = holds.getByText(`Place a hold on @${subjectHandle}`).first();
+			await expect(confirmation).toBeVisible();
+			await page.keyboard.press("Escape");
+			await expect(confirmation).toBeHidden();
+			await expect(holds.getByRole("button", { name: "Place Hold" })).toBeFocused();
+
+			await holds.getByRole("button", { name: "Place Hold" }).click();
+			await holds.getByRole("button", { name: "Confirm Hold" }).click();
+
 			// The label, not a tick: it is what tells an operator they held the account they meant.
-			await expect(page.getByText(`Held @${subjectHandle}.`)).toBeVisible();
+			await expect(page.getByText(`Held @${subjectHandle}`)).toBeVisible();
 
 			const row = holds.locator("tr", { hasText: `E2E preservation, run ${RUN}` }).first();
 			await expect(row).toBeVisible();
@@ -135,13 +173,92 @@ test.describe
 
 			await holds.screenshot({ path: `.screenshots/admin-legal-holds-${RUN}.png` });
 
-			// Two clicks on purpose: lifting ends a preservation.
+			// Lifting ends a preservation, so it takes a dialog and a reason. Escape cancels
+			// without recording anything, and the Lift button keeps focus when it does.
 			await row.getByRole("button", { name: "Lift", exact: true }).click();
-			await row.getByRole("button", { name: "Confirm Lift" }).click();
+			const dialog = page.getByRole("dialog");
+			await expect(dialog).toBeVisible();
+			await page.keyboard.press("Escape");
+			await expect(dialog).toBeHidden();
+			await expect(row.getByRole("button", { name: "Lift", exact: true })).toBeFocused();
+			await expect(row.getByText("active")).toBeVisible();
+
+			await row.getByRole("button", { name: "Lift", exact: true }).click();
+			await dialog.getByLabel(/^Why the hold is being lifted/).fill("The request was withdrawn.");
+			await dialog.getByRole("button", { name: "Confirm Lift" }).click();
 
 			const lifted = holds.locator("tr", { hasText: `E2E preservation, run ${RUN}` }).first();
 			await expect(lifted, "a lifted hold must stay on the page").toBeVisible();
-			await expect(lifted.getByText("lifted")).toBeVisible();
+			await expect(lifted.getByText("lifted", { exact: true })).toBeVisible();
+			await expect(lifted.getByText("Lifted: The request was withdrawn.")).toBeVisible();
+			// The row's Lift button is gone; focus lands on the outcome rather than the body.
+			await expect(page.getByRole("status")).toBeFocused();
+
+			// 🚨 A chosen date is a UTC calendar day, and the browser is in Denver. The date
+			// picked and the date read back must be the same one, and the hold must still be
+			// active at the end of it rather than having ended at its first instant.
+			const chosen = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+			const chosenWords = new Date(`${chosen}T12:00:00.000Z`).toLocaleDateString("en-US", {
+				timeZone: "UTC",
+				year: "numeric",
+				month: "short",
+				day: "numeric",
+			});
+			// The form resets after a placement, so the subject is resolved again first.
+			await holds.getByLabel("Its ID").fill(String(subjectId));
+			await expect(holds.getByText(`Account #${subjectId}`).first()).toBeVisible();
+			await holds.getByLabel("How Long").selectOption("date");
+			// A day already ended in UTC is refused in the form, before the server sees it.
+			const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+			await holds.getByLabel("Held Until (UTC)").fill(yesterday);
+			await expect(holds.getByText(/That day has already ended in UTC/)).toBeVisible();
+			await expect(holds.getByRole("button", { name: "Place Hold" })).toBeDisabled();
+
+			await holds.getByLabel("Held Until (UTC)").fill(chosen);
+			await holds.getByLabel(/^Why/).fill(`E2E custom date, run ${RUN}`);
+			await holds.getByRole("button", { name: "Place Hold" }).click();
+			await holds.getByRole("button", { name: "Confirm Hold" }).click();
+
+			const dated = holds.locator("tr", { hasText: `E2E custom date, run ${RUN}` }).first();
+			await expect(dated).toBeVisible();
+			await expect(dated.getByText(chosenWords)).toBeVisible();
+			await expect(dated.getByText("active")).toBeVisible();
+
+			await page.getByRole("button", { name: "Sign Out" }).click();
+			await expect(page.getByRole("button", { name: "Send a Code" })).toBeVisible();
+
+			expect(errors, `console errors: ${errors.join("\n")}`).toEqual([]);
+		});
+
+		test("a quarantine cannot be placed on a Work id that does not resolve", async ({ page }) => {
+			// The same gate as the hold above, on the surface where the consequence is a whole
+			// Work's objects leaving every delivery path. No Work is created: the assertion is
+			// that an id naming nothing can never reach the write.
+			const errors = trackErrorsStrict(page, [/status of 401/, /status of 404/]);
+
+			await page.goto(ADMIN_ORIGIN);
+			await page.getByLabel("Email Address").fill(OPERATOR_EMAIL);
+			await page.getByRole("button", { name: "Send a Code" }).click();
+			await page.getByLabel("Code").fill(await emailedCode(OPERATOR_EMAIL, 15_000, Date.now()));
+			await page.getByRole("button", { name: "Sign In" }).click();
+			await expect(page.getByText(`E2E Operator ${RUN}`)).toBeVisible();
+
+			await page.getByRole("link", { name: "Quarantine", exact: true }).click();
+			const quarantine = page
+				.locator("section", {
+					has: page.getByRole("heading", { name: "Quarantine a Work by Hand" }),
+				})
+				.first();
+			await expect(quarantine).toBeVisible();
+
+			const place = quarantine.getByRole("button", { name: "Quarantine Work" });
+			await quarantine.getByLabel("Work ID").fill("2100000000");
+			await expect(quarantine.getByText("Work not found")).toBeVisible();
+			await expect(place).toBeDisabled();
+
+			// A classification alone does not unlock it; only a resolved Work does.
+			await quarantine.getByLabel("Classification").fill("apparent-csam");
+			await expect(place).toBeDisabled();
 
 			await page.getByRole("button", { name: "Sign Out" }).click();
 			await expect(page.getByRole("button", { name: "Send a Code" })).toBeVisible();
@@ -226,8 +343,9 @@ test.describe
 			// Home reads queues first and the date-bearing sections last. The order is the
 			// page's own decision, so it gets an assertion rather than a screenshot alone.
 			// Deadlines carries a past-due badge inside its own heading when anything is
-			// late, so a section is matched by the words it leads with rather than by exact
-			// text — an exact match reads the badge as a missing section.
+			// late — the seeded monthly close is past due once its period ends, and the text
+			// then reads "Deadlines1 past due" — so a section is matched by the words it
+			// leads with rather than by exact text, which reads the badge as a missing section.
 			const sectionTitles = await page.locator("main h2").allTextContents();
 			const sectionAt = (title: string) =>
 				sectionTitles.findIndex((text) => text.trim().startsWith(title));

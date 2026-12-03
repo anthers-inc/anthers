@@ -54,6 +54,30 @@ export function preservationExpiry(now: Date = new Date()): Date {
 	return out;
 }
 
+/**
+ * The last instant of a calendar day, in UTC.
+ *
+ * 🚨 **A date an operator chooses is a calendar day, not a moment.** The console used to
+ * send midnight and the route stored it as given, so a hold "until the 31st" ended at the
+ * *start* of the 31st — partway through the 30th's afternoon for anybody west of Greenwich
+ * — and a table rendered in local time showed the day before the one that was picked. The
+ * wire now carries `YYYY-MM-DD`, this function owns the conversion, and the end is
+ * 23:59:59.999 UTC of the day named. Rendering the result in UTC therefore gives back the
+ * same day in every timezone.
+ *
+ * Null means the string does not name a day that exists — a `2026-02-30`, a month 13, a
+ * year `0026` — and the caller refuses rather than rolling it into a neighboring date.
+ */
+export function holdDateExpiry(date: string): Date | null {
+	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+	if (!match) return null;
+	const out = new Date(
+		Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 23, 59, 59, 999),
+	);
+	// A day that rolled over — February 30th becomes March 2nd — is not the day that was typed.
+	return out.toISOString().slice(0, 10) === date ? out : null;
+}
+
 export interface PlaceHoldInput {
 	subjectType: HoldSubjectType;
 	subjectId: number;
@@ -87,17 +111,38 @@ export async function placeHold(input: PlaceHoldInput): Promise<{ holdId: number
 /**
  * Lift a hold by stamping it, never by removing it.
  *
+ * ⚠️ **The reason is required, and it is appended to `note` rather than replacing it.** The
+ * placement's explanation is the record of why something was preserved; the lift records why
+ * that ended. Overwriting the first to write the second would destroy exactly the thing the
+ * stamped row exists to keep, and the table has no second free-text column.
+ *
  * Returns false for a hold that does not exist or was already lifted, so a double
  * lift is a no-op rather than a second, later `liftedAt` that rewrites when the
  * preservation actually ended.
  */
-export async function liftHold(holdId: number, adminId: number): Promise<boolean> {
-	const rows = await db
-		.update(legalHolds)
-		.set({ liftedAt: new Date(), liftedBy: adminId })
-		.where(and(eq(legalHolds.id, holdId), isNull(legalHolds.liftedAt)))
-		.returning({ id: legalHolds.id });
-	return rows.length > 0;
+export async function liftHold(holdId: number, adminId: number, reason: string): Promise<boolean> {
+	const because = reason.trim();
+	if (!because) throw new Error("Lifting a legal hold must carry a reason.");
+	return db.transaction(async (tx) => {
+		// Read the placement note first so this can append; the update's own `lifted_at` guard
+		// is what keeps two racing lifts from both stamping, and the loser writes nothing.
+		const [row] = await tx
+			.select({ note: legalHolds.note })
+			.from(legalHolds)
+			.where(and(eq(legalHolds.id, holdId), isNull(legalHolds.liftedAt)))
+			.limit(1);
+		if (!row) return false;
+		const rows = await tx
+			.update(legalHolds)
+			.set({
+				liftedAt: new Date(),
+				liftedBy: adminId,
+				note: [row.note, `Lifted: ${because}`].filter(Boolean).join("\n"),
+			})
+			.where(and(eq(legalHolds.id, holdId), isNull(legalHolds.liftedAt)))
+			.returning({ id: legalHolds.id });
+		return rows.length > 0;
+	});
 }
 
 /** A hold is active when nobody has lifted it and its own clock has not run out. */
@@ -165,6 +210,22 @@ export async function allHeldSubjectIds(
 	return [...new Set(rows.map((r) => r.subjectId))];
 }
 
+/** What a subject id resolves to, in the two lines a confirmation needs. */
+export interface SubjectResolution {
+	subjectType: HoldSubjectType;
+	subjectId: number;
+	/** One line naming the subject, in the same words the holds table prints. */
+	label: string;
+	/**
+	 * What else is true of this row — its own id, its creator, its status.
+	 *
+	 * ⭐ **This is what catches a valid but wrong id.** A title repeats between two Works and
+	 * an account id says nothing about which person it is; the second line lets an operator
+	 * see that the row is not the one the letter names before the write.
+	 */
+	detail: string;
+}
+
 /**
  * What a subject id actually points at, in words an operator can check.
  *
@@ -179,48 +240,95 @@ export async function allHeldSubjectIds(
 export async function describeSubject(
 	subjectType: HoldSubjectType,
 	subjectId: number,
-): Promise<string | null> {
+): Promise<SubjectResolution | null> {
 	if (!Number.isInteger(subjectId) || subjectId <= 0) return null;
+	const subject = { subjectType, subjectId };
 	switch (subjectType) {
 		case "user": {
 			const [row] = await db
-				.select({ handle: users.atprotoHandle })
+				.select({ handle: users.atprotoHandle, displayName: users.displayName })
 				.from(users)
 				.where(eq(users.id, subjectId))
 				.limit(1);
-			return row ? `@${row.handle}` : null;
+			if (!row) return null;
+			const name = row.displayName?.trim();
+			return {
+				...subject,
+				label: `@${row.handle}`,
+				detail: name ? `Account #${subjectId} — ${name}` : `Account #${subjectId}`,
+			};
 		}
 		case "work": {
 			const [row] = await db
-				.select({ title: works.title })
+				.select({
+					title: works.title,
+					publicId: works.publicId,
+					creatorHandle: users.atprotoHandle,
+				})
 				.from(works)
+				.leftJoin(users, eq(works.creatorId, users.id))
 				.where(eq(works.id, subjectId))
 				.limit(1);
-			return row ? (row.title ?? `Work ${subjectId}`) : null;
+			if (!row) return null;
+			const creator = row.creatorHandle ? ` · @${row.creatorHandle}` : "";
+			return {
+				...subject,
+				label: row.title || `Work ${subjectId}`,
+				detail: `Work #${subjectId} · public id ${row.publicId}${creator}`,
+			};
 		}
 		case "report": {
 			const [row] = await db
-				.select({ id: moderationReports.id })
+				.select({
+					subjectType: moderationReports.subjectType,
+					about: moderationReports.subjectId,
+					reason: moderationReports.reason,
+					status: moderationReports.status,
+				})
 				.from(moderationReports)
 				.where(eq(moderationReports.id, subjectId))
 				.limit(1);
-			return row ? `Moderation report #${subjectId}` : null;
+			if (!row) return null;
+			return {
+				...subject,
+				label: `Moderation report #${subjectId}`,
+				detail: `About ${row.subjectType} #${row.about} · ${row.reason} · ${row.status}`,
+			};
 		}
 		case "abuse_report": {
 			const [row] = await db
-				.select({ url: abuseReports.url })
+				.select({
+					url: abuseReports.url,
+					status: abuseReports.status,
+					workId: abuseReports.workId,
+				})
 				.from(abuseReports)
 				.where(eq(abuseReports.id, subjectId))
 				.limit(1);
-			return row ? `Abuse report #${subjectId} — ${row.url}` : null;
+			if (!row) return null;
+			return {
+				...subject,
+				label: `Abuse report #${subjectId} — ${row.url}`,
+				detail: `${row.status}${row.workId == null ? " · no Work resolved" : ` · Work #${row.workId}`}`,
+			};
 		}
 		case "dmca_notice": {
 			const [row] = await db
-				.select({ workTitle: dmcaNotices.workTitle, status: dmcaNotices.status })
+				.select({
+					workTitle: dmcaNotices.workTitle,
+					status: dmcaNotices.status,
+					workId: dmcaNotices.workId,
+					receivedAt: dmcaNotices.receivedAt,
+				})
 				.from(dmcaNotices)
 				.where(eq(dmcaNotices.id, subjectId))
 				.limit(1);
-			return row ? `DMCA notice #${subjectId} — ${row.workTitle} (${row.status})` : null;
+			if (!row) return null;
+			return {
+				...subject,
+				label: `DMCA notice #${subjectId} — ${row.workTitle} (${row.status})`,
+				detail: `${row.workId == null ? "Its Work is gone" : `Work #${row.workId}`} · received ${row.receivedAt.toISOString().slice(0, 10)}`,
+			};
 		}
 	}
 }
@@ -280,7 +388,7 @@ export async function loadHolds(now: Date = new Date()): Promise<HoldListing[]> 
 				id: row.id,
 				subjectType,
 				subjectId: row.subjectId,
-				subjectLabel: await describeSubject(subjectType, row.subjectId),
+				subjectLabel: (await describeSubject(subjectType, row.subjectId))?.label ?? null,
 				reason: row.reason,
 				note: row.note,
 				placedBy: row.placedBy,

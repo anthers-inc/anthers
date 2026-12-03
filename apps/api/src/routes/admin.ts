@@ -89,6 +89,7 @@ import {
 import { ingestIssueReport, loadIssueQueue } from "../services/issue-reports.js";
 import {
 	describeSubject,
+	holdDateExpiry,
 	liftHold,
 	loadHolds,
 	placeHold,
@@ -119,6 +120,7 @@ import { preservationInventory } from "../services/preservation.js";
 import {
 	clearObjectQuarantine,
 	clearQuarantine,
+	describeQuarantineTarget,
 	loadQuarantineFindings,
 	QuarantinePlacementError,
 	QuarantineWorkNotFoundError,
@@ -308,7 +310,22 @@ const clearObjectQuarantineSchema = z.object({
 
 const clearQuarantineSchema = z.object({
 	workId: z.number().int().positive(),
-	note: z.string().max(MODERATION_NOTE_MAX).optional(),
+	/**
+	 * Required, unlike an object's clear. Clearing a Work closes every finding on it and
+	 * restores the visibility its creator chose, and the note is the record of somebody
+	 * having checked — which is the only thing that separates this from a mistake at scale.
+	 */
+	note: z.string().trim().min(1, "Say what made the finding wrong.").max(MODERATION_NOTE_MAX),
+});
+
+/**
+ * Which Work a quarantine's confirmation is about.
+ *
+ * Read-only and separate from the write: the write still names only `workId`, so a
+ * resolution that goes stale between the two cannot become the authority for what moves.
+ */
+const quarantineTargetQuerySchema = z.object({
+	workId: z.coerce.number().int().positive(),
 });
 
 // ── Financial plan (the admin console's planning tool) ──────────────────────
@@ -373,7 +390,10 @@ const resolveAppealSchema = z.object({
  * same rule enforced where somebody can act on it.
  *
  * `duration` is a choice rather than a date, because the two durations that matter are
- * statutory and should not be arrived at by counting on a calendar.
+ * statutory and should not be arrived at by counting on a calendar. ⚠️ **The third choice
+ * is a calendar date** — `YYYY-MM-DD`, never an instant. A hold that ends on a day ends at
+ * the end of that day, UTC, and the server owns that conversion so the day selected, the
+ * day rendered and the moment the hold stops applying cannot disagree across timezones.
  */
 const placeHoldSchema = z.object({
 	subjectType: z.enum(HOLD_SUBJECT_TYPES),
@@ -383,8 +403,24 @@ const placeHoldSchema = z.object({
 	duration: z.union([
 		z.literal("preservation"),
 		z.literal("indefinite"),
-		z.string().datetime({ offset: true }),
+		z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "A date the hold ends, like 2026-12-31"),
 	]),
+});
+
+/** Which subject a confirmation is about. The type and the id are the whole input. */
+const holdSubjectQuerySchema = z.object({
+	type: z.enum(HOLD_SUBJECT_TYPES),
+	id: z.coerce.number().int().positive(),
+});
+
+/**
+ * Lifting a hold asks why, for the same reason placing one does.
+ *
+ * `liftHold` refuses a blank reason as well, so the service can never stamp a hold nobody
+ * explained; this is the edge refusing it where somebody can read a message.
+ */
+const liftHoldSchema = z.object({
+	reason: z.string().trim().min(1, "Say why the hold is being lifted.").max(MODERATION_NOTE_MAX),
 });
 
 // pg-boss job states (v12). We surface the live ones that signal health;
@@ -1229,6 +1265,22 @@ const adminRoutes = new Hono<AdminEnv>()
 		return c.json({ findings, summary });
 	})
 
+	// Resolve the Work a quarantine would name, before the button that names it enables.
+	//
+	// ⚠️ **Read-only, and metadata only.** It returns the title, the public id, the uploader
+	// and the object count by kind — never a key, a URL, a preview or a vendor field. The
+	// count comes from the same enumeration the write uses, so the confirmation states the
+	// scope that would actually move rather than a second number that can drift.
+	.get(
+		"/quarantine/work",
+		zValidator("query", quarantineTargetQuerySchema, invalidBody),
+		async (c) => {
+			const target = await describeQuarantineTarget(c.req.valid("query").workId);
+			if (!target) return c.json({ error: "Work not found" }, 404);
+			return c.json({ work: target });
+		},
+	)
+
 	// Quarantine a Work. The realistic caller is an operator acting on a floor-level
 	// report; `reportId` links the two so the finding cites what triggered it.
 	//
@@ -1875,6 +1927,22 @@ const adminRoutes = new Hono<AdminEnv>()
 	// every admin account today, under the admin app's Legal section.
 	.get("/legal-holds", async (c) => c.json({ holds: await loadHolds() }))
 
+	// Resolve a subject before any hold is written. Read-only, and the same `describeSubject`
+	// the write calls, so the confirmation on screen and the refusal at the write can never
+	// disagree about what this id names.
+	.get(
+		"/legal-holds/subject",
+		zValidator("query", holdSubjectQuerySchema, invalidBody),
+		async (c) => {
+			const { type, id } = c.req.valid("query");
+			const subject = await describeSubject(type, id);
+			if (!subject) {
+				return c.json({ error: `No ${type} with id ${id}.`, code: "no_such_subject" }, 404);
+			}
+			return c.json({ subject });
+		},
+	)
+
 	// Place one. The subject is resolved to a label BEFORE the write, because a
 	// hold on an id that names nothing preserves nothing and is indistinguishable
 	// from one that works — see `describeSubject`.
@@ -1882,8 +1950,8 @@ const adminRoutes = new Hono<AdminEnv>()
 		const admin = c.get("admin");
 		const { subjectType, subjectId, reason, note, duration } = c.req.valid("json");
 
-		const subjectLabel = await describeSubject(subjectType, subjectId);
-		if (!subjectLabel) {
+		const subject = await describeSubject(subjectType, subjectId);
+		if (!subject) {
 			return c.json(
 				{ error: `No ${subjectType} with id ${subjectId}.`, code: "no_such_subject" },
 				404,
@@ -1892,13 +1960,33 @@ const adminRoutes = new Hono<AdminEnv>()
 
 		// Three durations, and the statute states itself rather than being computed at
 		// the call site: a § 2258A(h) preservation is one year, a matter with a suit
-		// behind it is indefinite, and anything else is a date the operator chose.
-		const expiresAt =
-			duration === "preservation"
-				? preservationExpiry()
-				: duration === "indefinite"
-					? null
-					: new Date(duration);
+		// behind it is indefinite, and anything else is a calendar day the operator chose.
+		// ⚠️ **The chosen day is UTC's, and it ends where that day ends** — see
+		// `holdDateExpiry` — so the day selected and the day the table renders are one.
+		let expiresAt: Date | null;
+		if (duration === "preservation") {
+			expiresAt = preservationExpiry();
+		} else if (duration === "indefinite") {
+			expiresAt = null;
+		} else {
+			const chosen = holdDateExpiry(duration);
+			if (!chosen) {
+				return c.json(
+					{ error: "That is not a date a hold can end on.", code: "invalid_date" },
+					400,
+				);
+			}
+			if (chosen.getTime() <= Date.now()) {
+				return c.json(
+					{
+						error: "That date has already passed. A chosen date ends at the end of that day, UTC.",
+						code: "date_in_past",
+					},
+					400,
+				);
+			}
+			expiresAt = chosen;
+		}
 
 		const { holdId } = await placeHold({
 			subjectType,
@@ -1908,15 +1996,21 @@ const adminRoutes = new Hono<AdminEnv>()
 			placedBy: admin.id,
 			expiresAt,
 		});
-		return c.json({ holdId, subjectLabel }, 201);
+		return c.json({ holdId, subjectLabel: subject.label }, 201);
 	})
 
 	// Lift one. Stamps `liftedAt`; the row stays and keeps showing in the list.
-	.post("/legal-holds/:id/lift", async (c) => {
-		const lifted = await liftHold(Number(c.req.param("id")), c.get("admin").id);
+	.post("/legal-holds/:id/lift", zValidator("json", liftHoldSchema, invalidBody), async (c) => {
+		const lifted = await liftHold(
+			Number(c.req.param("id")),
+			c.get("admin").id,
+			c.req.valid("json").reason,
+		);
 		// False means no such hold OR one already lifted, and the two are the same
 		// answer to the operator: there is nothing here left to lift.
-		if (!lifted) return c.json({ error: "No active hold with that id", code: "not_active" }, 404);
+		if (!lifted) {
+			return c.json({ error: "No active hold with that id", code: "not_active" }, 404);
+		}
 		return c.json({ lifted: true });
 	})
 

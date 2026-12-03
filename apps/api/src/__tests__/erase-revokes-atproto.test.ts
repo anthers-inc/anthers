@@ -219,7 +219,7 @@ describe("eraseAccount revokes the ATProto grant", () => {
 			expect(await userExists(userId)).toBe(true);
 			expect(await sessionExists(did)).toBe(true);
 		} finally {
-			await liftHold(holdId, operator.id);
+			await liftHold(holdId, operator.id, "test teardown");
 			await db.delete(legalHolds).where(eq(legalHolds.id, holdId));
 			await db.delete(atprotoSessions).where(eq(atprotoSessions.did, did));
 			await db.delete(users).where(eq(users.id, userId));
