@@ -80,8 +80,12 @@ test("the dispute surfaces render", async ({ page }) => {
 	// Home: the standing panel states "no disputes" plainly.
 	await expect(page.getByText("No disputes — nothing has been charged back")).toBeVisible();
 
-	// The nav link and the empty page.
-	await page.getByRole("link", { name: "Disputes", exact: true }).click();
+	// The nav link and the empty page. Home's healthy summary also links "Disputes", so the
+	// nav is the landmark that says which one this walk means.
+	await page
+		.getByLabel("Admin Sections")
+		.getByRole("link", { name: "Disputes", exact: true })
+		.click();
 	await expect(page.getByRole("heading", { name: "Disputes" })).toBeVisible();
 	await expect(page.getByText("No disputes have been recorded")).toBeVisible();
 

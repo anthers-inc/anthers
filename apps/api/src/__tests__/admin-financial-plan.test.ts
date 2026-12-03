@@ -79,6 +79,7 @@ interface PhasePayload {
 		adminBudget: number;
 		programs: number;
 		freeAccess: number;
+		freeSlice: number;
 		freeStorage: number;
 		otherPrograms: number;
 		solvent: boolean;
@@ -174,5 +175,29 @@ describe("the financial-plan routes", () => {
 			// Defaults carry no override, so every ledger restates beside the new share.
 			expect(p.ledger.freeAccess / p.ledger.charitableRevenue).toBeCloseTo(0.2 * 0.7, 2);
 		}
+	});
+
+	it("the settings' Time Pool rate restates every ledger's Free Access", async () => {
+		const before = (await (await get("/financial-plan")).json()) as {
+			settings: { timePoolRatePerUser: number };
+			phases: PhasePayload[];
+		};
+		// A cent per free account makes the rate the binding ceiling, so the ledger must
+		// move: a read that ignored the setting would return the share-based pool again.
+		const rate = 0.01;
+		const res = await put("/financial-plan/settings", { timePoolRatePerUser: rate });
+		expect(res.status).toBe(200);
+		const after = (await (await get("/financial-plan")).json()) as {
+			settings: { timePoolRatePerUser: number };
+			phases: PhasePayload[];
+		};
+		expect(after.settings.timePoolRatePerUser).toBeCloseTo(rate, 6);
+		for (const phase of after.phases) {
+			const beforePhase = before.phases.find((p) => p.id === phase.id)!;
+			expect(phase.ledger.freeAccess).toBeLessThan(beforePhase.ledger.freeAccess);
+			expect(phase.ledger.freeSlice).toBeCloseTo(rate, 2);
+		}
+		// Restore the default so a failure above cannot leave the suite's plan at a cent.
+		await put("/financial-plan/settings", { timePoolRatePerUser: 1 });
 	});
 });

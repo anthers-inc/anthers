@@ -162,11 +162,11 @@ describe("content ratings", () => {
 		});
 	}
 
-	function correct(workId: number, maturity: string, notes?: string[]) {
+	function correct(workId: number, maturity: string, notes?: string[], note = "operator call") {
 		return req("/api/admin/works/rating", {
 			method: "POST",
 			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: operator },
-			body: JSON.stringify({ workId, maturity, notes, note: "operator call" }),
+			body: JSON.stringify({ workId, maturity, notes, note }),
 		});
 	}
 
@@ -550,6 +550,44 @@ describe("content ratings", () => {
 			expect(res.status).toBe(404);
 		});
 
+		it("carries the Work's notes and the correction behind the rating into the operator queue", async () => {
+			// 🚨 A queue that showed only the creator's paragraph would ask the next operator
+			// to re-derive the decision from the losing side's account of it. The notes are the
+			// Work's own declaration of what it depicts; the correction is the judgment under
+			// appeal, with its author and date.
+			const workId = await makeWork(rated("general"));
+			await correct(
+				workId,
+				"mature",
+				["violence"],
+				"Depiction is explicit rather than the subject being difficult.",
+			);
+			const filed = await appeal(workId, {
+				requestedMaturity: "general",
+				statement: "This is a coming-of-age story with no explicit content in it.",
+			});
+			const { appeal: row } = await filed.json();
+
+			const res = await req("/api/admin/rating-appeals", { headers: { Cookie: operator } });
+			expect(res.status).toBe(200);
+			const { appeals } = (await res.json()) as {
+				appeals: {
+					id: number;
+					workNotes: string[];
+					workMaturity: string;
+					correction: { note: string; actor: string | null; createdAt: string } | null;
+				}[];
+			};
+			const queued = appeals.find((entry) => entry.id === row.id);
+			expect(queued).toBeDefined();
+			expect(queued!.workNotes).toEqual(["violence"]);
+			expect(queued!.workMaturity).toBe("mature");
+			expect(queued!.correction).not.toBeNull();
+			expect(queued!.correction!.note).toContain("Depiction is explicit");
+			expect(queued!.correction!.actor?.startsWith("rate-operator")).toBe(true);
+			expect(typeof queued!.correction!.createdAt).toBe("string");
+		});
+
 		it("applies the rating and lifts the lock when granted", async () => {
 			const workId = await makeWork(rated("general"));
 			await correct(workId, "mature");
@@ -570,6 +608,36 @@ describe("content ratings", () => {
 			expect(work.maturity).toBe("general");
 			// Conceding the point and keeping the restriction would be neither.
 			expect(work.maturitySource).toBe("creator");
+		});
+
+		it("refuses to uphold an appeal with no answer, and leaves it open", async () => {
+			// 🚨 The console waits for a note, but the console is one client. The server
+			// refuses the same case so a script, a route or a future caller cannot close an
+			// appeal silently — and the refusal lands before the row is touched.
+			const workId = await makeWork(rated("general"));
+			await correct(workId, "mature");
+			const filed = await appeal(workId, {
+				requestedMaturity: "general",
+				statement: "This is a coming-of-age story with no explicit content in it.",
+			});
+			const { appeal: row } = await filed.json();
+
+			const res = await req("/api/admin/rating-appeals/resolve", {
+				method: "POST",
+				headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: operator },
+				body: JSON.stringify({ appealId: row.id, outcome: "upheld", note: "   " }),
+			});
+			expect(res.status).toBe(400);
+			const body = (await res.json()) as { error: string; code: string };
+			expect(body.code).toBe("note_required");
+			expect(body.error).toContain("creator reads");
+
+			const [stored] = await db
+				.select()
+				.from(workRatingAppeals)
+				.where(eq(workRatingAppeals.id, row.id));
+			expect(stored.status).toBe("open");
+			expect(stored.resolutionNote).toBe("");
 		});
 
 		it("leaves the rating alone when upheld, and keeps the answer", async () => {
