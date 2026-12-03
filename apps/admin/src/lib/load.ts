@@ -19,6 +19,10 @@
  * attempt starts would relabel the old rows as current at the moment the operator asks for
  * better ones, and would re-enable the actions the stale state had closed.
  *
+ * `components/read-state.tsx` carries the two banners a screen shows for the `failed` and
+ * `stale` states, so the words and the Retry stay identical everywhere the contract is
+ * adopted; a screen supplies what it was reading and branches on `state.kind` for the rest.
+ *
  * ⭐ **Only the newest attempt settles state.** Every load takes a generation token, and an
  * answer whose token is no longer current is dropped, so a slow read for a previous filter —
  * or for a component that has unmounted — can never overwrite the state a newer question put
