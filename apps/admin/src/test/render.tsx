@@ -4,68 +4,29 @@
  *
  * The properties these tests guard — a persistent label, an error announced beside the
  * control that caused it, focus moving off a card that closes — only exist in a mounted
- * tree. Bun's `bun:test` ships no DOM renderer, so `./dom` registers happy-dom and this
- * drives React 19's `createRoot` through `act`. There is deliberately no testing-library.
+ * tree. Bun's `bun:test` ships no DOM renderer, so `../lib/test-dom` registers happy-dom and
+ * this drives React 19's `createRoot` through `act`. There is deliberately no testing-library.
  *
  * ⚠️ One Bun process runs every test file in the repo, so another suite may already have
- * registered happy-dom by the time this module renders. `GlobalRegistrator.isRegistered`
- * is what keeps a second registration from throwing, and the network/storage globals are
- * snapshotted and restored only on the path that actually registers.
+ * registered happy-dom by the time this module renders. `test-dom` is imported for its side
+ * effect and joins whichever window is already up; React then loads dynamically below, so
+ * this module's own `react-dom` import cannot beat the registration.
  */
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { act, createElement, type ReactNode } from "react";
-import { createRoot, type Root } from "react-dom/client";
 
-const BUN_GLOBALS = [
-	"fetch",
-	"Response",
-	"Request",
-	"Headers",
-	"FormData",
-	"File",
-	"Blob",
-	"AbortController",
-	"AbortSignal",
-	"URL",
-	"URLSearchParams",
-	"crypto",
-	"performance",
-	"TextEncoder",
-	"TextDecoder",
-	"ReadableStream",
-	"WritableStream",
-	"localStorage",
-	"sessionStorage",
-] as const;
+import type { ReactNode } from "react";
+import type { Root } from "react-dom/client";
+import { ensureDom } from "../lib/test-dom";
 
-let registered = false;
-
-function ensureDom(): void {
-	if (registered) return;
-	if (GlobalRegistrator.isRegistered) {
-		(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-		registered = true;
-		return;
-	}
-	const descriptors = Object.fromEntries(
-		BUN_GLOBALS.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]),
-	);
-	const hadKey = Object.fromEntries(BUN_GLOBALS.map((key) => [key, key in globalThis]));
-	// A real page URL matters: `apiFetch` resolves its origin from `location`, so an
-	// `about:blank` document sends relative URLs. Tests that fake `fetch` resolve those
-	// against this same origin.
-	GlobalRegistrator.register({ url: "http://localhost:3000/" });
-	for (const key of BUN_GLOBALS) {
-		const descriptor = descriptors[key] as PropertyDescriptor | undefined;
-		if (!hadKey[key]) {
-			delete (globalThis as Record<string, unknown>)[key];
-		} else if (descriptor) {
-			Object.defineProperty(globalThis, key, descriptor);
-		}
-	}
-	(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-	registered = true;
-}
+/**
+ * React is imported **after** the registration module above, and dynamically on purpose.
+ * Bun evaluates a static `react-dom` import in the same graph ahead of that side effect, and
+ * React DOM decides at evaluation time whether a document exists; importing it first leaves
+ * text inputs on the focus/blur polyfill and `typeInto` below would silently change only the
+ * DOM value. A dynamic import is a request made from the module body, which only runs once
+ * every static import — `../lib/test-dom` included — has finished.
+ */
+const { act, createElement } = await import("react");
+const { createRoot } = await import("react-dom/client");
 
 /** Render an element into a detached container and return the controls a test needs. */
 export function render(element: ReactNode): {
