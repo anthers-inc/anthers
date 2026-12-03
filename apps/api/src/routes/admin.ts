@@ -63,6 +63,7 @@ import {
 } from "../services/disputes.js";
 import {
 	counterNoticeRestoreWindow,
+	DMCA_QUEUE_LIMIT,
 	dmcaSummary,
 	forwardCounterNotice,
 	isNoticeStatusRefusal,
@@ -1794,13 +1795,17 @@ const adminRoutes = new Hono<AdminEnv>()
 	// it answers the reporter without treating the report as a notice.
 	.get("/dmca", async (c) => {
 		const [items, summary] = await Promise.all([loadDmcaQueue(), dmcaSummary()]);
-		return c.json({ items, summary });
+		return c.json({ items, summary, limit: DMCA_QUEUE_LIMIT });
 	})
 
 	// Load a single notice with full detail for the operator's review.
 	.get("/dmca/:id", async (c) => {
 		const notice = await loadNotice(Number(c.req.param("id")));
-		if (!notice) return c.json({ error: "Not found" }, 404);
+		// The sentence is what the admin app frames for a bad or stale notice address, so it says
+		// what happened rather than "Not found".
+		if (!notice) {
+			return c.json({ error: "No DMCA notice has that id.", code: "not_found" }, 404);
+		}
 		// While a counter-notice copy is unsent, the restore window a copy sent right now would give,
 		// so an operator emailing it by hand quotes the dates the restore will actually keep.
 		const { counterNoticeFiledAt, counterNoticeForwardedAt } = notice.notice;

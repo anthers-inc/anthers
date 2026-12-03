@@ -918,10 +918,16 @@ export async function noticesForCreator(userId: number) {
 }
 
 /**
+ * The most notices the operator queue returns. The console states this figure whenever the total
+ * is larger, because a capped list that does not say so reads as the whole queue.
+ */
+export const DMCA_QUEUE_LIMIT = 100;
+
+/**
  * The operator's DMCA queue. Ordered by where each notice is in its lifecycle, then by recency, with the Work
  * details hydrated.
  */
-export async function loadDmcaQueue(limit = 100) {
+export async function loadDmcaQueue(limit = DMCA_QUEUE_LIMIT) {
 	const rows = await db
 		.select({
 			id: dmcaNotices.id,
