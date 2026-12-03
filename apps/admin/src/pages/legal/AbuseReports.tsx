@@ -16,6 +16,11 @@
  * the report named, dismissed means it was read and needed nothing. Either way the close is
  * reviewed against the report's own id, reason and location, and it records the operator's note
  * with their account and the time — a closed row that cannot say why it closed is not a record.
+ *
+ * A failed read says only that it failed: no empty queue and no rows. A failed refresh keeps the
+ * last good answer, stamps it with when it arrived, and closes Resolve and Dismiss until a read
+ * succeeds, because a report filed or closed since then is not what the operator last saw. The
+ * queue stops at a row cap, so the page states the total it was told and what the cap left out.
  */
 import {
 	ABUSE_OUTCOME_NOTE_MIN,
@@ -24,7 +29,8 @@ import {
 	moderationReasonLabel,
 } from "@anthers/shared/moderation";
 import { useEffect, useId, useRef, useState } from "react";
-import { ErrorAlert, Loading, PageHeader } from "../../components/ui";
+import { ReadFailure, StaleRead } from "../../components/read-state";
+import { Loading, PageHeader } from "../../components/ui";
 import { adminPost, useAdminData } from "../../lib/load";
 
 interface AbuseReport {
@@ -53,6 +59,14 @@ interface Delivery {
 	reason: "not_escalated" | "awaiting_provider_event" | null;
 }
 
+interface AbuseQueue {
+	reports: AbuseReport[];
+	/** How many reports the same filter covers; larger than `reports` when the row cap cut it. */
+	summary: { open: number; total: number };
+	/** The queue's row cap, so the screen can state what the cap left out. */
+	limit: number;
+}
+
 const STATUS_NAMES: Record<string, string> = {
 	open: "Open",
 	resolved: "Resolved",
@@ -69,13 +83,20 @@ function dateTime(iso: string): string {
 	});
 }
 
+/** "1 open report" / "3 open reports": the view's noun, agreeing with its own number. */
+function counted(n: number, includeClosed: boolean): string {
+	const noun = n === 1 ? "report" : "reports";
+	return includeClosed ? `${n} ${noun}` : `${n} open ${noun}`;
+}
+
 /** Mounted by "Check Delivery", so the question is only asked of the report somebody chose. */
 function DeliveryCheck({ reportId }: { reportId: number }) {
-	const { data, loading, error, reload } = useAdminData<Delivery>(
+	const { state, reload } = useAdminData<Delivery>(
 		`/api/admin/escalation-delivery?kind=abuse&id=${reportId}`,
 	);
 
 	let answer: { tone: string; text: string } | null = null;
+	const data = state.kind === "ready" || state.kind === "stale" ? state.data : null;
 	if (data) {
 		if (data.reason === "not_escalated") {
 			answer = { tone: "text-warning", text: "No alert has been sent for this report." };
@@ -103,19 +124,28 @@ function DeliveryCheck({ reportId }: { reportId: number }) {
 	}
 
 	return (
-		<div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-			{loading ? (
-				<span className="text-base-content/60">Checking…</span>
-			) : error ? (
-				<span className="text-error">{error}</span>
-			) : (
-				answer && <span className={answer.tone}>{answer.text}</span>
+		<div className="mt-2 text-sm">
+			{state.kind === "loading" && <span className="text-base-content/60">Checking…</span>}
+			{state.kind === "failed" && (
+				<ReadFailure what="the delivery status" error={state.error} onRetry={reload} />
 			)}
-			{!loading && (
-				<button type="button" className="btn btn-xs btn-ghost" onClick={reload}>
-					Check Again
-				</button>
+			{state.kind === "stale" && (
+				<StaleRead
+					what="the delivery status"
+					asOf={state.asOf}
+					error={state.error}
+					onRetry={reload}
+				/>
 			)}
+			{state.kind === "ready" && (
+				<div className="flex flex-wrap items-center gap-2">
+					{answer && <span className={answer.tone}>{answer.text}</span>}
+					<button type="button" className="btn btn-xs btn-ghost" onClick={reload}>
+						Check Again
+					</button>
+				</div>
+			)}
+			{state.kind === "stale" && answer && <span className={answer.tone}>{answer.text}</span>}
 		</div>
 	);
 }
@@ -126,14 +156,18 @@ function DeliveryCheck({ reportId }: { reportId: number }) {
  * Resolve and Dismiss no longer write anything by themselves: each opens a review that
  * names the report by id and reason, restates the reported location as text, says exactly
  * which outcome this is and what closing does not do, and requires the note the closed row
- * will carry. Only the review's own button calls the API.
+ * will carry. Only the review's own button calls the API. Both the opener and the confirm
+ * stay closed while the queue is stale.
  */
 function ReportCard({
 	report,
 	onClosed,
+	stale,
 }: {
 	report: AbuseReport;
 	onClosed: (reportId: number, outcome: "resolved" | "dismissed") => void;
+	/** True when the queue is the last good answer and a later read failed. */
+	stale: boolean;
 }) {
 	const [checking, setChecking] = useState(false);
 	const [busy, setBusy] = useState(false);
@@ -332,7 +366,7 @@ function ReportCard({
 								type="button"
 								className="btn btn-sm btn-primary"
 								onClick={close}
-								disabled={busy || !noteReady}
+								disabled={busy || !noteReady || stale}
 							>
 								{busy
 									? "Closing…"
@@ -348,10 +382,17 @@ function ReportCard({
 							>
 								Cancel
 							</button>
-							{!noteReady && !busy && (
+							{stale ? (
 								<span className="text-xs text-warning">
-									Write at least {ABUSE_OUTCOME_NOTE_MIN} characters to close this report.
+									Closing is disabled until the queue refreshes.
 								</span>
+							) : (
+								!noteReady &&
+								!busy && (
+									<span className="text-xs text-warning">
+										Write at least {ABUSE_OUTCOME_NOTE_MIN} characters to close this report.
+									</span>
+								)
 							)}
 						</div>
 					</fieldset>
@@ -361,7 +402,7 @@ function ReportCard({
 							type="button"
 							className="btn btn-sm btn-primary"
 							onClick={(e) => startReview("resolved", e.currentTarget)}
-							disabled={busy}
+							disabled={busy || stale}
 						>
 							Resolve…
 						</button>
@@ -369,12 +410,14 @@ function ReportCard({
 							type="button"
 							className="btn btn-sm btn-ghost"
 							onClick={(e) => startReview("dismissed", e.currentTarget)}
-							disabled={busy}
+							disabled={busy || stale}
 						>
 							Dismiss…
 						</button>
 						<span className="text-xs text-base-content/60">
-							Either one opens a review; nothing is closed until its form is submitted.
+							{stale
+								? "Resolving and dismissing are disabled until the queue refreshes."
+								: "Either one opens a review; nothing is closed until its form is submitted."}
 						</span>
 					</div>
 				))}
@@ -386,7 +429,7 @@ export default function AbuseReports() {
 	const [showClosed, setShowClosed] = useState(false);
 	const [status, setStatus] = useState("");
 	const statusRef = useRef<HTMLParagraphElement>(null);
-	const { data, loading, error, reload } = useAdminData<{ reports: AbuseReport[] }>(
+	const { state, data, loading, reload } = useAdminData<AbuseQueue>(
 		showClosed ? "/api/admin/abuse-reports?closed=1" : "/api/admin/abuse-reports",
 	);
 
@@ -404,12 +447,18 @@ export default function AbuseReports() {
 		await reload();
 	}
 
+	// Only a successful read — current or stale — answers any question this screen asks.
+	// Without one there are no rows and no counts, and the page says only that the read failed.
+	const stale = state.kind === "stale";
+	const expected = data === null ? 0 : showClosed ? data.summary.total : data.summary.open;
+
 	// Open ones first, then newest first, which the API's own order does not guarantee once closed
 	// reports are included.
 	const reports = [...(data?.reports ?? [])].sort((a, b) => {
 		if ((a.status === "open") !== (b.status === "open")) return a.status === "open" ? -1 : 1;
 		return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
 	});
+	const cut = data !== null && reports.length < expected;
 
 	return (
 		<div>
@@ -419,7 +468,12 @@ export default function AbuseReports() {
 				onRefresh={reload}
 				loading={loading}
 			/>
-			{error && <ErrorAlert>{error}</ErrorAlert>}
+			{state.kind === "failed" && (
+				<ReadFailure what="the abuse queue" error={state.error} onRetry={reload} />
+			)}
+			{state.kind === "stale" && (
+				<StaleRead what="the abuse queue" asOf={state.asOf} error={state.error} onRetry={reload} />
+			)}
 			{status && (
 				<p
 					ref={statusRef}
@@ -452,16 +506,31 @@ export default function AbuseReports() {
 				</label>
 			</div>
 
-			{loading && !data ? (
+			<div aria-live="polite" className="mb-3">
+				{data !== null &&
+					reports.length > 0 &&
+					(cut ? (
+						<p className="rounded-box border border-warning bg-base-100 p-3 text-sm text-warning">
+							Showing the newest {reports.length} of {counted(expected, showClosed)}. The queue
+							returns at most {data.limit}, so the rest are not listed here.
+						</p>
+					) : (
+						<p className="text-sm text-base-content/60">
+							Showing all {counted(reports.length, showClosed)}.
+						</p>
+					))}
+			</div>
+
+			{state.kind === "loading" ? (
 				<Loading />
-			) : reports.length === 0 ? (
+			) : data === null ? null : reports.length === 0 ? (
 				<p className="text-sm text-base-content/60">
 					{showClosed ? "Nobody has filed a report yet." : "No report is open."}
 				</p>
 			) : (
 				<ul className="flex flex-col gap-3">
 					{reports.map((report) => (
-						<ReportCard key={report.id} report={report} onClosed={handleClosed} />
+						<ReportCard key={report.id} report={report} onClosed={handleClosed} stale={stale} />
 					))}
 				</ul>
 			)}

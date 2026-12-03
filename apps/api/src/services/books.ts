@@ -56,6 +56,8 @@ const DIRECT_FILE_CITIES = ["Delta", "Telluride"] as const;
 /** A filing period as the caller names it: a month (`2026-09`), quarter (`2026-Q3`) or year (`2026`). */
 export interface FilingPeriod {
 	kind: "month" | "quarter" | "year";
+	/** The canonical spelling, so a URL, a heading and an export cannot name it three ways. */
+	key: string;
 	/** For the screen: "September 2026", "Q3 2026", "2026". */
 	label: string;
 	/** The period's first instant, UTC. */
@@ -67,6 +69,16 @@ export interface FilingPeriod {
 const MONTH_PERIOD = /^(\d{4})-(\d{2})$/;
 const QUARTER_PERIOD = /^(\d{4})-Q([1-4])$/;
 const YEAR_PERIOD = /^(\d{4})$/;
+
+/**
+ * 🚨 **A four-digit year below 1000 is not a filing period, it is a JavaScript trap.**
+ * `Date.UTC(99, …)` reads 99 as 1999, so `0099` would label the period "99" while totalling
+ * 1999 — a worksheet whose heading and figures disagree. Every caller names a real filing
+ * period, so the year floor is a refusal rather than a coercion.
+ */
+function plausibleYear(year: number): boolean {
+	return year >= 1000;
+}
 
 /** A month's `billing_cycle` key (`YYYY-MM-01`), which compares correctly as text. */
 function cycleKey(year: number, month: number): string {
@@ -83,10 +95,11 @@ export function parseFilingPeriod(raw: string): FilingPeriod | null {
 	if (month) {
 		const y = Number(month[1]);
 		const m = Number(month[2]);
-		if (m < 1 || m > 12) return null;
+		if (!plausibleYear(y) || m < 1 || m > 12) return null;
 		const start = new Date(Date.UTC(y, m - 1, 1));
 		return {
 			kind: "month",
+			key: raw,
 			label: start.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }),
 			start,
 			end: new Date(Date.UTC(y, m, 1)),
@@ -97,9 +110,11 @@ export function parseFilingPeriod(raw: string): FilingPeriod | null {
 	if (quarter) {
 		const y = Number(quarter[1]);
 		const q = Number(quarter[2]);
+		if (!plausibleYear(y)) return null;
 		const startMonth = (q - 1) * 3;
 		return {
 			kind: "quarter",
+			key: raw,
 			label: `Q${q} ${y}`,
 			start: new Date(Date.UTC(y, startMonth, 1)),
 			end: new Date(Date.UTC(y, startMonth + 3, 1)),
@@ -109,8 +124,10 @@ export function parseFilingPeriod(raw: string): FilingPeriod | null {
 	const year = YEAR_PERIOD.exec(raw);
 	if (year) {
 		const y = Number(year[1]);
+		if (!plausibleYear(y)) return null;
 		return {
 			kind: "year",
+			key: raw,
 			label: String(y),
 			start: new Date(Date.UTC(y, 0, 1)),
 			end: new Date(Date.UTC(y + 1, 0, 1)),
@@ -141,6 +158,8 @@ const BOUNDARY_NOTES = [
 export interface SalesTaxWorksheet {
 	period: {
 		kind: FilingPeriod["kind"];
+		/** The canonical period key the caller named, echoed so a screen can pin its URL to it. */
+		key: string;
 		label: string;
 		start: string;
 		end: string;
@@ -274,6 +293,7 @@ export async function salesTaxWorksheet(period: FilingPeriod): Promise<SalesTaxW
 	return {
 		period: {
 			kind: period.kind,
+			key: period.key,
 			label: period.label,
 			start: period.start.toISOString(),
 			end: period.end.toISOString(),
@@ -332,13 +352,17 @@ export interface StateForecast {
 	transactionFraction: number;
 	/** `clear` / `approaching` (≥70% of either prong) / `crossed`. */
 	status: ForecastStatus;
-	/** Which prong fires first at the current run rate, or null where only one prong exists. */
+	/**
+	 * Which prong crosses first at the current run rate, or null where only one prong exists
+	 * or there is no projection to compare them by.
+	 */
 	firesFirst: "dollar" | "transactions" | null;
 	/**
 	 * The straight-line projection: where the window's dollars and transactions land if the
 	 * pace held, labeled as a projection rather than a prediction. Null where the window has
-	 * not opened yet (the prior-year states in January), where there is nothing to project
-	 * (no sales and no elapsed window), or where no threshold applies.
+	 * no sales to project from, has not opened yet (the prior-year states in January), or
+	 * where no threshold applies. A zero-sales window scales zero, and a "0 at the current
+	 * pace" line reads as evidence where there is none.
 	 */
 	projection: {
 		dollars: string;
@@ -385,8 +409,9 @@ function firesFirst(
 		thresholds.push({ prong: "dollar", value: row.dollarThreshold });
 	if (row.transactionThreshold !== null)
 		thresholds.push({ prong: "transactions", value: row.transactionThreshold });
-	if (thresholds.length < 2 || !projection)
-		return thresholds.length === 1 ? thresholds[0].prong : null;
+	// One prong has nothing to fire *first* against, and no projection means no pace to
+	// compare the two by. Both are "no claim", not a guess between the prongs that exist.
+	if (thresholds.length < 2 || !projection) return null;
 	// Where each prong's projected end sits against its own threshold: the smaller overshoot is
 	// the one that fires first at this pace. A prong already over has "0 left" and fires first.
 	let best: { prong: "dollar" | "transactions"; left: number } | null = null;
@@ -485,21 +510,22 @@ export async function salesTaxForecast(now: Date = new Date()): Promise<SalesTax
 					: dollarOver || txOver;
 
 		// The straight-line projection: where this window ends if the pace held. The elapsed
-		// portion is the whole window's span, not the time since the first sale.
+		// portion is the whole window's span, not the time since the first sale. A window with
+		// no sales has no pace to project — see `StateForecast.projection`.
 		const span = end - start;
 		const elapsed = Math.min(Math.max(now.getTime() - start, 0), span);
 		const elapsedFraction = span > 0 ? elapsed / span : 0;
-		const projected = (n: number) => (elapsedFraction > 0 ? n / elapsedFraction : n);
+		const projected = (n: number) => n / elapsedFraction;
 		const projection =
-			row.dollarThreshold === null && row.transactionThreshold === null
+			(row.dollarThreshold === null && row.transactionThreshold === null) ||
+			transactions === 0 ||
+			elapsedFraction === 0
 				? null
-				: elapsedFraction > 0
-					? {
-							dollars: projected(dollars).toFixed(2),
-							transactions: Math.floor(projected(transactions)),
-							elapsedFraction,
-						}
-					: null;
+				: {
+						dollars: projected(dollars).toFixed(2),
+						transactions: Math.floor(projected(transactions)),
+						elapsedFraction,
+					};
 
 		const approaching =
 			crossed ||
