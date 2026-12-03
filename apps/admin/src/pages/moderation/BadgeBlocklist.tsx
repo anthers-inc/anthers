@@ -75,6 +75,9 @@ const VALUE_HINTS: Record<BlocklistKind, string> = {
 	collection: "The vendor's numeric collection id.",
 };
 
+/** Terms lead: that is the half that refuses a query before the vendor is called. */
+const KIND_ORDER: Record<BlocklistKind, number> = { term: 0, icon: 1, collection: 2 };
+
 /**
  * What the server will actually store for this kind.
  *
@@ -236,7 +239,12 @@ export default function BadgeBlocklist() {
 	const confirmRef = useRef<HTMLButtonElement>(null);
 	const removeRefs = useRef(new Map<number, HTMLButtonElement>());
 
-	const entries = data?.entries ?? [];
+	// The API orders by the kind's text value, which puts Collection before Icon before
+	// Term. The term half is the one that refuses a search before the vendor is called,
+	// so it leads here; within a kind, the value order is the server's own.
+	const entries = [...(data?.entries ?? [])].sort(
+		(a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.value.localeCompare(b.value),
+	);
 	const normalized = value.trim() === "" ? null : normalizeEntryValue(kind, value);
 	const valueProblem = normalized && !normalized.ok ? normalized.error : null;
 	const duplicate =

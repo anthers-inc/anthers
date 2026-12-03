@@ -142,13 +142,11 @@ beforeEach(() => {
 afterEach(() => {
 	for (const view of views.splice(0)) view.unmount();
 	globalThis.fetch = REAL_FETCH;
-	document.body.innerHTML = "";
 });
 
 afterAll(async () => {
 	for (const view of views.splice(0)) view.unmount();
 	globalThis.fetch = REAL_FETCH;
-	document.body.innerHTML = "";
 	// Let any last mocked promise settle before the next suite sees the globals.
 	await new Promise((resolve) => setTimeout(resolve, 0));
 });
