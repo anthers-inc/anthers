@@ -501,6 +501,14 @@ test.describe
 			await expect(page).toHaveURL(/period=2026-09$/);
 			await expect(page.getByText("September 2026", { exact: true })).toBeVisible();
 
+			// A query change while mounted, by history this time: Back and Forward carry the period.
+			await page.goBack();
+			await expect(page).toHaveURL(/period=2026-08$/);
+			await expect(page.getByText("August 2026", { exact: true })).toBeVisible();
+			await page.goForward();
+			await expect(page).toHaveURL(/period=2026-09$/);
+			await expect(page.getByText("September 2026", { exact: true })).toBeVisible();
+
 			// A month, a quarter and a year each step by their own period across a year boundary.
 			await page.goto(`${ADMIN_ORIGIN}/books/sales-tax?period=2026-12`);
 			await page.getByRole("button", { name: "Next month: January 2027" }).click();

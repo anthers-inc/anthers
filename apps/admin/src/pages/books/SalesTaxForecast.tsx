@@ -114,7 +114,7 @@ function asOfLabel(iso: string): string {
 /** Why a state has no window: the home state, a no-sales-tax state, or the row's own note. */
 function noWindowReason(row: ForecastState): string {
 	if (row.homeState)
-		return "Home state; no threshold applies. Colorado's filing-frequency bands are the worksheet's job.";
+		return "This is the home state; no threshold applies. Colorado's filing-frequency bands are the worksheet's job.";
 	return row.note ?? "No facilitator duty to forecast.";
 }
 
