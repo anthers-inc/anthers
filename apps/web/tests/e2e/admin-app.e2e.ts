@@ -264,15 +264,15 @@ test.describe
 
 			// Lifting ends a preservation, so it takes a dialog and a reason. Escape cancels
 			// without recording anything, and the Lift button keeps focus when it does.
-			await row.getByRole("button", { name: "Lift", exact: true }).click();
+			await row.getByRole("button", { name: /^Lift the hold on / }).click();
 			const dialog = page.getByRole("dialog");
 			await expect(dialog).toBeVisible();
 			await page.keyboard.press("Escape");
 			await expect(dialog).toBeHidden();
-			await expect(row.getByRole("button", { name: "Lift", exact: true })).toBeFocused();
+			await expect(row.getByRole("button", { name: /^Lift the hold on / })).toBeFocused();
 			await expect(row.getByText("active")).toBeVisible();
 
-			await row.getByRole("button", { name: "Lift", exact: true }).click();
+			await row.getByRole("button", { name: /^Lift the hold on / }).click();
 			await dialog.getByLabel(/^Why the hold is being lifted/).fill("The request was withdrawn.");
 			await dialog.getByRole("button", { name: "Confirm Lift" }).click();
 

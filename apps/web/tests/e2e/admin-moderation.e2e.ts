@@ -195,48 +195,64 @@ test.describe
 			const work = page.locator("tr", { hasText: "E2E Work Title" }).first();
 			await expect(work).toBeVisible();
 			await expect(
-				work.getByRole("button", { name: "Suspend", exact: true }),
+				work.getByRole("button", { name: /^Suspend\b/ }),
 				"a Work is not an account — it must not offer suspension",
 			).toHaveCount(0);
 			await expect(
-				work.getByRole("button", { name: "Account", exact: true }),
+				work.getByRole("button", { name: /^Account\b/ }),
 				"a Work has no account view",
 			).toHaveCount(0);
 			await expect(
-				work.getByRole("button", { name: "Hide", exact: true }),
+				work.getByRole("button", { name: /^Hide\b/ }),
 				"a Work's removal is a takedown or quarantine, not this queue's hide",
 			).toHaveCount(0);
-			await expect(work.getByRole("button", { name: "Restore", exact: true })).toHaveCount(0);
+			await expect(work.getByRole("button", { name: /^Restore\b/ })).toHaveCount(0);
 
 			// The Work keeps the actions it does own: the rating correction and the legal route.
 			await expect(work.getByText("rated Mature")).toBeVisible();
-			await expect(work.getByRole("button", { name: "General", exact: true })).toBeEnabled();
-			await expect(work.getByRole("button", { name: "Adult", exact: true })).toBeEnabled();
-			await expect(work.getByRole("button", { name: "Dismiss", exact: true })).toBeVisible();
-			await expect(work.getByRole("button", { name: "Route to Copyright" })).toBeVisible();
+			await expect(
+				work.getByRole("button", { name: /^Rate the Work “E2E Work Title” as General$/ }),
+			).toBeEnabled();
+			await expect(
+				work.getByRole("button", { name: /^Rate the Work “E2E Work Title” as Adult$/ }),
+			).toBeEnabled();
+			await expect(work.getByRole("button", { name: /^Dismiss\b/ })).toBeVisible();
+			await expect(work.getByRole("button", { name: /^Route to Copyright\b/ })).toBeVisible();
 
 			// The rating correction is the Work's mutation, and it is the only one this row
 			// reaches — no account action exists to send the Work's id to the suspension route.
-			await work.getByRole("button", { name: "General", exact: true }).click();
+			await work
+				.getByRole("button", { name: /^Rate the Work “E2E Work Title” as General$/ })
+				.click();
 			await expect.poll(() => ratings, "the Work's action is a rating correction").toBe(1);
 
 			// The person row is the contrast case: suspension belongs there and only there.
 			const person = page.locator("tr", { hasText: "E2E Reported Person" }).first();
-			await expect(person.getByRole("button", { name: "Suspend", exact: true })).toBeVisible();
-			await expect(person.getByRole("button", { name: "Account", exact: true })).toBeVisible();
-			await expect(person.getByRole("button", { name: "Hide", exact: true })).toHaveCount(0);
+			await expect(person.getByRole("button", { name: /^Suspend @e2e_reported$/ })).toBeVisible();
+			await expect(
+				person.getByRole("button", { name: /^Account view for @e2e_reported$/ }),
+			).toBeVisible();
+			await expect(person.getByRole("button", { name: /^Hide\b/ })).toHaveCount(0);
 			await expect(person.getByText("account", { exact: true })).toBeVisible();
 
 			// Comments hide; reviews hide and restore. Neither offers account actions.
 			const comment = page.locator("tr", { hasText: "E2E Comment body" }).first();
-			await expect(comment.getByRole("button", { name: "Hide", exact: true })).toBeVisible();
-			await expect(comment.getByRole("button", { name: "Suspend", exact: true })).toHaveCount(0);
-			await expect(comment.getByRole("button", { name: "Account", exact: true })).toHaveCount(0);
+			await expect(
+				comment.getByRole("button", {
+					name: /^Hide the comment by @e2e_commenter: “E2E Comment body”$/,
+				}),
+			).toBeVisible();
+			await expect(comment.getByRole("button", { name: /^Suspend\b/ })).toHaveCount(0);
+			await expect(comment.getByRole("button", { name: /^Account\b/ })).toHaveCount(0);
 
 			const review = page.locator("tr", { hasText: "E2E Review body" }).first();
-			await expect(review.getByRole("button", { name: "Restore", exact: true })).toBeVisible();
-			await expect(review.getByRole("button", { name: "Hide", exact: true })).toHaveCount(0);
-			await expect(review.getByRole("button", { name: "Suspend", exact: true })).toHaveCount(0);
+			await expect(
+				review.getByRole("button", {
+					name: /^Restore the review by @e2e_reviewer: “Not Recommended — E2E Review body”$/,
+				}),
+			).toBeVisible();
+			await expect(review.getByRole("button", { name: /^Hide\b/ })).toHaveCount(0);
+			await expect(review.getByRole("button", { name: /^Suspend\b/ })).toHaveCount(0);
 
 			expect(suspensions, "no Work interaction may call the suspension mutation").toBe(0);
 		});
@@ -247,7 +263,9 @@ test.describe
 			await openQueue(page);
 
 			const row = page.locator("tr", { hasText: "E2E Comment body" }).first();
-			const trigger = row.getByRole("button", { name: "Hide", exact: true });
+			const trigger = row.getByRole("button", {
+				name: /^Hide the comment by @e2e_commenter: “E2E Comment body”$/,
+			});
 			await trigger.click();
 
 			const dialog = page.getByRole("dialog", { name: "Hide this comment?" });
@@ -296,7 +314,7 @@ test.describe
 			await openQueue(page);
 
 			const row = page.locator("tr", { hasText: "E2E Reported Person" }).first();
-			const trigger = row.getByRole("button", { name: "Suspend", exact: true });
+			const trigger = row.getByRole("button", { name: /^Suspend @e2e_reported$/ });
 			await trigger.click();
 
 			const dialog = page.getByRole("dialog", { name: "Suspend this account?" });
