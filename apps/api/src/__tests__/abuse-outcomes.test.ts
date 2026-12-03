@@ -186,3 +186,41 @@ describe("the close route", () => {
 		expect(closed?.resolutionNote).toBe("Removed the listing and told the reporter.");
 	});
 });
+
+describe("the queue route", () => {
+	it("states its row cap and the total behind the view, so a capped page cannot read as the whole queue", async () => {
+		const openReport = await fixture();
+		const resolvedReport = await fixture({ status: "resolved" });
+
+		const open = await app.fetch(
+			new Request("http://localhost/api/admin/abuse-reports", {
+				headers: { Cookie: admin.cookie },
+			}),
+		);
+		expect(open.status).toBe(200);
+		const openBody = (await open.json()) as {
+			reports: { id: number; status: string }[];
+			summary: { open: number; total: number };
+			limit: number;
+		};
+		expect(openBody.limit).toBe(200);
+		// The open view answers with open rows only, and the totals behind it count more than
+		// the rows can prove on their own once the cap bites.
+		expect(openBody.reports.every((report) => report.status === "open")).toBe(true);
+		expect(openBody.reports.some((report) => report.id === openReport)).toBe(true);
+		expect(openBody.summary.open).toBeGreaterThanOrEqual(openBody.reports.length);
+		expect(openBody.summary.total).toBeGreaterThan(openBody.summary.open);
+
+		const all = await app.fetch(
+			new Request("http://localhost/api/admin/abuse-reports?closed=1", {
+				headers: { Cookie: admin.cookie },
+			}),
+		);
+		expect(all.status).toBe(200);
+		const allBody = (await all.json()) as typeof openBody;
+		expect(allBody.limit).toBe(200);
+		expect(allBody.summary.total).toBeGreaterThanOrEqual(allBody.summary.open);
+		expect(allBody.reports.some((report) => report.id === openReport)).toBe(true);
+		expect(allBody.reports.some((report) => report.id === resolvedReport)).toBe(true);
+	});
+});
