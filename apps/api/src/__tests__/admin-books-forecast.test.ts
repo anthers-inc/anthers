@@ -185,6 +185,17 @@ describe("Admin sales-tax forecast", () => {
 		).toBe(true);
 	});
 
+	it("states the intentional refunded-purchase difference from the worksheet", async () => {
+		const body = await forecast();
+		expect(
+			body.notes.some(
+				(n) =>
+					n.includes("Refunded purchases still count") &&
+					n.includes("worksheet's rule, which excludes refunded tax"),
+			),
+		).toBe(true);
+	});
+
 	// ── The counts, against each state's own window ─────────────────────────
 	it("counts a state's purchases in its own window only, and refunded charges still count", async () => {
 		// Maryland (OR, $100,000 / 200 tx, current calendar year): five purchases this year.
@@ -256,6 +267,27 @@ describe("Admin sales-tax forecast", () => {
 		// The transaction prong fires first at this pace: $85 projected against $100,000
 		// never crosses, and the projected tx count is the nearer prong.
 		expect(md.firesFirst).toBe("transactions");
+	});
+
+	it("claims no trajectory or fires-first prong for a state with no sales in its window", async () => {
+		// Nevada has a window and this suite has written no Nevada sale, so there is no pace
+		// to project and no pair of prongs to rank.
+		const nv = stateOf(await forecast(), "NV");
+		expect(nv.transactions).toBe(0);
+		expect(nv.projection).toBeNull();
+		expect(nv.firesFirst).toBeNull();
+		expect(nv.status).toBe("clear");
+	});
+
+	it("names no fires-first prong for a one-prong state, even once it has sales", async () => {
+		// Alabama measures the previous calendar year against a dollar prong only. A sale gives
+		// it a projection, but there is no second prong for anything to fire before.
+		const year = new Date().getUTCFullYear();
+		await insertPurchase({ state: "AL", amount: "1000.00", day: `${year - 1}-06-01` });
+		const al = stateOf(await forecast(), "AL");
+		expect(al.transactions).toBe(1);
+		expect(al.projection).not.toBeNull();
+		expect(al.firesFirst).toBeNull();
 	});
 
 	it("marks a state at or over 70% of a prong as approaching", async () => {

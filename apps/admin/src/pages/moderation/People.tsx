@@ -30,6 +30,11 @@
  * record reads as a decision rather than as a state that changed. Nothing here deletes.
  * Suspension is a state; the lift is a second recorded decision rather than an edit of the
  * first, and the action log below renders the sequence.
+ *
+ * ⭐ **The list and the record claim only what a successful read licenses.** A failed read
+ * shows neither rows nor a figure, a failed refresh keeps the last good answer under its
+ * as-of time with a Retry, and every write on the record stays closed until a read succeeds.
+ * An answer about a different account is never shown under this URL.
  */
 import {
 	MODERATION_NOTE_MAX,
@@ -41,6 +46,7 @@ import {
 import { profileUrl } from "@anthers/web-shared/profile";
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { ReadFailure, StaleRead } from "../../components/read-state";
 import { ErrorAlert, Loading, PageHeader, SectionHeading } from "../../components/ui";
 import { adminPost, useAdminData } from "../../lib/load";
 import { useSession } from "../../lib/session";
@@ -176,10 +182,13 @@ function SuspensionBadge({ person }: { person: PersonRow }) {
  */
 function SuspendForm({
 	person,
+	stale,
 	onDone,
 	onError,
 }: {
 	person: PersonRow;
+	/** True when the record on screen is the last good answer and a later read failed. */
+	stale: boolean;
 	onDone: (message: string) => void;
 	onError: (message: string) => void;
 }) {
@@ -204,7 +213,7 @@ function SuspendForm({
 	}, [confirming]);
 
 	async function suspend() {
-		if (!reason) return;
+		if (!reason || stale) return;
 		setBusy(true);
 		const until = days ? new Date(Date.now() + Number(days) * 86_400_000).toISOString() : undefined;
 		const result = await adminPost("/api/admin/moderation/suspend", {
@@ -235,7 +244,9 @@ function SuspendForm({
 		<form
 			onSubmit={(e: FormEvent) => {
 				e.preventDefault();
-				if (!reason) return;
+				// A stale record cannot be acted on. The buttons below are disabled, but Enter in
+				// the note field still submits the form, so the guard lives here as well.
+				if (stale || !reason) return;
 				if (!confirming) {
 					setConfirming(true);
 					return;
@@ -259,7 +270,7 @@ function SuspendForm({
 				className="select select-bordered w-full"
 				value={reason}
 				onChange={(e) => setReason(e.target.value)}
-				disabled={confirming}
+				disabled={confirming || stale}
 			>
 				<option value="">Reason…</option>
 				{MODERATION_REASON_GROUPS.map((group) => (
@@ -285,7 +296,7 @@ function SuspendForm({
 						value={days}
 						onChange={(e) => setDays(e.target.value)}
 						placeholder="Leave empty for no end"
-						disabled={confirming}
+						disabled={confirming || stale}
 					/>
 				</label>
 			</div>
@@ -300,7 +311,7 @@ function SuspendForm({
 				placeholder="Anything the next operator should know"
 				value={note}
 				onChange={(e) => setNote(e.target.value)}
-				disabled={confirming}
+				disabled={confirming || stale}
 			/>
 
 			{confirming && (
@@ -338,7 +349,7 @@ function SuspendForm({
 							ref={confirmRef}
 							type="submit"
 							className="btn btn-sm btn-error"
-							disabled={busy}
+							disabled={busy || stale}
 							aria-describedby={`${id}-review`}
 						>
 							{busy ? "Suspending…" : "Confirm Suspension"}
@@ -357,13 +368,18 @@ function SuspendForm({
 						ref={triggerRef}
 						type="submit"
 						className="btn btn-sm btn-error"
-						disabled={busy || !reason}
+						disabled={busy || !reason || stale}
 						title="The account is emailed the reason category and the appeal path the moment this lands."
 					>
 						{busy ? "Suspending…" : person.suspendedAt ? "Suspend Again" : "Suspend"}
 					</button>
 				)}
 			</div>
+			{stale && (
+				<p className="mt-2 text-xs text-base-content/60">
+					Suspending is disabled until this record refreshes.
+				</p>
+			)}
 		</form>
 	);
 }
@@ -372,11 +388,14 @@ function SuspendForm({
 function PayoutReviewForm({
 	person,
 	heldAmount,
+	stale,
 	onDone,
 	onError,
 }: {
 	person: PersonRow;
 	heldAmount: string;
+	/** True when the record on screen is the last good answer and a later read failed. */
+	stale: boolean;
 	onDone: (message: string) => void;
 	onError: (message: string) => void;
 }) {
@@ -401,6 +420,7 @@ function PayoutReviewForm({
 	}, [confirmingClear]);
 
 	async function conclude(finding: boolean) {
+		if (stale) return;
 		setBusy(true);
 		const result = await adminPost(`/api/admin/people/${person.id}/payout-review`, {
 			...(finding && tainted ? { taintedAmount: tainted } : {}),
@@ -425,7 +445,9 @@ function PayoutReviewForm({
 			onSubmit={(e) => {
 				e.preventDefault();
 				// A finding needs the amount it names; Enter in the note field must not record a
-				// clear through the finding path and skip the review the clear has to pass.
+				// clear through the finding path and skip the review the clear has to pass. A stale
+				// record is not acted on even when the form is submitted by a key.
+				if (stale) return;
 				if (tainted && !confirmingClear) void conclude(true);
 			}}
 		>
@@ -448,7 +470,7 @@ function PayoutReviewForm({
 					onChange={(e) => setTainted(e.target.value)}
 					placeholder="Like 12.50"
 					pattern="\d+(\.\d{1,2})?"
-					disabled={confirmingClear}
+					disabled={confirmingClear || stale}
 				/>
 			</label>
 			<label htmlFor={`${id}-note`} className="mt-2 block text-sm text-base-content/70 mb-1">
@@ -462,7 +484,7 @@ function PayoutReviewForm({
 				placeholder="What the review found, or why it found nothing"
 				value={note}
 				onChange={(e) => setNote(e.target.value)}
-				disabled={confirmingClear}
+				disabled={confirmingClear || stale}
 			/>
 
 			{confirmingClear && (
@@ -483,7 +505,7 @@ function PayoutReviewForm({
 				<button
 					type="submit"
 					className="btn btn-sm btn-primary"
-					disabled={busy || !tainted || confirmingClear}
+					disabled={busy || !tainted || confirmingClear || stale}
 					title="The finding is recorded in the moderation log; the rest of the held amount pays out."
 				>
 					{busy ? "Recording…" : "Record the Finding"}
@@ -494,7 +516,7 @@ function PayoutReviewForm({
 							ref={confirmRef}
 							type="button"
 							className="btn btn-sm btn-warning"
-							disabled={busy}
+							disabled={busy || stale}
 							aria-describedby={`${id}-clear-review`}
 							onClick={() => void conclude(false)}
 						>
@@ -514,7 +536,7 @@ function PayoutReviewForm({
 						ref={triggerRef}
 						type="button"
 						className="btn btn-sm btn-outline"
-						disabled={busy || !heldAmount}
+						disabled={busy || !heldAmount || stale}
 						onClick={() => setConfirmingClear(true)}
 						title="No tainted earnings found — everything held pays out."
 					>
@@ -522,6 +544,11 @@ function PayoutReviewForm({
 					</button>
 				)}
 			</div>
+			{stale && (
+				<p className="mt-2 text-xs text-base-content/60">
+					The earnings review is disabled until this record refreshes.
+				</p>
+			)}
 		</form>
 	);
 }
@@ -557,7 +584,7 @@ function PeopleList() {
 	const [params, setParams] = useSearchParams();
 	const location = useLocation();
 	const query = params.get("q") ?? "";
-	const { data, loading, error, reload } = useAdminData<PeopleResponse>(
+	const { state, data, loading, reload } = useAdminData<PeopleResponse>(
 		`/api/admin/people${query ? `?q=${encodeURIComponent(query)}` : ""}`,
 	);
 	const { siteLink } = useSession();
@@ -572,7 +599,7 @@ function PeopleList() {
 				loading={loading}
 			/>
 			<form
-				className="mb-4 flex gap-2"
+				className="mb-4 flex flex-wrap gap-2"
 				onSubmit={(e) => {
 					e.preventDefault();
 					const value = new FormData(e.currentTarget).get("q");
@@ -580,11 +607,13 @@ function PeopleList() {
 				}}
 			>
 				<input
+					// Keyed by the URL's query, the way the users directory's field is: Back and
+					// Forward replace this input rather than leaving the last typed text behind.
 					key={query}
 					type="search"
 					name="q"
 					defaultValue={query}
-					className="input input-bordered input-sm w-72"
+					className="input input-bordered input-sm w-full sm:w-72"
 					placeholder="Handle, name, or account id"
 					aria-label="Search accounts"
 				/>
@@ -592,95 +621,99 @@ function PeopleList() {
 					Search
 				</button>
 			</form>
-			{error && <ErrorAlert>{error}</ErrorAlert>}
-			{loading && !data ? (
+			{/* A failed read licenses no empty state and no figure. The last good answer stays
+			    under its as-of line when a later refresh fails. */}
+			{state.kind === "failed" && (
+				<ReadFailure what="the people list" error={state.error} onRetry={reload} />
+			)}
+			{state.kind === "stale" && (
+				<StaleRead what="the people list" asOf={state.asOf} error={state.error} onRetry={reload} />
+			)}
+			{state.kind === "loading" ? (
 				<Loading />
+			) : data === null ? null : data.people.length === 0 ? (
+				<p className="text-sm text-base-content/60">
+					{query
+						? "No account matches that search."
+						: "No account is suspended, and nobody has been reported."}
+				</p>
 			) : (
-				data &&
-				(data.people.length === 0 ? (
-					<p className="text-sm text-base-content/60">
+				<>
+					<p className="mb-3 text-sm text-base-content/60">
 						{query
-							? "No account matches that search."
-							: "No account is suspended, and nobody has been reported."}
+							? `${data.total.toLocaleString()} matching account${data.total === 1 ? "" : "s"}`
+							: `${data.total.toLocaleString()} account${data.total === 1 ? "" : "s"} under moderation`}
+						{data.hasMore &&
+							` · showing the first ${data.people.length.toLocaleString()}; narrow it with a search to see the rest`}
 					</p>
-				) : (
-					<>
-						<p className="mb-3 text-sm text-base-content/60">
-							{query
-								? `${data.total.toLocaleString()} matching account${data.total === 1 ? "" : "s"}`
-								: `${data.total.toLocaleString()} account${data.total === 1 ? "" : "s"} under moderation`}
-							{data.hasMore &&
-								` · showing the first ${data.people.length.toLocaleString()}; narrow it with a search to see the rest`}
-						</p>
-						<div className="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-							<table className="table table-sm">
-								<thead>
-									<tr>
-										<th>Account</th>
-										<th>State</th>
-										<th>Reports</th>
-										<th>Reasons</th>
-										<th />
-									</tr>
-								</thead>
-								<tbody>
-									{data.people.map((p) => (
-										<tr key={p.id}>
-											<td>
-												<div className="font-medium">{p.displayName || `@${p.handle}`}</div>
-												<div className="text-xs text-base-content/60">@{p.handle}</div>
-												{p.isCreator ? (
-													<span className="badge badge-sm badge-ghost mt-1">creator</span>
-												) : (
-													p.creatorMode && (
-														<span
-															className="badge badge-sm badge-outline mt-1"
-															title="Turned creator mode on and has not finished setup"
-														>
-															creator mode
-														</span>
-													)
-												)}
-											</td>
-											<td>
-												<SuspensionBadge person={p} />
-											</td>
-											<td className="text-sm tabular-nums">
-												{p.openReports > 0 ? (
-													<span className="font-semibold text-warning">{p.openReports} open</span>
-												) : (
-													<span className="text-base-content/50">{p.totalReports} closed</span>
-												)}
-											</td>
-											<td className="text-xs text-base-content/60">
-												{p.reasons.map(moderationReasonLabel).join(", ") || "—"}
-											</td>
-											<td className="text-right">
-												<Link
-													to={`/moderation/people/${p.id}`}
-													state={{ from }}
-													className="btn btn-xs btn-ghost"
-												>
-													Open
-												</Link>
-												{p.handle && (
-													<a
-														href={siteLink(profileUrl(p.handle))}
-														target="_blank"
-														rel="noopener noreferrer"
-														className="btn btn-xs btn-ghost ml-1"
+					<div className="overflow-x-auto rounded-box border border-base-300 bg-base-100">
+						<table className="table table-sm">
+							<thead>
+								<tr>
+									<th>Account</th>
+									<th>State</th>
+									<th>Reports</th>
+									<th>Reasons</th>
+									<th />
+								</tr>
+							</thead>
+							<tbody>
+								{data.people.map((p) => (
+									<tr key={p.id}>
+										<td>
+											<div className="font-medium">{p.displayName || `@${p.handle}`}</div>
+											<div className="text-xs text-base-content/60">@{p.handle}</div>
+											{p.isCreator ? (
+												<span className="badge badge-sm badge-ghost mt-1">creator</span>
+											) : (
+												p.creatorMode && (
+													<span
+														className="badge badge-sm badge-outline mt-1"
+														title="Turned creator mode on and has not finished setup"
 													>
-														Profile
-													</a>
-												)}
-											</td>
-										</tr>
-									))}
-								</tbody>
-							</table>
-						</div>
-					</>
-				))
+														creator mode
+													</span>
+												)
+											)}
+										</td>
+										<td>
+											<SuspensionBadge person={p} />
+										</td>
+										<td className="text-sm tabular-nums">
+											{p.openReports > 0 ? (
+												<span className="font-semibold text-warning">{p.openReports} open</span>
+											) : (
+												<span className="text-base-content/50">{p.totalReports} closed</span>
+											)}
+										</td>
+										<td className="text-xs text-base-content/60">
+											{p.reasons.map(moderationReasonLabel).join(", ") || "—"}
+										</td>
+										<td className="text-right">
+											<Link
+												to={`/moderation/people/${p.id}`}
+												state={{ from }}
+												className="btn btn-xs btn-ghost"
+											>
+												Open
+											</Link>
+											{p.handle && (
+												<a
+													href={siteLink(profileUrl(p.handle))}
+													target="_blank"
+													rel="noopener noreferrer"
+													className="btn btn-xs btn-ghost ml-1"
+												>
+													Profile
+												</a>
+											)}
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				</>
 			)}
 		</section>
 	);
@@ -690,7 +723,7 @@ function PeopleList() {
 function PersonDetail({ id }: { id: number }) {
 	const back = useBackToPeople();
 	const { siteLink } = useSession();
-	const { data, loading, error, reload } = useAdminData<PersonResponse>(`/api/admin/people/${id}`);
+	const { state, data, loading, reload } = useAdminData<PersonResponse>(`/api/admin/people/${id}`);
 	const [message, setMessage] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [lifting, setLifting] = useState(false);
@@ -723,7 +756,7 @@ function PersonDetail({ id }: { id: number }) {
 	}, [actionError]);
 
 	async function lift() {
-		if (!data || !liftNote.trim()) return;
+		if (!data || stale || !liftNote.trim()) return;
 		setLiftBusy(true);
 		setActionError(null);
 		const result = await adminPost("/api/admin/moderation/unsuspend", {
@@ -754,14 +787,45 @@ function PersonDetail({ id }: { id: number }) {
 		setLiftNote("");
 	}, [id]);
 
-	if (error === PERSON_NOT_FOUND_MESSAGE) {
+	// A 404 is the API answering that the id names no account, not a read that failed. It keeps
+	// its framed answer even when an older record was on screen — retrying a deleted account
+	// repeats the same answer rather than producing a newer one.
+	if (
+		(state.kind === "failed" || state.kind === "stale") &&
+		state.error === PERSON_NOT_FOUND_MESSAGE
+	) {
 		return <PersonNotFound id={String(id)} malformed={false} />;
 	}
-	if (error) return <ErrorAlert>{error}</ErrorAlert>;
-	// The id is checked before rendering: a stale response for a previous account must never
-	// be shown — or acted on — under this URL while the request for this one is in flight.
-	if (!data || data.person.id !== id) return <Loading />;
+	if (state.kind === "loading") return <Loading />;
+	if (state.kind === "failed") {
+		return (
+			<div>
+				<button type="button" className="btn btn-ghost btn-xs mb-2" onClick={back}>
+					← Back
+				</button>
+				<ReadFailure what={`account #${id}`} error={state.error} onRetry={reload} />
+			</div>
+		);
+	}
+	// The id is checked before rendering: an answer about a different account is not the
+	// answer to this URL, so it is never shown — or acted on — under it.
+	if (!data || data.person.id !== id) {
+		return (
+			<div>
+				<button type="button" className="btn btn-ghost btn-xs mb-2" onClick={back}>
+					← Back
+				</button>
+				<ReadFailure
+					what={`account #${id}`}
+					error="The API answered with a different account than this page names."
+					onRetry={reload}
+				/>
+			</div>
+		);
+	}
 
+	const staleState = state.kind === "stale" ? state : null;
+	const stale = staleState !== null;
 	const { person, actions, reports, payout } = data;
 	const suspended = person.suspendedAt != null;
 	const reviewOpen =
@@ -778,6 +842,14 @@ function PersonDetail({ id }: { id: number }) {
 				onRefresh={reload}
 				loading={loading}
 			/>
+			{staleState && (
+				<StaleRead
+					what={`the record for @${person.handle}`}
+					asOf={staleState.asOf}
+					error={staleState.error}
+					onRetry={reload}
+				/>
+			)}
 			{message && (
 				<div ref={statusRef} role="status" tabIndex={-1} className="alert alert-success mb-4">
 					<span>{message}</span>
@@ -886,6 +958,7 @@ function PersonDetail({ id }: { id: number }) {
 										placeholder="What changed, or what the appeal decided"
 										value={liftNote}
 										onChange={(e) => setLiftNote(e.target.value)}
+										disabled={stale}
 									/>
 									<p id={`${liftId}-hint`} className="mt-1 text-xs text-base-content/60">
 										Kept in the record with the lift. The account can sign in again, their presence
@@ -895,7 +968,7 @@ function PersonDetail({ id }: { id: number }) {
 										<button
 											type="button"
 											className="btn btn-sm btn-error"
-											disabled={liftBusy || !liftNote.trim()}
+											disabled={liftBusy || stale || !liftNote.trim()}
 											aria-describedby={`${liftId}-hint`}
 											onClick={() => void lift()}
 											title={liftNote.trim() ? undefined : "Say why the suspension is ending first"}
@@ -917,11 +990,16 @@ function PersonDetail({ id }: { id: number }) {
 									ref={liftTriggerRef}
 									type="button"
 									className="btn btn-sm btn-outline mt-3"
-									disabled={loading}
+									disabled={loading || stale}
 									onClick={() => setLifting(true)}
 								>
 									Lift the Suspension
 								</button>
+							)}
+							{stale && (
+								<p className="mt-2 text-xs text-base-content/60">
+									Lifting is disabled until this record refreshes.
+								</p>
 							)}
 							<p className="mt-3 text-xs text-base-content/50">
 								The lift is recorded as its own decision; the original suspension stays in the log
@@ -936,6 +1014,7 @@ function PersonDetail({ id }: { id: number }) {
 							</p>
 							<SuspendForm
 								person={person}
+								stale={stale}
 								onDone={async (text) => {
 									setActionError(null);
 									setMessage(text);
@@ -948,6 +1027,7 @@ function PersonDetail({ id }: { id: number }) {
 				) : (
 					<SuspendForm
 						person={person}
+						stale={stale}
 						onDone={async (text) => {
 							setActionError(null);
 							setMessage(text);
@@ -965,6 +1045,7 @@ function PersonDetail({ id }: { id: number }) {
 						<PayoutReviewForm
 							person={person}
 							heldAmount={payout.heldAmount}
+							stale={stale}
 							onDone={async (text) => {
 								setActionError(null);
 								setMessage(text);

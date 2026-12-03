@@ -12,6 +12,7 @@
  * abandons on unmount.
  */
 import type { ReactNode } from "react";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { act, createElement, render } from "./render-hooks";
 import { SessionProvider } from "./session";
 
@@ -67,13 +68,42 @@ export function mockAdminReads(): { reads: PendingRead[]; restore: () => void } 
 	return { reads, restore: () => (globalThis.fetch = real) };
 }
 
-/** Mount a page inside the admin session context it expects. */
-export function renderPage(element: ReactNode) {
-	const mounted = render(createElement(SessionProvider, null, element));
+/**
+ * Mount a page inside the admin session context and a router it can read a URL from.
+ *
+ * The router is always present because a page may key a read by `?filter=…` or carry a
+ * record's address; `path` is where the mounted page starts, and `location()` reports where
+ * it is now, so a test can hold the address and the screen to each other.
+ */
+export function renderPage(element: ReactNode, path = "/") {
+	let current = path;
+	function LocationProbe() {
+		const location = useLocation();
+		current = `${location.pathname}${location.search}`;
+		return null;
+	}
+	const mounted = render(
+		createElement(
+			MemoryRouter,
+			{ initialEntries: [path] },
+			createElement(SessionProvider, null, element),
+			createElement(LocationProbe),
+		),
+	);
 	return {
 		...mounted,
 		/** Re-render the page under the same session, the way a parent's re-render does. */
-		rerenderPage: (next: ReactNode) => mounted.rerender(createElement(SessionProvider, null, next)),
+		rerenderPage: (next: ReactNode) =>
+			mounted.rerender(
+				createElement(
+					MemoryRouter,
+					{ initialEntries: [path] },
+					createElement(SessionProvider, null, next),
+					createElement(LocationProbe),
+				),
+			),
+		/** The address the mounted page is showing now. */
+		location: () => current,
 	};
 }
 

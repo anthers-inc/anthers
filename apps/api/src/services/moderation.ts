@@ -932,6 +932,17 @@ export type QueueFilter = "reported" | "comments" | "reviews" | "people" | "hidd
 
 export const QUEUE_LIMIT = 100;
 
+/** One page of the operator's queue, and the size of the list it was cut from. */
+export interface QueuePage {
+	items: QueueItem[];
+	/** How many subjects this filter matches in all, before the row cap. */
+	total: number;
+	/** True when `total` names more subjects than this page returns. */
+	hasMore: boolean;
+	/** The row cap this page was read under. */
+	limit: number;
+}
+
 /**
  * Assemble the operator's list.
  *
@@ -946,10 +957,19 @@ export const QUEUE_LIMIT = 100;
  *   nobody complained about.
  * `hidden` — what we've already taken down, which is how a restore gets found. It
  *   cannot contain a person: an account has no hidden state to be in.
+ *
+ * 🚨 **The page carries the size of the list it was cut from.** Every branch stops at
+ * `QUEUE_LIMIT`, and a page that quietly stops reads as "nothing else is reported", which
+ * is the one inference a moderation queue must not invite. `total` is counted by the same
+ * query and predicate that produced the rows (a window count over its own result), so it
+ * cannot describe a different set than the ones on the page.
  */
-export async function loadQueue(filter: QueueFilter): Promise<QueueItem[]> {
+export async function loadQueue(filter: QueueFilter): Promise<QueuePage> {
 	const subjectTypes: ModerationSubjectType[] =
 		filter === "comments" ? ["comment"] : filter === "reviews" ? ["review"] : ["comment", "review"];
+
+	// How many rows this filter matches in all. Each branch fills this from its own query.
+	let total = 0;
 
 	// 1. Pick the (type, id) pairs this filter is about.
 	let keys: { subjectType: ModerationSubjectType; subjectId: number }[];
@@ -978,12 +998,16 @@ export async function loadQueue(filter: QueueFilter): Promise<QueueItem[]> {
 				subjectId: moderationReports.subjectId,
 				n: count(moderationReports.id),
 				newest: max(moderationReports.createdAt),
+				// The window runs after GROUP BY, so this is the number of subjects the read
+				// matches, not the number of reports behind them.
+				total: sql<number>`(count(*) OVER ())::int`,
 			})
 			.from(moderationReports)
 			.where(and(eq(moderationReports.status, "open"), subjectStillExists))
 			.groupBy(moderationReports.subjectType, moderationReports.subjectId)
 			.orderBy(desc(count(moderationReports.id)), desc(max(moderationReports.createdAt)))
 			.limit(QUEUE_LIMIT);
+		total = Number(rows[0]?.total ?? 0);
 		keys = rows.map((r) => ({
 			subjectType: r.subjectType as ModerationSubjectType,
 			subjectId: r.subjectId,
@@ -996,6 +1020,7 @@ export async function loadQueue(filter: QueueFilter): Promise<QueueItem[]> {
 				subjectId: moderationReports.subjectId,
 				n: count(moderationReports.id),
 				newest: max(moderationReports.createdAt),
+				total: sql<number>`(count(*) OVER ())::int`,
 			})
 			.from(moderationReports)
 			.where(
@@ -1008,22 +1033,29 @@ export async function loadQueue(filter: QueueFilter): Promise<QueueItem[]> {
 			.groupBy(moderationReports.subjectId)
 			.orderBy(desc(count(moderationReports.id)), desc(max(moderationReports.createdAt)))
 			.limit(QUEUE_LIMIT);
+		total = Number(rows[0]?.total ?? 0);
 		keys = rows.map((r) => ({ subjectType: "user" as const, subjectId: r.subjectId }));
 	} else {
 		keys = [];
 		for (const subjectType of subjectTypes as ContentSubjectType[]) {
 			const table = CONTENT_SUBJECTS[subjectType];
 			const rows = await db
-				.select({ id: table.id })
+				.select({
+					id: table.id,
+					total: sql<number>`(count(*) OVER ())::int`,
+				})
 				.from(table)
 				.where(filter === "hidden" ? eq(table.moderationStatus, "hidden") : undefined)
 				.orderBy(desc(table.createdAt))
 				.limit(QUEUE_LIMIT);
+			// Each table's window counts its whole filtered set, whether or not this page
+			// reached the last of them.
+			total += Number(rows[0]?.total ?? 0);
 			keys.push(...rows.map((r) => ({ subjectType, subjectId: r.id })));
 		}
 	}
 
-	if (keys.length === 0) return [];
+	if (keys.length === 0) return { items: [], total, hasMore: total > 0, limit: QUEUE_LIMIT };
 
 	// 2. Hydrate each subject type in one query, then stitch. The branches differ only
 	//    in the column carrying the thing an operator has to judge — a comment's text,
@@ -1278,7 +1310,7 @@ export async function loadQueue(filter: QueueFilter): Promise<QueueItem[]> {
 		}
 	}
 
-	if (items.size === 0) return [];
+	if (items.size === 0) return { items: [], total, hasMore: total > 0, limit: QUEUE_LIMIT };
 
 	// 3. Attach report counts + reasons for everything on the list (not just the
 	//    reported filter — an operator browsing recent comments should still see
@@ -1390,7 +1422,8 @@ export async function loadQueue(filter: QueueFilter): Promise<QueueItem[]> {
 	} else {
 		list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 	}
-	return list.slice(0, QUEUE_LIMIT);
+	const page = list.slice(0, QUEUE_LIMIT);
+	return { items: page, total, hasMore: total > page.length, limit: QUEUE_LIMIT };
 }
 
 /**

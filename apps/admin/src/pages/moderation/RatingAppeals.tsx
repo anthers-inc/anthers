@@ -38,7 +38,10 @@ import {
 } from "@anthers/shared/content-rating";
 import { apiFetch } from "@anthers/web-shared/rpc";
 import { ArrowPathIcon } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ReadFailure, StaleRead } from "../../components/read-state";
+import { Loading } from "../../components/ui";
+import { useAdminData } from "../../lib/load";
 import { useSession } from "../../lib/session";
 
 /** The operator correction the appeal contests, as `loadOpenAppeals` reads it. */
@@ -63,6 +66,16 @@ interface Appeal {
 	/** What the Work is rated right now, which can differ from what the appeal recorded. */
 	workMaturity: string;
 	correction: Correction | null;
+}
+
+interface AppealsResponse {
+	appeals: Appeal[];
+	/** How many open appeals the read matches in all, before the server's row cap. */
+	total: number;
+	/** True when `total` names more appeals than this page returned. */
+	hasMore: boolean;
+	/** The row cap the read was made under, so the screen can state it rather than hide it. */
+	limit: number;
 }
 
 function dateTime(iso: string): string {
@@ -103,9 +116,19 @@ function grantConsequence(appeal: Appeal): string {
 
 export default function RatingAppeals() {
 	const { siteLink } = useSession();
-	const [appeals, setAppeals] = useState<Appeal[] | null>(null);
-	const [loading, setLoading] = useState(false);
-	const [loadError, setLoadError] = useState<string | null>(null);
+	const { state, data, loading, reload } = useAdminData<AppealsResponse>(
+		"/api/admin/rating-appeals",
+	);
+	/** The last good answer is on screen and a later read failed, so nothing may be decided. */
+	const stale = state.kind === "stale";
+	/**
+	 * Appeals this operator has just decided. The row leaves the list on the decision's own
+	 * answer, because the operator no longer needs to see it and the outcome is stated in
+	 * its place. The decision itself is recorded server-side; this is only what the screen
+	 * is still showing.
+	 */
+	const [decided, setDecided] = useState<number[]>([]);
+	const appeals = data ? data.appeals.filter((a) => !decided.includes(a.id)) : null;
 	const [notes, setNotes] = useState<Record<number, string>>({});
 	const [busy, setBusy] = useState<number | null>(null);
 	/** The appeal whose grant is under review; only one confirmation is open at a time. */
@@ -117,28 +140,6 @@ export default function RatingAppeals() {
 	const statusRef = useRef<HTMLDivElement>(null);
 	const confirmRef = useRef<HTMLButtonElement>(null);
 	const grantRefs = useRef(new Map<number, HTMLButtonElement>());
-
-	const load = useCallback(async () => {
-		setLoading(true);
-		setLoadError(null);
-		try {
-			const res = await apiFetch("/api/admin/rating-appeals");
-			if (!res.ok) {
-				setLoadError("Couldn't load the appeals.");
-				return;
-			}
-			const body = (await res.json()) as { appeals: Appeal[] };
-			setAppeals(body.appeals ?? []);
-		} catch {
-			setLoadError("Couldn't load the appeals.");
-		} finally {
-			setLoading(false);
-		}
-	}, []);
-
-	useEffect(() => {
-		load();
-	}, [load]);
 
 	// The confirmation opens under the button that asked for it, so the operator's next
 	// control is the one they just chose; a grant cannot be reached by a second press of the
@@ -163,6 +164,7 @@ export default function RatingAppeals() {
 	}, [status]);
 
 	const resolve = async (appeal: Appeal, outcome: "granted" | "upheld") => {
+		if (stale) return;
 		setBusy(appeal.id);
 		setActionError(null);
 		setStatus(null);
@@ -180,7 +182,7 @@ export default function RatingAppeals() {
 				});
 				return;
 			}
-			setAppeals((prev) => (prev ?? []).filter((a) => a.id !== appeal.id));
+			setDecided((prev) => [...prev, appeal.id]);
 			setNotes((prev) => {
 				const next = { ...prev };
 				delete next[appeal.id];
@@ -203,7 +205,7 @@ export default function RatingAppeals() {
 		<section>
 			<div className="mb-3 flex items-center justify-between">
 				<h1 className="text-2xl font-bold">Rating Appeals</h1>
-				<button type="button" className="btn btn-ghost btn-sm" onClick={load} disabled={loading}>
+				<button type="button" className="btn btn-ghost btn-sm" onClick={reload} disabled={loading}>
 					<ArrowPathIcon className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
 					Refresh
 				</button>
@@ -219,196 +221,240 @@ export default function RatingAppeals() {
 				</p>
 			</div>
 
-			{loadError && (
-				<div className="alert alert-error mb-4">
-					<span>{loadError}</span>
-				</div>
+			{/* Only a successful read licenses an appeal row or an empty queue. A failed first
+			    read has nothing to show, and a failed refresh keeps the last good answer under
+			    its as-of time with every decision closed until something answers. */}
+			{state.kind === "failed" && (
+				<ReadFailure what="the appeal queue" error={state.error} onRetry={reload} />
 			)}
+			{state.kind === "stale" && (
+				<StaleRead what="the appeal queue" asOf={state.asOf} error={state.error} onRetry={reload} />
+			)}
+
 			{status && (
 				<div ref={statusRef} role="status" tabIndex={-1} className="alert alert-success mb-4">
 					<span>{status}</span>
 				</div>
 			)}
 
-			{appeals && appeals.length === 0 && (
-				<p className="text-sm text-base-content/60">No open appeals.</p>
+			{/* The queue reads one page. Saying how much of it is on screen is what keeps a
+			    truncated list from reading as the whole of the open appeals. */}
+			{data && (
+				<div aria-live="polite" className="mb-3">
+					{data.hasMore ? (
+						<p className="rounded-box border border-warning bg-base-100 p-3 text-sm text-warning">
+							Showing the first {data.appeals.length.toLocaleString()} of{" "}
+							{data.total.toLocaleString()} open appeals. The queue returns at most{" "}
+							{data.limit.toLocaleString()}, so the rest are not listed here.
+						</p>
+					) : (
+						<p className="text-sm text-base-content/60">
+							{(appeals?.length ?? 0).toLocaleString()}{" "}
+							{appeals?.length === 1 ? "open appeal" : "open appeals"}.
+						</p>
+					)}
+				</div>
 			)}
 
-			<ul className="flex flex-col gap-3">
-				{(appeals ?? []).map((appeal) => {
-					const noteId = `appeal-${appeal.id}-note`;
-					const noteHintId = `appeal-${appeal.id}-note-hint`;
-					const consequenceId = `appeal-${appeal.id}-consequence`;
-					const note = notes[appeal.id] ?? "";
-					const adultToday = requiresAdultVerification(appeal.workMaturity);
-					const drifted = appeal.workMaturity !== appeal.correctedMaturity;
-					return (
-						<li key={appeal.id} className="rounded-box border border-base-300 p-4">
-							<div className="flex flex-wrap items-baseline gap-2">
-								<a
-									className="link font-semibold"
-									href={siteLink(`/works/${appeal.workSlug}-${appeal.workPublicId}`)}
-									rel="noreferrer noopener"
-									target="_blank"
-								>
-									{appeal.workTitle || "Untitled"}
-								</a>
-								<span className="text-sm text-base-content/60">
-									{maturityLabel(appeal.correctedMaturity)} → asking for{" "}
-									{maturityLabel(appeal.requestedMaturity)}
-								</span>
-								{adultToday && (
-									<span className="badge badge-sm badge-warning">Adult: limited reach</span>
-								)}
-							</div>
+			{state.kind === "loading" ? (
+				<Loading />
+			) : appeals === null ? null : appeals.length === 0 ? (
+				<p className="text-sm text-base-content/60">No open appeals.</p>
+			) : (
+				<ul className="flex flex-col gap-3">
+					{appeals.map((appeal) => {
+						const noteId = `appeal-${appeal.id}-note`;
+						const noteHintId = `appeal-${appeal.id}-note-hint`;
+						const consequenceId = `appeal-${appeal.id}-consequence`;
+						const note = notes[appeal.id] ?? "";
+						const adultToday = requiresAdultVerification(appeal.workMaturity);
+						const drifted = appeal.workMaturity !== appeal.correctedMaturity;
+						return (
+							<li key={appeal.id} className="rounded-box border border-base-300 p-4">
+								<div className="flex flex-wrap items-baseline gap-2">
+									<a
+										className="link font-semibold"
+										href={siteLink(`/works/${appeal.workSlug}-${appeal.workPublicId}`)}
+										rel="noreferrer noopener"
+										target="_blank"
+									>
+										{appeal.workTitle || "Untitled"}
+									</a>
+									<span className="text-sm text-base-content/60">
+										{maturityLabel(appeal.correctedMaturity)} → asking for{" "}
+										{maturityLabel(appeal.requestedMaturity)}
+									</span>
+									{adultToday && (
+										<span className="badge badge-sm badge-warning">Adult: limited reach</span>
+									)}
+								</div>
 
-							<dl className="mt-3 grid gap-x-3 gap-y-2 rounded-box bg-base-200 p-3 text-sm sm:grid-cols-[max-content_1fr]">
-								<dt className="font-medium text-base-content/70">What the Work Says Is in It</dt>
-								<dd>
-									{appeal.workNotes.length > 0
-										? appeal.workNotes.map(contentNoteLabel).join(" · ")
-										: "No content notes; the Work declares nothing in it."}
-								</dd>
-								<dt className="font-medium text-base-content/70">The Correction This Contests</dt>
-								<dd>
-									{appeal.correction ? (
-										<>
-											{appeal.correction.note || "No note was written with the correction."}{" "}
-											<span className="text-base-content/60">
-												By {appeal.correction.actor ?? "an operator"},{" "}
-												{dateTime(appeal.correction.createdAt)}
+								<dl className="mt-3 grid gap-x-3 gap-y-2 rounded-box bg-base-200 p-3 text-sm sm:grid-cols-[max-content_1fr]">
+									<dt className="font-medium text-base-content/70">What the Work Says Is in It</dt>
+									<dd>
+										{appeal.workNotes.length > 0
+											? appeal.workNotes.map(contentNoteLabel).join(" · ")
+											: "No content notes; the Work declares nothing in it."}
+									</dd>
+									<dt className="font-medium text-base-content/70">The Correction This Contests</dt>
+									<dd>
+										{appeal.correction ? (
+											<>
+												{appeal.correction.note || "No note was written with the correction."}{" "}
+												<span className="text-base-content/60">
+													By {appeal.correction.actor ?? "an operator"},{" "}
+													{dateTime(appeal.correction.createdAt)}
+												</span>
+											</>
+										) : (
+											"No correction note is on the record for this Work."
+										)}
+									</dd>
+									<dt className="font-medium text-base-content/70">The Work Today</dt>
+									<dd>
+										{maturityLabel(appeal.workMaturity)}
+										{drifted && (
+											<span className="text-warning">
+												{" "}
+												(changed since this appeal was filed, which recorded{" "}
+												{maturityLabel(appeal.correctedMaturity)})
 											</span>
-										</>
-									) : (
-										"No correction note is on the record for this Work."
-									)}
-								</dd>
-								<dt className="font-medium text-base-content/70">The Work Today</dt>
-								<dd>
-									{maturityLabel(appeal.workMaturity)}
-									{drifted && (
-										<span className="text-warning">
-											{" "}
-											(changed since this appeal was filed, which recorded{" "}
-											{maturityLabel(appeal.correctedMaturity)})
-										</span>
-									)}
-								</dd>
-							</dl>
+										)}
+									</dd>
+								</dl>
 
-							<p className="mt-3 text-xs font-medium uppercase tracking-wide text-base-content/60">
-								The Creator's Argument
-							</p>
-							<p className="mt-1 whitespace-pre-wrap text-sm text-base-content/80">
-								{appeal.statement}
-							</p>
-
-							{adultToday && (
-								<div className="mt-3 rounded-box border border-warning/40 bg-warning/10 p-3 text-sm">
-									<p className="font-semibold">What Adult Costs the Work</p>
-									<p className="mt-1 text-base-content/80">
-										Only accounts that opted in and verified they are adults can reach it. Nothing
-										about the creator's price, Public Access standing or Time Pool earnings changes;
-										the rung restricts reach and nothing else.
-									</p>
-								</div>
-							)}
-
-							<div className="mt-3">
-								<label htmlFor={noteId} className="block text-sm font-medium mb-1">
-									Your Answer to the Creator
-								</label>
-								<textarea
-									id={noteId}
-									className="textarea textarea-bordered w-full"
-									rows={2}
-									maxLength={RATING_NOTE_MAX}
-									aria-describedby={noteHintId}
-									placeholder="Say what decided it."
-									value={note}
-									onChange={(e) => setNotes((prev) => ({ ...prev, [appeal.id]: e.target.value }))}
-								/>
-								<p id={noteHintId} className="mt-1 text-xs text-base-content/60">
-									The creator reads this. A note is required to leave the rating as it is; granting
-									needs none, because the creator can see the rating change.
+								<p className="mt-3 text-xs font-medium uppercase tracking-wide text-base-content/60">
+									The Creator's Argument
 								</p>
-							</div>
+								<p className="mt-1 whitespace-pre-wrap text-sm text-base-content/80">
+									{appeal.statement}
+								</p>
 
-							{actionError?.id === appeal.id && (
-								<div role="alert" className="alert alert-error mt-3">
-									<span>{actionError.message}</span>
-								</div>
-							)}
-
-							<div className="mt-3 flex flex-wrap gap-2">
-								<button
-									ref={(el) => {
-										if (el) grantRefs.current.set(appeal.id, el);
-										else grantRefs.current.delete(appeal.id);
-									}}
-									type="button"
-									className="btn btn-sm btn-primary"
-									disabled={busy === appeal.id || confirming === appeal.id}
-									onClick={() => {
-										setActionError(null);
-										setConfirming(appeal.id);
-									}}
-								>
-									Grant: rate it {maturityLabel(appeal.requestedMaturity)}
-								</button>
-								<button
-									type="button"
-									className="btn btn-sm btn-outline"
-									// An upheld appeal with no answer is the failure this queue is trying to
-									// avoid, so the button waits for one. Granting needs none: the creator can
-									// see the rating changed. The server refuses the same case again.
-									disabled={busy === appeal.id || confirming === appeal.id || !note.trim()}
-									onClick={() => resolve(appeal, "upheld")}
-									title={note.trim() ? undefined : "Say why before leaving the rating as it is"}
-								>
-									Leave It as It Is
-								</button>
-							</div>
-
-							{confirming === appeal.id && (
-								<fieldset className="mt-3 rounded-box border border-primary/40 bg-primary/5 p-3">
-									<legend className="px-1 font-semibold">Grant this appeal?</legend>
-									<p id={consequenceId} className="mt-1 text-sm text-base-content/80">
-										{grantConsequence(appeal)}
-									</p>
-									<p className="mt-1 text-sm text-base-content/80">
-										The correction stays in the Work's record; the rating becomes the creator's own
-										again.
-									</p>
-									<div className="mt-3 flex flex-wrap gap-2">
-										<button
-											ref={confirmRef}
-											type="button"
-											className="btn btn-sm btn-primary"
-											disabled={busy === appeal.id}
-											aria-describedby={consequenceId}
-											onClick={() => resolve(appeal, "granted")}
-										>
-											{busy === appeal.id ? "Granting…" : "Confirm Grant"}
-										</button>
-										<button
-											type="button"
-											className="btn btn-sm btn-ghost"
-											disabled={busy === appeal.id}
-											onClick={() => {
-												setReturnFocus(appeal.id);
-												setConfirming(null);
-											}}
-										>
-											Keep Reviewing
-										</button>
+								{adultToday && (
+									<div className="mt-3 rounded-box border border-warning/40 bg-warning/10 p-3 text-sm">
+										<p className="font-semibold">What Adult Costs the Work</p>
+										<p className="mt-1 text-base-content/80">
+											Only accounts that opted in and verified they are adults can reach it. Nothing
+											about the creator's price, Public Access standing or Time Pool earnings
+											changes; the rung restricts reach and nothing else.
+										</p>
 									</div>
-								</fieldset>
-							)}
-						</li>
-					);
-				})}
-			</ul>
+								)}
+
+								<div className="mt-3">
+									<label htmlFor={noteId} className="block text-sm font-medium mb-1">
+										Your Answer to the Creator
+									</label>
+									<textarea
+										id={noteId}
+										className="textarea textarea-bordered w-full"
+										rows={2}
+										maxLength={RATING_NOTE_MAX}
+										aria-describedby={noteHintId}
+										placeholder="Say what decided it."
+										value={note}
+										onChange={(e) => setNotes((prev) => ({ ...prev, [appeal.id]: e.target.value }))}
+									/>
+									<p id={noteHintId} className="mt-1 text-xs text-base-content/60">
+										The creator reads this. A note is required to leave the rating as it is;
+										granting needs none, because the creator can see the rating change.
+									</p>
+								</div>
+
+								{actionError?.id === appeal.id && (
+									<div role="alert" className="alert alert-error mt-3">
+										<span>{actionError.message}</span>
+									</div>
+								)}
+
+								<div className="mt-3 flex flex-wrap gap-2">
+									<button
+										ref={(el) => {
+											if (el) grantRefs.current.set(appeal.id, el);
+											else grantRefs.current.delete(appeal.id);
+										}}
+										type="button"
+										className="btn btn-sm btn-primary"
+										disabled={busy === appeal.id || confirming === appeal.id || stale}
+										title={
+											stale ? "The queue is stale. Refresh before deciding an appeal." : undefined
+										}
+										onClick={() => {
+											setActionError(null);
+											setConfirming(appeal.id);
+										}}
+									>
+										Grant: rate it {maturityLabel(appeal.requestedMaturity)}
+									</button>
+									<button
+										type="button"
+										className="btn btn-sm btn-outline"
+										// An upheld appeal with no answer is the failure this queue is trying to
+										// avoid, so the button waits for one. Granting needs none: the creator can
+										// see the rating changed. The server refuses the same case again.
+										disabled={
+											busy === appeal.id || confirming === appeal.id || !note.trim() || stale
+										}
+										onClick={() => resolve(appeal, "upheld")}
+										title={
+											stale
+												? "The queue is stale. Refresh before deciding an appeal."
+												: note.trim()
+													? undefined
+													: "Say why before leaving the rating as it is"
+										}
+									>
+										Leave It as It Is
+									</button>
+								</div>
+
+								{stale && (
+									<p className="mt-1 text-xs text-warning">
+										The queue is stale, so Grant and Leave It as It Is are disabled until a refresh
+										succeeds.
+									</p>
+								)}
+
+								{confirming === appeal.id && (
+									<fieldset className="mt-3 rounded-box border border-primary/40 bg-primary/5 p-3">
+										<legend className="px-1 font-semibold">Grant this appeal?</legend>
+										<p id={consequenceId} className="mt-1 text-sm text-base-content/80">
+											{grantConsequence(appeal)}
+										</p>
+										<p className="mt-1 text-sm text-base-content/80">
+											The correction stays in the Work's record; the rating becomes the creator's
+											own again.
+										</p>
+										<div className="mt-3 flex flex-wrap gap-2">
+											<button
+												ref={confirmRef}
+												type="button"
+												className="btn btn-sm btn-primary"
+												disabled={busy === appeal.id || stale}
+												aria-describedby={consequenceId}
+												onClick={() => resolve(appeal, "granted")}
+											>
+												{busy === appeal.id ? "Granting…" : "Confirm Grant"}
+											</button>
+											<button
+												type="button"
+												className="btn btn-sm btn-ghost"
+												disabled={busy === appeal.id}
+												onClick={() => {
+													setReturnFocus(appeal.id);
+													setConfirming(null);
+												}}
+											>
+												Keep Reviewing
+											</button>
+										</div>
+									</fieldset>
+								)}
+							</li>
+						);
+					})}
+				</ul>
+			)}
 		</section>
 	);
 }
