@@ -929,8 +929,11 @@ function NoticeQueue() {
 				</div>
 			)}
 
+			{/* `min-w-0` is load-bearing: a fieldset's user-agent min-inline-size is min-content,
+			    which beats max-w-full and widened a 390px document by this button row's width
+			    even though the row was meant to scroll inside its own box. */}
 			<fieldset
-				className="join mb-3 w-fit max-w-full overflow-x-auto"
+				className="join mb-3 w-fit min-w-0 max-w-full overflow-x-auto"
 				aria-label="Filter notices by status"
 			>
 				{FILTERS.map((option) => (

@@ -544,7 +544,9 @@ test.describe
 			await page.getByRole("link", { name: "People" }).click();
 			await expect(page.getByText(/101 accounts under moderation/)).toBeVisible();
 			await expect(page.getByText(/showing the first 1; narrow it with a search/)).toBeVisible();
-			await expect(page.getByRole("cell", { name: "E2E Reported Page" })).toBeVisible();
+			// Anchored to the account cell: the action cell now carries an account-specific
+			// accessible name ("Open E2E Reported Page"), so an unanchored match finds both.
+			await expect(page.getByRole("cell", { name: /^E2E Reported Page/ })).toBeVisible();
 
 			await page.getByRole("button", { name: "Sign Out" }).click();
 			await expect(page.getByRole("button", { name: "Send a Code" })).toBeVisible();

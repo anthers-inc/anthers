@@ -24,7 +24,7 @@ import { useEffect, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { useAdminPageTitle } from "../lib/page-title";
 import { useSession } from "../lib/session";
-import SideNav, { sectionForPath } from "./SideNav";
+import SideNav, { pageTitleForPath } from "./SideNav";
 
 const MAIN_ID = "admin-main";
 const DRAWER_ID = "admin-nav-drawer";
@@ -46,7 +46,7 @@ export default function Layout() {
 	/** Set when a nav link closes the drawer, so the close handler hands focus to main. */
 	const navigating = useRef(false);
 
-	useAdminPageTitle(sectionForPath(location.pathname));
+	useAdminPageTitle(pageTitleForPath(location.pathname));
 
 	function toggleTheme() {
 		const next = withVariant(theme, dark ? "Light" : "Dark");

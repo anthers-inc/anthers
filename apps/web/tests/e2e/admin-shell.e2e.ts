@@ -14,35 +14,12 @@
  * Tailwind token is measured as the reader sees it rather than as its raw base color.
  */
 
-import { fileURLToPath } from "node:url";
-import { db } from "@anthers/db/client";
-import { adminAccountEvents, adminAccounts, adminSessions } from "@anthers/db/schema";
 import type { Locator, Page } from "@playwright/test";
-import { eq, inArray } from "drizzle-orm";
-import {
-	ADMIN_ORIGIN,
-	emailedCode,
-	expect,
-	leashedExecFileSync,
-	test,
-	trackErrorsStrict,
-} from "./fixtures";
+import { adminTest, expect, trackErrorsStrict } from "./fixtures";
 
+// Filenames only: each test owns a disposable operator through the shared fixture, so the run
+// stamp no longer has to make the account's address unique.
 const RUN = Date.now().toString(36);
-const OPERATOR_EMAIL = `e2e-shell-${RUN}@example.com`;
-const OPERATOR_NAME = `E2E Shell ${RUN}`;
-
-const REPO_ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
-
-/** Sign in through the emailed code, which is the door every operator uses. */
-async function signIn(page: Page) {
-	await page.goto(ADMIN_ORIGIN);
-	await page.getByLabel("Email Address").fill(OPERATOR_EMAIL);
-	await page.getByRole("button", { name: "Send a Code" }).click();
-	await page.getByLabel("Code").fill(await emailedCode(OPERATOR_EMAIL, 15_000, Date.now()));
-	await page.getByRole("button", { name: "Sign In" }).click();
-	await expect(page.getByText(OPERATOR_NAME)).toBeVisible();
-}
 
 /** The text color composited over the element's real background stack, as a WCAG ratio. */
 async function contrastRatio(locator: Locator): Promise<number> {
@@ -94,39 +71,14 @@ async function horizontalOverflow(page: Page): Promise<number> {
 	);
 }
 
-test.beforeAll(async () => {
-	leashedExecFileSync(
-		"bun",
-		["run", "admin:account", "create", OPERATOR_EMAIL, "--name", OPERATOR_NAME],
-		{ cwd: REPO_ROOT, encoding: "utf8" },
-	);
-});
-
-test.afterAll(async () => {
-	const operators = await db
-		.select({ id: adminAccounts.id })
-		.from(adminAccounts)
-		.where(eq(adminAccounts.email, OPERATOR_EMAIL));
-	const ids = operators.map((operator) => operator.id);
-	if (ids.length > 0) {
-		await db.delete(adminAccountEvents).where(inArray(adminAccountEvents.accountId, ids));
-		await db.delete(adminSessions).where(inArray(adminSessions.accountId, ids));
-		await db.delete(adminAccounts).where(inArray(adminAccounts.id, ids));
-	}
-});
-
-// 🚨 Serial on purpose: every test signs in as this file's single operator, and
-// `fullyParallel` gives each test its own worker — which re-runs the beforeAll and collides
-// on the admin account's unique email. One worker, one beforeAll, one operator.
-test.describe
-	.serial("Admin shell", () => {
-		test("the desktop shell names routes, moves focus, and keeps its landmarks", async ({
-			page,
-		}) => {
+adminTest.describe("Admin shell", () => {
+	adminTest(
+		"the desktop shell names routes, moves focus, and keeps its landmarks",
+		async ({ page, adminOperator: operator }) => {
 			const errors = trackErrorsStrict(page, [/status of 401/]);
 			await page.setViewportSize({ width: 1440, height: 1000 });
 
-			await signIn(page);
+			await operator.signIn(page);
 
 			// The skip link is the first stop and lands on the main landmark.
 			await page.keyboard.press("Tab");
@@ -176,19 +128,20 @@ test.describe
 			await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 			await page.reload();
 			await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-			await expect(page.getByText(OPERATOR_NAME)).toBeVisible();
+			await expect(page.getByText(operator.displayName)).toBeVisible();
 			await expect(page.getByRole("button", { name: "Sign Out" })).toBeVisible();
 
 			expect(errors, `console errors: ${errors.join("\n")}`).toEqual([]);
-		});
+		},
+	);
 
-		test("the phone drawer contains focus, closes on Escape and on navigation", async ({
-			page,
-		}) => {
+	adminTest(
+		"the phone drawer contains focus, closes on Escape and on navigation",
+		async ({ page, adminOperator: operator }) => {
 			const errors = trackErrorsStrict(page, [/status of 401/]);
 			await page.setViewportSize({ width: 390, height: 844 });
 
-			await signIn(page);
+			await operator.signIn(page);
 
 			// The header still holds the account's own controls at phone width.
 			await expect(page.getByRole("button", { name: "Sign Out" })).toBeVisible();
@@ -273,13 +226,16 @@ test.describe
 			).toBeLessThanOrEqual(1);
 
 			expect(errors, `console errors: ${errors.join("\n")}`).toEqual([]);
-		});
+		},
+	);
 
-		test("shell and shared secondary text clears 4.5:1 in light and dark", async ({ page }) => {
+	adminTest(
+		"shell and shared secondary text clears 4.5:1 in light and dark",
+		async ({ page, adminOperator: operator }) => {
 			const errors = trackErrorsStrict(page, [/status of 401/]);
 			await page.setViewportSize({ width: 1440, height: 1000 });
 
-			await signIn(page);
+			await operator.signIn(page);
 
 			for (const theme of ["light", "dark"] as const) {
 				if (theme === "dark") {
@@ -293,7 +249,7 @@ test.describe
 				const sectionLabel = page
 					.getByRole("navigation", { name: "Admin Sections" })
 					.getByText("Overview", { exact: true });
-				const accountName = page.getByText(OPERATOR_NAME);
+				const accountName = page.getByText(operator.displayName);
 				const card = page
 					.locator("main div.rounded-box", {
 						has: page.getByText("Creators", { exact: true }),
@@ -330,13 +286,16 @@ test.describe
 			}
 
 			expect(errors, `console errors: ${errors.join("\n")}`).toEqual([]);
-		});
+		},
+	);
 
-		test("a loading screen carries a status and its text", async ({ page }) => {
+	adminTest(
+		"a loading screen carries a status and its text",
+		async ({ page, adminOperator: operator }) => {
 			const errors = trackErrorsStrict(page, [/status of 401/]);
 			await page.setViewportSize({ width: 1440, height: 1000 });
 
-			await signIn(page);
+			await operator.signIn(page);
 
 			// Hold the directory's response open so the loading state stays on screen.
 			await page.route("**/api/admin/users**", async (route) => {
@@ -356,5 +315,6 @@ test.describe
 			await expect(status).toHaveCount(0);
 
 			expect(errors, `console errors: ${errors.join("\n")}`).toEqual([]);
-		});
-	});
+		},
+	);
+});

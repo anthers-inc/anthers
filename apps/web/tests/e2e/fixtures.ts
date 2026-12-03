@@ -9,10 +9,16 @@ import { fileURLToPath } from "node:url";
 import { db } from "@anthers/db/client";
 import { GAUNTLET_CREATOR_EMAIL, GAUNTLET_WALKER_EMAIL } from "@anthers/db/gauntlet";
 import { MEDIA_FIXTURE_EMAIL } from "@anthers/db/media-fixture";
-import { users } from "@anthers/db/schema";
+import {
+	adminAccountEvents,
+	adminAccounts,
+	adminSessions,
+	adminSignInCodes,
+	users,
+} from "@anthers/db/schema";
 import { defaultDelivery } from "@anthers/shared/content";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { eq } from "drizzle-orm";
+import { eq, inArray, or } from "drizzle-orm";
 import { createSession } from "../../../api/src/services/auth";
 
 /**
@@ -307,6 +313,178 @@ export async function emailedCode(
 		await new Promise((resolve) => setTimeout(resolve, 250));
 	}
 }
+
+/**
+ * A disposable admin operator: created locally, signed in through the real emailed-code
+ * ceremony, and removed when the owning test ends.
+ *
+ * 🚨 **The admin app has its own accounts, codes and sessions, and a browser walk must not
+ * reach into a seeded one.** Every admin spec used to repeat the same three pieces — a
+ * `beforeAll` running `admin:account create`, a `signIn` helper that drove the two-step form
+ * through the mail catcher, and an `afterAll` deleting four tables — so a spec that forgot one
+ * line leaked an account whose unique address then collided with the next run. The fixture is
+ * the one place that owns the lifecycle, and Playwright tears it down in `finally` whether the
+ * test passed, failed or timed out.
+ *
+ * ⚠️ **The code is read from `sentAtOrAfter` captured *before* the send is requested.** Mailpit
+ * stamps arrival to the millisecond; reading `Date.now()` after the click can land a few
+ * milliseconds past the message and filter out the very code this sign-in just triggered.
+ *
+ * The operator is not a super-admin unless asked for. Accounts is the only surface behind that
+ * role, and a spec that needs it says so rather than every fixture silently carrying the extra
+ * authority.
+ */
+export interface AdminOperator {
+	email: string;
+	displayName: string;
+	isSuperAdmin: boolean;
+	/** The account's row id, available once the fixture has created it. */
+	id: number;
+	/** Open the admin app at `path` and sign in through the emailed code, if not already in. */
+	signIn(page: Page, path?: string): Promise<void>;
+}
+
+let adminOperatorCount = 0;
+const ADMIN_FIXTURE_RUN = Date.now().toString(36);
+
+export function createAdminOperator(
+	label: string,
+	options: { superAdmin?: boolean } = {},
+): AdminOperator {
+	adminOperatorCount += 1;
+	// A local part is 64 characters at most once the run stamp and counter are appended; the
+	// display name is the readable half, so the address keeps only a short slug of it.
+	const slug = label
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-|-$/g, "")
+		.slice(0, 24);
+	// The pid and the per-worker counter keep two workers of the same run off one address; the
+	// unique column would turn a collision into a beforeAll failure in whichever worker lost.
+	const suffix = `${ADMIN_FIXTURE_RUN}-${process.pid.toString(36)}-${adminOperatorCount}`;
+	const email = `e2e-${slug}-${suffix}@example.com`;
+	const displayName = `E2E ${label} ${suffix}`;
+	const isSuperAdmin = options.superAdmin === true;
+
+	return {
+		email,
+		displayName,
+		isSuperAdmin,
+		/** Filled in by `createAdminOperatorAccount` once the row exists. */
+		id: 0,
+		async signIn(page, path = "/") {
+			await page.goto(`${ADMIN_ORIGIN}${path}`);
+			const emailField = page.getByLabel("Email Address");
+			const signedIn = page.getByText(displayName);
+			await expect(emailField.or(signedIn).first()).toBeVisible();
+			if (await signedIn.isVisible()) return;
+
+			const sentAt = Date.now();
+			await emailField.fill(email);
+			await page.getByRole("button", { name: "Send a Code" }).click();
+			await page.getByLabel("Code").fill(await emailedCode(email, 15_000, sentAt));
+			await page.getByRole("button", { name: "Sign In" }).click();
+			await expect(signedIn).toBeVisible();
+		},
+	};
+}
+
+/**
+ * Create the operator and resolve its id, for a spec's `beforeAll`.
+ *
+ * Kept separate from the `adminTest` fixture so the same lifecycle can serve a spec that needs
+ * the account for more than one test, and so a suite can own two operators (a plain admin and a
+ * super-admin) without a second copy of the ceremony.
+ */
+export async function createAdminOperatorAccount(operator: AdminOperator): Promise<void> {
+	leashedExecFileSync(
+		"bun",
+		[
+			"run",
+			"admin:account",
+			"create",
+			operator.email,
+			"--name",
+			operator.displayName,
+			...(operator.isSuperAdmin ? ["--super"] : []),
+		],
+		{ cwd: fileURLToPath(new URL("../../../..", import.meta.url)), encoding: "utf8" },
+	);
+	const [row] = await db
+		.select({ id: adminAccounts.id })
+		.from(adminAccounts)
+		.where(eq(adminAccounts.email, operator.email))
+		.limit(1);
+	if (!row) throw new Error(`the admin fixture did not create ${operator.email}`);
+	operator.id = row.id;
+}
+
+/**
+ * Delete everything the operator and its sign-ins made: its sessions, its live codes, the
+ * account-change events it caused or received, and the account itself.
+ *
+ * 🚨 **Events are removed by actor as well as by subject.** `admin_account_events.actor_id`
+ * references the account with no `onDelete`, so an event this operator recorded about somebody
+ * else (the Accounts walk does exactly that) would make the account's own delete fail — a
+ * cleanup that only looked at `account_id` would leave the account behind and its unique
+ * address would poison the next run.
+ */
+export async function removeAdminOperator(operator: AdminOperator): Promise<void> {
+	const rows = await db
+		.select({ id: adminAccounts.id })
+		.from(adminAccounts)
+		.where(eq(adminAccounts.email, operator.email));
+	const ids = rows.map((row) => row.id);
+	if (ids.length > 0) {
+		await db
+			.delete(adminAccountEvents)
+			.where(
+				or(inArray(adminAccountEvents.accountId, ids), inArray(adminAccountEvents.actorId, ids)),
+			);
+		await db.delete(adminSessions).where(inArray(adminSessions.accountId, ids));
+		await db.delete(adminAccounts).where(inArray(adminAccounts.id, ids));
+	}
+	await db.delete(adminSignInCodes).where(eq(adminSignInCodes.email, operator.email));
+}
+
+/**
+ * The admin app's Playwright `test`, with per-test operator fixtures.
+ *
+ * Use this instead of the plain `test` for any admin browser walk. Each test owns a fresh
+ * account, so `fullyParallel` can run the file's tests beside each other without two workers
+ * colliding on a unique address, and a failed test's teardown still deletes the account.
+ *
+ * `adminSuperOperator` is a second, equally disposable account for the one surface behind the
+ * role. Fixtures are lazy, so a test that asks for neither the super-admin nor a second
+ * operator never creates one.
+ */
+export const adminTest = test.extend<{
+	adminOperator: AdminOperator;
+	adminSuperOperator: AdminOperator;
+}>({
+	// biome-ignore lint/correctness/noEmptyPattern: Playwright's fixture signature always hands over the dependency object; this fixture depends on none.
+	adminOperator: async ({}, use, testInfo) => {
+		const operator = createAdminOperator(testInfo.title);
+		try {
+			await createAdminOperatorAccount(operator);
+			await use(operator);
+		} finally {
+			// Runs even when the account was made and the test never started, so a failed
+			// lookup or a thrown setup cannot leave a unique address behind.
+			await removeAdminOperator(operator);
+		}
+	},
+	// biome-ignore lint/correctness/noEmptyPattern: Playwright's fixture signature always hands over the dependency object; this fixture depends on none.
+	adminSuperOperator: async ({}, use, testInfo) => {
+		const operator = createAdminOperator(`${testInfo.title} super`, { superAdmin: true });
+		try {
+			await createAdminOperatorAccount(operator);
+			await use(operator);
+		} finally {
+			await removeAdminOperator(operator);
+		}
+	},
+});
 
 /**
  * A leashed blocking spawn for the fixture's child processes.
