@@ -600,17 +600,15 @@ test.describe
 			await page.getByRole("button", { name: "Sign In" }).click();
 			await expect(page.getByText(`E2E Operator ${RUN}`)).toBeVisible();
 
-			// Home reads queues first and the date-bearing sections last. The order is the
-			// page's own decision, so it gets an assertion rather than a screenshot alone.
-			// Deadlines carries a past-due badge inside its own heading when anything is
-			// late — the seeded monthly close is past due once its period ends, and the text
-			// then reads "Deadlines1 past due" — so a section is matched by the words it
-			// leads with rather than by exact text, which reads the badge as a missing section.
+			// Home leads with what needs an operator: the queues, then the dated obligations,
+			// then how the platform is growing, then the dispute standing beside the money it
+			// measures. A section is matched by the words it leads with rather than by exact
+			// text, so the past-due badge beside Deadlines can never read as a missing section.
 			const sectionTitles = await page.locator("main h2").allTextContents();
 			const sectionAt = (title: string) =>
 				sectionTitles.findIndex((text) => text.trim().startsWith(title));
-			expect(sectionAt("Deadlines")).toBeGreaterThan(sectionAt("Activity"));
-			expect(sectionAt("Dispute Standing")).toBeGreaterThan(sectionAt("Deadlines"));
+			expect(sectionAt("Deadlines")).toBeLessThan(sectionAt("Activity"));
+			expect(sectionAt("Activity")).toBeLessThan(sectionAt("Dispute Standing"));
 
 			await page.locator("main").screenshot({ path: `.screenshots/admin-home-${RUN}.png` });
 

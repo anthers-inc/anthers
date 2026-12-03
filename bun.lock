@@ -37,6 +37,7 @@
       },
       "devDependencies": {
         "@anthers/db": "workspace:*",
+        "@happy-dom/global-registrator": "20.14.5",
         "@types/bun": "latest",
         "@types/react": "^19.0.0",
         "@types/react-dom": "^19.0.0",
