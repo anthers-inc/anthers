@@ -62,7 +62,7 @@ interface JurisdictionTotals {
 }
 
 interface Worksheet {
-	period: { kind: string; label: string; start: string; end: string };
+	period: { kind: string; key: string; label: string; start: string; end: string };
 	empty: boolean;
 	totals: {
 		taxCollected: string;
@@ -183,9 +183,30 @@ describe("Admin sales-tax worksheet", () => {
 		expect(res.status).toBe(400);
 		const body = (await res.json()) as { code: string };
 		expect(body.code).toBe("bad_period");
+		// A four-digit year below 1000 is refused rather than coerced: Date.UTC reads `0099`
+		// as 1999, which would label a worksheet one year and total another.
+		for (const key of ["0099", "0099-06", "0099-Q2"]) {
+			const refused = await worksheet(key);
+			expect(refused.status, key).toBe(400);
+			expect(((await refused.json()) as { code: string }).code, key).toBe("bad_period");
+		}
 		// And the shapes that parse still answer, whichever frequency the caller names.
 		expect((await worksheet("2020-Q2")).status).toBe(200);
 		expect((await worksheet("2020")).status).toBe(200);
+	});
+
+	it("echoes the canonical period key it totalled, so a screen can pin its URL to it", async () => {
+		const cases = [
+			["2020-06", "month", "June 2020"],
+			["2020-Q2", "quarter", "Q2 2020"],
+			["2020", "year", "2020"],
+		] as const;
+		for (const [key, kind, label] of cases) {
+			const body = (await (await worksheet(key)).json()) as Worksheet;
+			expect(body.period.key, key).toBe(key);
+			expect(body.period.kind, key).toBe(kind);
+			expect(body.period.label, key).toBe(label);
+		}
 	});
 
 	// ── An empty period ─────────────────────────────────────────────────────
