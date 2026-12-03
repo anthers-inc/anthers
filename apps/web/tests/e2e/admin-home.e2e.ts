@@ -3,13 +3,13 @@
  * Home leads with what is past due, states every queue honestly, and stays readable at phone width.
  *
  * 🚨 **The defect this walks is a dashboard that put eight zeroes and a growth chart above the one
- * obligation with a date on it, then left a failed queue showing a bare ellipsis for ever.** The
- * queue responses are stubbed at the network edge so a run states the page's own behaviour rather
+ * obligation with a date on it, then left a failed queue showing a bare ellipsis forever.** The
+ * queue responses are stubbed at the network edge so a run states the page's own behavior rather
  * than what the session's database happens to hold: seven queues empty and one failing is the
  * ordinary morning, and it is the state no seeded database can be relied on to reproduce.
  *
  * The chart half is here for the same reason the shell's contrast walk is: a series drawn in a
- * colour 2.7:1 against its ground is invisible to some readers and merely dim to the rest, and
+ * color 2.7:1 against its ground is invisible to some readers and merely dim to the rest, and
  * nothing but a real browser resolves the theme tokens into the pixels a person sees.
  */
 import { execFileSync } from "node:child_process";
@@ -195,7 +195,7 @@ test.describe
 			expect(sectionAt("Activity")).toBeGreaterThan(sectionAt("Deadlines"));
 			expect(sectionAt("Dispute Standing")).toBeGreaterThan(sectionAt("Activity"));
 
-			// One queue has work; the list holds that one card and the healthy summary holds the rest.
+			// Two queues have work; the list holds those cards and the healthy summary holds the rest.
 			const queues = page.getByRole("list", { name: "Queue status" });
 			await expect(queues.getByRole("listitem")).toHaveCount(2);
 			await expect(queues.getByRole("link", { name: /^Rights Requests/ })).toBeVisible();
@@ -228,16 +228,19 @@ test.describe
 				"raw route text is not a destination label",
 			).toHaveCount(0);
 			await expect(page.getByText("Act on it:", { exact: false })).toHaveCount(0);
-			const actionName = await action.getAttribute("aria-label");
-			expect(actionName?.length ?? 0, "a deadline link's name stays concise").toBeLessThan(120);
+			const actionName = (await action.getAttribute("aria-label")) ?? "";
+			expect(actionName, "the link names its destination and the obligation").toMatch(
+				/^Open Recurring Work: Colorado sales-tax return/,
+			);
+			expect(actionName.length, "a deadline link's name stays concise").toBeLessThan(120);
 
-			// The chart is readable without hover and without relying on colour memory.
+			// The chart is readable without hover and without relying on color memory.
 			const legend = page.getByRole("list", { name: "Chart legend" });
 			await expect(legend.getByText("Sign-ups", { exact: true })).toBeVisible();
 			await expect(legend.getByText("Posts", { exact: true })).toBeVisible();
 			await expect(page.getByText(/^Across the last 14 days:/)).toBeVisible();
 
-			// Both strokes clear 3:1 against the card they are drawn on, and are not the same colour.
+			// Both strokes clear 3:1 against the card they are drawn on, and are not the same color.
 			const readings = await page
 				.getByRole("img", { name: /^Activity chart/ })
 				.evaluate((element) => {
@@ -368,6 +371,17 @@ test.describe
 			expect(appealsAt, "both queues render").toBeGreaterThanOrEqual(0);
 			expect(issuesAt, "both queues render").toBeGreaterThanOrEqual(0);
 			expect(appealsAt, "appeals rank above issue reports").toBeLessThan(issuesAt);
+
+			// The failure is not buried: at phone width it still sits above the fold, after
+			// the urgent queue and before the queues that merely have something waiting.
+			await page.setViewportSize({ width: 390, height: 844 });
+			const failingBox = await failing.boundingBox();
+			if (!failingBox) throw new Error("the failed card has no box");
+			expect(
+				failingBox.y + failingBox.height,
+				"a failed read must be visible above a phone's fold",
+			).toBeLessThanOrEqual(844);
+			await page.setViewportSize({ width: 1440, height: 1000 });
 
 			// Retry is local: only this queue is fetched again, and the count replaces the failure.
 			await failing.getByRole("button", { name: "Retry" }).click();

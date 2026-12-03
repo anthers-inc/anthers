@@ -364,7 +364,7 @@ interface ChartSeries {
 }
 
 /**
- * Two series, told apart by colour and by line shape, in colours that clear 3:1 against the
+ * Two series, told apart by color and by line shape, in colors that clear 3:1 against the
  * card they are drawn on in both themes. Brand amber does not: it measures 2.7:1 on the light
  * ground, which is why the second series is the info blue rather than the accent.
  */
@@ -381,7 +381,7 @@ function shortDate(date: string): string {
 	});
 }
 
-/** The chart as a sentence, for anyone reading the page without hovering or seeing colour. */
+/** The chart as a sentence, for anyone reading the page without hovering or seeing color. */
 function chartSummary(series: Activity["series"]): string {
 	if (series.length === 0) return "No activity has been recorded for this period.";
 	const totals = {
