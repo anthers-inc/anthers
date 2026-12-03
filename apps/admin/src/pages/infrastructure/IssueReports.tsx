@@ -18,6 +18,10 @@
  * reasons; the same choice is kept here out of consistency rather than necessity — a
  * reporter's typed location is untrusted text, and what a row points at is a parsing
  * decision for the person reading it, not for a cursor.
+ *
+ * 🚨 **The queue stops at a row cap, so the page states the total it was told and what the
+ * cap left out.** A list that printed the newest two hundred and said nothing about the rest
+ * would read as the whole queue, which is a claim this read never made.
  */
 import { useState } from "react";
 import { ReadFailure, StaleRead } from "../../components/read-state";
@@ -36,6 +40,14 @@ interface IssueReport {
 	ingestedAt: string | null;
 }
 
+interface IssueQueue {
+	reports: IssueReport[];
+	/** How many reports the same view covers; larger than `reports` when the row cap cut it. */
+	summary: { open: number; total: number };
+	/** The queue's row cap, so the screen can state what the cap left out. */
+	limit: number;
+}
+
 const STATUS_NAMES: Record<string, string> = {
 	open: "Open",
 	ingested: "Ingested",
@@ -49,6 +61,12 @@ function dateTime(iso: string): string {
 		hour: "numeric",
 		minute: "2-digit",
 	});
+}
+
+/** "1 open report" / "3 open reports": the view's noun, agreeing with its own number. */
+function counted(n: number, includeIngested: boolean): string {
+	const noun = n === 1 ? "report" : "reports";
+	return includeIngested ? `${n} ${noun}` : `${n} open ${noun}`;
 }
 
 function IssueCard({ issue, onIngested }: { issue: IssueReport; onIngested: () => void }) {
@@ -138,9 +156,14 @@ function IssueCard({ issue, onIngested }: { issue: IssueReport; onIngested: () =
 
 export default function IssueReports() {
 	const [showIngested, setShowIngested] = useState(false);
-	const { state, data, loading, reload } = useAdminData<{ reports: IssueReport[] }>(
+	const { state, data, loading, reload } = useAdminData<IssueQueue>(
 		showIngested ? "/api/admin/issue-reports?ingested=1" : "/api/admin/issue-reports",
 	);
+
+	// Only a successful read — current or stale — answers any question this screen asks. The
+	// view's own total is the count the read was told, not the number of rows the cap let
+	// through; without one there is no cap to state and the page says only that it failed.
+	const expected = data === null ? 0 : showIngested ? data.summary.total : data.summary.open;
 
 	// Open ones first, then newest first, which the API's own order does not guarantee once
 	// ingested reports are included.
@@ -148,6 +171,7 @@ export default function IssueReports() {
 		if ((a.status === "open") !== (b.status === "open")) return a.status === "open" ? -1 : 1;
 		return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
 	});
+	const cut = data !== null && reports.length < expected;
 
 	return (
 		<div>
@@ -184,6 +208,23 @@ export default function IssueReports() {
 					/>
 					Show Ingested Reports
 				</label>
+			</div>
+
+			{/* The queue reads one page. Saying how much of it is on screen is what keeps a
+			    truncated list from reading as the whole of the issue reports. */}
+			<div aria-live="polite" className="mb-3">
+				{data !== null &&
+					reports.length > 0 &&
+					(cut ? (
+						<p className="rounded-box border border-warning bg-base-100 p-3 text-sm text-warning">
+							Showing the newest {reports.length} of {counted(expected, showIngested)}. The queue
+							returns at most {data.limit}, so the rest are not listed here.
+						</p>
+					) : (
+						<p className="text-sm text-base-content/60">
+							Showing all {counted(reports.length, showIngested)}.
+						</p>
+					))}
 			</div>
 
 			{state.kind === "loading" ? (

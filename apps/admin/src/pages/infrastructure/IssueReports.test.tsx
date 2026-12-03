@@ -53,6 +53,21 @@ const SECOND_REPORT = {
 	createdAt: "2026-12-01T09:00:00.000Z",
 };
 
+/** The route's own answer: the rows, the totals behind the view, and the cap that produced them. */
+function queue(
+	reports: Array<typeof OPEN_REPORT>,
+	totals: { open?: number; total?: number; limit?: number } = {},
+) {
+	return {
+		reports,
+		summary: {
+			open: totals.open ?? reports.filter((report) => report.status === "open").length,
+			total: totals.total ?? reports.length,
+		},
+		limit: totals.limit ?? 200,
+	};
+}
+
 describe("Issue Reports", () => {
 	test("a failed read never claims the queue is empty", async () => {
 		const mounted = renderPage(<IssueReports />);
@@ -80,7 +95,7 @@ describe("Issue Reports", () => {
 	test("a successful read with no rows is the only empty queue", async () => {
 		const mounted = renderPage(<IssueReports />);
 		try {
-			transport.reads[0].respond({ status: 200, body: { reports: [] } });
+			transport.reads[0].respond({ status: 200, body: queue([]) });
 			await settle();
 
 			expect(pageText()).toContain("No issue report is open.");
@@ -93,13 +108,48 @@ describe("Issue Reports", () => {
 	test("a successful read with rows shows them", async () => {
 		const mounted = renderPage(<IssueReports />);
 		try {
-			transport.reads[0].respond({ status: 200, body: { reports: [OPEN_REPORT] } });
+			transport.reads[0].respond({ status: 200, body: queue([OPEN_REPORT]) });
 			await settle();
 
 			expect(pageText()).toContain(OPEN_REPORT.summary);
 			expect(pageText()).toContain("Issue #41");
 			expect(pageText()).not.toContain("No issue report is open");
+			expect(pageText()).toContain("Showing all 1 open report.");
 			expect(button("Mark Ingested")).toBeDefined();
+		} finally {
+			mounted.unmount();
+		}
+	});
+
+	test("a capped answer states the queue's own total rather than reading as the whole queue", async () => {
+		const many = Array.from({ length: 200 }, (_, index) => ({
+			...OPEN_REPORT,
+			id: 1000 + index,
+			summary: `Test fixture: capped row ${1000 + index}`,
+			createdAt: new Date(Date.parse("2026-12-02T12:00:00.000Z") - index * 60_000).toISOString(),
+		}));
+		const mounted = renderPage(<IssueReports />);
+		try {
+			transport.reads[0].respond({ status: 200, body: queue(many, { open: 431, total: 500 }) });
+			await settle();
+
+			// The open view's figure is the total the read was told, and the cap is named with
+			// it: a page that printed "200" here would have invented a total nobody gave it.
+			expect(pageText()).toContain("Showing the newest 200 of 431 open reports.");
+			expect(pageText()).toContain(
+				"The queue returns at most 200, so the rest are not listed here.",
+			);
+			// The cap is stated, not papered over with pagination the server does not offer.
+			expect(button("Next")).toBeUndefined();
+			expect(button("Load More")).toBeUndefined();
+
+			// The all-reports view asks its own question and is answered with every report,
+			// including the ingested ones the open view leaves out.
+			check(0);
+			expect(transport.reads[1].path).toBe("/api/admin/issue-reports?ingested=1");
+			transport.reads[1].respond({ status: 200, body: queue(many, { open: 431, total: 500 }) });
+			await settle();
+			expect(pageText()).toContain("Showing the newest 200 of 500 reports.");
 		} finally {
 			mounted.unmount();
 		}
@@ -108,7 +158,7 @@ describe("Issue Reports", () => {
 	test("a failed refresh keeps the rows, says how old they are, and can recover", async () => {
 		const mounted = renderPage(<IssueReports />);
 		try {
-			transport.reads[0].respond({ status: 200, body: { reports: [OPEN_REPORT] } });
+			transport.reads[0].respond({ status: 200, body: queue([OPEN_REPORT]) });
 			await settle();
 
 			click("Refresh");
@@ -134,7 +184,7 @@ describe("Issue Reports", () => {
 			await settle();
 			expect(pageText()).toContain("Showing the issue queue as of");
 
-			transport.reads[2].respond({ status: 200, body: { reports: [SECOND_REPORT] } });
+			transport.reads[2].respond({ status: 200, body: queue([SECOND_REPORT]) });
 			await settle();
 
 			expect(pageText()).not.toContain("Showing the issue queue as of");
@@ -149,7 +199,7 @@ describe("Issue Reports", () => {
 	test("a filter change asks the new question and does not show the old answer", async () => {
 		const mounted = renderPage(<IssueReports />);
 		try {
-			transport.reads[0].respond({ status: 200, body: { reports: [OPEN_REPORT] } });
+			transport.reads[0].respond({ status: 200, body: queue([OPEN_REPORT]) });
 			await settle();
 			expect(pageText()).toContain(OPEN_REPORT.summary);
 
@@ -163,7 +213,7 @@ describe("Issue Reports", () => {
 			expect(pageText()).not.toContain(OPEN_REPORT.summary);
 			expect(pageText()).not.toContain("No issue report is open");
 
-			transport.reads[1].respond({ status: 200, body: { reports: [] } });
+			transport.reads[1].respond({ status: 200, body: queue([]) });
 			await settle();
 			expect(pageText()).toContain("Nobody has filed an issue yet.");
 		} finally {
