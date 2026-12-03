@@ -39,13 +39,23 @@ import {
 	MODERATION_REASON_GROUPS,
 	type ModerationSubjectType,
 	moderationReasonLabel,
+	moderationSubjectFamily,
 	reasonsInGroup,
 } from "@anthers/shared/moderation";
 import { profileUrl } from "@anthers/web-shared/profile";
 import { apiFetch, client } from "@anthers/web-shared/rpc";
 import { ArrowPathIcon } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useState } from "react";
+import {
+	type ReactNode,
+	type RefObject,
+	useCallback,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from "react";
 import { useNavigate } from "react-router-dom";
+import { adminPost } from "../../lib/load";
 import { useSession } from "../../lib/session";
 
 // ── Response shapes (mirror apps/api/src/services/moderation.ts) ─────────────
@@ -63,7 +73,10 @@ interface QueueItem {
 	 * one of them to /posts/ would send the operator to a 404 for most of the queue.
 	 */
 	context: { kind: "post" | "work" | "profile"; slug: string; title: string } | null;
-	/** False for a person. The server decides this; the row must not guess at it. */
+	/**
+	 * Whether the server can hide this at all. False for a person AND for a Work; the
+	 * row must not read it as "is an account". `rowFamily` is the branch the controls use.
+	 */
 	moderatable: boolean;
 	/** The Work's content rating, on a reported Work and nowhere else. */
 	maturity?: string | null;
@@ -106,6 +119,17 @@ function contextHref(context: NonNullable<QueueItem["context"]>): string {
 	return `/${context.kind === "work" ? "works" : "posts"}/${context.slug}`;
 }
 
+/**
+ * The actions a row offers.
+ *
+ * 🚨 **Never derived from `moderatable`.** That flag is false for a person AND for a Work,
+ * and treating the second as the first is what offered a Work the account controls —
+ * including a suspension that submitted the Work's id as a user id.
+ */
+function rowFamily(item: QueueItem) {
+	return moderationSubjectFamily(item.subjectType);
+}
+
 type Filter = (typeof FILTERS)[number]["value"];
 
 function SummaryChip({ label, value, alert }: { label: string; value: number; alert?: boolean }) {
@@ -117,6 +141,123 @@ function SummaryChip({ label, value, alert }: { label: string; value: number; al
 			>
 				{value.toLocaleString()}
 			</div>
+		</div>
+	);
+}
+
+/** The controls a dialog can hold focus on, in document order. */
+const FOCUSABLE =
+	'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function focusableIn(box: HTMLElement): HTMLElement[] {
+	return Array.from(box.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+		(el) => el.getClientRects().length > 0,
+	);
+}
+
+/**
+ * A confirmation dialog the operator can leave without a mouse.
+ *
+ * Local to this page on purpose. The admin app has no shared dialog yet, and the shell
+ * task owns the primitive that will replace this one; until it lands, these two modals
+ * carry their own name, focus containment, Escape handling and focus restoration rather
+ * than borrowing the site's `Modal` (a different app's shell) or editing shared admin UI
+ * from this branch. Consolidation belongs to the shell task, not to two concurrent edits.
+ *
+ * Focus enters at the first control and cannot tab out. Closing — Cancel, Escape or the
+ * backdrop — returns it to the button that opened the dialog, or to the page heading when
+ * that button is already gone.
+ */
+function ActionDialog({
+	title,
+	descriptionId,
+	busy,
+	onClose,
+	fallbackFocus,
+	children,
+}: {
+	title: string;
+	descriptionId: string;
+	/** True while a request is in flight: Escape and the backdrop stop closing the dialog. */
+	busy: boolean;
+	onClose: () => void;
+	/** Where focus goes when the trigger no longer exists, as after a successful action. */
+	fallbackFocus: RefObject<HTMLElement | null>;
+	children: ReactNode;
+}) {
+	const box = useRef<HTMLDivElement>(null);
+	const titleId = useId();
+	// Captured at mount, while the opening click still owns focus. The dialog only renders
+	// while open, so this is the trigger rather than a previous dialog's control.
+	const [trigger] = useState<HTMLElement | null>(() =>
+		typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null),
+	);
+
+	useEffect(() => {
+		const first = box.current ? focusableIn(box.current)[0] : undefined;
+		(first ?? box.current)?.focus();
+	}, []);
+
+	useEffect(() => {
+		return () => {
+			if (trigger?.isConnected) trigger.focus();
+			else fallbackFocus.current?.focus();
+		};
+	}, [trigger, fallbackFocus]);
+
+	useEffect(() => {
+		function onKeyDown(event: KeyboardEvent) {
+			if (event.key === "Escape") {
+				if (busy) return;
+				event.preventDefault();
+				onClose();
+				return;
+			}
+			if (event.key !== "Tab" || !box.current) return;
+			const focusable = focusableIn(box.current);
+			if (focusable.length === 0) {
+				event.preventDefault();
+				box.current.focus();
+				return;
+			}
+			const first = focusable[0];
+			const last = focusable[focusable.length - 1];
+			const active = document.activeElement;
+			// A control disabled mid-request is no longer in `focusable`; treating that as
+			// outside the dialog keeps Tab wrapping rather than escaping behind the overlay.
+			const at = active instanceof HTMLElement ? focusable.indexOf(active) : -1;
+			if (event.shiftKey ? at <= 0 : at === -1 || at === focusable.length - 1) {
+				event.preventDefault();
+				(event.shiftKey ? last : first).focus();
+			}
+		}
+		document.addEventListener("keydown", onKeyDown);
+		return () => document.removeEventListener("keydown", onKeyDown);
+	}, [busy, onClose]);
+
+	return (
+		<div className="modal modal-open">
+			<div
+				ref={box}
+				role="dialog"
+				aria-modal="true"
+				aria-labelledby={titleId}
+				aria-describedby={descriptionId}
+				tabIndex={-1}
+				className="modal-box"
+			>
+				<h3 id={titleId} className="text-lg font-bold">
+					{title}
+				</h3>
+				{children}
+			</div>
+			<button
+				type="button"
+				className="modal-backdrop"
+				onClick={busy ? undefined : onClose}
+				aria-label="Close"
+				tabIndex={-1}
+			/>
 		</div>
 	);
 }
@@ -133,6 +274,23 @@ export default function ModerationQueue() {
 	const [hideReason, setHideReason] = useState("");
 	const [hideNote, setHideNote] = useState("");
 	const [acting, setActing] = useState(false);
+	/**
+	 * Why the open dialog's last action failed. Kept beside the dialog rather than with the
+	 * page-level `error`, because a failed hide or suspension leaves the form filled in and
+	 * open — an operator reading the reason has to be able to retry without losing it.
+	 */
+	const [dialogError, setDialogError] = useState<string | null>(null);
+	/** Where focus returns when the row that opened a dialog has been replaced. */
+	const headingRef = useRef<HTMLHeadingElement>(null);
+
+	/**
+	 * After a successful action the reloaded queue can replace the button that opened the
+	 * dialog, and a removed focused element leaves focus on `body`. The heading is where
+	 * the updated queue is then read; a surviving trigger keeps the focus it was given.
+	 */
+	function settleFocus() {
+		if (document.activeElement === document.body) headingRef.current?.focus();
+	}
 
 	const load = useCallback(async () => {
 		setLoading(true);
@@ -162,59 +320,58 @@ export default function ModerationQueue() {
 	const [suspendDays, setSuspendDays] = useState("");
 
 	const confirmSuspend = async () => {
-		if (!suspending || !suspendReason) return;
+		// 🚨 Branch on the subject, not on `moderatable`. The suspension route takes a
+		// `userId` with no subject type, so a Work reaching this call would submit its own
+		// numeric id as a user id and suspend whichever account shares the number.
+		if (!suspending) return;
+		if (suspending.subjectType !== "user" || !suspendReason) return;
 		setActing(true);
-		try {
-			const res = await apiFetch("/api/admin/moderation/suspend", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					userId: suspending.subjectId,
-					reason: suspendReason,
-					note: suspendNote.trim() || undefined,
-					...(suspendDays
-						? { until: new Date(Date.now() + Number(suspendDays) * 86_400_000).toISOString() }
-						: {}),
-				}),
-			});
-			if (!res.ok) {
-				const body = (await res.json().catch(() => null)) as { error?: string } | null;
-				setError(body?.error || "That account couldn't be suspended.");
-				return;
-			}
-			setSuspending(null);
-			setSuspendReason("");
-			setSuspendNote("");
-			setSuspendDays("");
-			await load();
-		} finally {
-			setActing(false);
+		setDialogError(null);
+		const result = await adminPost("/api/admin/moderation/suspend", {
+			userId: suspending.subjectId,
+			reason: suspendReason,
+			note: suspendNote.trim() || undefined,
+			...(suspendDays
+				? { until: new Date(Date.now() + Number(suspendDays) * 86_400_000).toISOString() }
+				: {}),
+		});
+		setActing(false);
+		if (!result.ok) {
+			// The server's own sentence when it has one; `adminPost` also turns a network
+			// failure into a message, so this can no longer reject into nothing.
+			setDialogError(result.error);
+			return;
 		}
+		setSuspending(null);
+		setSuspendReason("");
+		setSuspendNote("");
+		setSuspendDays("");
+		await load();
+		settleFocus();
 	};
 
 	const confirmHide = async () => {
-		if (!hiding || !hideReason) return;
+		// Hide is content only. A Work's removal is a takedown or quarantine; an account's
+		// is suspension. Neither may reach this mutation, whatever the dialog state says.
+		if (!hiding || moderationSubjectFamily(hiding.subjectType) !== "content" || !hideReason) return;
 		setActing(true);
-		try {
-			const res = await client.api.admin.moderation.hide.$post({
-				json: {
-					subjectType: hiding.subjectType,
-					subjectId: hiding.subjectId,
-					reason: hideReason,
-					note: hideNote.trim() || undefined,
-				},
-			});
-			if (!res.ok) {
-				setError("That item couldn't be hidden.");
-				return;
-			}
-			setHiding(null);
-			setHideReason("");
-			setHideNote("");
-			await load();
-		} finally {
-			setActing(false);
+		setDialogError(null);
+		const result = await adminPost("/api/admin/moderation/hide", {
+			subjectType: hiding.subjectType,
+			subjectId: hiding.subjectId,
+			reason: hideReason,
+			note: hideNote.trim() || undefined,
+		});
+		setActing(false);
+		if (!result.ok) {
+			setDialogError(result.error);
+			return;
 		}
+		setHiding(null);
+		setHideReason("");
+		setHideNote("");
+		await load();
+		settleFocus();
 	};
 
 	/**
@@ -292,7 +449,9 @@ export default function ModerationQueue() {
 	return (
 		<section>
 			<div className="mb-3 flex items-center justify-between gap-4">
-				<h1 className="text-2xl font-bold">Moderation Queue</h1>
+				<h1 ref={headingRef} tabIndex={-1} className="text-2xl font-bold">
+					Moderation Queue
+				</h1>
 				<button
 					type="button"
 					className="btn btn-sm btn-ghost gap-2"
@@ -411,12 +570,19 @@ export default function ModerationQueue() {
 										)}
 									</td>
 									<td>
-										{!item.moderatable ? (
+										{rowFamily(item) === "account" ? (
 											<span
 												className="badge badge-sm badge-ghost"
 												title="Hiding an account isn't the action — suspension is, from this row."
 											>
 												account
+											</span>
+										) : rowFamily(item) === "work" ? (
+											<span
+												className="badge badge-sm badge-ghost"
+												title="A Work is removed by a takedown or a quarantine, each with its own record. This row corrects its rating."
+											>
+												work
 											</span>
 										) : item.moderationStatus === "hidden" ? (
 											<>
@@ -435,11 +601,11 @@ export default function ModerationQueue() {
 											<span className="badge badge-sm badge-ghost">visible</span>
 										)}
 										{/* The rating correction. It sits under the state badge rather than
-										    beside Hide because it is not a removal — a Work rated too low is
-										    rated wrongly, not against the rules, and offering the two beside
-										    each other invites the harsher one. `maturity` is present on a
-										    reported Work and nowhere else, which is what scopes this. */}
-										{item.maturity != null && (
+											    beside Hide because it is not a removal — a Work rated too low is
+											    rated wrongly, not against the rules, and offering the two beside
+											    each other invites the harsher one. `maturity` is present on a
+											    reported Work and nowhere else, which is what scopes this. */}
+										{rowFamily(item) === "work" && item.maturity != null && (
 											<div className="mt-2">
 												<div className="text-xs text-base-content/50">
 													rated {maturityLabel(item.maturity)}
@@ -473,16 +639,19 @@ export default function ModerationQueue() {
 									</td>
 									<td className="whitespace-nowrap text-right">
 										{/* A person is suspended from here or opened in People for the full
-										    account view — the held payout, the earnings-review window, the
-										    recorded-action log. Dismiss stays offered beside them: it is the
-										    one outcome that leaves the account alone. */}
-										{!item.moderatable ? (
+											    account view — the held payout, the earnings-review window, the
+											    recorded-action log. Dismiss stays offered beside them: it is the
+											    one outcome that leaves the account alone. A Work gets neither
+											    control: its removal belongs to the DMCA and quarantine
+											    services, and its rating correction sits in the state cell. */}
+										{rowFamily(item) === "account" ? (
 											<>
 												<button
 													type="button"
 													className="btn btn-xs btn-error btn-outline"
 													disabled={acting}
 													onClick={() => {
+														setDialogError(null);
 														setSuspending(item);
 														setSuspendReason(item.reasons[0] ?? "");
 														setSuspendNote("");
@@ -499,7 +668,7 @@ export default function ModerationQueue() {
 													Account
 												</button>
 											</>
-										) : item.moderationStatus === "hidden" ? (
+										) : rowFamily(item) === "content" && item.moderationStatus === "hidden" ? (
 											<button
 												type="button"
 												className="btn btn-xs btn-ghost"
@@ -508,12 +677,13 @@ export default function ModerationQueue() {
 											>
 												Restore
 											</button>
-										) : (
+										) : rowFamily(item) === "content" ? (
 											<button
 												type="button"
 												className="btn btn-xs btn-error btn-outline"
 												disabled={acting}
 												onClick={() => {
+													setDialogError(null);
 													setHiding(item);
 													setHideReason(item.reasons[0] ?? "");
 													setHideNote("");
@@ -521,7 +691,7 @@ export default function ModerationQueue() {
 											>
 												Hide
 											</button>
-										)}
+										) : null}
 										{item.openReports > 0 && (
 											<>
 												<button
@@ -556,9 +726,14 @@ export default function ModerationQueue() {
 			    the record exists to prevent. Pre-filled from the reporters' reason
 			    when there is one, but the operator's own choice is what's stored. */}
 			{hiding && (
-				<div className="modal modal-open">
-					<div className="modal-box">
-						<h3 className="text-lg font-bold">Hide this {hiding.subjectType}?</h3>
+				<ActionDialog
+					title={`Hide this ${hiding.subjectType}?`}
+					descriptionId="hide-description"
+					busy={acting}
+					onClose={() => setHiding(null)}
+					fallbackFocus={headingRef}
+				>
+					<div id="hide-description">
 						<p className="py-2 text-sm text-base-content/70">
 							It stops appearing anywhere it's read. The row isn't deleted — this is recorded and
 							reversible.
@@ -566,63 +741,75 @@ export default function ModerationQueue() {
 						<blockquote className="my-2 border-l-2 border-base-300 pl-3 text-sm text-base-content/60">
 							{hiding.excerpt}
 						</blockquote>
-
-						<select
-							className="select select-bordered w-full"
-							value={hideReason}
-							onChange={(e) => setHideReason(e.target.value)}
-						>
-							<option value="">Reason…</option>
-							{/* Grouped the same way the reporter's picker is. An operator recording
-							    why something came down is choosing from the same vocabulary a
-							    reporter chose from, and a flat list here would be the one place on
-							    the platform that still presents spam and a crime as peers. */}
-							{MODERATION_REASON_GROUPS.map((group) => (
-								<optgroup key={group.key} label={group.heading.toUpperCase()}>
-									{reasonsInGroup(group.key).map((r) => (
-										<option key={r.value} value={r.value}>
-											{r.label}
-										</option>
-									))}
-								</optgroup>
-							))}
-						</select>
-
-						<textarea
-							className="textarea textarea-bordered mt-2 w-full"
-							rows={2}
-							maxLength={MODERATION_NOTE_MAX}
-							placeholder="Note for the record (optional)"
-							value={hideNote}
-							onChange={(e) => setHideNote(e.target.value)}
-						/>
-
-						<div className="modal-action">
-							<button
-								type="button"
-								className="btn btn-ghost"
-								onClick={() => setHiding(null)}
-								disabled={acting}
-							>
-								Cancel
-							</button>
-							<button
-								type="button"
-								className="btn btn-error"
-								onClick={confirmHide}
-								disabled={acting || !hideReason}
-							>
-								{acting ? "Hiding..." : "Hide"}
-							</button>
-						</div>
 					</div>
-					<button
-						type="button"
-						className="modal-backdrop"
-						onClick={() => setHiding(null)}
-						aria-label="Close"
+
+					{dialogError && (
+						<div role="alert" className="alert alert-error my-2">
+							<span>{dialogError}</span>
+						</div>
+					)}
+
+					<label htmlFor="hide-reason" className="block text-sm font-medium">
+						Reason
+					</label>
+					<p className="mb-1 text-xs text-base-content/60">
+						Every takedown records why. The reporter's reason is selected when they filed one; your
+						choice is what's stored.
+					</p>
+					<select
+						id="hide-reason"
+						className="select select-bordered w-full"
+						value={hideReason}
+						onChange={(e) => setHideReason(e.target.value)}
+						required
+					>
+						<option value="">Reason…</option>
+						{/* Grouped the same way the reporter's picker is. An operator recording
+						    why something came down is choosing from the same vocabulary a
+						    reporter chose from, and a flat list here would be the one place on
+						    the platform that still presents spam and a crime as peers. */}
+						{MODERATION_REASON_GROUPS.map((group) => (
+							<optgroup key={group.key} label={group.heading.toUpperCase()}>
+								{reasonsInGroup(group.key).map((r) => (
+									<option key={r.value} value={r.value}>
+										{r.label}
+									</option>
+								))}
+							</optgroup>
+						))}
+					</select>
+
+					<label htmlFor="hide-note" className="mt-3 block text-sm font-medium">
+						Note for the record (optional)
+					</label>
+					<textarea
+						id="hide-note"
+						className="textarea textarea-bordered mt-1 w-full"
+						rows={2}
+						maxLength={MODERATION_NOTE_MAX}
+						value={hideNote}
+						onChange={(e) => setHideNote(e.target.value)}
 					/>
-				</div>
+
+					<div className="modal-action">
+						<button
+							type="button"
+							className="btn btn-ghost"
+							onClick={() => setHiding(null)}
+							disabled={acting}
+						>
+							Cancel
+						</button>
+						<button
+							type="button"
+							className="btn btn-error"
+							onClick={() => void confirmHide()}
+							disabled={acting || !hideReason}
+						>
+							{acting ? "Hiding…" : "Hide"}
+						</button>
+					</div>
+				</ActionDialog>
 			)}
 
 			{/* Suspending a person from the queue — the policy stated at the moment of
@@ -630,9 +817,14 @@ export default function ModerationQueue() {
 			    hide's: an unexplained suspension is the thing the record exists to
 			    prevent. */}
 			{suspending && (
-				<div className="modal modal-open">
-					<div className="modal-box">
-						<h3 className="text-lg font-bold">Suspend this account?</h3>
+				<ActionDialog
+					title="Suspend this account?"
+					descriptionId="suspend-description"
+					busy={acting}
+					onClose={() => setSuspending(null)}
+					fallbackFocus={headingRef}
+				>
+					<div id="suspend-description">
 						<p className="py-2 text-sm text-base-content/70">{suspending.excerpt}</p>
 						<p className="pb-2 text-sm text-base-content/70">
 							Every session they hold ends and they cannot sign in; their presence and Works stop
@@ -641,65 +833,80 @@ export default function ModerationQueue() {
 							violation itself, and a window that lapses with no finding releases the hold
 							automatically. They are emailed the reason and the appeal path.
 						</p>
-						<select
-							className="select select-bordered w-full"
-							value={suspendReason}
-							onChange={(e) => setSuspendReason(e.target.value)}
-							aria-label="Reason"
-						>
-							<option value="">Reason…</option>
-							{MODERATION_REASON_GROUPS.map((group) => (
-								<optgroup key={group.key} label={group.heading.toUpperCase()}>
-									{reasonsInGroup(group.key).map((r) => (
-										<option key={r.value} value={r.value}>
-											{r.label}
-										</option>
-									))}
-								</optgroup>
-							))}
-						</select>
-						<input
-							type="number"
-							min={1}
-							className="input input-bordered input-sm mt-2 w-56"
-							value={suspendDays}
-							onChange={(e) => setSuspendDays(e.target.value)}
-							placeholder="Days until it lifts itself (empty for no end)"
-						/>
-						<textarea
-							className="textarea textarea-bordered mt-2 w-full"
-							rows={2}
-							maxLength={MODERATION_NOTE_MAX}
-							placeholder="Note for the record (optional)"
-							value={suspendNote}
-							onChange={(e) => setSuspendNote(e.target.value)}
-						/>
-						<div className="modal-action">
-							<button
-								type="button"
-								className="btn btn-ghost"
-								onClick={() => setSuspending(null)}
-								disabled={acting}
-							>
-								Cancel
-							</button>
-							<button
-								type="button"
-								className="btn btn-error"
-								onClick={() => void confirmSuspend()}
-								disabled={acting || !suspendReason}
-							>
-								{acting ? "Suspending…" : "Suspend"}
-							</button>
-						</div>
 					</div>
-					<button
-						type="button"
-						className="modal-backdrop"
-						onClick={() => setSuspending(null)}
-						aria-label="Close"
+
+					{dialogError && (
+						<div role="alert" className="alert alert-error my-2">
+							<span>{dialogError}</span>
+						</div>
+					)}
+
+					<label htmlFor="suspend-reason" className="mb-1 block text-sm font-medium">
+						Reason
+					</label>
+					<select
+						id="suspend-reason"
+						className="select select-bordered w-full"
+						value={suspendReason}
+						onChange={(e) => setSuspendReason(e.target.value)}
+						required
+					>
+						<option value="">Reason…</option>
+						{MODERATION_REASON_GROUPS.map((group) => (
+							<optgroup key={group.key} label={group.heading.toUpperCase()}>
+								{reasonsInGroup(group.key).map((r) => (
+									<option key={r.value} value={r.value}>
+										{r.label}
+									</option>
+								))}
+							</optgroup>
+						))}
+					</select>
+
+					<label htmlFor="suspend-days" className="mt-3 block text-sm font-medium">
+						Days until it lifts itself
+					</label>
+					<p className="mb-1 text-xs text-base-content/60">Leave empty for no end.</p>
+					<input
+						id="suspend-days"
+						type="number"
+						min={1}
+						className="input input-bordered input-sm w-56"
+						value={suspendDays}
+						onChange={(e) => setSuspendDays(e.target.value)}
 					/>
-				</div>
+
+					<label htmlFor="suspend-note" className="mt-3 block text-sm font-medium">
+						Note for the record (optional)
+					</label>
+					<textarea
+						id="suspend-note"
+						className="textarea textarea-bordered mt-1 w-full"
+						rows={2}
+						maxLength={MODERATION_NOTE_MAX}
+						value={suspendNote}
+						onChange={(e) => setSuspendNote(e.target.value)}
+					/>
+
+					<div className="modal-action">
+						<button
+							type="button"
+							className="btn btn-ghost"
+							onClick={() => setSuspending(null)}
+							disabled={acting}
+						>
+							Cancel
+						</button>
+						<button
+							type="button"
+							className="btn btn-error"
+							onClick={() => void confirmSuspend()}
+							disabled={acting || !suspendReason}
+						>
+							{acting ? "Suspending…" : "Suspend"}
+						</button>
+					</div>
+				</ActionDialog>
 			)}
 		</section>
 	);
