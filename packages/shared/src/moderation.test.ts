@@ -27,6 +27,7 @@ import {
 	MODERATION_STATUSES,
 	MODERATION_SUBJECT_TYPES,
 	moderationReasonLabel,
+	moderationSubjectFamily,
 	reasonsInGroup,
 	reportRequiresDetails,
 } from "./moderation.js";
@@ -152,6 +153,18 @@ describe("Subject types", () => {
 		expect(isModeratableContent("review")).toBe(true);
 		expect(isModeratableContent("user")).toBe(false);
 		expect(isModeratableContent("work")).toBe(false);
+	});
+
+	it("names the three action families, so a console cannot read 'not hideable' as 'a person'", () => {
+		// The defect this mapping exists to prevent: a queue row used `!moderatable` to mean
+		// "account", which is also true of a Work, and offered the Work a suspension that
+		// submitted its numeric id as a user id. The families are exhaustive over the subject
+		// types, so a new value has to say what it is rather than falling into the account
+		// branch by omission.
+		expect(moderationSubjectFamily("comment")).toBe("content");
+		expect(moderationSubjectFamily("review")).toBe("content");
+		expect(moderationSubjectFamily("user")).toBe("account");
+		expect(moderationSubjectFamily("work")).toBe("work");
 	});
 
 	it("requires the reporter's own words for a person, and not for content or a Work", () => {

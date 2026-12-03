@@ -55,6 +55,36 @@ export function isModerationSubjectType(value: string): value is ModerationSubje
 }
 
 /**
+ * The three action families a subject belongs to, which is the distinction a single
+ * hideability flag cannot carry.
+ *
+ * `content` is a comment or a review: it has a `moderation_status`, so hide and restore
+ * are its actions. `account` is a person: suspension is its action, on the `users` row,
+ * and hide/restore do not exist for it. `work` is a published Work: removal is a DMCA
+ * takedown or a quarantine, each with its own service and record, while this queue may
+ * correct its rating and route a report.
+ *
+ * 🚨 **Never read `isModeratableContent` as "is a person".** It is false for both an
+ * account and a Work, and a console that treats the two as one offers a Work the person
+ * actions — including a suspension that submits the Work's numeric id as a user id. This
+ * mapping is how a client branches without making that mistake.
+ */
+export type ModerationSubjectFamily = "content" | "account" | "work";
+
+/** Which family a subject type belongs to. Exhaustive over `ModerationSubjectType`. */
+export function moderationSubjectFamily(value: ModerationSubjectType): ModerationSubjectFamily {
+	switch (value) {
+		case "comment":
+		case "review":
+			return "content";
+		case "user":
+			return "account";
+		case "work":
+			return "work";
+	}
+}
+
+/**
  * Subject types that carry a `moderation_status` and can therefore be hidden and
  * restored. **A `user` cannot.** The omission is a shape distinction rather than a
  * gap: hiding a person is account suspension, and an account's state is the
@@ -68,7 +98,7 @@ export function isModerationSubjectType(value: string): value is ModerationSubje
  * column is what keeps the refusal legible — a 400 that says why, instead of a 500.
  */
 export function isModeratableContent(value: ModerationSubjectType): boolean {
-	return value === "comment" || value === "review";
+	return moderationSubjectFamily(value) === "content";
 }
 
 /**
