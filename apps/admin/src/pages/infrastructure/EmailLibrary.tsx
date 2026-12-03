@@ -18,8 +18,9 @@
  * status beside the button that caused it. Seventeen previews are enough length without
  * repeating the same helper sentence under each one.
  */
-import { type ReactNode, useState } from "react";
-import { ErrorAlert, Loading, PageHeader, SectionHeading } from "../../components/ui";
+import { useState } from "react";
+import { ReadFailure, StaleRead } from "../../components/read-state";
+import { Loading, PageHeader, SectionHeading } from "../../components/ui";
 import { adminPost, useAdminData } from "../../lib/load";
 
 interface LibraryEntry {
@@ -124,15 +125,19 @@ function notSentMessage(transport: LibraryResponse["transport"]): string {
 function EmailCard({
 	entry,
 	transport,
+	stale,
 }: {
 	entry: LibraryEntry;
 	transport: LibraryResponse["transport"];
+	/** True when the catalog is the last good answer and a later read failed. */
+	stale: boolean;
 }) {
 	const [busy, setBusy] = useState(false);
 	const [state, setState] = useState<SendState>({ tone: "idle" });
 	const statusId = `send-status-${entry.id}`;
 
 	const send = async () => {
+		if (stale) return;
 		setBusy(true);
 		setState({ tone: "sending" });
 		const result = await adminPost<SendResult>("/api/admin/email-library/send", {
@@ -181,7 +186,8 @@ function EmailCard({
 						type="button"
 						className="btn btn-sm"
 						onClick={send}
-						disabled={busy}
+						disabled={busy || stale}
+						title={stale ? "The library is stale. Refresh before sending a test." : undefined}
 						aria-describedby={statusId}
 					>
 						Send Test
@@ -227,10 +233,12 @@ function GroupSection({
 	group,
 	entries,
 	transport,
+	stale,
 }: {
 	group: string;
 	entries: LibraryEntry[];
 	transport: LibraryResponse["transport"];
+	stale: boolean;
 }) {
 	return (
 		<section id={groupAnchor(group)} className="mb-6 scroll-mt-20">
@@ -239,7 +247,7 @@ function GroupSection({
 			</SectionHeading>
 			<div className="flex flex-col gap-4">
 				{entries.map((entry) => (
-					<EmailCard key={entry.id} entry={entry} transport={transport} />
+					<EmailCard key={entry.id} entry={entry} transport={transport} stale={stale} />
 				))}
 			</div>
 		</section>
@@ -247,15 +255,15 @@ function GroupSection({
 }
 
 export default function EmailLibrary() {
-	const { data, loading, error } = useAdminData<LibraryResponse>("/api/admin/email-library");
-
-	if (loading) return <Loading />;
-	if (error) return <ErrorAlert>{error}</ErrorAlert>;
-	if (!data) return <ErrorAlert>No response.</ErrorAlert>;
+	const { state, data, loading, reload } = useAdminData<LibraryResponse>(
+		"/api/admin/email-library",
+	);
+	/** The catalog on screen is the last good answer and a later read failed. */
+	const stale = state.kind === "stale";
 
 	const groups: string[] = [];
 	const byGroup = new Map<string, LibraryEntry[]>();
-	for (const entry of data.entries) {
+	for (const entry of data?.entries ?? []) {
 		if (!byGroup.has(entry.group)) {
 			groups.push(entry.group);
 			byGroup.set(entry.group, []);
@@ -263,71 +271,99 @@ export default function EmailLibrary() {
 		byGroup.get(entry.group)?.push(entry);
 	}
 
-	const explanation: ReactNode = (
-		<>
-			Each “Send Test” posts that one template, with the example content shown, to{" "}
-			<span className="font-medium">{data.recipient}</span>. Sends are one at a time, never a batch.{" "}
-			<TransportNote transport={data.transport} />
-		</>
-	);
-
 	return (
 		<div>
 			<PageHeader
 				title="Email Library"
-				description={`Every standard and automatic email Anthers sends, rendered with placeholder data. ${data.entries.length} templates are in the catalog.`}
+				description={
+					data === null
+						? "Every standard and automatic email Anthers sends, rendered with placeholder data."
+						: `Every standard and automatic email Anthers sends, rendered with placeholder data. ${data.entries.length} templates are in the catalog.`
+				}
+				onRefresh={reload}
+				loading={loading}
 			/>
 
-			<div className="mb-6 rounded-box border border-base-300 bg-base-100 p-4 text-sm text-pretty text-base-content/80">
-				<p>{explanation}</p>
-				<p className="mt-2 text-xs text-base-content/60">
-					Previews are fixed-height and scroll inside their frames; “Expand Preview” opens the whole
-					message. All names, addresses, amounts and references in the previews are invented example
-					data.
-				</p>
-			</div>
-
-			<nav
-				aria-labelledby="email-library-index"
-				className="mb-6 rounded-box border border-base-300 bg-base-100 p-4"
-			>
-				<h2 id="email-library-index" className="text-sm font-semibold">
-					Jump to a Template
-				</h2>
-				<div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-					{groups.map((group) => {
-						const entries = byGroup.get(group) ?? [];
-						return (
-							<div key={group}>
-								<a
-									className="link link-hover text-sm font-semibold"
-									href={`#${groupAnchor(group)}`}
-								>
-									{group} ({entries.length})
-								</a>
-								<ul className="mt-1 flex flex-col gap-0.5 text-xs">
-									{entries.map((entry) => (
-										<li key={entry.id}>
-											<a className="link link-hover" href={`#${entryAnchor(entry.id)}`}>
-												{entry.label}
-											</a>
-										</li>
-									))}
-								</ul>
-							</div>
-						);
-					})}
-				</div>
-			</nav>
-
-			{groups.map((group) => (
-				<GroupSection
-					key={group}
-					group={group}
-					entries={byGroup.get(group) ?? []}
-					transport={data.transport}
+			{/* Only a successful read licenses a template, a preview or a send. A failed refresh
+			    keeps the catalog under the banner's as-of time, with every test send closed
+			    until something answers. */}
+			{state.kind === "failed" && (
+				<ReadFailure what="the email library" error={state.error} onRetry={reload} />
+			)}
+			{state.kind === "stale" && (
+				<StaleRead
+					what="the email library"
+					asOf={state.asOf}
+					error={state.error}
+					onRetry={reload}
 				/>
-			))}
+			)}
+			{state.kind === "loading" && <Loading />}
+
+			{data && (
+				<>
+					<div className="mb-6 rounded-box border border-base-300 bg-base-100 p-4 text-sm text-pretty text-base-content/80">
+						<p>
+							Each “Send Test” posts that one template, with the example content shown, to{" "}
+							<span className="font-medium">{data.recipient}</span>. Sends are one at a time, never
+							a batch. <TransportNote transport={data.transport} />
+						</p>
+						<p className="mt-2 text-xs text-base-content/60">
+							Previews are fixed-height and scroll inside their frames; “Expand Preview” opens the
+							whole message. All names, addresses, amounts and references in the previews are
+							invented example data.
+						</p>
+						{stale && (
+							<p className="mt-2 text-sm text-warning">
+								Test sends are disabled until the library refreshes.
+							</p>
+						)}
+					</div>
+
+					<nav
+						aria-labelledby="email-library-index"
+						className="mb-6 rounded-box border border-base-300 bg-base-100 p-4"
+					>
+						<h2 id="email-library-index" className="text-sm font-semibold">
+							Jump to a Template
+						</h2>
+						<div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+							{groups.map((group) => {
+								const entries = byGroup.get(group) ?? [];
+								return (
+									<div key={group}>
+										<a
+											className="link link-hover text-sm font-semibold"
+											href={`#${groupAnchor(group)}`}
+										>
+											{group} ({entries.length})
+										</a>
+										<ul className="mt-1 flex flex-col gap-0.5 text-xs">
+											{entries.map((entry) => (
+												<li key={entry.id}>
+													<a className="link link-hover" href={`#${entryAnchor(entry.id)}`}>
+														{entry.label}
+													</a>
+												</li>
+											))}
+										</ul>
+									</div>
+								);
+							})}
+						</div>
+					</nav>
+
+					{groups.map((group) => (
+						<GroupSection
+							key={group}
+							group={group}
+							entries={byGroup.get(group) ?? []}
+							transport={data.transport}
+							stale={stale}
+						/>
+					))}
+				</>
+			)}
 		</div>
 	);
 }
