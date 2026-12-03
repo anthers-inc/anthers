@@ -73,6 +73,19 @@ export function adminPut<T = unknown>(path: string, body?: unknown) {
 	return adminSend<T>("PUT", path, body);
 }
 
+/** DELETE an admin endpoint, which answers 204 with no body to parse. */
+export async function adminDelete(
+	path: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+	try {
+		const res = await apiFetch(path, { method: "DELETE" });
+		if (!res.ok) return { ok: false, error: await errorText(res) };
+		return { ok: true };
+	} catch {
+		return { ok: false, error: "Couldn't reach the API." };
+	}
+}
+
 async function errorText(res: Response): Promise<string> {
 	const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
 	return typeof body?.error === "string" ? body.error : `The request failed (${res.status}).`;
