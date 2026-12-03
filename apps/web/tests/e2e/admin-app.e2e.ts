@@ -90,6 +90,38 @@ const PEOPLE_PAGE = {
 	hasMore: true,
 };
 
+/**
+ * One account's detail with an open report, mocked at the GET. The report's own words are
+ * the evidence the People surface has to put in front of the operator before the action.
+ */
+const PERSON_DETAIL = {
+	person: {
+		id: 7102,
+		handle: "e2e_report_subject",
+		displayName: "E2E Report Subject",
+		bio: null,
+		creatorMode: false,
+		isCreator: false,
+		suspendedAt: null,
+		suspendedUntil: null,
+		openReports: 1,
+		totalReports: 1,
+		reasons: ["harassment"],
+	},
+	actions: [],
+	reports: [
+		{
+			id: 9001,
+			reason: "harassment",
+			details: "They keep messaging people who asked them to stop.",
+			createdAt: "2026-11-30T12:00:00.000Z",
+			redactedAt: null,
+			reporter: "e2e_reporter",
+		},
+	],
+	payout: null,
+};
+
 test.beforeAll(async () => {
 	execFileSync(
 		"bun",
@@ -502,6 +534,40 @@ test.describe
 			await expect(page.getByText(/101 accounts under moderation/)).toBeVisible();
 			await expect(page.getByText(/showing the first 1; narrow it with a search/)).toBeVisible();
 			await expect(page.getByRole("cell", { name: "E2E Reported Page" })).toBeVisible();
+
+			await page.getByRole("button", { name: "Sign Out" }).click();
+			await expect(page.getByRole("button", { name: "Send a Code" })).toBeVisible();
+
+			expect(errors, `console errors: ${errors.join("\n")}`).toEqual([]);
+		});
+
+		test("the People detail shows the open report before the action that answers it", async ({
+			page,
+		}) => {
+			// 🚨 A person report names no artifact, so the reporter's words are the whole of
+			// what the reporter saw. The detail has to print them where the suspension is
+			// decided; a reason code alone is not evidence an operator can weigh.
+			const errors = trackErrorsStrict(page, [/status of 401/]);
+			await page.route(/\/api\/admin\/people\/7102$/, (route) =>
+				route.fulfill({ json: PERSON_DETAIL }),
+			);
+
+			await page.goto(ADMIN_ORIGIN);
+			await page.getByLabel("Email Address").fill(OPERATOR_EMAIL);
+			await page.getByRole("button", { name: "Send a Code" }).click();
+			await page.getByLabel("Code").fill(await emailedCode(OPERATOR_EMAIL, 15_000, Date.now()));
+			await page.getByRole("button", { name: "Sign In" }).click();
+			await expect(page.getByText(`E2E Operator ${RUN}`)).toBeVisible();
+
+			await page.goto(`${ADMIN_ORIGIN}/moderation/people/7102`);
+			await expect(page.getByRole("heading", { name: "E2E Report Subject" })).toBeVisible();
+			await expect(page.getByRole("heading", { name: "Open Reports" })).toBeVisible();
+			await expect(page.getByText("Harassment or Hate")).toBeVisible();
+			await expect(
+				page.getByText("They keep messaging people who asked them to stop."),
+			).toBeVisible();
+			await expect(page.getByText("Reported by @e2e_reporter")).toBeVisible();
+			await expect(page.getByRole("button", { name: "Suspend", exact: true })).toBeVisible();
 
 			await page.getByRole("button", { name: "Sign Out" }).click();
 			await expect(page.getByRole("button", { name: "Send a Code" })).toBeVisible();
