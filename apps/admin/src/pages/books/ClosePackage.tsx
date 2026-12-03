@@ -427,7 +427,7 @@ function ClosePackageBody({
 			) : (
 				data && (
 					<div className="space-y-10">
-						{stale && state.kind === "stale" && (
+						{state.kind === "stale" && (
 							<div role="alert" id="close-stale" className="alert alert-warning">
 								<div>
 									<div className="font-semibold">Last Good Package</div>
