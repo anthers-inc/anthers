@@ -14,11 +14,12 @@
  * is shown and kept on screen until the operator has seen it, rather than vanishing with the reload.
  */
 import {
+	RIGHTS_ANSWER_MIN,
 	RIGHTS_DETAILS_MAX,
 	RIGHTS_REQUEST_KINDS,
 	RIGHTS_RESPONSE_DAYS,
 } from "@anthers/shared/rights";
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ErrorAlert, Loading, PageHeader, SectionHeading, StatCard } from "../../components/ui";
 import { adminPost, useAdminData } from "../../lib/load";
 
@@ -80,41 +81,103 @@ function DeadlineBadge({ request }: { request: RightsRequest }) {
 	);
 }
 
-function OpenRequest({ request, onResolved }: { request: RightsRequest; onResolved: () => void }) {
+/**
+ * One open request, and the answer composed for it.
+ *
+ * The answer is written here but sent only from the review step below it, because the
+ * note is not a private filing — for a deleted account it *is* the entire message the
+ * requester will ever receive. So the compose field has a persistent label and a
+ * description that says where the words go, the review names the recipient, the
+ * consequence and the whole answer, and only its own Resolve and Send button writes.
+ *
+ * The review is an inline panel rather than a modal: it stays beside the request it
+ * answers, so the operator keeps the requester's own words and the answer in view at
+ * once. Focus moves into the panel when it opens and back to the trigger when it closes.
+ */
+function OpenRequest({
+	request,
+	onResolved,
+}: {
+	request: RightsRequest;
+	onResolved: (message: string) => void;
+}) {
 	const [note, setNote] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [unsent, setUnsent] = useState(false);
+	const [reviewing, setReviewing] = useState(false);
+	const noteId = useId();
+	const noteHelpId = useId();
+	const reviewTitleId = useId();
+	const reviewPanel = useRef<HTMLFieldSetElement>(null);
+	const reviewTrigger = useRef<HTMLButtonElement>(null);
+	const unsentPanel = useRef<HTMLDivElement>(null);
+	const trimmed = note.trim();
+	const onlyCopy = request.userId == null;
+	const noteReady = !onlyCopy || trimmed.length >= RIGHTS_ANSWER_MIN;
 
-	async function resolve() {
+	useEffect(() => {
+		if (reviewing) reviewPanel.current?.focus();
+	}, [reviewing]);
+
+	useEffect(() => {
+		if (unsent) unsentPanel.current?.focus();
+	}, [unsent]);
+
+	function cancelReview() {
+		setReviewing(false);
+		setError(null);
+		reviewTrigger.current?.focus();
+	}
+
+	async function send() {
 		setBusy(true);
 		setError(null);
 		const result = await adminPost<{ resolved: boolean; emailed: boolean }>(
 			`/api/admin/rights-requests/${request.id}/resolve`,
-			{ note: note.trim() || undefined },
+			{ note: trimmed || undefined },
 		);
 		setBusy(false);
 		if (!result.ok) {
 			setError(result.error);
 			return;
 		}
-		if (request.userId == null && !result.data.emailed) {
+		if (onlyCopy && !result.data.emailed) {
+			setReviewing(false);
 			setUnsent(true);
 			return;
 		}
-		onResolved();
+		const delivery = onlyCopy
+			? "The email provider accepted the answer, which is the only copy the requester will receive."
+			: result.data.emailed
+				? "The requester has an in-app notice and an email copy."
+				: "The requester has an in-app notice; the email copy was not accepted.";
+		onResolved(`Request from ${request.email} was resolved. ${delivery}`);
 	}
 
 	if (unsent) {
 		return (
 			<li className="rounded-box border border-error bg-base-100 p-4">
-				<p className="text-sm text-error">
+				<div
+					ref={unsentPanel}
+					role="alert"
+					tabIndex={-1}
+					className="text-sm text-error outline-none"
+				>
 					This request is resolved, but the answer could not be emailed to {request.email}. Reply to
 					that address directly, since the account that asked no longer exists and nothing else will
 					reach them.
-				</p>
+				</div>
 				<div className="mt-2">
-					<button type="button" className="btn btn-sm" onClick={onResolved}>
+					<button
+						type="button"
+						className="btn btn-sm"
+						onClick={() =>
+							onResolved(
+								`Request from ${request.email} was resolved; the answer still needs to be sent by hand.`,
+							)
+						}
+					>
 						Done
 					</button>
 				</div>
@@ -145,28 +208,115 @@ function OpenRequest({ request, onResolved }: { request: RightsRequest; onResolv
 				<p className="mt-3 text-sm text-base-content/50">The requester added no details.</p>
 			)}
 
-			{request.userId == null && (
+			{onlyCopy && (
 				<p className="mt-3 text-sm text-warning">
-					The account that made this request no longer exists, so resolving it emails the note to{" "}
+					The account that made this request no longer exists, so resolving it emails the answer to{" "}
 					{request.email}, and that email is the only answer they will receive.
 				</p>
 			)}
 
-			{error && <p className="mt-3 text-sm text-error">{error}</p>}
-
+			<label htmlFor={noteId} className="mt-3 block text-sm font-medium">
+				Answer to send
+			</label>
+			<p id={noteHelpId} className="mt-0.5 text-xs text-base-content/60">
+				{onlyCopy
+					? `The requester reads this as the message body. Their account is gone, so the email to ${request.email} is the only copy they will receive — write the answer itself, at least ${RIGHTS_ANSWER_MIN} characters.`
+					: "The requester reads this as the message body, and it is recorded on the request for later review."}
+			</p>
 			<textarea
-				className="textarea textarea-bordered mt-3 w-full"
-				rows={2}
+				id={noteId}
+				aria-describedby={noteHelpId}
+				aria-required={onlyCopy || undefined}
+				readOnly={reviewing}
+				className="textarea textarea-bordered mt-2 w-full"
+				rows={3}
 				maxLength={RIGHTS_DETAILS_MAX}
 				placeholder="What was done. The requester reads this note as the body of the message."
 				value={note}
 				onChange={(e) => setNote(e.target.value)}
 			/>
-			<div className="mt-2">
-				<button type="button" className="btn btn-sm btn-primary" onClick={resolve} disabled={busy}>
-					{busy ? "Resolving…" : "Resolve"}
-				</button>
-			</div>
+
+			{reviewing ? (
+				<fieldset
+					ref={reviewPanel}
+					tabIndex={-1}
+					className="mt-3 rounded-box border border-base-300 bg-base-200/50 p-3 outline-none"
+				>
+					<legend id={reviewTitleId} className="px-1 text-sm font-semibold">
+						Review the answer
+					</legend>
+					<dl className="mt-2 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[8rem_1fr]">
+						<dt className="text-base-content/60">Request kind</dt>
+						<dd>
+							{kindName(request.kind)}
+							{kindWording(request.kind) && (
+								<span className="text-base-content/60"> — “{kindWording(request.kind)}”</span>
+							)}
+						</dd>
+						<dt className="text-base-content/60">Recipient</dt>
+						<dd>
+							{onlyCopy
+								? `${request.email} — the address captured with the request, and the only way left to reach them.`
+								: `${request.email} — the account still exists, so the answer is also an in-app notice and an email to the address the account now uses.`}
+						</dd>
+						<dt className="text-base-content/60">Consequence</dt>
+						<dd>
+							Resolving closes request #{request.id} now and records your account against it.
+							{onlyCopy
+								? " The answer below is the whole message they receive; if the provider refuses it, the screen will keep the failure up so you can send it by hand."
+								: " The requester can still read the answer in the app if the email copy is refused."}
+						</dd>
+						<dt className="text-base-content/60">Answer</dt>
+						<dd className="whitespace-pre-wrap">
+							{trimmed || (
+								<span className="text-base-content/60">
+									No answer text. The requester gets the default notice that the request was
+									answered.
+								</span>
+							)}
+						</dd>
+					</dl>
+					{error && (
+						<p role="alert" className="mt-2 text-sm text-error">
+							{error}
+						</p>
+					)}
+					<div className="mt-3 flex flex-wrap items-center gap-2">
+						<button type="button" className="btn btn-sm btn-primary" onClick={send} disabled={busy}>
+							{busy ? "Resolving and sending…" : "Resolve and Send"}
+						</button>
+						<button
+							type="button"
+							className="btn btn-sm btn-ghost"
+							onClick={cancelReview}
+							disabled={busy}
+						>
+							Back to Editing
+						</button>
+					</div>
+				</fieldset>
+			) : (
+				<div className="mt-2">
+					<button
+						ref={reviewTrigger}
+						type="button"
+						className="btn btn-sm btn-primary"
+						onClick={() => {
+							setError(null);
+							setReviewing(true);
+						}}
+						disabled={busy || !noteReady}
+					>
+						Review and Send
+					</button>
+					{!noteReady && (
+						<p className="mt-2 text-sm text-warning">
+							The answer must be at least {RIGHTS_ANSWER_MIN} characters: the requester's account is
+							gone, so this email is the only copy they will get.
+						</p>
+					)}
+				</div>
+			)}
 		</li>
 	);
 }
@@ -175,6 +325,19 @@ export default function RightsRequests() {
 	const { data, loading, error, reload } = useAdminData<RightsResponse>(
 		"/api/admin/rights-requests",
 	);
+	const [status, setStatus] = useState("");
+	const statusRef = useRef<HTMLParagraphElement>(null);
+
+	// Announced and focused after a card closes, so the operator is not dropped back on
+	// `body` with no idea what changed.
+	useEffect(() => {
+		if (status) statusRef.current?.focus();
+	}, [status]);
+
+	async function handleResolved(message: string) {
+		setStatus(message);
+		await reload();
+	}
 
 	const open = (data?.requests ?? [])
 		.filter((r) => r.status === "open")
@@ -196,6 +359,16 @@ export default function RightsRequests() {
 				loading={loading}
 			/>
 			{error && <ErrorAlert>{error}</ErrorAlert>}
+			{status && (
+				<p
+					ref={statusRef}
+					role="status"
+					tabIndex={-1}
+					className="mb-4 text-sm text-success outline-none"
+				>
+					{status}
+				</p>
+			)}
 			{loading && !data ? (
 				<Loading />
 			) : (
@@ -214,7 +387,7 @@ export default function RightsRequests() {
 							) : (
 								<ul className="flex flex-col gap-3">
 									{open.map((request) => (
-										<OpenRequest key={request.id} request={request} onResolved={reload} />
+										<OpenRequest key={request.id} request={request} onResolved={handleResolved} />
 									))}
 								</ul>
 							)}
