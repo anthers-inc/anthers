@@ -33,6 +33,7 @@ import {
 } from "@anthers/shared/moderation";
 import type { ResourceBand } from "@anthers/shared/resource-thresholds";
 import { RESOURCE_THRESHOLDS } from "@anthers/shared/resource-thresholds";
+import { RIGHTS_ANSWER_MIN } from "@anthers/shared/rights";
 import { zValidator } from "@hono/zod-validator";
 import { and, desc, eq, inArray, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -41,12 +42,17 @@ import { z } from "zod";
 import { QUEUES } from "../jobs/queue.js";
 import { type AdminEnv, adminHostOnly, requireAdminSession } from "../middleware/admin.js";
 import { invalidBody } from "../middleware/validate.js";
-import { closeAbuseReport, loadAbuseQueue } from "../services/abuse-reports.js";
+import {
+	ABUSE_QUEUE_LIMIT,
+	abuseSummary,
+	closeAbuseReport,
+	loadAbuseQueue,
+} from "../services/abuse-reports.js";
 import { disputeStanding, loadDispute, loadDisputes } from "../services/admin-disputes.js";
 // ── ATProto records (drift report, re-sync, listing correction) ─────────────────────────
 import { driftReport, resyncRecord } from "../services/atproto-drift.js";
 import { parseFilingPeriod, salesTaxForecast, salesTaxWorksheet } from "../services/books.js";
-import { closePackage } from "../services/close-package.js";
+import { closePackage, settledClosePeriods } from "../services/close-package.js";
 import { correctRating, loadOpenAppeals, resolveRatingAppeal } from "../services/content-rating.js";
 import {
 	DEFERRED_DEADLINE_SOURCES,
@@ -62,6 +68,7 @@ import {
 } from "../services/disputes.js";
 import {
 	counterNoticeRestoreWindow,
+	DMCA_QUEUE_LIMIT,
 	dmcaSummary,
 	forwardCounterNotice,
 	isNoticeStatusRefusal,
@@ -194,11 +201,24 @@ const salesTaxFrequencySchema = z.object({
 	period: z.enum(["month", "quarter", "year"]),
 });
 
+/**
+ * Reopening captures why. The reason is the audit trail's sentence, so an empty one is refused
+ * at the edge as well as in the service — this is the record the next reader checks.
+ */
+const recurringReopenSchema = z.object({
+	reason: z.string().trim().min(1, "Say why this record is being reopened.").max(500),
+});
+
 /** The refusal's words and status, in one place so the routes cannot drift apart. */
 const RECURRING_REFUSAL_WORDS: Record<RecurringRefusal, [string, number]> = {
 	unknown_obligation: ["No recurring obligation with that id.", 404],
 	unknown_period: ["That period is not part of the obligation's current schedule.", 400],
 	skip_reason_required: ["Say why this period is being skipped.", 400],
+	confirmation_required: [
+		"A terminal obligation needs its confirmation number or reference before it can be recorded as done.",
+		400,
+	],
+	reason_required: ["Say why this record is being reopened.", 400],
 	invalid_amount: [
 		"The amount must be a non-negative dollar figure with at most two decimal places.",
 		400,
@@ -292,10 +312,15 @@ const quarantineSchema = z.object({
 	note: z.string().max(MODERATION_NOTE_MAX).optional(),
 });
 
-/** Closing a public report says which of the two outcomes it got — never just "done". */
+/**
+ * Closing a public report says which of the two outcomes it got — never just "done" — and
+ * why. The note's floor is enforced by `closeAbuseReport`; it is optional here only so the
+ * service's own sentence reaches the operator rather than a generic invalid-body error.
+ */
 const closeAbuseSchema = z.object({
 	reportId: z.number().int().positive(),
 	outcome: z.enum(["resolved", "dismissed"]),
+	note: z.string().max(MODERATION_NOTE_MAX).optional(),
 });
 
 /** Marking an issue report ingested — the queue's one action. */
@@ -850,7 +875,11 @@ const adminRoutes = new Hono<AdminEnv>()
 	// The third Books tool: the monthly close package. One settled month's journal
 	// entry, the schedules behind it, and the two reconciliation controls — a
 	// person posts the export into the books in Wave by hand; nothing writes to
-	// any API. An unsettled month is refused rather than estimated.
+	// any API. An unsettled month is refused rather than estimated, and this list
+	// is the recovery that refusal names: the months a package will answer for.
+	.get("/books/close-package/periods", async (c) => {
+		return c.json({ periods: await settledClosePeriods() });
+	})
 	.get("/books/close-package", async (c) => {
 		const result = await closePackage(c.req.query("period") ?? "");
 		if (!result.ok) return c.json({ error: result.error, code: result.code }, 400);
@@ -892,21 +921,27 @@ const adminRoutes = new Hono<AdminEnv>()
 			}
 		},
 	)
-	.post("/recurring/:obligationId/instances/:periodKey/reopen", async (c) => {
-		const obligationId = c.req.param("obligationId") ?? "";
-		const periodKey = c.req.param("periodKey") ?? "";
-		try {
-			await reopenRecurringInstance({
-				obligationId,
-				periodKey,
-			});
-			return c.json({ ok: true });
-		} catch (err) {
-			if (!(err instanceof RecurringError)) throw err;
-			const [error, status] = RECURRING_REFUSAL_WORDS[err.reason];
-			return c.json({ error, code: err.reason }, status as ContentfulStatusCode);
-		}
-	})
+	.post(
+		"/recurring/:obligationId/instances/:periodKey/reopen",
+		zValidator("json", recurringReopenSchema, invalidBody),
+		async (c) => {
+			const obligationId = c.req.param("obligationId") ?? "";
+			const periodKey = c.req.param("periodKey") ?? "";
+			try {
+				await reopenRecurringInstance({
+					obligationId,
+					periodKey,
+					reason: c.req.valid("json").reason,
+					adminId: c.get("admin").id,
+				});
+				return c.json({ ok: true });
+			} catch (err) {
+				if (!(err instanceof RecurringError)) throw err;
+				const [error, status] = RECURRING_REFUSAL_WORDS[err.reason];
+				return c.json({ error, code: err.reason }, status as ContentfulStatusCode);
+			}
+		},
+	)
 	.put(
 		"/recurring/sales-tax-frequency",
 		zValidator("json", salesTaxFrequencySchema, invalidBody),
@@ -1090,13 +1125,39 @@ const adminRoutes = new Hono<AdminEnv>()
 		zValidator("json", z.object({ note: z.string().max(2000).optional() }), invalidBody),
 		async (c) => {
 			const id = Number(c.req.param("id"));
+			const note = (c.req.valid("json").note ?? "").trim();
+
+			// Read the request before writing, because whether the account still exists
+			// decides whether the note is the answer itself or a record of one. A deleted
+			// account's captured address is the only route left to the requester, so a
+			// blank or one-word note would close the request with nothing to send. The
+			// screen refuses this too; this is the write that makes it true.
+			const [existing] = await db
+				.select({ userId: rightsRequests.userId, status: rightsRequests.status })
+				.from(rightsRequests)
+				.where(eq(rightsRequests.id, id))
+				.limit(1);
+			if (existing?.status !== "open") {
+				return c.json({ error: "Not found or already resolved" }, 404);
+			}
+			if (existing.userId == null && note.length < RIGHTS_ANSWER_MIN) {
+				return c.json(
+					{
+						error:
+							"Write the answer itself. The account is gone, so this email is the only copy the requester will receive.",
+						code: "note_required",
+					},
+					400,
+				);
+			}
+
 			const [row] = await db
 				.update(rightsRequests)
 				.set({
 					status: "resolved",
 					resolvedAt: new Date(),
 					resolvedBy: c.get("admin").id,
-					resolutionNote: (c.req.valid("json").note ?? "").trim(),
+					resolutionNote: note,
 				})
 				.where(and(eq(rightsRequests.id, id), eq(rightsRequests.status, "open")))
 				.returning();
@@ -1140,8 +1201,8 @@ const adminRoutes = new Hono<AdminEnv>()
 			? (requested as QueueFilter)
 			: "reported";
 
-		const [items, summary] = await Promise.all([loadQueue(filter), moderationSummary()]);
-		return c.json({ filter, items, summary });
+		const [page, summary] = await Promise.all([loadQueue(filter), moderationSummary()]);
+		return c.json({ filter, ...page, summary });
 	})
 
 	// `not_moderatable` is what a person report gets, and it is a 400 rather than a 501
@@ -1484,7 +1545,7 @@ const adminRoutes = new Hono<AdminEnv>()
 		});
 	})
 
-	.get("/rating-appeals", async (c) => c.json({ appeals: await loadOpenAppeals() }))
+	.get("/rating-appeals", async (c) => c.json(await loadOpenAppeals()))
 
 	// Granting an appeal hands the rating back to the creator, because conceding the
 	// point and keeping the restriction would be neither. Upholding it changes nothing
@@ -1629,16 +1690,42 @@ const adminRoutes = new Hono<AdminEnv>()
 	// floor; the queue is where the ones that are not get answered.
 	.get("/abuse-reports", async (c) => {
 		const includeClosed = c.req.query("closed") === "1";
-		return c.json({ reports: await loadAbuseQueue({ includeClosed }) });
+		// The total and the cap travel with the rows: a list that stopped at the cap and said
+		// nothing would read as the whole queue, which is the claim this queue must never make
+		// on the read's behalf.
+		const [reports, summary] = await Promise.all([
+			loadAbuseQueue({ includeClosed }),
+			abuseSummary(),
+		]);
+		return c.json({ reports, summary, limit: ABUSE_QUEUE_LIMIT });
 	})
 
 	// Close one. `resolved` means something was done about what it named; `dismissed`
 	// means it was read and needed nothing. Without this the list could only ever grow.
+	// The note is what makes the closed row reviewable tomorrow, so its refusal answers
+	// with the words the operator has to act on rather than a bare 400.
 	.post("/abuse-reports/close", zValidator("json", closeAbuseSchema, invalidBody), async (c) => {
 		const admin = c.get("admin");
-		const { reportId, outcome } = c.req.valid("json");
-		const closed = await closeAbuseReport({ reportId, adminId: admin.id, outcome });
-		if (!closed) return c.json({ error: "No open report with that id" }, 404);
+		const { reportId, outcome, note } = c.req.valid("json");
+		const result = await closeAbuseReport({
+			reportId,
+			adminId: admin.id,
+			outcome,
+			note: note ?? "",
+		});
+		if (result === "note_required") {
+			return c.json(
+				{
+					error:
+						"Write the outcome note: say what was done about the report, or why nothing was needed.",
+					code: "note_required",
+				},
+				400,
+			);
+		}
+		if (result === "not_found") {
+			return c.json({ error: "No open report with that id" }, 404);
+		}
 		return c.json({ closed: true, outcome });
 	})
 
@@ -1812,13 +1899,17 @@ const adminRoutes = new Hono<AdminEnv>()
 	// it answers the reporter without treating the report as a notice.
 	.get("/dmca", async (c) => {
 		const [items, summary] = await Promise.all([loadDmcaQueue(), dmcaSummary()]);
-		return c.json({ items, summary });
+		return c.json({ items, summary, limit: DMCA_QUEUE_LIMIT });
 	})
 
 	// Load a single notice with full detail for the operator's review.
 	.get("/dmca/:id", async (c) => {
 		const notice = await loadNotice(Number(c.req.param("id")));
-		if (!notice) return c.json({ error: "Not found" }, 404);
+		// The sentence is what the admin app frames for a bad or stale notice address, so it says
+		// what happened rather than "Not found".
+		if (!notice) {
+			return c.json({ error: "No DMCA notice has that id.", code: "not_found" }, 404);
+		}
 		// While a counter-notice copy is unsent, the restore window a copy sent right now would give,
 		// so an operator emailing it by hand quotes the dates the restore will actually keep.
 		const { counterNoticeFiledAt, counterNoticeForwardedAt } = notice.notice;

@@ -12,11 +12,16 @@
  * The search and the page live in the URL so a lookup can be linked, reloaded or stepped
  * back through. The API does the matching and the paging, and the server owns the page
  * size, so the table never loads the whole account base to filter it in the browser.
+ *
+ * ⭐ **The directory claims only what a successful read licenses.** A failed read shows no
+ * count and no rows; a failed refresh keeps the last good page under its as-of time with a
+ * Retry, and only a successful answer licenses an empty directory.
  */
 import { profileUrl } from "@anthers/web-shared/profile";
 import type { FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ErrorAlert, Loading, PageHeader } from "../components/ui";
+import { ReadFailure, StaleRead } from "../components/read-state";
+import { Loading, PageHeader } from "../components/ui";
 import { useAdminData } from "../lib/load";
 import { useSession } from "../lib/session";
 
@@ -80,7 +85,7 @@ export default function Users() {
 	if (query) request.set("q", query);
 	if (page > 0) request.set("page", String(page));
 	const queryString = request.toString();
-	const { data, loading, error, reload } = useAdminData<UsersResponse>(
+	const { state, data, loading, reload } = useAdminData<UsersResponse>(
 		`/api/admin/users${queryString ? `?${queryString}` : ""}`,
 	);
 
@@ -113,13 +118,13 @@ export default function Users() {
 				loading={loading}
 			/>
 
-			<form onSubmit={search} className="mb-4 flex gap-2">
+			<form onSubmit={search} className="mb-4 flex flex-wrap gap-2">
 				<input
 					key={query}
 					type="search"
 					name="q"
 					defaultValue={query}
-					className="input input-bordered input-sm w-80"
+					className="input input-bordered input-sm w-full sm:w-80"
 					placeholder="Name, handle, email address, or account number"
 					aria-label="Search users"
 				/>
@@ -128,8 +133,20 @@ export default function Users() {
 				</button>
 			</form>
 
-			{error && <ErrorAlert>{error}</ErrorAlert>}
-			{loading && !data ? (
+			{/* Only a successful read licenses a count, a row, or an empty answer. The last good
+			    answer stays on screen under its as-of line when a later refresh fails. */}
+			{state.kind === "failed" && (
+				<ReadFailure what="the user directory" error={state.error} onRetry={reload} />
+			)}
+			{state.kind === "stale" && (
+				<StaleRead
+					what="the user directory"
+					asOf={state.asOf}
+					error={state.error}
+					onRetry={reload}
+				/>
+			)}
+			{state.kind === "loading" ? (
 				<Loading />
 			) : (
 				data && (

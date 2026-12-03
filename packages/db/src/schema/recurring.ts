@@ -40,6 +40,12 @@ import { adminAccounts } from "./admin.js";
  * is code, and a definition retired from the code should leave its completions readable rather
  * than cascade them away. `period_key` is the occurrence's stable key (`2026-Q4`, `2026-09`,
  * `2027`), and the pair is unique so a period can have exactly one outcome.
+ *
+ * ⚠️ **`reopened` is a reversed record, not a deleted one.** Reopening a period moves its row
+ * to `reopened` and appends the reversal — actor, time, reason, and the evidence as it stood —
+ * to `recurring_obligation_reversals`. The row keeps its confirmation number, amount and notes
+ * so the completion that happened is still readable after the period returns to the open list;
+ * recording it again updates this row back to `completed` or `skipped`.
  */
 export const recurringObligationCompletions = pgTable(
 	"recurring_obligation_completions",
@@ -49,7 +55,7 @@ export const recurringObligationCompletions = pgTable(
 		obligationId: text("obligation_id").notNull(),
 		/** The occurrence's period key: a month, quarter, year or fixed-date ISO. */
 		periodKey: text("period_key").notNull(),
-		/** `completed` for work done, `skipped` for a period that did not apply. */
+		/** `completed` for work done, `skipped` for a period that did not apply, `reopened` once reversed. */
 		outcome: text("outcome").notNull(),
 		/** When the work was done or the skip was decided — the operator's date, not the row's. */
 		completedAt: timestamp("completed_at", { withTimezone: true }).notNull(),
@@ -74,6 +80,55 @@ export const recurringObligationCompletions = pgTable(
 			table.periodKey,
 		),
 		index("idx_recurring_obligation_completions_completed").on(table.completedAt),
+	],
+);
+
+// org — a reversal is a fact about the corporation's own record; it never federates.
+/**
+ * One reopening of a recurring occurrence, appended and never edited.
+ *
+ * 🚨 **Reopening used to delete the completion row, which erased the only evidence that the
+ * filing was ever recorded.** This table is the audit trail instead: who reversed it, when,
+ * and why, beside a snapshot of the completion as it stood at that moment. The snapshot is
+ * what keeps a period's earlier evidence readable after the same period is completed again —
+ * the completion row is reused by its unique key, so its fields move forward while this row
+ * stays fixed.
+ *
+ * `reversed_by` and `completed_by` are plain integers rather than foreign keys for the same
+ * reason the completion's own evidence outlives an account: a reversal names the operator it
+ * had, and a deactivated account must not take the audit trail's actor with it.
+ */
+export const recurringObligationReversals = pgTable(
+	"recurring_obligation_reversals",
+	{
+		id: serial("id").primaryKey(),
+		/** The catalog id of the obligation whose occurrence was reversed. */
+		obligationId: text("obligation_id").notNull(),
+		/** The occurrence's period key, the completion's other half of its unique key. */
+		periodKey: text("period_key").notNull(),
+		/** Why the operator reopened the period — the sentence the next reader checks. */
+		reason: text("reason").notNull(),
+		/** The operator who reversed it, or null if the account has since been removed. */
+		reversedBy: integer("reversed_by").references(() => adminAccounts.id, {
+			onDelete: "set null",
+		}),
+		reversedAt: timestamp("reversed_at", { withTimezone: true }).defaultNow().notNull(),
+		/** The completion's outcome at the moment it was reversed (`completed` or `skipped`). */
+		outcome: text("outcome").notNull(),
+		/** The rest of the completion as it stood, preserved rather than deleted. */
+		completedAt: timestamp("completed_at", { withTimezone: true }).notNull(),
+		completedBy: integer("completed_by"),
+		confirmation: text("confirmation"),
+		amountPaid: numeric("amount_paid"),
+		notes: text("notes"),
+		skipReason: text("skip_reason"),
+	},
+	(table) => [
+		index("idx_recurring_obligation_reversals_period").on(
+			table.obligationId,
+			table.periodKey,
+			table.reversedAt,
+		),
 	],
 );
 
