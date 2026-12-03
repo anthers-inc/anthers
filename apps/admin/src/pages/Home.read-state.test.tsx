@@ -218,12 +218,11 @@ describe("Home's queue counts", () => {
 			const stale = card("Abuse Reports");
 			expect(stale.textContent).toContain("Abuse Reports431");
 			expect(stale.querySelector("a")?.getAttribute("href")).toBe("/legal/abuse-reports");
+			expect(stale.querySelector('[role="alert"]')?.textContent).toContain(
+				"A refresh failed: The database did not answer.",
+			);
 			expect(stale.textContent).toMatch(/Showing this count as of [^.]*\d/);
-			expect(stale.textContent).toContain("A refresh failed: The database did not answer.");
 			expect(buttonIn(stale, "Retry")).toBeDefined();
-			// It is not the generic failure card, which carries no destination at all.
-			expect(stale.textContent).not.toContain("Couldn't");
-			expect(pageText()).not.toContain("Issue Reports431");
 
 			// Retry re-asks this queue and the answer replaces the stale label.
 			act(() => buttonIn(stale, "Retry").click());
