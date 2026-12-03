@@ -11,6 +11,11 @@ import { NavLink } from "react-router-dom";
 interface NavItem {
 	to: string;
 	label: string;
+	/**
+	 * The tab title's name for this route, when the rail's shorter label would not agree with
+	 * the page's own H1. The nav keeps its label; only the title changes.
+	 */
+	title?: string;
 	end?: boolean;
 }
 
@@ -36,7 +41,9 @@ export const SECTIONS: { title: string; items: NavItem[]; superAdminOnly?: boole
 	{
 		title: "Moderation",
 		items: [
-			{ to: "/moderation", label: "Queue", end: true },
+			// The rail says "Queue" under a heading that already says Moderation; the page's
+			// own H1 says "Moderation Queue", so the tab says that rather than the shorter label.
+			{ to: "/moderation", label: "Queue", title: "Moderation Queue", end: true },
 			{ to: "/moderation/noun-blocklist", label: "Badge Maker Blocklist" },
 			{ to: "/moderation/appeals", label: "Rating Appeals" },
 			{ to: "/moderation/people", label: "People" },
@@ -76,18 +83,20 @@ export const SECTIONS: { title: string; items: NavItem[]; superAdminOnly?: boole
 ];
 
 /**
- * The nav label for a path, or null when no section owns it.
+ * The tab title's name for a path, or null when no section owns it.
  *
  * The longest match wins, so `/moderation/people/12` reads as People rather than as any
- * shorter prefix, and an `end` item only ever matches its own exact path.
+ * shorter prefix, and an `end` item only ever matches its own exact path. An item's `title`
+ * wins over its rail label where the two differ, so a compact nav label does not have to
+ * become the page's name in the tab.
  */
-export function sectionForPath(pathname: string): string | null {
+export function pageTitleForPath(pathname: string): string | null {
 	const match = SECTIONS.flatMap((section) => section.items)
 		.filter((item) =>
 			item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`),
 		)
 		.sort((a, b) => b.to.length - a.to.length)[0];
-	return match?.label ?? null;
+	return match ? (match.title ?? match.label) : null;
 }
 
 export default function SideNav({

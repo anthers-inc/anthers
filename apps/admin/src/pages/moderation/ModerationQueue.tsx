@@ -610,9 +610,11 @@ export default function ModerationQueue() {
 			{/* A labeled group of pressed buttons rather than a tablist: there are no tabpanels
 			    here, the rows are one region, and half a tab pattern claims an interaction the
 			    page does not have. The filter lives in the URL, so a link or Back button lands
-			    on the view it names rather than on whatever was last clicked. */}
+			    on the view it names rather than on whatever was last clicked. The `min-w-0` is
+			    load-bearing: a fieldset's user-agent min-inline-size is min-content, which beats
+			    max-w-full and widened a 390px document by this button row's width. */}
 			<fieldset
-				className="join mb-3 w-fit max-w-full overflow-x-auto"
+				className="join mb-3 w-fit min-w-0 max-w-full overflow-x-auto"
 				aria-label="Filter the moderation queue"
 			>
 				{FILTERS.map((f) => (

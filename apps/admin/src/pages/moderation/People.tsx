@@ -694,6 +694,7 @@ function PeopleList() {
 												to={`/moderation/people/${p.id}`}
 												state={{ from }}
 												className="btn btn-xs btn-ghost"
+												aria-label={`Open ${p.displayName || `@${p.handle}`}`}
 											>
 												Open
 											</Link>
