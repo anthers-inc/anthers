@@ -122,7 +122,10 @@ function useBackToPeople() {
 	const location = useLocation();
 	const from = (location.state as { from?: unknown } | null)?.from;
 	return useCallback(() => {
-		if (typeof from === "string" && from.startsWith("/moderation/people")) {
+		if (
+			typeof from === "string" &&
+			(from === "/moderation/people" || from.startsWith("/moderation/people?"))
+		) {
 			navigate(from);
 			return;
 		}
