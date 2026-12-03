@@ -11,57 +11,13 @@
  * a refusal is an alert tied to the field it describes, a request in flight says so, and a code
  * can be asked for again without the page pretending the first was delivered.
  *
- * Bun has no DOM of its own. The registration block below is the same one
- * `FinancialPlan.test.tsx` uses, for the reasons its header records.
+ * Bun has no DOM of its own; `../test/render` registers happy-dom and drives React 19's
+ * `createRoot`, for the reasons its header records.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
-
-const BUN_GLOBALS = [
-	"fetch",
-	"Response",
-	"Request",
-	"Headers",
-	"FormData",
-	"File",
-	"Blob",
-	"AbortController",
-	"AbortSignal",
-	"URL",
-	"URLSearchParams",
-	"crypto",
-	"performance",
-	"TextEncoder",
-	"TextDecoder",
-	"ReadableStream",
-	"WritableStream",
-	"localStorage",
-	"sessionStorage",
-] as const;
-
-if (!GlobalRegistrator.isRegistered) {
-	const descriptors = Object.fromEntries(
-		BUN_GLOBALS.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]),
-	);
-	const hadKey = Object.fromEntries(BUN_GLOBALS.map((key) => [key, key in globalThis]));
-
-	GlobalRegistrator.register({ width: 390, height: 844 });
-
-	for (const key of BUN_GLOBALS) {
-		const descriptor = descriptors[key] as PropertyDescriptor | undefined;
-		if (!hadKey[key]) {
-			delete (globalThis as Record<string, unknown>)[key];
-		} else if (descriptor) {
-			Object.defineProperty(globalThis, key, descriptor);
-		}
-	}
-}
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-const { act } = await import("react");
-const { createRoot } = await import("react-dom/client");
-const { SessionProvider } = await import("../lib/session");
-const { default: SignIn } = await import("./SignIn");
+import { SessionProvider } from "../lib/session";
+import { act, click, render, typeInto } from "../test/render";
+import SignIn from "./SignIn";
 
 const REAL_FETCH = globalThis.fetch;
 
@@ -125,20 +81,12 @@ function installApi(): void {
 }
 
 async function mount(): Promise<void> {
-	const container = document.createElement("div");
-	document.body.appendChild(container);
-	const root = createRoot(container);
-	act(() => {
-		root.render(
-			<SessionProvider>
-				<SignIn />
-			</SessionProvider>,
-		);
-	});
-	mounted.push(() => {
-		act(() => root.unmount());
-		container.remove();
-	});
+	const view = render(
+		<SessionProvider>
+			<SignIn />
+		</SessionProvider>,
+	);
+	mounted.push(view.unmount);
 	// The session read resolves immediately against the stub; flush it inside `act` so it does
 	// not land between the render and the first assertion.
 	await flush();
@@ -159,27 +107,12 @@ async function waitFor(selector: string): Promise<Element> {
 	throw new Error(`No ${selector} in the test DOM.`);
 }
 
-function typeInto(input: HTMLInputElement, value: string): void {
-	const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-	if (!setter) throw new Error("The input prototype has no value setter.");
-	act(() => {
-		setter.call(input, value);
-		input.dispatchEvent(new Event("input", { bubbles: true }));
-	});
-}
-
 function buttonByText(label: string): HTMLButtonElement {
 	const button = [...document.querySelectorAll("button")].find(
 		(candidate) => candidate.textContent?.trim() === label,
 	);
 	if (!(button instanceof HTMLButtonElement)) throw new Error(`No button reading "${label}".`);
 	return button;
-}
-
-function click(button: HTMLButtonElement): void {
-	act(() => {
-		button.click();
-	});
 }
 
 async function reachCodeStep(): Promise<HTMLInputElement> {

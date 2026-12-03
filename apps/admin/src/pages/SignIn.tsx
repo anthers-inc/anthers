@@ -179,7 +179,7 @@ export default function SignIn() {
 								type="email"
 								className="input input-bordered w-full"
 								value={email}
-								onChange={(e) => setEmail(e.target.value)}
+								onInput={(e) => setEmail(e.currentTarget.value)}
 								autoComplete="email"
 								aria-invalid={error ? true : undefined}
 								aria-describedby={error ? errorId : undefined}
@@ -208,7 +208,7 @@ export default function SignIn() {
 								ref={codeRef}
 								className="input input-bordered w-full font-mono uppercase tracking-widest"
 								value={code}
-								onChange={(e) => setCode(e.target.value)}
+								onInput={(e) => setCode(e.currentTarget.value)}
 								maxLength={6}
 								autoComplete="one-time-code"
 								autoCapitalize="characters"

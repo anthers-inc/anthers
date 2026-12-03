@@ -10,58 +10,14 @@
  * assertions are the mounted DOM's: the request body that did or did not go out, the element
  * that has focus, and the sentence the API sent back.
  *
- * Bun has no DOM of its own. The registration block below is the same one
- * `FinancialPlan.test.tsx` uses, for the reasons its header records.
+ * Bun has no DOM of its own; `../test/render` registers happy-dom and drives React 19's
+ * `createRoot`, for the reasons its header records.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
-
-const BUN_GLOBALS = [
-	"fetch",
-	"Response",
-	"Request",
-	"Headers",
-	"FormData",
-	"File",
-	"Blob",
-	"AbortController",
-	"AbortSignal",
-	"URL",
-	"URLSearchParams",
-	"crypto",
-	"performance",
-	"TextEncoder",
-	"TextDecoder",
-	"ReadableStream",
-	"WritableStream",
-	"localStorage",
-	"sessionStorage",
-] as const;
-
-if (!GlobalRegistrator.isRegistered) {
-	const descriptors = Object.fromEntries(
-		BUN_GLOBALS.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]),
-	);
-	const hadKey = Object.fromEntries(BUN_GLOBALS.map((key) => [key, key in globalThis]));
-
-	GlobalRegistrator.register({ width: 390, height: 844 });
-
-	for (const key of BUN_GLOBALS) {
-		const descriptor = descriptors[key] as PropertyDescriptor | undefined;
-		if (!hadKey[key]) {
-			delete (globalThis as Record<string, unknown>)[key];
-		} else if (descriptor) {
-			Object.defineProperty(globalThis, key, descriptor);
-		}
-	}
-}
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-const { act } = await import("react");
-const { createRoot } = await import("react-dom/client");
-const { MemoryRouter } = await import("react-router-dom");
-const { SessionProvider } = await import("../lib/session");
-const { default: Accounts } = await import("./Accounts");
+import { MemoryRouter } from "react-router-dom";
+import { SessionProvider } from "../lib/session";
+import { act, click, render, typeInto } from "../test/render";
+import Accounts from "./Accounts";
 
 const REAL_FETCH = globalThis.fetch;
 
@@ -166,22 +122,14 @@ function installApi(): void {
 }
 
 function mount(): void {
-	const container = document.createElement("div");
-	document.body.appendChild(container);
-	const root = createRoot(container);
-	act(() => {
-		root.render(
-			<MemoryRouter>
-				<SessionProvider>
-					<Accounts />
-				</SessionProvider>
-			</MemoryRouter>,
-		);
-	});
-	mounted.push(() => {
-		act(() => root.unmount());
-		container.remove();
-	});
+	const view = render(
+		<MemoryRouter>
+			<SessionProvider>
+				<Accounts />
+			</SessionProvider>
+		</MemoryRouter>,
+	);
+	mounted.push(view.unmount);
 }
 
 async function flush(): Promise<void> {
@@ -213,12 +161,6 @@ function rowButton(displayName: string, label: string): HTMLButtonElement {
 	return button;
 }
 
-function click(button: HTMLButtonElement): void {
-	act(() => {
-		button.click();
-	});
-}
-
 function dialog(): HTMLDialogElement {
 	const element = document.querySelector("dialog");
 	if (!(element instanceof HTMLDialogElement)) throw new Error("No dialog in the test DOM.");
@@ -238,15 +180,6 @@ function dialogButton(label: string): HTMLButtonElement {
 function activeText(): string | null {
 	const active = document.activeElement;
 	return active instanceof HTMLElement ? (active.textContent?.trim() ?? null) : null;
-}
-
-function typeInto(input: HTMLInputElement, value: string): void {
-	const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-	if (!setter) throw new Error("The input prototype has no value setter.");
-	act(() => {
-		setter.call(input, value);
-		input.dispatchEvent(new Event("input", { bubbles: true }));
-	});
 }
 
 beforeEach(() => {

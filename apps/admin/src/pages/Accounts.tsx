@@ -316,7 +316,7 @@ function InviteForm({ onInvited }: { onInvited: (result: InviteResponse) => void
 						maxLength={254}
 						className="input input-bordered input-sm w-full"
 						value={email}
-						onChange={(e) => setEmail(e.target.value)}
+						onInput={(e) => setEmail(e.currentTarget.value)}
 						aria-invalid={error ? true : undefined}
 						aria-describedby={error ? errorId : undefined}
 						disabled={busy}
@@ -330,7 +330,7 @@ function InviteForm({ onInvited }: { onInvited: (result: InviteResponse) => void
 						maxLength={120}
 						className="input input-bordered input-sm w-full"
 						value={displayName}
-						onChange={(e) => setDisplayName(e.target.value)}
+						onInput={(e) => setDisplayName(e.currentTarget.value)}
 						disabled={busy}
 						required
 					/>
@@ -839,7 +839,7 @@ export default function Accounts() {
 									maxLength={254}
 									className="input input-bordered w-full"
 									value={review.email}
-									onChange={(e) => setReview({ ...review, email: e.target.value })}
+									onInput={(e) => setReview({ ...review, email: e.currentTarget.value })}
 									aria-describedby={descriptionId}
 									disabled={busy}
 									required
