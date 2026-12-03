@@ -60,8 +60,9 @@ export const BWS_TOKEN_FILES: Record<BwsRole, string> = {
  * ⚠️ **`BWS_ACCESS_TOKEN` still wins when set, and that is a hazard as much as a
  * convenience.** It carries whatever scope the exporting shell had, so an environment
  * exported for a development task and left set will be used for a production read without
- * anything saying so. It is honored because `bws run` sets it for the child process and
- * removing the override would break `make dev` from inside that subshell.
+ * anything saying so. It is honored for a shell that carries the token in the environment
+ * and nowhere else, which is the one case the file cannot cover; `bws run` is not that
+ * case, because it injects the secrets and not the token into its child.
  */
 export async function bwsToken(role: BwsRole): Promise<string> {
 	const fromEnv = (process.env.BWS_ACCESS_TOKEN ?? "").trim();
