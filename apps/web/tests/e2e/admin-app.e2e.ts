@@ -362,7 +362,9 @@ test.describe
 			// above does: one person, under pressure, acting on a person rather than a thing
 			// they made. The unit suites prove the services; this proves the console renders
 			// the state, states the policy at the moment of action, and reverses cleanly.
-			const errors = trackErrorsStrict(page, [/status of 401/]);
+			// The 404s are deliberate: the walk ends by opening a malformed id and one that
+			// names nobody, both of which must answer as a framed not-found rather than a 500.
+			const errors = trackErrorsStrict(page, [/status of 401/, /status of 404/]);
 
 			await page.goto(ADMIN_ORIGIN);
 			await page.getByLabel("Email Address").fill(OPERATOR_EMAIL);
