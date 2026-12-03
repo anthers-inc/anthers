@@ -43,7 +43,7 @@ import {
 	reasonsInGroup,
 } from "@anthers/shared/moderation";
 import { profileUrl } from "@anthers/web-shared/profile";
-import { apiFetch, client } from "@anthers/web-shared/rpc";
+import { apiFetch } from "@anthers/web-shared/rpc";
 import { ArrowPathIcon } from "@heroicons/react/24/outline";
 import {
 	type ReactNode,
@@ -54,8 +54,10 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { useNavigate } from "react-router-dom";
-import { adminPost } from "../../lib/load";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { ReadFailure, StaleRead } from "../../components/read-state";
+import { Loading } from "../../components/ui";
+import { adminPost, useAdminData } from "../../lib/load";
 import { useSession } from "../../lib/session";
 
 // ── Response shapes (mirror apps/api/src/services/moderation.ts) ─────────────
@@ -96,6 +98,12 @@ interface QueueItem {
 interface QueueResponse {
 	filter: string;
 	items: QueueItem[];
+	/** How many subjects this filter matches in all, before the server's row cap. */
+	total: number;
+	/** True when `total` names more subjects than this page returned. */
+	hasMore: boolean;
+	/** The row cap the page was read under, so the screen can state it rather than hide it. */
+	limit: number;
 	summary: {
 		openReports: number;
 		reportedSubjects: number;
@@ -112,6 +120,9 @@ const FILTERS = [
 	{ value: "people", label: "People" },
 	{ value: "hidden", label: "Hidden" },
 ] as const;
+
+/** The results region the filter buttons control. */
+const RESULTS_ID = "moderation-queue-results";
 
 /** Where an operator goes to look at this item. A profile is `/@handle`. */
 function contextHref(context: NonNullable<QueueItem["context"]>): string {
@@ -131,6 +142,46 @@ function rowFamily(item: QueueItem) {
 }
 
 type Filter = (typeof FILTERS)[number]["value"];
+
+/**
+ * The filter named in the URL, or the queue's default when the address names none this
+ * screen offers.
+ *
+ * The URL is the only place the active filter lives. A copy in component state would let
+ * a Back button or a pasted link show a filter the read had not been keyed by, which is
+ * exactly the mismatch that puts one queue's rows under another queue's heading.
+ */
+function activeFilter(value: string | null): Filter {
+	return FILTERS.find((f) => f.value === value)?.value ?? "reported";
+}
+
+/** What a filter's rows are called, singular and plural, in the count it states. */
+const VIEW_NOUNS: Record<Filter, [string, string]> = {
+	reported: ["reported item", "reported items"],
+	comments: ["comment", "comments"],
+	reviews: ["review", "reviews"],
+	people: ["reported account", "reported accounts"],
+	hidden: ["hidden item", "hidden items"],
+};
+
+function viewNoun(filter: Filter, count: number): string {
+	const [one, many] = VIEW_NOUNS[filter];
+	return count === 1 ? one : many;
+}
+
+/** What a successful read with no rows says, in this view's own words. */
+function emptyMessage(filter: Filter): string {
+	switch (filter) {
+		case "reported":
+			return "Nothing reported. The queue is empty.";
+		case "hidden":
+			return "Nothing is hidden.";
+		case "people":
+			return "Nobody has been reported.";
+		default:
+			return "Nothing here yet.";
+	}
+}
 
 function SummaryChip({ label, value, alert }: { label: string; value: number; alert?: boolean }) {
 	return (
@@ -265,10 +316,16 @@ function ActionDialog({
 export default function ModerationQueue() {
 	const { siteLink } = useSession();
 	const navigate = useNavigate();
-	const [filter, setFilter] = useState<Filter>("reported");
-	const [data, setData] = useState<QueueResponse | null>(null);
-	const [loading, setLoading] = useState(true);
-	const [error, setError] = useState<string | null>(null);
+	const [params, setParams] = useSearchParams();
+	const filter = activeFilter(params.get("filter"));
+	// The read is keyed by the URL's filter, not by an event handler's argument: switching
+	// views is a new question, and an answer for the previous one is not this one's answer.
+	const { state, data, loading, reload } = useAdminData<QueueResponse>(
+		`/api/admin/moderation?filter=${encodeURIComponent(filter)}`,
+	);
+	/** The last good answer is on screen and a later read failed, so nothing may be written. */
+	const stale = state.kind === "stale";
+
 	/** The item a hide is being composed for — hiding always captures a reason. */
 	const [hiding, setHiding] = useState<QueueItem | null>(null);
 	const [hideReason, setHideReason] = useState("");
@@ -276,42 +333,47 @@ export default function ModerationQueue() {
 	const [acting, setActing] = useState(false);
 	/**
 	 * Why the open dialog's last action failed. Kept beside the dialog rather than with the
-	 * page-level `error`, because a failed hide or suspension leaves the form filled in and
-	 * open — an operator reading the reason has to be able to retry without losing it.
+	 * page-level action failure, because a failed hide or suspension leaves the form filled
+	 * in and open — an operator reading the reason has to be able to retry without losing it.
 	 */
 	const [dialogError, setDialogError] = useState<string | null>(null);
+	/**
+	 * A row action's failure, for the actions that have no dialog of their own. The read's
+	 * own failure belongs to the read-state banners and is never kept here.
+	 */
+	const [actionError, setActionError] = useState<string | null>(null);
 	/** Where focus returns when the row that opened a dialog has been replaced. */
 	const headingRef = useRef<HTMLHeadingElement>(null);
 
 	/**
-	 * After a successful action the reloaded queue can replace the button that opened the
-	 * dialog, and a removed focused element leaves focus on `body`. The heading is where
-	 * the updated queue is then read; a surviving trigger keeps the focus it was given.
+	 * After a successful action the reloaded queue can replace the button that owned focus,
+	 * and a removed focused element leaves focus on `body`. The heading is where the updated
+	 * queue is then read; a surviving trigger keeps the focus it was given. The new answer,
+	 * not the click, decides which of the two happened.
 	 */
-	function settleFocus() {
+	const settleFocus = useCallback(() => {
 		if (document.activeElement === document.body) headingRef.current?.focus();
+	}, []);
+
+	const settleWhenAnswered = useRef<QueueResponse | null | undefined>(undefined);
+	useEffect(() => {
+		if (settleWhenAnswered.current === undefined) return;
+		if (data === settleWhenAnswered.current) return;
+		settleWhenAnswered.current = undefined;
+		settleFocus();
+	}, [data, settleFocus]);
+
+	/** Re-read the queue after a write, and settle focus once the answer lands. */
+	function reloadAfterAction() {
+		settleWhenAnswered.current = data;
+		reload();
 	}
 
-	const load = useCallback(async () => {
-		setLoading(true);
-		setError(null);
-		try {
-			const res = await client.api.admin.moderation.$get({ query: { filter } });
-			if (!res.ok) {
-				setError("Failed to load the moderation queue.");
-				return;
-			}
-			setData((await res.json()) as unknown as QueueResponse);
-		} catch {
-			setError("Failed to load the moderation queue.");
-		} finally {
-			setLoading(false);
-		}
-	}, [filter]);
-
-	useEffect(() => {
-		load();
-	}, [load]);
+	function chooseFilter(value: Filter) {
+		const next = new URLSearchParams(params);
+		next.set("filter", value);
+		setParams(next, { replace: true });
+	}
 
 	/** A reported person is suspended from the row, with the reason captured like a hide's. */
 	const [suspending, setSuspending] = useState<QueueItem | null>(null);
@@ -323,6 +385,7 @@ export default function ModerationQueue() {
 		// 🚨 Branch on the subject, not on `moderatable`. The suspension route takes a
 		// `userId` with no subject type, so a Work reaching this call would submit its own
 		// numeric id as a user id and suspend whichever account shares the number.
+		if (stale) return;
 		if (!suspending) return;
 		if (suspending.subjectType !== "user" || !suspendReason) return;
 		setActing(true);
@@ -346,13 +409,13 @@ export default function ModerationQueue() {
 		setSuspendReason("");
 		setSuspendNote("");
 		setSuspendDays("");
-		await load();
-		settleFocus();
+		reloadAfterAction();
 	};
 
 	const confirmHide = async () => {
 		// Hide is content only. A Work's removal is a takedown or quarantine; an account's
 		// is suspension. Neither may reach this mutation, whatever the dialog state says.
+		if (stale) return;
 		if (!hiding || moderationSubjectFamily(hiding.subjectType) !== "content" || !hideReason) return;
 		setActing(true);
 		setDialogError(null);
@@ -370,8 +433,7 @@ export default function ModerationQueue() {
 		setHiding(null);
 		setHideReason("");
 		setHideNote("");
-		await load();
-		settleFocus();
+		reloadAfterAction();
 	};
 
 	/**
@@ -387,7 +449,9 @@ export default function ModerationQueue() {
 	 * appeal queue on this page is where that lands.
 	 */
 	const correctRating = async (item: QueueItem, maturity: DeclarableMaturity) => {
+		if (stale) return;
 		setActing(true);
+		setActionError(null);
 		try {
 			const res = await apiFetch("/api/admin/works/rating", {
 				method: "POST",
@@ -399,17 +463,19 @@ export default function ModerationQueue() {
 				// for a reason the operator needs to act on, and "that couldn't be set"
 				// would send them looking for a bug instead.
 				const body = (await res.json().catch(() => null)) as { error?: string } | null;
-				setError(body?.error || "That rating couldn't be set.");
+				setActionError(body?.error || "That rating couldn't be set.");
 				return;
 			}
-			await load();
+			reloadAfterAction();
 		} finally {
 			setActing(false);
 		}
 	};
 
 	const act = async (item: QueueItem, action: "restore" | "dismiss" | "copyright") => {
+		if (stale) return;
 		setActing(true);
+		setActionError(null);
 		try {
 			if (action === "copyright") {
 				// The route-out, which the Admin lane named as missing: a report that is
@@ -423,24 +489,21 @@ export default function ModerationQueue() {
 				});
 				if (!res.ok) {
 					const body = (await res.json().catch(() => null)) as { error?: string } | null;
-					setError(body?.error || "That item couldn't be routed to copyright.");
+					setActionError(body?.error || "That item couldn't be routed to copyright.");
 					return;
 				}
-				await load();
+				reloadAfterAction();
 				return;
 			}
-			const endpoint =
-				action === "restore"
-					? client.api.admin.moderation.restore.$post
-					: client.api.admin.moderation.dismiss.$post;
-			const res = await endpoint({
-				json: { subjectType: item.subjectType, subjectId: item.subjectId },
-			});
-			if (!res.ok) {
-				setError(`That item couldn't be ${action === "restore" ? "restored" : "dismissed"}.`);
+			const result = await adminPost(
+				action === "restore" ? "/api/admin/moderation/restore" : "/api/admin/moderation/dismiss",
+				{ subjectType: item.subjectType, subjectId: item.subjectId },
+			);
+			if (!result.ok) {
+				setActionError(`That item couldn't be ${action === "restore" ? "restored" : "dismissed"}.`);
 				return;
 			}
-			await load();
+			reloadAfterAction();
 		} finally {
 			setActing(false);
 		}
@@ -455,13 +518,34 @@ export default function ModerationQueue() {
 				<button
 					type="button"
 					className="btn btn-sm btn-ghost gap-2"
-					onClick={load}
+					onClick={reload}
 					disabled={loading}
 				>
 					<ArrowPathIcon className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
 					Refresh
 				</button>
 			</div>
+
+			{/* Only a successful read licenses a figure or an empty claim. A failed first read has
+			    no answer at all, and a failed refresh keeps the last good answer under its as-of
+			    time and the failure that made it stale. */}
+			{state.kind === "failed" && (
+				<ReadFailure what="the moderation queue" error={state.error} onRetry={reload} />
+			)}
+			{state.kind === "stale" && (
+				<StaleRead
+					what="the moderation queue"
+					asOf={state.asOf}
+					error={state.error}
+					onRetry={reload}
+				/>
+			)}
+
+			{actionError && (
+				<div role="alert" className="alert alert-error mb-4">
+					<span>{actionError}</span>
+				</div>
+			)}
 
 			{/* "People reported" gets its own chip rather than folding into "Items
 			    reported", because it is the one bucket with no in-app remedy — clearing it
@@ -477,250 +561,293 @@ export default function ModerationQueue() {
 				</div>
 			)}
 
-			<div role="tablist" className="tabs tabs-box mb-3 w-fit">
+			{/* A labeled group of pressed buttons rather than a tablist: there are no tabpanels
+			    here, the rows are one region, and half a tab pattern claims an interaction the
+			    page does not have. The filter lives in the URL, so a link or Back button lands
+			    on the view it names rather than on whatever was last clicked. */}
+			<fieldset
+				className="join mb-3 w-fit max-w-full overflow-x-auto"
+				aria-label="Filter the moderation queue"
+			>
 				{FILTERS.map((f) => (
 					<button
 						key={f.value}
 						type="button"
-						role="tab"
-						className={`tab ${filter === f.value ? "tab-active" : ""}`}
-						onClick={() => setFilter(f.value)}
+						className={`btn btn-sm join-item whitespace-nowrap ${
+							filter === f.value ? "btn-active" : ""
+						}`}
+						aria-pressed={filter === f.value}
+						aria-controls={RESULTS_ID}
+						onClick={() => chooseFilter(f.value)}
 					>
 						{f.label}
 					</button>
 				))}
-			</div>
+			</fieldset>
 
-			{error && (
-				<div className="alert alert-error mb-4">
-					<span>{error}</span>
+			{/* The page holds one row cap's worth. Saying so is the difference between "this is
+			    the queue" and "this is the part of it the console returned". */}
+			{data && (
+				<div aria-live="polite" className="mb-3">
+					{data.hasMore ? (
+						<p className="rounded-box border border-warning bg-base-100 p-3 text-sm text-warning">
+							Showing the first {data.items.length.toLocaleString()} of{" "}
+							{data.total.toLocaleString()} {viewNoun(filter, data.total)}. The queue returns at
+							most {data.limit.toLocaleString()}, so the rest are not listed here.
+						</p>
+					) : (
+						<p className="text-sm text-base-content/60">
+							Showing {data.total.toLocaleString()} {viewNoun(filter, data.total)}.
+						</p>
+					)}
 				</div>
 			)}
 
-			{data && data.items.length === 0 ? (
-				<p className="text-sm text-base-content/60">
-					{filter === "reported"
-						? "Nothing reported. The queue is empty."
-						: filter === "hidden"
-							? "Nothing is hidden."
-							: filter === "people"
-								? "Nobody has been reported."
-								: "Nothing here yet."}
-				</p>
-			) : (
-				<div className="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-					<table className="table table-sm">
-						<thead>
-							<tr>
-								<th>Content</th>
-								<th>Author</th>
-								<th>Reports</th>
-								<th>State</th>
-								<th />
-							</tr>
-						</thead>
-						<tbody>
-							{data?.items.map((item) => (
-								<tr key={`${item.subjectType}:${item.subjectId}`}>
-									<td className="max-w-md">
-										<div className="flex items-center gap-2">
-											<span className="badge badge-sm badge-ghost">{item.subjectType}</span>
-											<span className="text-xs text-base-content/50">
-												{new Date(item.createdAt).toLocaleDateString()}
-											</span>
-										</div>
-										<div className="mt-1 text-sm break-words">{item.excerpt}</div>
-										{item.context && (
-											<a
-												href={siteLink(contextHref(item.context))}
-												target="_blank"
-												rel="noopener noreferrer"
-												className="link link-hover text-xs text-base-content/50"
-											>
-												{item.context.kind === "profile"
-													? "open their profile"
-													: `on “${item.context.title}”`}
-											</a>
-										)}
-									</td>
-									<td className="text-sm">{item.author?.handle ?? "—"}</td>
-									<td>
-										{item.totalReports === 0 ? (
-											<span className="text-base-content/40">—</span>
-										) : (
-											<>
-												<div className="text-sm tabular-nums">
-													{item.openReports > 0 ? (
-														<span className="font-semibold text-warning">
-															{item.openReports} open
-														</span>
-													) : (
-														<span className="text-base-content/50">{item.totalReports} closed</span>
-													)}
-												</div>
-												<div className="text-xs text-base-content/60">
-													{item.reasons.map(moderationReasonLabel).join(", ")}
-												</div>
-												{item.details.map((d) => (
-													<div key={d} className="text-xs italic text-base-content/50">
-														“{d}”
-													</div>
-												))}
-											</>
-										)}
-									</td>
-									<td>
-										{rowFamily(item) === "account" ? (
-											<span
-												className="badge badge-sm badge-ghost"
-												title="Hiding an account isn't the action — suspension is, from this row."
-											>
-												account
-											</span>
-										) : rowFamily(item) === "work" ? (
-											<span
-												className="badge badge-sm badge-ghost"
-												title="A Work is removed by a takedown or a quarantine, each with its own record. This row corrects its rating."
-											>
-												work
-											</span>
-										) : item.moderationStatus === "hidden" ? (
-											<>
-												<span className="badge badge-sm badge-error">hidden</span>
-												{item.lastAction && (
-													<div className="mt-1 text-xs text-base-content/50">
-														{moderationReasonLabel(item.lastAction.reason)} · by{" "}
-														{item.lastAction.actor ?? "unknown"}
-														{item.lastAction.note && (
-															<span className="block italic">“{item.lastAction.note}”</span>
+			<section id={RESULTS_ID} aria-label="Moderation queue rows">
+				{state.kind === "loading" ? (
+					<Loading />
+				) : data === null ? null : data.items.length === 0 ? (
+					<p className="text-sm text-base-content/60">{emptyMessage(filter)}</p>
+				) : (
+					<div className="overflow-x-auto rounded-box border border-base-300 bg-base-100">
+						<table className="table table-sm">
+							<thead>
+								<tr>
+									<th>Content</th>
+									<th>Author</th>
+									<th>Reports</th>
+									<th>State</th>
+									<th />
+								</tr>
+							</thead>
+							<tbody>
+								{data.items.map((item) => (
+									<tr key={`${item.subjectType}:${item.subjectId}`}>
+										<td className="max-w-md">
+											<div className="flex items-center gap-2">
+												<span className="badge badge-sm badge-ghost">{item.subjectType}</span>
+												<span className="text-xs text-base-content/50">
+													{new Date(item.createdAt).toLocaleDateString()}
+												</span>
+											</div>
+											<div className="mt-1 text-sm break-words">{item.excerpt}</div>
+											{item.context && (
+												<a
+													href={siteLink(contextHref(item.context))}
+													target="_blank"
+													rel="noopener noreferrer"
+													className="link link-hover text-xs text-base-content/50"
+												>
+													{item.context.kind === "profile"
+														? "open their profile"
+														: `on “${item.context.title}”`}
+												</a>
+											)}
+										</td>
+										<td className="text-sm">{item.author?.handle ?? "—"}</td>
+										<td>
+											{item.totalReports === 0 ? (
+												<span className="text-base-content/40">—</span>
+											) : (
+												<>
+													<div className="text-sm tabular-nums">
+														{item.openReports > 0 ? (
+															<span className="font-semibold text-warning">
+																{item.openReports} open
+															</span>
+														) : (
+															<span className="text-base-content/50">
+																{item.totalReports} closed
+															</span>
 														)}
 													</div>
-												)}
-											</>
-										) : (
-											<span className="badge badge-sm badge-ghost">visible</span>
-										)}
-										{/* The rating correction. It sits under the state badge rather than
+													<div className="text-xs text-base-content/60">
+														{item.reasons.map(moderationReasonLabel).join(", ")}
+													</div>
+													{item.details.map((d) => (
+														<div key={d} className="text-xs italic text-base-content/50">
+															“{d}”
+														</div>
+													))}
+												</>
+											)}
+										</td>
+										<td>
+											{rowFamily(item) === "account" ? (
+												<span
+													className="badge badge-sm badge-ghost"
+													title="Hiding an account isn't the action — suspension is, from this row."
+												>
+													account
+												</span>
+											) : rowFamily(item) === "work" ? (
+												<span
+													className="badge badge-sm badge-ghost"
+													title="A Work is removed by a takedown or a quarantine, each with its own record. This row corrects its rating."
+												>
+													work
+												</span>
+											) : item.moderationStatus === "hidden" ? (
+												<>
+													<span className="badge badge-sm badge-error">hidden</span>
+													{item.lastAction && (
+														<div className="mt-1 text-xs text-base-content/50">
+															{moderationReasonLabel(item.lastAction.reason)} · by{" "}
+															{item.lastAction.actor ?? "unknown"}
+															{item.lastAction.note && (
+																<span className="block italic">“{item.lastAction.note}”</span>
+															)}
+														</div>
+													)}
+												</>
+											) : (
+												<span className="badge badge-sm badge-ghost">visible</span>
+											)}
+											{/* The rating correction. It sits under the state badge rather than
 											    beside Hide because it is not a removal — a Work rated too low is
 											    rated wrongly, not against the rules, and offering the two beside
 											    each other invites the harsher one. `maturity` is present on a
 											    reported Work and nowhere else, which is what scopes this. */}
-										{rowFamily(item) === "work" && item.maturity != null && (
-											<div className="mt-2">
-												<div className="text-xs text-base-content/50">
-													rated {maturityLabel(item.maturity)}
+											{rowFamily(item) === "work" && item.maturity != null && (
+												<div className="mt-2">
+													<div className="text-xs text-base-content/50">
+														rated {maturityLabel(item.maturity)}
+													</div>
+													<div className="mt-1 flex flex-wrap gap-1">
+														{MATURITY_CHOICES.map((choice) => (
+															<button
+																key={choice.value}
+																type="button"
+																className={`btn btn-xs ${
+																	item.maturity === choice.value ? "btn-primary" : "btn-ghost"
+																}`}
+																disabled={acting || stale || item.maturity === choice.value}
+																// ⚠️ Adult says what it DOES, not just what it means:
+																// the correction changes who may reach the Work and
+																// nothing about its price or earnings, and an operator
+																// should know that before pressing it.
+																title={
+																	stale
+																		? "The queue is stale. Refresh before correcting a Work's rating."
+																		: choice.value === "adult"
+																			? "Rate this Adult. Only verified adults who opted in can reach it; its price and earnings are unchanged. The creator is notified and can appeal."
+																			: `Correct this Work's rating to ${choice.label}`
+																}
+																onClick={() => correctRating(item, choice.value)}
+															>
+																{choice.label}
+															</button>
+														))}
+													</div>
 												</div>
-												<div className="mt-1 flex flex-wrap gap-1">
-													{MATURITY_CHOICES.map((choice) => (
-														<button
-															key={choice.value}
-															type="button"
-															className={`btn btn-xs ${
-																item.maturity === choice.value ? "btn-primary" : "btn-ghost"
-															}`}
-															disabled={acting || item.maturity === choice.value}
-															// ⚠️ Adult says what it DOES, not just what it means:
-															// the correction changes who may reach the Work and
-															// nothing about its price or earnings, and an operator
-															// should know that before pressing it.
-															title={
-																choice.value === "adult"
-																	? "Rate this Adult. Only verified adults who opted in can reach it; its price and earnings are unchanged. The creator is notified and can appeal."
-																	: `Correct this Work's rating to ${choice.label}`
-															}
-															onClick={() => correctRating(item, choice.value)}
-														>
-															{choice.label}
-														</button>
-													))}
-												</div>
-											</div>
-										)}
-									</td>
-									<td className="whitespace-nowrap text-right">
-										{/* A person is suspended from here or opened in People for the full
+											)}
+										</td>
+										<td className="whitespace-nowrap text-right">
+											{/* A person is suspended from here or opened in People for the full
 											    account view — the held payout, the earnings-review window, the
 											    recorded-action log. Dismiss stays offered beside them: it is the
 											    one outcome that leaves the account alone. A Work gets neither
 											    control: its removal belongs to the DMCA and quarantine
 											    services, and its rating correction sits in the state cell. */}
-										{rowFamily(item) === "account" ? (
-											<>
+											{rowFamily(item) === "account" ? (
+												<>
+													<button
+														type="button"
+														className="btn btn-xs btn-error btn-outline"
+														disabled={acting || stale}
+														title={
+															stale
+																? "The queue is stale. Refresh before suspending an account."
+																: undefined
+														}
+														onClick={() => {
+															setDialogError(null);
+															setSuspending(item);
+															setSuspendReason(item.reasons[0] ?? "");
+															setSuspendNote("");
+															setSuspendDays("");
+														}}
+													>
+														Suspend
+													</button>
+													<button
+														type="button"
+														className="btn btn-xs btn-ghost ml-1"
+														onClick={() => void navigate(`/moderation/people/${item.subjectId}`)}
+													>
+														Account
+													</button>
+												</>
+											) : rowFamily(item) === "content" && item.moderationStatus === "hidden" ? (
+												<button
+													type="button"
+													className="btn btn-xs btn-ghost"
+													disabled={acting || stale}
+													title={
+														stale
+															? "The queue is stale. Refresh before restoring a row."
+															: undefined
+													}
+													onClick={() => act(item, "restore")}
+												>
+													Restore
+												</button>
+											) : rowFamily(item) === "content" ? (
 												<button
 													type="button"
 													className="btn btn-xs btn-error btn-outline"
-													disabled={acting}
+													disabled={acting || stale}
+													title={
+														stale ? "The queue is stale. Refresh before hiding a row." : undefined
+													}
 													onClick={() => {
 														setDialogError(null);
-														setSuspending(item);
-														setSuspendReason(item.reasons[0] ?? "");
-														setSuspendNote("");
-														setSuspendDays("");
+														setHiding(item);
+														setHideReason(item.reasons[0] ?? "");
+														setHideNote("");
 													}}
 												>
-													Suspend
+													Hide
 												</button>
-												<button
-													type="button"
-													className="btn btn-xs btn-ghost ml-1"
-													onClick={() => void navigate(`/moderation/people/${item.subjectId}`)}
-												>
-													Account
-												</button>
-											</>
-										) : rowFamily(item) === "content" && item.moderationStatus === "hidden" ? (
-											<button
-												type="button"
-												className="btn btn-xs btn-ghost"
-												disabled={acting}
-												onClick={() => act(item, "restore")}
-											>
-												Restore
-											</button>
-										) : rowFamily(item) === "content" ? (
-											<button
-												type="button"
-												className="btn btn-xs btn-error btn-outline"
-												disabled={acting}
-												onClick={() => {
-													setDialogError(null);
-													setHiding(item);
-													setHideReason(item.reasons[0] ?? "");
-													setHideNote("");
-												}}
-											>
-												Hide
-											</button>
-										) : null}
-										{item.openReports > 0 && (
-											<>
-												<button
-													type="button"
-													className="btn btn-xs btn-ghost ml-1"
-													disabled={acting}
-													onClick={() => act(item, "dismiss")}
-													title="Clear the reports, leave the content up"
-												>
-													Dismiss
-												</button>
-												<button
-													type="button"
-													className="btn btn-xs btn-ghost ml-1"
-													disabled={acting}
-													onClick={() => act(item, "copyright")}
-													title="This is really a copyright claim: clear the reports and answer the reporter with the notice path. Nothing is taken down — a bare user report is not a DMCA notice."
-												>
-													Route to Copyright
-												</button>
-											</>
-										)}
-									</td>
-								</tr>
-							))}
-						</tbody>
-					</table>
-				</div>
-			)}
+											) : null}
+											{item.openReports > 0 && (
+												<>
+													<button
+														type="button"
+														className="btn btn-xs btn-ghost ml-1"
+														disabled={acting || stale}
+														onClick={() => act(item, "dismiss")}
+														title={
+															stale
+																? "The queue is stale. Refresh before dismissing a report."
+																: "Clear the reports, leave the content up"
+														}
+													>
+														Dismiss
+													</button>
+													<button
+														type="button"
+														className="btn btn-xs btn-ghost ml-1"
+														disabled={acting || stale}
+														onClick={() => act(item, "copyright")}
+														title={
+															stale
+																? "The queue is stale. Refresh before routing a report."
+																: "This is really a copyright claim: clear the reports and answer the reporter with the notice path. Nothing is taken down — a bare user report is not a DMCA notice."
+														}
+													>
+														Route to Copyright
+													</button>
+												</>
+											)}
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				)}
+			</section>
 
 			{/* Hiding always captures a reason — an unexplained takedown is the thing
 			    the record exists to prevent. Pre-filled from the reporters' reason
@@ -791,6 +918,12 @@ export default function ModerationQueue() {
 						onChange={(e) => setHideNote(e.target.value)}
 					/>
 
+					{stale && (
+						<p className="mt-2 text-sm text-warning">
+							The queue is stale, so this cannot be submitted until a refresh succeeds.
+						</p>
+					)}
+
 					<div className="modal-action">
 						<button
 							type="button"
@@ -804,7 +937,7 @@ export default function ModerationQueue() {
 							type="button"
 							className="btn btn-error"
 							onClick={() => void confirmHide()}
-							disabled={acting || !hideReason}
+							disabled={acting || stale || !hideReason}
 						>
 							{acting ? "Hiding…" : "Hide"}
 						</button>
@@ -888,6 +1021,12 @@ export default function ModerationQueue() {
 						onChange={(e) => setSuspendNote(e.target.value)}
 					/>
 
+					{stale && (
+						<p className="mt-2 text-sm text-warning">
+							The queue is stale, so this cannot be submitted until a refresh succeeds.
+						</p>
+					)}
+
 					<div className="modal-action">
 						<button
 							type="button"
@@ -901,7 +1040,7 @@ export default function ModerationQueue() {
 							type="button"
 							className="btn btn-error"
 							onClick={() => void confirmSuspend()}
-							disabled={acting || !suspendReason}
+							disabled={acting || stale || !suspendReason}
 						>
 							{acting ? "Suspending…" : "Suspend"}
 						</button>
