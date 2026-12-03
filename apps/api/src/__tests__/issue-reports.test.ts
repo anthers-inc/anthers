@@ -63,6 +63,8 @@ let filerCookie: string;
 let filerId: number;
 /** The admin account that ingests, which is who an ingested report records. */
 let operatorId: number;
+/** That account's session, for the one test that reads the queue through its route. */
+let operatorCookie: string;
 
 beforeAll(async () => {
 	await db.execute(sql`DELETE FROM users WHERE email = ${`${filerName}@example.com`}`);
@@ -72,7 +74,9 @@ beforeAll(async () => {
 		.from(users)
 		.where(eq(users.email, `${filerName}@example.com`));
 	filerId = row.id;
-	operatorId = (await createAdminFixture("issue-operator")).id;
+	const operator = await createAdminFixture("issue-operator");
+	operatorId = operator.id;
+	operatorCookie = operator.cookie;
 }, DB_SETUP_TIMEOUT);
 
 describe("Anyone can file, with no account", () => {
@@ -301,6 +305,54 @@ describe("The open to ingested transition", () => {
 		expect(after.find((r) => r.id === issueId)).toBeUndefined();
 		const all = await loadIssueQueue({ includeIngested: true });
 		expect(all.find((r) => r.id === issueId)?.status).toBe("ingested");
+	});
+});
+
+describe("The queue route", () => {
+	it("states its row cap and both totals, so a capped page cannot read as the whole queue", async () => {
+		// One open report and one ingested report, so the two figures the route carries differ
+		// and each view's count has a row it must include beside a row it must leave out.
+		const filed = await report({
+			summary: `Test fixture: queue totals open (${id})`,
+			details: "A fixture report left open so the open view's count has something to name.",
+		});
+		expect(filed.status).toBe(201);
+		const openId = (await filed.json()).issueId;
+
+		const handled = await report({
+			summary: `Test fixture: queue totals ingested (${id})`,
+			details: "A fixture report ingested here so the all-reports view counts more than open.",
+		});
+		expect(handled.status).toBe(201);
+		const ingestedId = (await handled.json()).issueId;
+		expect(await ingestIssueReport({ issueId: ingestedId, adminId: operatorId })).toBe(true);
+
+		const open = await req("/api/admin/issue-reports", { headers: { Cookie: operatorCookie } });
+		expect(open.status).toBe(200);
+		const openBody = (await open.json()) as {
+			reports: { id: number; status: string }[];
+			summary: { open: number; total: number };
+			limit: number;
+		};
+		expect(openBody.limit).toBe(200);
+		// The open view answers with open rows only, and the total it carries counts more than
+		// the rows can prove on their own once the cap bites.
+		expect(openBody.reports.every((item) => item.status === "open")).toBe(true);
+		expect(openBody.reports.some((item) => item.id === openId)).toBe(true);
+		expect(openBody.reports.some((item) => item.id === ingestedId)).toBe(false);
+		expect(openBody.summary.open).toBeGreaterThanOrEqual(openBody.reports.length);
+		expect(openBody.summary.total).toBeGreaterThan(openBody.summary.open);
+
+		const all = await req("/api/admin/issue-reports?ingested=1", {
+			headers: { Cookie: operatorCookie },
+		});
+		expect(all.status).toBe(200);
+		const allBody = (await all.json()) as typeof openBody;
+		expect(allBody.limit).toBe(200);
+		// Both figures describe the same queue whatever view is asked for; only the rows differ.
+		expect(allBody.summary).toEqual(openBody.summary);
+		expect(allBody.reports.some((item) => item.id === openId)).toBe(true);
+		expect(allBody.reports.some((item) => item.id === ingestedId)).toBe(true);
 	});
 });
 
