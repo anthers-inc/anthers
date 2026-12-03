@@ -22,6 +22,12 @@
  *    own implementations and never see happy-dom's.
  * 2. `IS_REACT_ACT_ENVIRONMENT` is set here rather than in each test, because `act`
  *    warns (or worse, doesn't flush) without it outside a testing-framework harness.
+ *
+ * The registrator itself is process-global, so a harness that mounts React before this
+ * one has already registered the DOM (the admin app's financial-plan leave guard does).
+ * In that case this harness adopts the existing window instead of registering a second
+ * time and throwing; a second registration would also tear the window out from under the
+ * shared React scheduler when it unregistered.
  */
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
@@ -70,6 +76,11 @@ let registered = false;
 
 function ensureDom(): void {
 	if (registered) return;
+	if (GlobalRegistrator.isRegistered) {
+		(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+		registered = true;
+		return;
+	}
 	const descriptors = Object.fromEntries(
 		BUN_GLOBALS.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]),
 	);

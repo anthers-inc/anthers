@@ -945,6 +945,73 @@ export async function loadQuarantineFindings(
 }
 
 /**
+ * What a quarantine of one Work would touch, so the confirmation can name it.
+ *
+ * 🚨 **A Work id is an integer and every integer looks alike.** "Quarantine Work 412" is a
+ * sentence nobody can check; the title, the public id, the uploader's handle and the object
+ * count are what let an operator notice that 412 is a different Work from the one the report
+ * named — before every object it owns leaves every delivery path.
+ *
+ * 🚨 **No key, no URL and no vendor field leaves this function.** § 5.2 of the Child Safety
+ * Reporting Policy commits the operator surface to the finding and never the material, and
+ * `media_quarantine.vendor_match` is Match Data that must not reach an agent. This reads
+ * `works` and enumerates objects through {@link objectsFor}, which is the same enumeration
+ * the write uses — so the count on the confirmation is the scope the write would name, not
+ * a second list that can drift.
+ */
+export interface QuarantineTarget {
+	workId: number;
+	title: string;
+	/** The stable public half of the Work's URL, which survives a rename. */
+	publicId: number;
+	creatorId: number | null;
+	/** The uploader's handle, or null when the account is gone. */
+	creatorHandle: string | null;
+	visibility: string;
+	quarantineStatus: string;
+	/** Every object the enumeration names, counted by kind. */
+	objectKinds: { kind: WorkObjectKind; count: number }[];
+	objectCount: number;
+}
+
+/** Read-only: what a quarantine of this Work would name. Null means no such Work. */
+export async function describeQuarantineTarget(workId: number): Promise<QuarantineTarget | null> {
+	const [work] = await db
+		.select({
+			id: works.id,
+			title: works.title,
+			publicId: works.publicId,
+			creatorId: works.creatorId,
+			creatorHandle: users.atprotoHandle,
+			visibility: works.visibility,
+			quarantineStatus: works.quarantineStatus,
+		})
+		.from(works)
+		.leftJoin(users, eq(works.creatorId, users.id))
+		.where(eq(works.id, workId))
+		.limit(1);
+	if (!work) return null;
+
+	const objects = await objectsFor(workId);
+	const counts = new Map<WorkObjectKind, number>();
+	for (const object of objects) counts.set(object.kind, (counts.get(object.kind) ?? 0) + 1);
+
+	return {
+		workId: work.id,
+		title: work.title ?? "",
+		publicId: work.publicId,
+		creatorId: work.creatorId,
+		creatorHandle: work.creatorHandle,
+		visibility: work.visibility,
+		quarantineStatus: work.quarantineStatus,
+		objectKinds: [...counts]
+			.map(([kind, count]) => ({ kind, count }))
+			.sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind)),
+		objectCount: objects.length,
+	};
+}
+
+/**
  * How many findings are open. For the console's headline row.
  *
  * ⚠️ **`works` counts Works and a Work-less finding is not one.** Badge art, avatars and

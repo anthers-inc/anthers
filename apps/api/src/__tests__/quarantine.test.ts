@@ -48,6 +48,7 @@ import { mintPlayToken } from "../lib/web-build.js";
 import { isUnderHold, liftHold, placeHold } from "../services/legal-hold.js";
 import {
 	clearQuarantine,
+	describeQuarantineTarget,
 	loadQuarantineFindings,
 	QuarantinePlacementError,
 	quarantineWork,
@@ -59,6 +60,7 @@ import { createAccount } from "./account-fixture";
 import { createAdminFixture } from "./admin-fixture";
 import { purgeAccountsCreatedHere, purgeAdminAccountsCreatedHere } from "./cleanup";
 import { purgeFixtureAccounts } from "./cleanup.js";
+import { handleOf } from "./handles.js";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 import { insertWork } from "./work-fixtures.js";
 
@@ -440,6 +442,80 @@ describe("The record and the hold", () => {
 			.from(moderationReports)
 			.where(eq(moderationReports.id, report.id));
 		expect(row.status).toBe("resolved");
+	});
+});
+
+describe("Resolving the Work before anything moves", () => {
+	/**
+	 * 🚨 **The confirmation's job is to make a wrong-but-valid id visible.** Every integer is a
+	 * Work id, so "Quarantine Work 412" is a sentence nobody can check; the title, the public
+	 * id, the uploader and the object count are what tell an operator they are about to take
+	 * the wrong Work out of reach. The resolution is read-only and it is the SAME enumeration
+	 * the write uses, so the count stated is the scope that would move.
+	 */
+	it("names the Work, its uploader and the object scope, and never a key", async () => {
+		const { work, key } = await seedSoldWork("Resolved before quarantine");
+
+		const target = await describeQuarantineTarget(work.id);
+		expect(target).not.toBeNull();
+		expect(target!.workId).toBe(work.id);
+		expect(target!.title).toBe("Resolved before quarantine");
+		expect(target!.publicId).toBe(work.publicId);
+		expect(target!.creatorId).toBe(creatorId);
+		expect(target!.creatorHandle).toBe(await handleOf(creatorName));
+		expect(target!.objectCount).toBeGreaterThan(0);
+		expect(target!.objectKinds.find((k) => k.kind === "asset")?.count).toBe(1);
+
+		// 🚨 Metadata only. A key is a locator, not a rendering, but the confirmation has no
+		// reason to carry one and this is the surface most likely to be pasted at an agent.
+		expect(JSON.stringify(target)).not.toContain(key);
+		expect(JSON.stringify(target)).not.toContain("vendor");
+	});
+
+	it("is a 404 for a Work that does not exist, and refuses a malformed id", async () => {
+		const missing = await req("/api/admin/quarantine/work?workId=2000000000", {
+			headers: { Cookie: operatorCookie },
+		});
+		expect(missing.status).toBe(404);
+
+		for (const workId of ["0", "-7", "2.5", "nope"]) {
+			const res = await req(`/api/admin/quarantine/work?workId=${workId}`, {
+				headers: { Cookie: operatorCookie },
+			});
+			expect({ workId, status: res.status }).toEqual({ workId, status: 400 });
+		}
+	});
+
+	it("🚨 serves no vendor answer even when the finding under it carries one", async () => {
+		const sentinel = `vendor-sentinel-${id}`;
+		const { work } = await seedSoldWork("Resolved after a scan");
+		await quarantineWork({
+			workId: work.id,
+			source: "scan",
+			classification: "operator confirmed",
+			vendorMatch: {
+				vendor: "arachnid-shield",
+				classification: sentinel,
+				matchType: "exact",
+				receivedAt: new Date().toISOString(),
+			},
+			adminId: operatorId,
+		});
+
+		const res = await req(`/api/admin/quarantine/work?workId=${work.id}`, {
+			headers: { Cookie: operatorCookie },
+		});
+		expect(res.status).toBe(200);
+		// Against the raw body, so a nested field cannot hide inside an object this test
+		// does not happen to know the shape of.
+		const body = await res.text();
+		expect(body).not.toContain(sentinel);
+		expect(body).not.toContain("vendorMatch");
+		const { work: resolved } = JSON.parse(body) as {
+			work: { quarantineStatus: string; objectCount: number };
+		};
+		expect(resolved.quarantineStatus).toBe("quarantined");
+		expect(resolved.objectCount).toBeGreaterThan(0);
 	});
 });
 
@@ -884,7 +960,7 @@ describe("A Work's whole footprint", () => {
 			expect(res.status).toBe(409);
 			expect(((await res.json()) as { code?: string }).code).toBe("media_held");
 		} finally {
-			await liftHold(holdId, operatorId);
+			await liftHold(holdId, operatorId, "the media-mutability fixture is done");
 		}
 	});
 

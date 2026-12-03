@@ -50,6 +50,29 @@ async function fixture(): Promise<Buffer> {
 }
 
 describe("pdq", () => {
+	it("hashes through its own loader even when the process has a window", async () => {
+		// 🚨 `pdq-wasm` picks its loader with `typeof window !== "undefined"`, and its browser
+		// path fetches a factory script from unpkg — a network dependency the API must never
+		// take, and one no happy-dom window can satisfy. A test file that registers a DOM
+		// process-wide (the admin app's page tests do) therefore used to turn every scan in
+		// the run into a failure. The object below is the smallest possible window, because
+		// that type check is the library's whole test.
+		const hadWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+		Object.defineProperty(globalThis, "window", {
+			value: {},
+			configurable: true,
+			writable: true,
+		});
+		try {
+			const result = await pdqHashImage(await fixture());
+			expect(result).not.toBeNull();
+			expect(hamming(result!.hash, REFERENCE_HASH)).toBeLessThanOrEqual(MAX_DISTANCE);
+		} finally {
+			if (hadWindow) Object.defineProperty(globalThis, "window", hadWindow);
+			else delete (globalThis as { window?: unknown }).window;
+		}
+	});
+
 	it("reproduces Meta's published hash for a known image", async () => {
 		const result = await pdqHashImage(await fixture());
 		expect(result).not.toBeNull();

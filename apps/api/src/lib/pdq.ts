@@ -70,11 +70,36 @@ export interface PdqHash {
 
 let modulePromise: Promise<PdqModule> | null = null;
 
+/**
+ * Initialize PDQ on its Node path, whatever globals the process happens to hold.
+ *
+ * 🚨 **`pdq-wasm` chooses its loader from `typeof window`, not from the runtime it is
+ * running in.** Its browser path fetches a factory script from unpkg.com: a network
+ * dependency this API must never take, and one no happy-dom window can satisfy, since
+ * script loading is off there by default. The failure is not local to the caller — the
+ * rejected promise is cached below, so every scan through `pdqHashImage` in the process
+ * fails from then on. The API hashes on the server, so the window is hidden for the
+ * length of `init()` and put back exactly as it was found.
+ */
+async function initNodePdq(pdq: PdqModule): Promise<void> {
+	const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+	if (!descriptor?.configurable) {
+		await pdq.init();
+		return;
+	}
+	delete (globalThis as { window?: unknown }).window;
+	try {
+		await pdq.init();
+	} finally {
+		Object.defineProperty(globalThis, "window", descriptor);
+	}
+}
+
 async function loadPdq(): Promise<PdqModule> {
 	if (!modulePromise) {
 		modulePromise = (async () => {
 			const { PDQ } = require_("pdq-wasm") as { PDQ: PdqModule };
-			await PDQ.init();
+			await initNodePdq(PDQ);
 			return PDQ;
 		})();
 	}
