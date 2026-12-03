@@ -70,6 +70,18 @@ const SUBJECT_LABELS: Record<SubjectType, string> = {
 };
 
 /**
+ * What a hold names, in the table, the lift confirmation and the outcome.
+ *
+ * 🚨 **A lifted hold keeps its row, and a row whose subject has since gone keeps its
+ * type and id**, because that is the only thing left that says what was preserved. Every
+ * surface says it the same way so the confirmation cannot describe a different subject
+ * from the row that opened it.
+ */
+function holdSubject(hold: Pick<Hold, "subjectLabel" | "subjectType" | "subjectId">): string {
+	return hold.subjectLabel ?? `${SUBJECT_LABELS[hold.subjectType]} #${hold.subjectId}`;
+}
+
+/**
  * The three durations, named by what they are rather than by a number of days.
  *
  * A one-year preservation is 18 U.S.C. § 2258A(h) and the server computes it, so nobody
@@ -355,9 +367,7 @@ export default function LegalHolds() {
 			}
 			setLifting(null);
 			setLiftReason("");
-			setPlaced(
-				`Lifted the hold on ${hold.subjectLabel ?? `${SUBJECT_LABELS[hold.subjectType]} #${hold.subjectId}`}.`,
-			);
+			setPlaced(`Lifted the hold on ${holdSubject(hold)}.`);
 			await load();
 			// Closing the dialog returns focus to the Lift button, which this reload removes.
 			statusRef.current?.focus();
@@ -620,6 +630,7 @@ export default function LegalHolds() {
 												<button
 													type="button"
 													className="btn btn-xs btn-outline"
+													aria-label={`Lift the hold on ${holdSubject(hold)}`}
 													onClick={() => {
 														setPlaced(null);
 														setLiftReason("");
@@ -658,12 +669,7 @@ export default function LegalHolds() {
 			>
 				{lifting && (
 					<div className="modal-box max-w-lg">
-						<h3 className="text-lg font-semibold">
-							Lift the hold on{" "}
-							{lifting.subjectLabel ??
-								`${SUBJECT_LABELS[lifting.subjectType]} #${lifting.subjectId}`}
-							?
-						</h3>
+						<h3 className="text-lg font-semibold">Lift the hold on {holdSubject(lifting)}?</h3>
 						<p className="mt-2 text-sm text-base-content/70">
 							Lifting ends the preservation this hold imposes: scheduled deletion can reach what it
 							names again. The row stays here as the record that it was held.

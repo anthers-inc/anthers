@@ -141,6 +141,45 @@ function rowFamily(item: QueueItem) {
 	return moderationSubjectFamily(item.subjectType);
 }
 
+/** The longest a row's own words run inside an action's accessible name. */
+const ROW_NAME_EXCERPT = 64;
+
+/** A row's own words, collapsed to one line and shortened for an accessible name. */
+function rowExcerpt(item: QueueItem): string {
+	const words = item.excerpt.trim().replace(/\s+/g, " ");
+	return words.length > ROW_NAME_EXCERPT ? `${words.slice(0, ROW_NAME_EXCERPT - 1)}…` : words;
+}
+
+/** The account a row acts on, as Suspend and Account name it. */
+function accountName(item: QueueItem): string {
+	return item.author?.handle ? `@${item.author.handle}` : `account #${item.subjectId}`;
+}
+
+/**
+ * A row's subject, as an action on it names what it acts on.
+ *
+ * 🚨 **The visible label is shared down its column, so it names no subject.** A screen
+ * reader user meets "Hide" once per row with the row's cells out of earshot; the
+ * accessible name carries the author and the content's own opening words, which are what
+ * tells two comments by one person apart. A Work is named by its title rather than its
+ * excerpt, because the Work's excerpt is the title followed by its blurb.
+ */
+function rowSubject(item: QueueItem): string {
+	switch (rowFamily(item)) {
+		case "account":
+			// `accountName` already says "account" when no handle resolved.
+			return item.author?.handle ? `the account ${accountName(item)}` : `the ${accountName(item)}`;
+		case "work":
+			return `the Work “${
+				item.context?.kind === "work" && item.context.title ? item.context.title : rowExcerpt(item)
+			}”`;
+		case "content":
+			return `the ${item.subjectType} by ${
+				item.author?.handle ? `@${item.author.handle}` : "an unknown author"
+			}: “${rowExcerpt(item)}”`;
+	}
+}
+
 type Filter = (typeof FILTERS)[number]["value"];
 
 /**
@@ -729,6 +768,7 @@ export default function ModerationQueue() {
 																	item.maturity === choice.value ? "btn-primary" : "btn-ghost"
 																}`}
 																disabled={acting || stale || item.maturity === choice.value}
+																aria-label={`Rate ${rowSubject(item)} as ${choice.label}`}
 																// ⚠️ Adult says what it DOES, not just what it means:
 																// the correction changes who may reach the Work and
 																// nothing about its price or earnings, and an operator
@@ -762,6 +802,7 @@ export default function ModerationQueue() {
 														type="button"
 														className="btn btn-xs btn-error btn-outline"
 														disabled={acting || stale}
+														aria-label={`Suspend ${accountName(item)}`}
 														title={
 															stale
 																? "The queue is stale. Refresh before suspending an account."
@@ -780,6 +821,7 @@ export default function ModerationQueue() {
 													<button
 														type="button"
 														className="btn btn-xs btn-ghost ml-1"
+														aria-label={`Account view for ${accountName(item)}`}
 														onClick={() => void navigate(`/moderation/people/${item.subjectId}`)}
 													>
 														Account
@@ -790,6 +832,7 @@ export default function ModerationQueue() {
 													type="button"
 													className="btn btn-xs btn-ghost"
 													disabled={acting || stale}
+													aria-label={`Restore ${rowSubject(item)}`}
 													title={
 														stale
 															? "The queue is stale. Refresh before restoring a row."
@@ -804,6 +847,7 @@ export default function ModerationQueue() {
 													type="button"
 													className="btn btn-xs btn-error btn-outline"
 													disabled={acting || stale}
+													aria-label={`Hide ${rowSubject(item)}`}
 													title={
 														stale ? "The queue is stale. Refresh before hiding a row." : undefined
 													}
@@ -823,6 +867,7 @@ export default function ModerationQueue() {
 														type="button"
 														className="btn btn-xs btn-ghost ml-1"
 														disabled={acting || stale}
+														aria-label={`Dismiss the report on ${rowSubject(item)}`}
 														onClick={() => act(item, "dismiss")}
 														title={
 															stale
@@ -836,6 +881,7 @@ export default function ModerationQueue() {
 														type="button"
 														className="btn btn-xs btn-ghost ml-1"
 														disabled={acting || stale}
+														aria-label={`Route to Copyright: the report on ${rowSubject(item)}`}
 														onClick={() => act(item, "copyright")}
 														title={
 															stale

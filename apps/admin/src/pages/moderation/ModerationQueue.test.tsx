@@ -14,6 +14,7 @@
  * transport answers only the session and the reads each test chooses.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { accessibleName } from "../../lib/test-accessibility";
 import { button, click, mockAdminReads, pageText, renderPage, settle } from "../../lib/test-reads";
 import ModerationQueue from "./ModerationQueue";
 
@@ -88,6 +89,63 @@ function dialogButton(label: string): HTMLButtonElement | undefined {
 	const buttons = [...(dialog?.querySelectorAll("button") ?? [])] as HTMLButtonElement[];
 	return buttons.find((b) => (b.textContent ?? "").includes(label));
 }
+
+/** The buttons a row renders, as opposed to the page's refresh and filter controls. */
+function rowButtons(): HTMLButtonElement[] {
+	return [...document.querySelectorAll("tbody button")] as HTMLButtonElement[];
+}
+
+/** The accessible names of the row actions whose name begins with `prefix`. */
+function namesFor(prefix: string): string[] {
+	return rowButtons()
+		.filter((b) => accessibleName(b).startsWith(prefix))
+		.map((b) => accessibleName(b));
+}
+
+/** The visible text of the row actions whose accessible name begins with `prefix`. */
+function labelsFor(prefix: string): string[] {
+	return rowButtons()
+		.filter((b) => accessibleName(b).startsWith(prefix))
+		.map((b) => (b.textContent ?? "").trim());
+}
+
+const SECOND_COMMENT = {
+	...COMMENT,
+	subjectId: 42,
+	excerpt: "A second reported comment",
+};
+
+const USER = {
+	subjectType: "user",
+	subjectId: 9412,
+	excerpt: "Mira Vale (@mira.test)",
+	score: null,
+	moderationStatus: "visible",
+	createdAt: "2026-12-02T12:00:00.000Z",
+	author: { id: 9412, handle: "mira.test" },
+	context: { kind: "profile", slug: "mira.test", title: "Mira Vale (@mira.test)" },
+	moderatable: false,
+	openReports: 2,
+	totalReports: 2,
+	reasons: ["harassment"],
+	details: ["They kept messaging after being asked to stop."],
+	lastAction: null,
+};
+
+const SECOND_USER = {
+	...USER,
+	subjectId: 9413,
+	excerpt: "Rowan Pike (@rowan.test)",
+	author: { id: 9413, handle: "rowan.test" },
+	context: { kind: "profile", slug: "rowan.test", title: "Rowan Pike (@rowan.test)" },
+};
+
+const SECOND_WORK = {
+	...WORK,
+	subjectId: 78,
+	excerpt: "A Quiet Year — a memoir",
+	context: { kind: "work", slug: "a-quiet-year", title: "A Quiet Year" },
+};
 
 describe("ModerationQueue", () => {
 	test("a failed read shows no empty queue and no figures", async () => {
@@ -266,6 +324,116 @@ describe("ModerationQueue", () => {
 
 			expect(pageText()).toContain("Showing 1 reported item.");
 			expect(pageText()).not.toContain("not listed here");
+		} finally {
+			mounted.unmount();
+		}
+	});
+
+	test("every row action names its own subject, so two rows never share an action name", async () => {
+		const mounted = renderPage(<ModerationQueue />);
+		try {
+			transport.reads[0].respond({
+				status: 200,
+				body: queueBody({
+					items: [COMMENT, SECOND_COMMENT, WORK, SECOND_WORK, USER, SECOND_USER],
+					total: 6,
+				}),
+			});
+			await settle();
+
+			// Two comments by one author: only their own words tell them apart.
+			expect(namesFor("Hide")).toEqual([
+				"Hide the comment by @commenter.test: “A reported comment body”",
+				"Hide the comment by @commenter.test: “A second reported comment”",
+			]);
+			expect(labelsFor("Hide")).toEqual(["Hide", "Hide"]);
+
+			// The same action on a Work, and on an account, names what it would act on.
+			expect(namesFor("Dismiss")).toEqual([
+				"Dismiss the report on the comment by @commenter.test: “A reported comment body”",
+				"Dismiss the report on the comment by @commenter.test: “A second reported comment”",
+				"Dismiss the report on the Work “The Long Winter”",
+				"Dismiss the report on the Work “A Quiet Year”",
+				"Dismiss the report on the account @mira.test",
+				"Dismiss the report on the account @rowan.test",
+			]);
+			expect(labelsFor("Dismiss")).toEqual(Array(6).fill("Dismiss"));
+
+			expect(namesFor("Route to Copyright")).toEqual([
+				"Route to Copyright: the report on the comment by @commenter.test: “A reported comment body”",
+				"Route to Copyright: the report on the comment by @commenter.test: “A second reported comment”",
+				"Route to Copyright: the report on the Work “The Long Winter”",
+				"Route to Copyright: the report on the Work “A Quiet Year”",
+				"Route to Copyright: the report on the account @mira.test",
+				"Route to Copyright: the report on the account @rowan.test",
+			]);
+			expect(labelsFor("Route to Copyright")).toEqual(Array(6).fill("Route to Copyright"));
+
+			expect(namesFor("Suspend")).toEqual(["Suspend @mira.test", "Suspend @rowan.test"]);
+			expect(labelsFor("Suspend")).toEqual(["Suspend", "Suspend"]);
+
+			expect(namesFor("Account")).toEqual([
+				"Account view for @mira.test",
+				"Account view for @rowan.test",
+			]);
+			expect(labelsFor("Account")).toEqual(["Account", "Account"]);
+
+			// A Work's rating choices are three buttons repeated per row, so each names its Work.
+			expect(namesFor("Rate")).toEqual([
+				"Rate the Work “The Long Winter” as General",
+				"Rate the Work “The Long Winter” as Mature",
+				"Rate the Work “The Long Winter” as Adult",
+				"Rate the Work “A Quiet Year” as General",
+				"Rate the Work “A Quiet Year” as Mature",
+				"Rate the Work “A Quiet Year” as Adult",
+			]);
+			expect(labelsFor("Rate")).toEqual([
+				"General",
+				"Mature",
+				"Adult",
+				"General",
+				"Mature",
+				"Adult",
+			]);
+		} finally {
+			mounted.unmount();
+		}
+	});
+
+	test("the hidden view's Restore actions still name each row after filtering", async () => {
+		const mounted = renderPage(<ModerationQueue />);
+		try {
+			transport.reads[0].respond({
+				status: 200,
+				body: queueBody({ items: [COMMENT], total: 1 }),
+			});
+			await settle();
+
+			click("Hidden");
+			transport.reads[1].respond({
+				status: 200,
+				body: queueBody({
+					filter: "hidden",
+					items: [
+						{ ...COMMENT, subjectId: 51, moderationStatus: "hidden", excerpt: "A hidden comment" },
+						{
+							...COMMENT,
+							subjectId: 52,
+							moderationStatus: "hidden",
+							excerpt: "Another hidden comment",
+						},
+					],
+					total: 2,
+				}),
+			});
+			await settle();
+
+			expect(namesFor("Restore")).toEqual([
+				"Restore the comment by @commenter.test: “A hidden comment”",
+				"Restore the comment by @commenter.test: “Another hidden comment”",
+			]);
+			expect(labelsFor("Restore")).toEqual(["Restore", "Restore"]);
+			expect(namesFor("Hide")).toEqual([]);
 		} finally {
 			mounted.unmount();
 		}
