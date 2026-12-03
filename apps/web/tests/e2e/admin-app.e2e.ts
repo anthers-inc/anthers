@@ -225,11 +225,14 @@ test.describe
 
 			// Home reads queues first and the date-bearing sections last. The order is the
 			// page's own decision, so it gets an assertion rather than a screenshot alone.
+			// Deadlines carries a past-due badge inside its own heading when anything is
+			// late, so a section is matched by the words it leads with rather than by exact
+			// text — an exact match reads the badge as a missing section.
 			const sectionTitles = await page.locator("main h2").allTextContents();
-			expect(sectionTitles.indexOf("Deadlines")).toBeGreaterThan(sectionTitles.indexOf("Activity"));
-			expect(sectionTitles.indexOf("Dispute Standing")).toBeGreaterThan(
-				sectionTitles.indexOf("Deadlines"),
-			);
+			const sectionAt = (title: string) =>
+				sectionTitles.findIndex((text) => text.trim().startsWith(title));
+			expect(sectionAt("Deadlines")).toBeGreaterThan(sectionAt("Activity"));
+			expect(sectionAt("Dispute Standing")).toBeGreaterThan(sectionAt("Deadlines"));
 
 			await page.locator("main").screenshot({ path: `.screenshots/admin-home-${RUN}.png` });
 
