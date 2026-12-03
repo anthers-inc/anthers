@@ -29,6 +29,7 @@ import { db } from "@anthers/db/client";
 import {
 	adminAccounts,
 	recurringObligationCompletions,
+	recurringObligationReversals,
 	salesTaxFilingSettings,
 } from "@anthers/db/schema";
 import {
@@ -37,7 +38,7 @@ import {
 	obligationInstanceIn,
 } from "@anthers/shared/compliance-calendar";
 import Decimal from "decimal.js";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { parseFilingPeriod } from "./books.js";
 
 const DAY_MS = 86_400_000;
@@ -263,6 +264,18 @@ export interface SalesTaxSetting {
 	confirmedBy: number | null;
 }
 
+/**
+ * The setting as the page reads it, with the date a save made now would take effect from.
+ *
+ * The screen has to say what a frequency save will do before it happens — confirm an
+ * assumption, move future deadlines, or do neither — and that sentence needs the same date
+ * `setSalesTaxFrequency` will write. Computing it here keeps the two from drifting.
+ */
+export interface SalesTaxSettingView extends SalesTaxSetting {
+	/** The first day a setting saved now would apply from; the next boundary of the frequency in force. */
+	nextEffectiveFrom: string;
+}
+
 /** The quarterly default the ledger uses until the Department's assignment is confirmed. */
 export const DEFAULT_SALES_TAX_SETTING: SalesTaxSetting = {
 	period: "quarter",
@@ -295,6 +308,14 @@ export interface RecurringCompletion {
 	skipReason: string | null;
 }
 
+/** One audited reopening of an occurrence, as the ledger reads it back. */
+export interface RecurringReversal {
+	reversedAt: Date;
+	reversedBy: number | null;
+	reversedByName: string | null;
+	reason: string;
+}
+
 /** One occurrence, joined to its completion. */
 export interface RecurringInstance extends RecurringInstanceDates {
 	obligationId: string;
@@ -303,6 +324,8 @@ export interface RecurringInstance extends RecurringInstanceDates {
 	/** The title for the deadline card, with the period where the obligation needs it. */
 	title: string;
 	completion: RecurringCompletion | null;
+	/** Reopenings of this occurrence, newest first; a reversed period is open again. */
+	reversals: RecurringReversal[];
 }
 
 /** One obligation and its occurrences, as the page renders it. */
@@ -325,7 +348,7 @@ export interface RecurringObligationView {
 /** Everything the recurring-work page needs in one read. */
 export interface RecurringWork {
 	obligations: RecurringObligationView[];
-	settings: { salesTax: SalesTaxSetting };
+	settings: { salesTax: SalesTaxSettingView };
 	notes: readonly string[];
 }
 
@@ -348,6 +371,8 @@ export type RecurringRefusal =
 	| "unknown_obligation"
 	| "unknown_period"
 	| "skip_reason_required"
+	| "confirmation_required"
+	| "reason_required"
 	| "invalid_amount"
 	| "invalid_date"
 	| "not_found";
@@ -424,6 +449,19 @@ function periodAt(history: SalesTaxSetting[], date: Date): RecurringPeriod {
 /** The newest setting, or the quarterly default when nothing has been confirmed. */
 function currentSetting(history: SalesTaxSetting[]): SalesTaxSetting {
 	return history.at(-1) ?? DEFAULT_SALES_TAX_SETTING;
+}
+
+/**
+ * The first day a setting saved now would take effect.
+ *
+ * With no history, the first confirmation dates the schedule at the obligation's first
+ * period. After that, a change applies at the next boundary of the frequency in force, so a
+ * quarter being filed keeps the quarter it was filed under.
+ */
+function nextEffectiveFrom(history: SalesTaxSetting[], now: Date): string {
+	const latest = history.at(-1);
+	if (!latest) return DEFAULT_SALES_TAX_SETTING.effectiveFrom;
+	return isoDate(nextPeriod(startOfPeriod(now, latest.period), latest.period));
 }
 
 function isPeriodicSchedule(schedule: RecurringSchedule): schedule is PeriodicSchedule {
@@ -569,7 +607,7 @@ async function loadSalesTaxHistory(): Promise<SalesTaxSetting[]> {
 	}));
 }
 
-/** Every completion, with the operator's name when the account still resolves. */
+/** Every active completion, with the operator's name when the account still resolves. */
 async function loadCompletions(): Promise<Map<string, RecurringCompletion>> {
 	const rows = await db
 		.select({
@@ -589,6 +627,9 @@ async function loadCompletions(): Promise<Map<string, RecurringCompletion>> {
 
 	const out = new Map<string, RecurringCompletion>();
 	for (const row of rows) {
+		// A reopened row is a preserved record, not an active outcome: the occurrence is open
+		// again and its reversal carries why.
+		if (row.outcome === "reopened") continue;
 		if (row.outcome !== "completed" && row.outcome !== "skipped") {
 			throw new Error(`Unknown recurring completion outcome: ${row.outcome}`);
 		}
@@ -606,13 +647,59 @@ async function loadCompletions(): Promise<Map<string, RecurringCompletion>> {
 	return out;
 }
 
+/** Every reopening, newest first, keyed by the occurrence it reversed. */
+async function loadReversals(scope?: {
+	obligationId: string;
+	periodKey: string;
+}): Promise<Map<string, RecurringReversal[]>> {
+	const rows = await db
+		.select({
+			obligationId: recurringObligationReversals.obligationId,
+			periodKey: recurringObligationReversals.periodKey,
+			reason: recurringObligationReversals.reason,
+			reversedAt: recurringObligationReversals.reversedAt,
+			reversedBy: recurringObligationReversals.reversedBy,
+			reversedByName: adminAccounts.displayName,
+		})
+		.from(recurringObligationReversals)
+		.leftJoin(adminAccounts, eq(recurringObligationReversals.reversedBy, adminAccounts.id))
+		.where(
+			scope
+				? and(
+						eq(recurringObligationReversals.obligationId, scope.obligationId),
+						eq(recurringObligationReversals.periodKey, scope.periodKey),
+					)
+				: undefined,
+		)
+		.orderBy(desc(recurringObligationReversals.reversedAt));
+
+	const out = new Map<string, RecurringReversal[]>();
+	for (const row of rows) {
+		const key = `${row.obligationId}:${row.periodKey}`;
+		const list = out.get(key) ?? [];
+		list.push({
+			reversedAt: row.reversedAt,
+			reversedBy: row.reversedBy,
+			reversedByName: row.reversedByName,
+			reason: row.reason,
+		});
+		out.set(key, list);
+	}
+	return out;
+}
+
 /** The page's read: the catalog, every occurrence, its completion, and the current setting. */
 export async function recurringWork(now: Date): Promise<RecurringWork> {
-	const [history, completions] = await Promise.all([loadSalesTaxHistory(), loadCompletions()]);
+	const [history, completions, reversals] = await Promise.all([
+		loadSalesTaxHistory(),
+		loadCompletions(),
+		loadReversals(),
+	]);
 
 	const obligations = RECURRING_OBLIGATIONS.map((obligation) => {
 		const instances = instancesFor(obligation, history, now).map((dates) => {
-			const completion = completions.get(`${obligation.id}:${dates.periodKey}`) ?? null;
+			const key = `${obligation.id}:${dates.periodKey}`;
+			const completion = completions.get(key) ?? null;
 			const state = completion
 				? completion.outcome
 				: dates.dueAt.getTime() <= now.getTime()
@@ -624,6 +711,7 @@ export async function recurringWork(now: Date): Promise<RecurringWork> {
 				state,
 				title: titleForInstance(obligation, dates),
 				completion,
+				reversals: reversals.get(key) ?? [],
 			} satisfies RecurringInstance;
 		});
 		return {
@@ -645,7 +733,12 @@ export async function recurringWork(now: Date): Promise<RecurringWork> {
 
 	return {
 		obligations,
-		settings: { salesTax: currentSetting(history) },
+		settings: {
+			salesTax: {
+				...currentSetting(history),
+				nextEffectiveFrom: nextEffectiveFrom(history, now),
+			},
+		},
 		notes: RECURRING_NOTES,
 	};
 }
@@ -746,6 +839,14 @@ export async function completeRecurringInstance(input: {
 	}
 	const amountPaid = input.amountPaid?.trim() ? normalizeAmount(input.amountPaid) : null;
 	const skipReason = input.outcome === "skipped" ? (input.skipReason?.trim() ?? null) : null;
+	const confirmation = input.confirmation?.trim() || null;
+
+	// 🚨 A terminal obligation's miss ends in dissolution, lost safe harbor or revocation, so
+	// "done" without the portal's confirmation number is a claim the next reader cannot check.
+	// The screen marks the field required; this is the same rule for anything else that posts.
+	if (input.outcome === "completed" && obligation.terminal && !confirmation) {
+		throw new RecurringError("confirmation_required");
+	}
 
 	const [row] = await db
 		.insert(recurringObligationCompletions)
@@ -755,7 +856,7 @@ export async function completeRecurringInstance(input: {
 			outcome: input.outcome,
 			completedAt,
 			completedBy: input.adminId,
-			confirmation: input.confirmation?.trim() || null,
+			confirmation,
 			amountPaid,
 			notes: input.notes?.trim() || null,
 			skipReason,
@@ -770,7 +871,7 @@ export async function completeRecurringInstance(input: {
 				outcome: input.outcome,
 				completedAt,
 				completedBy: input.adminId,
-				confirmation: input.confirmation?.trim() || null,
+				confirmation,
 				amountPaid,
 				notes: input.notes?.trim() || null,
 				skipReason,
@@ -783,6 +884,14 @@ export async function completeRecurringInstance(input: {
 		.select({ displayName: adminAccounts.displayName })
 		.from(adminAccounts)
 		.where(eq(adminAccounts.id, input.adminId));
+
+	const reversals =
+		(
+			await loadReversals({
+				obligationId: obligation.id,
+				periodKey: dates.periodKey,
+			})
+		).get(`${obligation.id}:${dates.periodKey}`) ?? [];
 
 	return {
 		obligationId: obligation.id,
@@ -799,13 +908,23 @@ export async function completeRecurringInstance(input: {
 			notes: row.notes,
 			skipReason: row.skipReason,
 		},
+		reversals,
 	};
 }
 
-/** Remove a completion, putting the occurrence back on the open list. */
+/**
+ * Reopen one occurrence: append the reversal, then mark the completion `reopened`.
+ *
+ * 🚨 **This never deletes the completion.** The row keeps its confirmation, amount and notes,
+ * and the reversal beside it carries the actor, the time, the reason and a snapshot of the
+ * same evidence. The occurrence derives as open again because `reopened` is not an active
+ * outcome; recording it again moves the row forward while the reversal stays fixed.
+ */
 export async function reopenRecurringInstance(input: {
 	obligationId: string;
 	periodKey: string;
+	reason: string;
+	adminId: number;
 	now?: Date;
 }): Promise<void> {
 	const now = input.now ?? new Date();
@@ -816,16 +935,43 @@ export async function reopenRecurringInstance(input: {
 	const dates = findInstance(obligation, history, now, input.periodKey);
 	if (!dates) throw new RecurringError("unknown_period");
 
-	const removed = await db
-		.delete(recurringObligationCompletions)
-		.where(
-			and(
-				eq(recurringObligationCompletions.obligationId, obligation.id),
-				eq(recurringObligationCompletions.periodKey, dates.periodKey),
-			),
-		)
-		.returning({ id: recurringObligationCompletions.id });
-	if (removed.length === 0) throw new RecurringError("not_found");
+	const reason = input.reason.trim();
+	if (!reason) throw new RecurringError("reason_required");
+
+	await db.transaction(async (tx) => {
+		const [completion] = await tx
+			.select()
+			.from(recurringObligationCompletions)
+			.where(
+				and(
+					eq(recurringObligationCompletions.obligationId, obligation.id),
+					eq(recurringObligationCompletions.periodKey, dates.periodKey),
+				),
+			);
+		if (!completion || (completion.outcome !== "completed" && completion.outcome !== "skipped")) {
+			throw new RecurringError("not_found");
+		}
+
+		await tx.insert(recurringObligationReversals).values({
+			obligationId: obligation.id,
+			periodKey: dates.periodKey,
+			reason,
+			reversedBy: input.adminId,
+			reversedAt: now,
+			outcome: completion.outcome,
+			completedAt: completion.completedAt,
+			completedBy: completion.completedBy,
+			confirmation: completion.confirmation,
+			amountPaid: completion.amountPaid,
+			notes: completion.notes,
+			skipReason: completion.skipReason,
+		});
+
+		await tx
+			.update(recurringObligationCompletions)
+			.set({ outcome: "reopened", updatedAt: now })
+			.where(eq(recurringObligationCompletions.id, completion.id));
+	});
 }
 
 /**
@@ -834,7 +980,9 @@ export async function reopenRecurringInstance(input: {
  * With no history, the assignment applies from the obligation's first period, because the
  * first confirmation is what dates the schedule at all. After that, a change takes effect at
  * the next period boundary of the frequency in force, so the quarter being filed stays on the
- * quarter it was filed under.
+ * quarter it was filed under. Saving the frequency that is already in force still appends a
+ * confirmation — that is what turns an assumption into a record — and the page states that
+ * before the write rather than letting an unchanged save look like a no-op.
  */
 export async function setSalesTaxFrequency(input: {
 	period: RecurringPeriod;
@@ -843,10 +991,7 @@ export async function setSalesTaxFrequency(input: {
 }): Promise<SalesTaxSetting> {
 	const now = input.now ?? new Date();
 	const history = await loadSalesTaxHistory();
-	const latest = history.at(-1);
-	const effectiveFrom = latest
-		? isoDate(nextPeriod(startOfPeriod(now, latest.period), latest.period))
-		: DEFAULT_SALES_TAX_SETTING.effectiveFrom;
+	const effectiveFrom = nextEffectiveFrom(history, now);
 
 	const [row] = await db
 		.insert(salesTaxFilingSettings)

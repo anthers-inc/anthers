@@ -83,6 +83,12 @@ interface Package {
 	period: { key: string; label: string; cycle: string; settledAt: string };
 	empty: boolean;
 	entry: { lines: CloseLine[]; totalDebits: string; totalCredits: string; balanced: boolean };
+	readiness: {
+		ready: boolean;
+		summary: string;
+		blockers: string[];
+		manualSteps: string[];
+	};
 	schedules: {
 		invoices: { rows: unknown[]; count: number; totals: Record<string, string> };
 		purchases: { rows: unknown[]; count: number; totals: Record<string, string> };
@@ -97,6 +103,7 @@ interface Package {
 			monthMovement: string;
 			impliedBalance: string;
 			verifiable: boolean;
+			state: "unverifiable";
 			note: string;
 		};
 		dueToCreators: {
@@ -106,6 +113,7 @@ interface Package {
 			expected: string;
 			difference: string;
 			pass: boolean;
+			state: "pass" | "fail";
 			note: string;
 		};
 	};
@@ -245,6 +253,7 @@ describe("Admin close package", () => {
 	// ── The gate ────────────────────────────────────────────────────────────
 	it("rejects unauthenticated requests with 401", async () => {
 		expect((await req(`/api/admin/books/close-package?period=${PERIOD}`)).status).toBe(401);
+		expect((await req("/api/admin/books/close-package/periods")).status).toBe(401);
 	});
 
 	it("refuses a signed-in Anthers account, whose session cookie is not an admin session", async () => {
@@ -286,9 +295,13 @@ describe("Admin close package", () => {
 		expect(pkg.entry.balanced).toBe(true);
 		// The only lines are the unbuilt events, at zero.
 		expect(pkg.entry.lines.every((l) => l.unbuilt)).toBe(true);
-		// Both controls still answer, and the empty month ties.
+		// Both controls still answer, and the empty month ties — but clearing stays unverifiable.
 		expect(pkg.controls.dueToCreators.pass).toBe(true);
+		expect(pkg.controls.dueToCreators.state).toBe("pass");
 		expect(pkg.controls.stripeClearing.verifiable).toBe(false);
+		expect(pkg.controls.stripeClearing.state).toBe("unverifiable");
+		expect(pkg.readiness.ready).toBe(true);
+		expect(pkg.readiness.manualSteps[0]).toContain("Stripe dashboard");
 	});
 
 	// ── The entry's splits, from the rows ────────────────────────────────────
@@ -410,6 +423,15 @@ describe("Admin close package", () => {
 		expect(pkg.entry.totalDebits).toBe(pkg.entry.totalCredits);
 		expect(pkg.entry.balanced).toBe(true);
 
+		// The consolidated verdict is ready — but the unverifiable control is named as a manual
+		// step, never as a pass, because a balanced entry proves nothing about Stripe's balance.
+		expect(pkg.readiness.ready).toBe(true);
+		expect(pkg.readiness.blockers).toEqual([]);
+		expect(pkg.readiness.manualSteps).toHaveLength(1);
+		expect(pkg.readiness.manualSteps[0]).toContain("Stripe dashboard");
+		expect(pkg.controls.stripeClearing.state).toBe("unverifiable");
+		expect(pkg.controls.dueToCreators.state).toBe("pass");
+
 		// The schedules tie every figure to its rows, with counts and totals.
 		expect(pkg.schedules.invoices.count).toBe(3);
 		expect(pkg.schedules.invoices.totals.subtotal).toBe("34.00");
@@ -444,15 +466,45 @@ describe("Admin close package", () => {
 		expect(pkg.notes.some((n) => n.includes("are not built yet"))).toBe(true);
 	});
 
+	it("lists the settled months newest first, so a refusal has a recovery", async () => {
+		// Both months this suite closes are marked by earlier tests; marking them again is the
+		// idempotent insert, so the list is asserted without depending on test order.
+		await markSettled(`${EMPTY_PERIOD}-01`);
+		await markSettled(CYCLE);
+
+		const res = await req("/api/admin/books/close-package/periods", {
+			headers: { Cookie: adminCookie },
+		});
+		expect(res.status).toBe(200);
+		const { periods } = (await res.json()) as {
+			periods: { key: string; label: string; settledAt: string }[];
+		};
+		const ours = periods.filter((period) => period.key === PERIOD || period.key === EMPTY_PERIOD);
+		// Newest first among this suite's own months; other suites' markers may sit anywhere.
+		expect(ours.map((period) => period.key)).toEqual([PERIOD, EMPTY_PERIOD]);
+		expect(periods.find((period) => period.key === PERIOD)?.label).toBe("November 2019");
+		expect(periods.find((period) => period.key === PERIOD)?.settledAt.slice(0, 10)).toBe(
+			"2019-11-02",
+		);
+		// The month the refusal names is absent, which is what makes the list the recovery.
+		expect(periods.map((period) => period.key)).not.toContain(UNSETTLED_PERIOD);
+	});
+
 	it("fails the Due-to-creators control plainly when the ledger disagrees", async () => {
 		// A credit for a cycle after the month being closed: regenerating an old package
 		// after later months settled is one of the two causes the control's note names.
 		await insertCredit("support", "supporter", "4.44", "2019-12-01");
 		const pkg = await body(PERIOD);
 		expect(pkg.controls.dueToCreators.pass).toBe(false);
+		expect(pkg.controls.dueToCreators.state).toBe("fail");
 		expect(pkg.controls.dueToCreators.difference).toBe("4.44");
 		// The entry itself still balances — the disagreement is in the control, not the lines.
 		expect(pkg.entry.balanced).toBe(true);
+		// The verdict is one answer, and it is "do not post"; the unverifiable control is still
+		// not turned into a second failure.
+		expect(pkg.readiness.ready).toBe(false);
+		expect(pkg.readiness.blockers.join(" ")).toContain("4.44");
+		expect(pkg.controls.stripeClearing.state).toBe("unverifiable");
 		await db.delete(creatorCredits).where(eq(creatorCredits.billingCycle, "2019-12-01"));
 	});
 });

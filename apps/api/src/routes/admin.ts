@@ -35,14 +35,19 @@ import type { ResourceBand } from "@anthers/shared/resource-thresholds";
 import { RESOURCE_THRESHOLDS } from "@anthers/shared/resource-thresholds";
 import { RIGHTS_ANSWER_MIN } from "@anthers/shared/rights";
 import { zValidator } from "@hono/zod-validator";
-import { and, desc, eq, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { QUEUES } from "../jobs/queue.js";
 import { type AdminEnv, adminHostOnly, requireAdminSession } from "../middleware/admin.js";
 import { invalidBody } from "../middleware/validate.js";
-import { closeAbuseReport, loadAbuseQueue } from "../services/abuse-reports.js";
+import {
+	ABUSE_QUEUE_LIMIT,
+	abuseSummary,
+	closeAbuseReport,
+	loadAbuseQueue,
+} from "../services/abuse-reports.js";
 import {
 	disputeStanding,
 	loadDispute,
@@ -52,7 +57,7 @@ import {
 // ── ATProto records (drift report, re-sync, listing correction) ─────────────────────────
 import { driftReport, resyncRecord } from "../services/atproto-drift.js";
 import { parseFilingPeriod, salesTaxForecast, salesTaxWorksheet } from "../services/books.js";
-import { closePackage } from "../services/close-package.js";
+import { closePackage, settledClosePeriods } from "../services/close-package.js";
 import { correctRating, loadOpenAppeals, resolveRatingAppeal } from "../services/content-rating.js";
 import {
 	DEFERRED_DEADLINE_SOURCES,
@@ -80,7 +85,7 @@ import {
 	restoreWork,
 	takeDownWork,
 } from "../services/dmca.js";
-import { sendEmail, sendRightsRequestAnswerEmail } from "../services/email.js";
+import { mailCatcherUrl, sendEmail, sendRightsRequestAnswerEmail } from "../services/email.js";
 import {
 	EMAIL_LIBRARY_TEST_RECIPIENT,
 	emailLibrary,
@@ -201,11 +206,24 @@ const salesTaxFrequencySchema = z.object({
 	period: z.enum(["month", "quarter", "year"]),
 });
 
+/**
+ * Reopening captures why. The reason is the audit trail's sentence, so an empty one is refused
+ * at the edge as well as in the service — this is the record the next reader checks.
+ */
+const recurringReopenSchema = z.object({
+	reason: z.string().trim().min(1, "Say why this record is being reopened.").max(500),
+});
+
 /** The refusal's words and status, in one place so the routes cannot drift apart. */
 const RECURRING_REFUSAL_WORDS: Record<RecurringRefusal, [string, number]> = {
 	unknown_obligation: ["No recurring obligation with that id.", 404],
 	unknown_period: ["That period is not part of the obligation's current schedule.", 400],
 	skip_reason_required: ["Say why this period is being skipped.", 400],
+	confirmation_required: [
+		"A terminal obligation needs its confirmation number or reference before it can be recorded as done.",
+		400,
+	],
+	reason_required: ["Say why this record is being reopened.", 400],
 	invalid_amount: [
 		"The amount must be a non-negative dollar figure with at most two decimal places.",
 		400,
@@ -675,15 +693,34 @@ const adminRoutes = new Hono<AdminEnv>()
 	//  an intent column used to carry. Receipts read the same way. Bounced-after-acceptance
 	//  arrives through the Resend webhook (`services/delivery-events.ts`), which matches on
 	//  the provider's message id; the panel surfaces those beside the outright refusals.
+	//
+	//  🚨 **A bounce is not receipt-only.** A notification the provider accepted and the
+	//  receiving server then refused has a non-null `sentAt`, so it is not an unsent row;
+	//  the first version of this route selected only `receipt` rows for the accepted-then-
+	//  failed list, so those notifications appeared in neither list while the page said
+	//  nothing had bounced. The accepted-then-failed query therefore names both families,
+	//  and it requires `sentAt` so a row can appear in exactly one list: a null stamp keeps
+	//  a row in the unsent/refused lists even when a webhook has since reported against it.
 	.get("/failed-mail", async (c) => {
-		// A failed notification: a ledger row with no send stamp. The delivery event (from
-		// the webhook) is carried when it has one — `bounced` means the provider ACCEPTED it
-		// and the recipient's server refused; a bare null means the provider refused
-		// outright or died, distinguishable from a bounce only here.
-		const failedNotes = (
-			await db
+		// Each list is one indexed shape, capped so the panel cannot grow without bound. The
+		// extra row is how truncation is known: a list that returns `LIMIT + 1` is cut, and
+		// the page says so rather than letting the newest 100 read as the whole story.
+		const perList = 100;
+		const take = <T>(rows: T[]) => ({
+			rows: rows.slice(0, perList),
+			truncated: rows.length > perList,
+		});
+
+		const [failedNoteRows, refusedReceiptRows, acceptedFailureRows] = await Promise.all([
+			// A failed notification: a ledger row with no send stamp. The delivery event
+			// (from the webhook) is carried when it has one — `bounced` means the provider
+			// ACCEPTED it and the recipient's server refused; a bare null means the provider
+			// refused outright or died, distinguishable from a bounce only here.
+			db
 				.select({
 					id: outboundEmails.id,
+					dedupeKey: outboundEmails.dedupeKey,
+					userId: outboundEmails.userId,
 					detail: outboundEmails.detail,
 					subject: outboundEmails.subject,
 					recipient: outboundEmails.recipient,
@@ -694,26 +731,14 @@ const adminRoutes = new Hono<AdminEnv>()
 				.from(outboundEmails)
 				.where(and(eq(outboundEmails.kind, "notification"), isNull(outboundEmails.sentAt)))
 				.orderBy(desc(outboundEmails.createdAt))
-				.limit(100)
-		).map((row) => ({
-			id: row.id,
-			kind: row.detail?.notificationKind ?? "notification",
-			category: row.detail?.category ?? "",
-			title: row.subject,
-			email: row.recipient,
-			createdAt: row.createdAt,
-			deliveryEvent: row.deliveryEvent,
-			deliveryEventAt: row.deliveryEventAt,
-		}));
-
-		// A receipt the provider refused, and a receipt later bounced or complained.
-		// Two queries rather than an OR scan: both are indexed shapes and each names its
-		// own failure mode in the response. The ledger keeps the receipt's own kind and
-		// role in `detail`, so the panel's shape survives the table's consolidation.
-		const refusedReceipts = (
-			await db
+				.limit(perList + 1),
+			// A receipt the provider refused. The ledger keeps the receipt's own kind and
+			// role in `detail`, so the panel's shape survives the table's consolidation.
+			db
 				.select({
 					id: outboundEmails.id,
+					dedupeKey: outboundEmails.dedupeKey,
+					userId: outboundEmails.userId,
 					detail: outboundEmails.detail,
 					recipient: outboundEmails.recipient,
 					createdAt: outboundEmails.createdAt,
@@ -721,20 +746,18 @@ const adminRoutes = new Hono<AdminEnv>()
 				.from(outboundEmails)
 				.where(and(eq(outboundEmails.kind, "receipt"), isNull(outboundEmails.sentAt)))
 				.orderBy(desc(outboundEmails.createdAt))
-				.limit(100)
-		).map((row) => ({
-			id: row.id,
-			kind: row.detail?.receiptKind ?? "receipt",
-			role: row.detail?.role ?? "",
-			email: row.recipient,
-			createdAt: row.createdAt,
-		}));
-
-		const bouncedOrWorse = (
-			await db
+				.limit(perList + 1),
+			// Accepted, then failed: notifications AND receipts whose provider event says
+			// the send did not land. Delivered, opened, clicked, sent and queued are the
+			// success or in-flight states, so the panel does not carry them.
+			db
 				.select({
 					id: outboundEmails.id,
+					kind: outboundEmails.kind,
+					dedupeKey: outboundEmails.dedupeKey,
+					userId: outboundEmails.userId,
 					detail: outboundEmails.detail,
+					subject: outboundEmails.subject,
 					recipient: outboundEmails.recipient,
 					sentAt: outboundEmails.sentAt,
 					createdAt: outboundEmails.createdAt,
@@ -744,9 +767,9 @@ const adminRoutes = new Hono<AdminEnv>()
 				.from(outboundEmails)
 				.where(
 					and(
-						eq(outboundEmails.kind, "receipt"),
+						inArray(outboundEmails.kind, ["receipt", "notification"]),
+						isNotNull(outboundEmails.sentAt),
 						isNotNull(outboundEmails.deliveryEvent),
-						// Delivered is the success state; the panel is not where it is read.
 						notInArray(outboundEmails.deliveryEvent, [
 							"delivered",
 							"opened",
@@ -757,19 +780,72 @@ const adminRoutes = new Hono<AdminEnv>()
 					),
 				)
 				.orderBy(desc(outboundEmails.deliveryEventAt))
-				.limit(100)
-		).map((row) => ({
+				.limit(perList + 1),
+		]);
+
+		const failed = take(failedNoteRows);
+		const refused = take(refusedReceiptRows);
+		const accepted = take(acceptedFailureRows);
+
+		const failedNotes = failed.rows.map((row) => ({
 			id: row.id,
-			kind: row.detail?.receiptKind ?? "receipt",
-			role: row.detail?.role ?? "",
+			kind: row.detail?.notificationKind ?? "notification",
+			category: row.detail?.category ?? "",
+			title: row.subject,
 			email: row.recipient,
-			sent: row.sentAt != null,
+			userId: row.userId,
+			// The ledger's idempotency key is the honest reference: it is what a second send
+			// would collide with, and for a receipt it names the payment it belongs to.
+			reference: row.dedupeKey,
 			createdAt: row.createdAt,
 			deliveryEvent: row.deliveryEvent,
 			deliveryEventAt: row.deliveryEventAt,
 		}));
 
-		return c.json({ failedNotes, refusedReceipts, bouncedOrWorse });
+		const refusedReceipts = refused.rows.map((row) => ({
+			id: row.id,
+			kind: row.detail?.receiptKind ?? "receipt",
+			role: row.detail?.role ?? "",
+			email: row.recipient,
+			userId: row.userId,
+			reference: row.dedupeKey,
+			createdAt: row.createdAt,
+		}));
+
+		const bouncedOrWorse = accepted.rows.map((row) => {
+			const notification = row.kind === "notification";
+			return {
+				id: row.id,
+				family: row.kind,
+				kind: notification
+					? (row.detail?.notificationKind ?? "notification")
+					: (row.detail?.receiptKind ?? "receipt"),
+				category: row.detail?.category ?? "",
+				role: row.detail?.role ?? "",
+				title: notification ? row.subject : "",
+				email: row.recipient,
+				userId: row.userId,
+				reference: row.dedupeKey,
+				sent: true,
+				sentAt: row.sentAt,
+				createdAt: row.createdAt,
+				deliveryEvent: row.deliveryEvent,
+				deliveryEventAt: row.deliveryEventAt,
+			};
+		});
+
+		return c.json({
+			readAt: new Date().toISOString(),
+			limits: { perList },
+			truncated: {
+				failedNotes: failed.truncated,
+				refusedReceipts: refused.truncated,
+				bouncedOrWorse: accepted.truncated,
+			},
+			failedNotes,
+			refusedReceipts,
+			bouncedOrWorse,
+		});
 	})
 
 	// ── Books ──────────────────────────────────────────────────────────────
@@ -804,7 +880,11 @@ const adminRoutes = new Hono<AdminEnv>()
 	// The third Books tool: the monthly close package. One settled month's journal
 	// entry, the schedules behind it, and the two reconciliation controls — a
 	// person posts the export into the books in Wave by hand; nothing writes to
-	// any API. An unsettled month is refused rather than estimated.
+	// any API. An unsettled month is refused rather than estimated, and this list
+	// is the recovery that refusal names: the months a package will answer for.
+	.get("/books/close-package/periods", async (c) => {
+		return c.json({ periods: await settledClosePeriods() });
+	})
 	.get("/books/close-package", async (c) => {
 		const result = await closePackage(c.req.query("period") ?? "");
 		if (!result.ok) return c.json({ error: result.error, code: result.code }, 400);
@@ -846,21 +926,27 @@ const adminRoutes = new Hono<AdminEnv>()
 			}
 		},
 	)
-	.post("/recurring/:obligationId/instances/:periodKey/reopen", async (c) => {
-		const obligationId = c.req.param("obligationId") ?? "";
-		const periodKey = c.req.param("periodKey") ?? "";
-		try {
-			await reopenRecurringInstance({
-				obligationId,
-				periodKey,
-			});
-			return c.json({ ok: true });
-		} catch (err) {
-			if (!(err instanceof RecurringError)) throw err;
-			const [error, status] = RECURRING_REFUSAL_WORDS[err.reason];
-			return c.json({ error, code: err.reason }, status as ContentfulStatusCode);
-		}
-	})
+	.post(
+		"/recurring/:obligationId/instances/:periodKey/reopen",
+		zValidator("json", recurringReopenSchema, invalidBody),
+		async (c) => {
+			const obligationId = c.req.param("obligationId") ?? "";
+			const periodKey = c.req.param("periodKey") ?? "";
+			try {
+				await reopenRecurringInstance({
+					obligationId,
+					periodKey,
+					reason: c.req.valid("json").reason,
+					adminId: c.get("admin").id,
+				});
+				return c.json({ ok: true });
+			} catch (err) {
+				if (!(err instanceof RecurringError)) throw err;
+				const [error, status] = RECURRING_REFUSAL_WORDS[err.reason];
+				return c.json({ error, code: err.reason }, status as ContentfulStatusCode);
+			}
+		},
+	)
 	.put(
 		"/recurring/sales-tax-frequency",
 		zValidator("json", salesTaxFrequencySchema, invalidBody),
@@ -1132,8 +1218,8 @@ const adminRoutes = new Hono<AdminEnv>()
 			? (requested as QueueFilter)
 			: "reported";
 
-		const [items, summary] = await Promise.all([loadQueue(filter), moderationSummary()]);
-		return c.json({ filter, items, summary });
+		const [page, summary] = await Promise.all([loadQueue(filter), moderationSummary()]);
+		return c.json({ filter, ...page, summary });
 	})
 
 	// `not_moderatable` is what a person report gets, and it is a 400 rather than a 501
@@ -1476,7 +1562,7 @@ const adminRoutes = new Hono<AdminEnv>()
 		});
 	})
 
-	.get("/rating-appeals", async (c) => c.json({ appeals: await loadOpenAppeals() }))
+	.get("/rating-appeals", async (c) => c.json(await loadOpenAppeals()))
 
 	// Granting an appeal hands the rating back to the creator, because conceding the
 	// point and keeping the restriction would be neither. Upholding it changes nothing
@@ -1564,8 +1650,19 @@ const adminRoutes = new Hono<AdminEnv>()
 	// real through Resend from a public console.
 
 	.get("/email-library", async (c) => {
+		// 🚨 **The screen names where a send really goes.** In a dev session the mail
+		// catcher takes precedence inside `sendEmail`, so "sent to admin@anthers.org" would
+		// be technically true and practically misleading. The transport is computed from
+		// the same function the sender uses, and the URL is the session's own catcher.
+		const catcher = mailCatcherUrl();
+		const transport = catcher
+			? { kind: "mail-catcher" as const, url: catcher }
+			: process.env.RESEND_API_KEY
+				? { kind: "provider" as const }
+				: { kind: "none" as const };
 		return c.json({
 			recipient: EMAIL_LIBRARY_TEST_RECIPIENT,
+			transport,
 			entries: emailLibrary.map((entry) => {
 				const rendered = entry.render();
 				return {
@@ -1610,7 +1707,14 @@ const adminRoutes = new Hono<AdminEnv>()
 	// floor; the queue is where the ones that are not get answered.
 	.get("/abuse-reports", async (c) => {
 		const includeClosed = c.req.query("closed") === "1";
-		return c.json({ reports: await loadAbuseQueue({ includeClosed }) });
+		// The total and the cap travel with the rows: a list that stopped at the cap and said
+		// nothing would read as the whole queue, which is the claim this queue must never make
+		// on the read's behalf.
+		const [reports, summary] = await Promise.all([
+			loadAbuseQueue({ includeClosed }),
+			abuseSummary(),
+		]);
+		return c.json({ reports, summary, limit: ABUSE_QUEUE_LIMIT });
 	})
 
 	// Close one. `resolved` means something was done about what it named; `dismissed`

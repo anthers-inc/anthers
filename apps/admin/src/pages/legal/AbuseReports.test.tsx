@@ -62,7 +62,15 @@ beforeEach(() => {
 		if (url.pathname === "/api/admin/abuse-reports" && (!init?.method || init.method === "GET")) {
 			const closed = url.searchParams.get("closed") === "1";
 			return new Response(
-				JSON.stringify({ reports: closed ? reports : reports.filter((r) => r.status === "open") }),
+				JSON.stringify({
+					reports: closed ? reports : reports.filter((r) => r.status === "open"),
+					// The route's own shape: the totals and the row cap travel with the rows.
+					summary: {
+						open: reports.filter((r) => r.status === "open").length,
+						total: reports.length,
+					},
+					limit: 200,
+				}),
 				{ status: 200, headers: { "Content-Type": "application/json" } },
 			);
 		}
