@@ -157,7 +157,7 @@ function defaultPeriodKey(): string {
  * columns are blank and its description carries the readiness sentence, so a person who opens
  * the file away from this screen sees "DO NOT POST" and the failed control before any account
  * name. Wave never imports this file — it is the schedule of record a person types from — so
- * the row costs the import nothing and is what keeps a blocked package from travelling as a
+ * the row costs the import nothing and is what keeps a blocked package from traveling as a
  * clean one.
  */
 export function journalCsv(pkg: ClosePackage): string {

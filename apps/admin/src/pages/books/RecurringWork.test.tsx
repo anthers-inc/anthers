@@ -369,7 +369,7 @@ describe("the recurring ledger in the admin app", () => {
 			expect(dialog?.textContent).toContain("January 1, 2027");
 			expect(posts).toHaveLength(0);
 
-			// Cancelling writes nothing and returns the select to the saved frequency.
+			// Canceling writes nothing and returns the select to the saved frequency.
 			click(buttonNamed("Cancel"));
 			flushEffects();
 			expect(posts).toHaveLength(0);
