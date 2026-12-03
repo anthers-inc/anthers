@@ -1011,6 +1011,8 @@ function ContestForm({
 	/** The explicit reviewed acknowledgment. Nothing is sent until a person checks it. */
 	const [acknowledged, setAcknowledged] = useState(false);
 	const [busy, setBusy] = useState(false);
+	/** True between an accepted submission and the refreshed row replacing this form. */
+	const [sent, setSent] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const stakesId = useId();
 	const reviewId = useId();
@@ -1022,6 +1024,7 @@ function ContestForm({
 	const acknowledgmentTextId = useId();
 
 	async function submit() {
+		if (busy || sent) return;
 		// A final clock check before the request: the window can close while the form is
 		// open, and a disabled button is a render-time answer rather than a guarantee.
 		if (d.evidenceDueBy !== null && new Date(d.evidenceDueBy).getTime() <= Date.now()) {
@@ -1046,6 +1049,9 @@ function ContestForm({
 			setError(result.error);
 			return;
 		}
+		// The row the form belongs to is about to be replaced by the reload. Closing the
+		// button here keeps a second click from reaching the once-guard at all.
+		setSent(true);
 		onContested(result.data.dispute);
 	}
 
@@ -1158,22 +1164,29 @@ function ContestForm({
 					type="button"
 					className="btn btn-sm btn-error"
 					disabled={
-						busy || stale || !acknowledged || description.trim().length === 0 || !contestable(d)
+						busy ||
+						sent ||
+						stale ||
+						!acknowledged ||
+						description.trim().length === 0 ||
+						!contestable(d)
 					}
 					onClick={submit}
 					aria-describedby={`${stakesId} ${acknowledgmentTextId}`}
 				>
-					{busy ? "Submitting…" : "Submit Evidence to Contest"}
+					{busy ? "Submitting…" : sent ? "Submitted" : "Submit Evidence to Contest"}
 				</button>
 				<button type="button" className="btn btn-sm btn-ghost" onClick={onCancel} disabled={busy}>
 					Cancel
 				</button>
 				<span className="text-xs text-base-content/70">
-					{stale
-						? "Contest is disabled until the list refreshes."
-						: description.trim().length === 0
-							? "What was sold is required before the evidence can be sent."
-							: "One submission only. Contesting is the deliberate exception, never the default."}
+					{sent
+						? "Submitted. The list is refreshing with the receipt."
+						: stale
+							? "Contest is disabled until the list refreshes."
+							: description.trim().length === 0
+								? "What was sold is required before the evidence can be sent."
+								: "One submission only. Contesting is the deliberate exception, never the default."}
 				</span>
 			</div>
 		</div>

@@ -418,10 +418,12 @@ describe("Disputes", () => {
 			expect(pageText()).toContain("A refresh failed: The database did not answer.");
 			expect(pageText()).not.toContain("No disputes have been recorded");
 
-			// Contest is a one-shot consequential action: closed until a read succeeds.
+			// Contest is a one-shot consequential action: closed until a read succeeds,
+			// on both the desktop row and the phone card.
 			expect(button("Submit Evidence to Contest")?.disabled).toBe(true);
 			expect(pageText()).toContain("Contest is disabled until the list refreshes.");
 			expect(button("Close")?.disabled).toBe(true);
+			expect(exactButtons("Review and Contest…")[0]?.disabled).toBe(true);
 		} finally {
 			mounted.unmount();
 		}
