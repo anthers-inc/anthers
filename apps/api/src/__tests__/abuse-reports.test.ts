@@ -324,18 +324,29 @@ describe.skipIf(SKIP_ABUSE_TESTS)("Closing one", () => {
 		expect(res.status).toBe(201);
 		const reportId = (await res.json()).reportId;
 
-		expect(await closeAbuseReport({ reportId, adminId: operatorId, outcome: "dismissed" })).toBe(
-			true,
-		);
+		expect(
+			await closeAbuseReport({
+				reportId,
+				adminId: operatorId,
+				outcome: "dismissed",
+				note: "Read it; it names nothing that needs action.",
+			}),
+		).toBe("closed");
 		const [row] = await db.select().from(abuseReports).where(eq(abuseReports.id, reportId));
 		expect(row.status).toBe("dismissed");
 		expect(row.resolvedBy).toBe(operatorId);
+		expect(row.resolutionNote).toBe("Read it; it names nothing that needs action.");
 
 		// A second close would rewrite `resolved_at` and lose when the decision was
 		// actually taken — the same reason `liftHold` refuses a double lift.
-		expect(await closeAbuseReport({ reportId, adminId: operatorId, outcome: "resolved" })).toBe(
-			false,
-		);
+		expect(
+			await closeAbuseReport({
+				reportId,
+				adminId: operatorId,
+				outcome: "resolved",
+				note: "A second decision must not overwrite the first.",
+			}),
+		).toBe("not_found");
 	});
 
 	it("still owes a dismissed floor report its alert", async () => {
@@ -351,7 +362,12 @@ describe.skipIf(SKIP_ABUSE_TESTS)("Closing one", () => {
 		const reportId = (await res.json()).reportId;
 		expect(await pendingAbuseEscalations()).toContain(reportId);
 
-		await closeAbuseReport({ reportId, adminId: operatorId, outcome: "dismissed" });
+		await closeAbuseReport({
+			reportId,
+			adminId: operatorId,
+			outcome: "dismissed",
+			note: "Dismissed in the console; the alert is still owed.",
+		});
 
 		expect(await pendingAbuseEscalations()).toContain(reportId);
 	});

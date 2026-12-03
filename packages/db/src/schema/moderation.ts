@@ -217,6 +217,12 @@ export const abuseReports = pgTable(
 		resolvedAt: timestamp("resolved_at", { withTimezone: true }),
 		/** The admin account that closed it. A public report is only ever answered by Anthers. */
 		resolvedBy: integer("resolved_by").references(() => adminAccounts.id, { onDelete: "set null" }),
+		/**
+		 * What the operator did, or why nothing was needed. Required at close: "dismissed"
+		 * with no words is a decision nobody can review later, which is the state this
+		 * column exists to end.
+		 */
+		resolutionNote: text("resolution_note").notNull().default(""),
 		/** When the reporter's own words and contact address were dropped. See above. */
 		redactedAt: timestamp("redacted_at", { withTimezone: true }),
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

@@ -48,7 +48,7 @@ import {
 	type RatingGrid,
 	ratingFromRows,
 } from "@anthers/shared/content-rating";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { notify } from "./notifications.js";
 import { queueWorkListingSync } from "./work-listing.js";
 
@@ -397,30 +397,45 @@ export async function resolveRatingAppeal(input: {
  * `correction` is null when no `reclassify` record survives for the Work — an older correction
  * predating the log, or a row whose Work moved. Null is a fact the screen states, not a gap to
  * paper over.
+ *
+ * 🚨 **The page carries the size of the queue it was cut from.** `loadOpenAppeals` stops at
+ * `limit`, and a queue that quietly stops reads as "nobody else is appealing", which is the
+ * inference this surface exists to prevent. `total` is counted from the same join and
+ * predicate as the page, so it cannot describe a different set than the rows beside it.
  */
 export async function loadOpenAppeals(limit = 100) {
-	const appeals = await db
-		.select({
-			id: workRatingAppeals.id,
-			workId: workRatingAppeals.workId,
-			creatorId: workRatingAppeals.creatorId,
-			requestedMaturity: workRatingAppeals.requestedMaturity,
-			correctedMaturity: workRatingAppeals.correctedMaturity,
-			statement: workRatingAppeals.statement,
-			createdAt: workRatingAppeals.createdAt,
-			workTitle: works.title,
-			workSlug: works.slug,
-			workPublicId: works.publicId,
-			workNotes: works.maturityNotes,
-			workMaturity: works.maturity,
-		})
-		.from(workRatingAppeals)
-		.innerJoin(works, eq(workRatingAppeals.workId, works.id))
-		.where(eq(workRatingAppeals.status, "open"))
-		.orderBy(workRatingAppeals.createdAt)
-		.limit(limit);
+	const [appeals, [counted]] = await Promise.all([
+		db
+			.select({
+				id: workRatingAppeals.id,
+				workId: workRatingAppeals.workId,
+				creatorId: workRatingAppeals.creatorId,
+				requestedMaturity: workRatingAppeals.requestedMaturity,
+				correctedMaturity: workRatingAppeals.correctedMaturity,
+				statement: workRatingAppeals.statement,
+				createdAt: workRatingAppeals.createdAt,
+				workTitle: works.title,
+				workSlug: works.slug,
+				workPublicId: works.publicId,
+				workNotes: works.maturityNotes,
+				workMaturity: works.maturity,
+			})
+			.from(workRatingAppeals)
+			.innerJoin(works, eq(workRatingAppeals.workId, works.id))
+			.where(eq(workRatingAppeals.status, "open"))
+			.orderBy(workRatingAppeals.createdAt)
+			.limit(limit),
+		db
+			.select({ total: count(workRatingAppeals.id) })
+			.from(workRatingAppeals)
+			.innerJoin(works, eq(workRatingAppeals.workId, works.id))
+			.where(eq(workRatingAppeals.status, "open")),
+	]);
 
-	if (appeals.length === 0) return [];
+	const total = Number(counted?.total ?? 0);
+	if (appeals.length === 0) {
+		return { appeals: [], total, hasMore: total > 0, limit };
+	}
 
 	// One read for the corrections behind every open appeal rather than one per row: the
 	// page renders at most `limit` rows, and the log for a Work is append-only, so the newest
@@ -457,11 +472,16 @@ export async function loadOpenAppeals(limit = 100) {
 		});
 	}
 
-	return appeals.map((appeal) => ({
-		...appeal,
-		workNotes: normalizeContentNotes(appeal.workNotes ?? []),
-		correction: correctionByWork.get(appeal.workId) ?? null,
-	}));
+	return {
+		appeals: appeals.map((appeal) => ({
+			...appeal,
+			workNotes: normalizeContentNotes(appeal.workNotes ?? []),
+			correction: correctionByWork.get(appeal.workId) ?? null,
+		})),
+		total,
+		hasMore: total > appeals.length,
+		limit,
+	};
 }
 
 /** A Work's own appeal history, newest first — what its creator is shown. */

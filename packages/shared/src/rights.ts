@@ -64,3 +64,13 @@ export function isRightsRequestKind(value: string): boolean {
 export const RIGHTS_RESPONSE_DAYS = 30;
 
 export const RIGHTS_DETAILS_MAX = 2000;
+
+/**
+ * The shortest note that can stand as an answer when it is the requester's only copy.
+ *
+ * A deleted account's captured address is the one route left, so "Answered." is not an
+ * answer — it tells somebody a decision was made without telling them what it was. The
+ * floor is a sentence rather than a word count for its own sake: the route and the compose
+ * form both read this value, so the screen cannot offer a send the API would refuse.
+ */
+export const RIGHTS_ANSWER_MIN = 20;

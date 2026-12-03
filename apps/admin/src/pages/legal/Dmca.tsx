@@ -7,9 +7,24 @@
  * really a copyright complaint is routed out from the moderation queue, which answers the reporter
  * with this path and removes nothing. Only a notice carrying the § 512(c)(3) elements reaches here.
  *
+ * 🚨 **The notice a detail screen shows is the one in its address**, not a selection held in this
+ * component. A notice can therefore be linked to, bookmarked, reloaded, and returned to without
+ * the screen guessing which one was meant, and a failed load lands on a framed state with the way
+ * back rather than on a blank pane. The list's status filter rides in the query string for the same
+ * reason: entering a notice and coming back restores the view the operator left.
+ *
+ * The filter is a labeled group of pressed buttons over one results region rather than a tab
+ * strip. The page has no tab panels — the same table changes its rows — and `role="tab"` without
+ * the panel relationship tells a screen reader something different moved from what did.
+ *
  * Taking a Work down and restoring one each ask for confirmation, because each changes whether the
  * Work is delivered to anybody and each notifies or affects people outside this screen. Recording a
  * suit asks too, because it stops the automatic restore and there is no route that un-records it.
+ *
+ * A completed action says what it did to this notice and what happened to the email, because the
+ * provider accepting a message is not the complainant reading it. A decision email the provider
+ * refused stays visible on the notice afterward, since the operator is then the only way the
+ * complainant hears the outcome.
  *
  * Every clock shown is a stored timestamp from the API rather than a date computed here, since the
  * business-day arithmetic lives in `services/dmca.ts` and a second copy would drift from the dates
@@ -17,7 +32,8 @@
  */
 import { MODERATION_NOTE_MAX } from "@anthers/shared/moderation";
 import { ArrowLeftIcon } from "@heroicons/react/24/outline";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ErrorAlert, Loading, PageHeader, SectionHeading, StatCard } from "../../components/ui";
 import { adminPost, useAdminData } from "../../lib/load";
 import { useSession } from "../../lib/session";
@@ -55,6 +71,8 @@ interface QueueResponse {
 		restored: number;
 		total: number;
 	};
+	/** The server's row cap for this list, so the screen can state truncation rather than hide it. */
+	limit: number;
 }
 
 interface CounterNotice {
@@ -86,11 +104,11 @@ interface NoticeDetail {
 		receivedAt: string;
 		actionedAt: string | null;
 		rejectedAt: string | null;
-		/** When the complainant was emailed the decision. Null on a decided notice means it did not go. */
+		/** When the provider accepted the complainant's decision email. Null on a decided notice means it did not go. */
 		complainantNotifiedAt: string | null;
 		counterNotice: CounterNotice | null;
 		counterNoticeFiledAt: string | null;
-		/** When the counter-notice copy reached the provider. Null beside a counter-notice is a step not taken. */
+		/** When the provider accepted the counter-notice copy. Null beside a counter-notice is a step not taken. */
 		counterNoticeForwardedAt: string | null;
 		restoreNoEarlierThan: string | null;
 		suitFiledAt: string | null;
@@ -124,7 +142,13 @@ const STATUS_BADGES: Record<NoticeStatus, string> = {
 	restored: "badge-success",
 };
 
-const TABS: { value: string; label: string; statuses: NoticeStatus[] | null }[] = [
+interface NoticeFilter {
+	value: string;
+	label: string;
+	statuses: NoticeStatus[] | null;
+}
+
+const FILTERS: NoticeFilter[] = [
 	{ value: "decide", label: "Needs a Decision", statuses: ["received"] },
 	{ value: "down", label: "Taken Down", statuses: ["actioned"] },
 	{ value: "counter", label: "Counter-Noticed", statuses: ["counter_noticed"] },
@@ -132,7 +156,25 @@ const TABS: { value: string; label: string; statuses: NoticeStatus[] | null }[] 
 	{ value: "all", label: "All", statuses: null },
 ];
 
+/** The id the results region wears, which every filter button controls. */
+const RESULTS_ID = "dmca-notice-results";
+
+/** How a notice status is counted in the queue's summary. */
+const SUMMARY_COUNTS: Record<NoticeStatus, Exclude<keyof QueueResponse["summary"], "total">> = {
+	received: "received",
+	actioned: "actioned",
+	rejected: "rejected",
+	counter_noticed: "counterNoticed",
+	restored: "restored",
+};
+
 type Action = "act" | "reject" | "restore" | "suit";
+
+/** The fields an action's response adds to the acknowledgment; the rest is the updated notice. */
+interface ActionResponse {
+	status?: string;
+	complainantNotified?: boolean;
+}
 
 function shortDate(iso: string): string {
 	return new Date(iso).toLocaleDateString(undefined, {
@@ -144,6 +186,47 @@ function shortDate(iso: string): string {
 
 function StatusBadge({ status }: { status: NoticeStatus }) {
 	return <span className={`badge badge-sm ${STATUS_BADGES[status]}`}>{STATUS_NAMES[status]}</span>;
+}
+
+/** The filter named in the URL, or the default when the URL names none this screen offers. */
+function activeFilter(value: string | null): NoticeFilter {
+	return FILTERS.find((filter) => filter.value === value) ?? FILTERS[0];
+}
+
+/**
+ * The filter to carry into a notice's address and back again.
+ *
+ * An absent or unrecognized value means the default, so neither a stale bookmark nor a typo can
+ * strand the Back link on a view the list does not have.
+ */
+function filterParam(value: string | null): string | null {
+	return value != null && FILTERS.some((filter) => filter.value === value) ? value : null;
+}
+
+/** The queue at a filter, as a path and query a link can carry. */
+function queuePath(status: string | null): string {
+	return status ? `/legal/dmca?status=${encodeURIComponent(status)}` : "/legal/dmca";
+}
+
+/** How many notices the summary says this filter holds, before the server's row cap. */
+function expectedIn(filter: NoticeFilter, summary: QueueResponse["summary"]): number {
+	return filter.statuses
+		? filter.statuses.reduce((count, status) => count + summary[SUMMARY_COUNTS[status]], 0)
+		: summary.total;
+}
+
+/**
+ * The numeric notice id an address names, or null when it cannot name one.
+ *
+ * The upper bound is the id column's: `serial` is `int4`, so a larger number is not a row this API
+ * can resolve and asking would be a database error rather than an honest "no such notice".
+ */
+const MAX_NOTICE_ID = 2_147_483_647;
+
+function noticeIdFrom(value: string | undefined): number | null {
+	if (!value || !/^\d+$/.test(value)) return null;
+	const id = Number(value);
+	return Number.isSafeInteger(id) && id > 0 && id <= MAX_NOTICE_ID ? id : null;
 }
 
 /** The clock that matters for a notice in its current state, as one line. */
@@ -243,6 +326,51 @@ const CONFIRM_COPY: Record<Action, { title: string; body: string; button: string
 	};
 
 /**
+ * What the operator sees after an action lands, naming the notice and the result.
+ *
+ * The email half is the honest half: the API's `complainantNotified` says the provider accepted the
+ * message, never that the complainant read it, so that is what this says too.
+ */
+function acknowledgmentFor(
+	action: Action,
+	noticeId: number,
+	result: ActionResponse,
+): { tone: "success" | "warning"; text: string } {
+	if (action === "act") {
+		return result.complainantNotified
+			? {
+					tone: "success",
+					text: `Notice #${noticeId}: the Work is taken down. The email provider accepted the decision email to the complainant.`,
+				}
+			: {
+					tone: "warning",
+					text: `Notice #${noticeId}: the Work is taken down, but the email provider did not accept the decision email. Tell the complainant another way.`,
+				};
+	}
+	if (action === "reject") {
+		return result.complainantNotified
+			? {
+					tone: "success",
+					text: `Notice #${noticeId} is rejected, and the reason is recorded on it. The email provider accepted the decision email to the complainant.`,
+				}
+			: {
+					tone: "warning",
+					text: `Notice #${noticeId} is rejected and the reason is recorded on it, but the email provider did not accept the decision email. Tell the complainant another way.`,
+				};
+	}
+	if (action === "restore") {
+		return {
+			tone: "success",
+			text: `Notice #${noticeId} is restored, so the Work is available again.`,
+		};
+	}
+	return {
+		tone: "success",
+		text: `Notice #${noticeId}: a court action is recorded, so the automatic restore will not run.`,
+	};
+}
+
+/**
  * A counter-notice whose copy has not reached the complainant. The restore sweep holds the Work
  * down until it has, so this offers the two ways to settle it: another attempt through the email
  * provider, or recording a copy the operator sent from their own mailbox.
@@ -256,7 +384,7 @@ function UnsentCopy({
 	noticeId: number;
 	complainantEmail: string;
 	copyWindow: { from: string; by: string } | null;
-	onSent: () => Promise<void>;
+	onSent: (sentByHand: boolean) => Promise<void>;
 }) {
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -270,7 +398,7 @@ function UnsentCopy({
 			setError(result.error);
 			return;
 		}
-		await onSent();
+		await onSent(sentByHand);
 	}
 
 	return (
@@ -311,28 +439,94 @@ function UnsentCopy({
 	);
 }
 
-function Detail({
+/** The way back to the queue, carrying the filter the notice was opened from. */
+function BackToQueue({ to }: { to: string }) {
+	return (
+		<Link to={to} className="btn btn-ghost btn-sm mb-4 gap-2">
+			<ArrowLeftIcon className="h-4 w-4" />
+			Back to the Queue
+		</Link>
+	);
+}
+
+/**
+ * The one frame for a notice that cannot be shown: a bad id, a notice that no longer exists, or a
+ * load that failed. Each says what happened and offers the queue as the way out, so no address ends
+ * on a blank pane.
+ */
+function NoticeUnavailable({
 	id,
-	onBack,
-	onChanged,
+	backTo,
+	message,
+	onRetry,
 }: {
-	id: number;
-	onBack: () => void;
-	onChanged: () => void;
+	id: string;
+	backTo: string;
+	message: ReactNode;
+	onRetry?: () => void;
 }) {
+	return (
+		<section className="mx-auto mt-8 max-w-xl rounded-box border border-base-300 bg-base-100 p-8 text-center">
+			<h1 className="text-xl font-semibold">Notice #{id} cannot be opened</h1>
+			<p className="mt-2 text-sm text-base-content/70">{message}</p>
+			<div className="mt-5 flex flex-wrap justify-center gap-2">
+				{onRetry && (
+					<button type="button" className="btn btn-sm" onClick={onRetry}>
+						Try Again
+					</button>
+				)}
+				<Link to={backTo} className="btn btn-sm btn-outline">
+					Back to the DMCA Queue
+				</Link>
+			</div>
+		</section>
+	);
+}
+
+/** A notice's address, parsed before any request so an id that names nothing is never asked about. */
+function NoticeDetail({ rawId }: { rawId: string }) {
+	const [params] = useSearchParams();
+	const backTo = queuePath(filterParam(params.get("status")));
+	const id = noticeIdFrom(rawId);
+
+	if (id == null) {
+		return (
+			<NoticeUnavailable
+				id={rawId}
+				backTo={backTo}
+				message="A notice id is a positive whole number; this address names no notice, so nothing was loaded."
+			/>
+		);
+	}
+
+	// Keyed on the id so a move from one notice's address to another starts a fresh load rather
+	// than painting the previous notice under the new heading while the request is in flight.
+	return <LoadedNotice key={id} id={id} backTo={backTo} />;
+}
+
+function LoadedNotice({ id, backTo }: { id: number; backTo: string }) {
 	const { data, loading, error, reload } = useAdminData<NoticeDetail>(`/api/admin/dmca/${id}`);
 	const [pending, setPending] = useState<Action | null>(null);
 	const [note, setNote] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [actionError, setActionError] = useState<string | null>(null);
+	const [acknowledgment, setAcknowledgment] = useState<{
+		tone: "success" | "warning";
+		text: string;
+	} | null>(null);
+	const statusRef = useRef<HTMLDivElement>(null);
+
+	useEffect(() => {
+		if (acknowledgment) statusRef.current?.focus();
+	}, [acknowledgment]);
 
 	async function run(action: Action) {
 		setBusy(true);
 		setActionError(null);
 		const result =
 			action === "suit"
-				? await adminPost(`/api/admin/dmca/${id}/suit`)
-				: await adminPost(`/api/admin/dmca/${id}/${action}`, {
+				? await adminPost<ActionResponse>(`/api/admin/dmca/${id}/suit`)
+				: await adminPost<ActionResponse>(`/api/admin/dmca/${id}/${action}`, {
 						note: note.trim() || undefined,
 						// The confirmation above has already warned that restoring overrides a recorded
 						// suit, so confirming it is the deliberate override the API asks for.
@@ -345,8 +539,8 @@ function Detail({
 		}
 		setPending(null);
 		setNote("");
+		setAcknowledgment(acknowledgmentFor(action, id, result.data));
 		await reload();
-		onChanged();
 	}
 
 	const n = data?.notice;
@@ -354,257 +548,302 @@ function Detail({
 	const down = n?.status === "actioned" || n?.status === "counter_noticed";
 	const clock = n ? clockLine(n) : null;
 
+	if (loading && !data) {
+		return (
+			<div>
+				<BackToQueue to={backTo} />
+				<Loading />
+			</div>
+		);
+	}
+
+	if (error && !data) {
+		return (
+			<NoticeUnavailable
+				id={String(id)}
+				backTo={backTo}
+				message={`${error} Nothing was loaded, so no notice is showing in its place.`}
+				onRetry={reload}
+			/>
+		);
+	}
+
+	if (!data || !n || n.id !== id) {
+		return (
+			<div>
+				<BackToQueue to={backTo} />
+				<Loading />
+			</div>
+		);
+	}
+
 	return (
 		<div>
-			<button type="button" className="btn btn-ghost btn-sm mb-4 gap-2" onClick={onBack}>
-				<ArrowLeftIcon className="h-4 w-4" />
-				Back to the Queue
-			</button>
-			{error && <ErrorAlert>{error}</ErrorAlert>}
-			{loading && !data ? (
-				<Loading />
-			) : (
-				data &&
-				n && (
-					<div className="space-y-6">
-						<div className="flex flex-wrap items-center gap-3">
-							<h1 className="text-2xl font-bold">Notice #{n.id}</h1>
-							<StatusBadge status={n.status} />
-						</div>
-						{clock && <p className="text-sm text-base-content/70">{clock}</p>}
-
-						<section className="rounded-box border border-base-300 bg-base-100 p-4">
-							<SectionHeading>Actions</SectionHeading>
-							{!undecided && !down ? (
-								<p className="text-sm text-base-content/60">
-									This notice is closed, so there is nothing left to act on.
-								</p>
-							) : pending ? (
-								<div>
-									<div className="font-semibold">{CONFIRM_COPY[pending].title}</div>
-									<p className="mt-1 text-sm text-base-content/80">{CONFIRM_COPY[pending].body}</p>
-									{pending === "restore" && n.suitFiledAt && (
-										<p className="mt-2 text-sm text-warning">
-											A suit is recorded on this notice. Restoring by hand overrides the stop that
-											the suit put on the automatic restore.
-										</p>
-									)}
-									{pending !== "suit" && (
-										<textarea
-											className="textarea textarea-bordered mt-3 w-full"
-											rows={2}
-											maxLength={MODERATION_NOTE_MAX}
-											placeholder={
-												pending === "reject"
-													? "What the notice lacked. The complainant is emailed this as the reason."
-													: "Note for the record (optional)"
-											}
-											value={note}
-											onChange={(e) => setNote(e.target.value)}
-										/>
-									)}
-									{actionError && <p className="mt-2 text-sm text-error">{actionError}</p>}
-									<div className="mt-3 flex gap-2">
-										<button
-											type="button"
-											className={`btn btn-sm ${CONFIRM_COPY[pending].tone}`}
-											onClick={() => run(pending)}
-											disabled={busy || (pending === "reject" && !note.trim())}
-										>
-											{busy ? "Working…" : CONFIRM_COPY[pending].button}
-										</button>
-										<button
-											type="button"
-											className="btn btn-sm btn-ghost"
-											onClick={() => {
-												setPending(null);
-												setActionError(null);
-											}}
-											disabled={busy}
-										>
-											Cancel
-										</button>
-									</div>
-								</div>
-							) : (
-								<div className="flex flex-wrap gap-2">
-									{undecided && (
-										<>
-											<button
-												type="button"
-												className="btn btn-sm btn-error"
-												onClick={() => setPending("act")}
-												disabled={n.workId == null}
-												title={
-													n.workId == null
-														? "The Work this notice named has been deleted"
-														: undefined
-												}
-											>
-												Take Down Work
-											</button>
-											<button
-												type="button"
-												className="btn btn-sm btn-outline"
-												onClick={() => setPending("reject")}
-											>
-												Reject Notice
-											</button>
-										</>
-									)}
-									{down && (
-										<button
-											type="button"
-											className="btn btn-sm btn-outline"
-											onClick={() => setPending("restore")}
-											disabled={n.workId == null}
-										>
-											Restore Work
-										</button>
-									)}
-									{n.status === "counter_noticed" && !n.suitFiledAt && (
-										<button
-											type="button"
-											className="btn btn-sm btn-outline"
-											onClick={() => setPending("suit")}
-										>
-											Record Suit
-										</button>
-									)}
-								</div>
-							)}
-						</section>
-
-						<section className="grid gap-4 rounded-box border border-base-300 bg-base-100 p-4 sm:grid-cols-2">
-							<Field label="Work">
-								<WorkLabel
-									workId={n.workId}
-									title={data.workTitle}
-									slug={data.workSlug}
-									publicId={data.workPublicId}
-								/>
-							</Field>
-							<Field label="Complainant">
-								{n.redactedAt ? (
-									<span className="text-base-content/60">
-										The complainant's name and contact details were removed on the retention
-										schedule on {shortDate(n.redactedAt)}.
-									</span>
-								) : (
-									<>
-										{n.complainantName}
-										{"\n"}
-										<a className="link" href={`mailto:${n.complainantEmail}`}>
-											{n.complainantEmail}
-										</a>
-										{n.complainantPhone ? `\n${n.complainantPhone}` : ""}
-										{`\n${n.complainantAddress}`}
-									</>
-								)}
-							</Field>
-							<Field label="Copyrighted Work — (A)(ii)">{n.copyrightedWorkDescription}</Field>
-							<Field label="Infringing Material — (A)(iii)">
-								{n.infringingMaterialDescription}
-							</Field>
-							<Field label="Good-Faith Statement — (A)(v)">{n.goodFaithStatement}</Field>
-							<Field label="Authorization Statement — (A)(vi)">{n.authorizationStatement}</Field>
-							<Field label="Fair Use Considered">{n.fairUseConsidered ? "Yes" : "No"}</Field>
-							{n.note && <Field label="Operator Note">{n.note}</Field>}
-						</section>
-
-						<details className="rounded-box border border-base-300 bg-base-100 p-4">
-							<summary className="cursor-pointer text-sm font-medium">
-								Attestation as Shown to the Complainant
-							</summary>
-							<p className="mt-2 whitespace-pre-wrap text-sm text-base-content/80">
-								{n.attestationTextSnapshot}
-							</p>
-						</details>
-
-						{n.counterNotice && !n.counterNoticeForwardedAt && (
-							<UnsentCopy
-								noticeId={n.id}
-								complainantEmail={n.complainantEmail}
-								copyWindow={data.copyWindowIfSentNow}
-								onSent={async () => {
-									await reload();
-									onChanged();
-								}}
-							/>
-						)}
-						{(n.status === "actioned" || n.status === "rejected") && !n.complainantNotifiedAt && (
-							<p className="rounded-box border border-warning bg-base-100 p-4 text-sm text-warning">
-								The complainant was not emailed this decision, because the email was not accepted.
-								Tell {n.complainantEmail || "them"} the outcome another way.
-							</p>
-						)}
-
-						{n.counterNotice && (
-							<section className="grid gap-4 rounded-box border border-base-300 bg-base-100 p-4 sm:grid-cols-2">
-								<div className="sm:col-span-2">
-									<SectionHeading>Counter-Notice</SectionHeading>
-								</div>
-								<Field label="Subscriber">
-									{`${n.counterNotice.subscriberName}\n${n.counterNotice.subscriberPhone}\n${n.counterNotice.subscriberAddress}`}
-								</Field>
-								<Field label="Filed">{shortDate(n.counterNotice.filedAt)}</Field>
-								<Field label="Good-Faith Statement">{n.counterNotice.goodFaithStatement}</Field>
-								<Field label="Jurisdiction Consent">{n.counterNotice.jurisdictionConsent}</Field>
-							</section>
-						)}
-
-						<section className="rounded-box border border-base-300 bg-base-100 p-4">
-							<SectionHeading>Timeline</SectionHeading>
-							<ul className="space-y-1 text-sm">
-								<li>Received {shortDate(n.receivedAt)}</li>
-								{n.rejectedAt && <li>Rejected {shortDate(n.rejectedAt)}</li>}
-								{n.actionedAt && <li>Taken down {shortDate(n.actionedAt)}</li>}
-								{n.complainantNotifiedAt && (
-									<li>Complainant emailed the decision {shortDate(n.complainantNotifiedAt)}</li>
-								)}
-								{n.counterNoticeDueBy && (
-									<li>Counter-notice window closes {shortDate(n.counterNoticeDueBy)}</li>
-								)}
-								{n.counterNoticeFiledAt && (
-									<li>Counter-notice filed {shortDate(n.counterNoticeFiledAt)}</li>
-								)}
-								{n.counterNoticeForwardedAt && (
-									<li>
-										Counter-notice forwarded to the complainant{" "}
-										{shortDate(n.counterNoticeForwardedAt)}
-									</li>
-								)}
-								{n.restoreNoEarlierThan && (
-									<li>Automatic restore no earlier than {shortDate(n.restoreNoEarlierThan)}</li>
-								)}
-								{n.suitFiledAt && <li>Suit recorded {shortDate(n.suitFiledAt)}</li>}
-								{n.finalizedAt && (
-									<li>
-										Final {shortDate(n.finalizedAt)}
-										{n.finalizedReason === "conceded" ? " (the creator conceded)" : ""}, with{" "}
-										{n.buyersRefunded} {n.buyersRefunded === 1 ? "buyer" : "buyers"} refunded
-									</li>
-								)}
-							</ul>
-						</section>
-					</div>
-				)
+			<BackToQueue to={backTo} />
+			{acknowledgment && (
+				<div
+					ref={statusRef}
+					role="status"
+					tabIndex={-1}
+					className={`alert mb-4 ${acknowledgment.tone === "success" ? "alert-success" : "alert-warning"}`}
+				>
+					<span>{acknowledgment.text}</span>
+				</div>
 			)}
+			{error && <ErrorAlert>{error}</ErrorAlert>}
+			<div className="space-y-6">
+				<div className="flex flex-wrap items-center gap-3">
+					<h1 className="text-2xl font-bold">Notice #{n.id}</h1>
+					<StatusBadge status={n.status} />
+				</div>
+				{clock && <p className="text-sm text-base-content/70">{clock}</p>}
+
+				<section className="rounded-box border border-base-300 bg-base-100 p-4">
+					<SectionHeading>Actions</SectionHeading>
+					{!undecided && !down ? (
+						<p className="text-sm text-base-content/60">
+							This notice is closed, so there is nothing left to act on.
+						</p>
+					) : pending ? (
+						<div>
+							<div className="font-semibold">{CONFIRM_COPY[pending].title}</div>
+							<p className="mt-1 text-sm text-base-content/80">{CONFIRM_COPY[pending].body}</p>
+							{pending === "restore" && n.suitFiledAt && (
+								<p className="mt-2 text-sm text-warning">
+									A suit is recorded on this notice. Restoring by hand overrides the stop that the
+									suit put on the automatic restore.
+								</p>
+							)}
+							{pending !== "suit" && (
+								<textarea
+									className="textarea textarea-bordered mt-3 w-full"
+									rows={2}
+									maxLength={MODERATION_NOTE_MAX}
+									placeholder={
+										pending === "reject"
+											? "What the notice lacked. The complainant is emailed this as the reason."
+											: "Note for the record (optional)"
+									}
+									value={note}
+									onChange={(e) => setNote(e.target.value)}
+								/>
+							)}
+							{actionError && <p className="mt-2 text-sm text-error">{actionError}</p>}
+							<div className="mt-3 flex gap-2">
+								<button
+									type="button"
+									className={`btn btn-sm ${CONFIRM_COPY[pending].tone}`}
+									onClick={() => run(pending)}
+									disabled={busy || (pending === "reject" && !note.trim())}
+								>
+									{busy ? "Working…" : CONFIRM_COPY[pending].button}
+								</button>
+								<button
+									type="button"
+									className="btn btn-sm btn-ghost"
+									onClick={() => {
+										setPending(null);
+										setActionError(null);
+									}}
+									disabled={busy}
+								>
+									Cancel
+								</button>
+							</div>
+						</div>
+					) : (
+						<div className="flex flex-wrap gap-2">
+							{undecided && (
+								<>
+									<button
+										type="button"
+										className="btn btn-sm btn-error"
+										onClick={() => setPending("act")}
+										disabled={n.workId == null}
+										title={
+											n.workId == null ? "The Work this notice named has been deleted" : undefined
+										}
+									>
+										Take Down Work
+									</button>
+									<button
+										type="button"
+										className="btn btn-sm btn-outline"
+										onClick={() => setPending("reject")}
+									>
+										Reject Notice
+									</button>
+								</>
+							)}
+							{down && (
+								<button
+									type="button"
+									className="btn btn-sm btn-outline"
+									onClick={() => setPending("restore")}
+									disabled={n.workId == null}
+								>
+									Restore Work
+								</button>
+							)}
+							{n.status === "counter_noticed" && !n.suitFiledAt && (
+								<button
+									type="button"
+									className="btn btn-sm btn-outline"
+									onClick={() => setPending("suit")}
+								>
+									Record Suit
+								</button>
+							)}
+						</div>
+					)}
+				</section>
+
+				<section className="grid gap-4 rounded-box border border-base-300 bg-base-100 p-4 sm:grid-cols-2">
+					<Field label="Work">
+						<WorkLabel
+							workId={n.workId}
+							title={data.workTitle}
+							slug={data.workSlug}
+							publicId={data.workPublicId}
+						/>
+					</Field>
+					<Field label="Complainant">
+						{n.redactedAt ? (
+							<span className="text-base-content/60">
+								The complainant's name and contact details were removed on the retention schedule on{" "}
+								{shortDate(n.redactedAt)}.
+							</span>
+						) : (
+							<>
+								{n.complainantName}
+								{"\n"}
+								<a className="link" href={`mailto:${n.complainantEmail}`}>
+									{n.complainantEmail}
+								</a>
+								{n.complainantPhone ? `\n${n.complainantPhone}` : ""}
+								{`\n${n.complainantAddress}`}
+							</>
+						)}
+					</Field>
+					<Field label="Copyrighted Work — (A)(ii)">{n.copyrightedWorkDescription}</Field>
+					<Field label="Infringing Material — (A)(iii)">{n.infringingMaterialDescription}</Field>
+					<Field label="Good-Faith Statement — (A)(v)">{n.goodFaithStatement}</Field>
+					<Field label="Authorization Statement — (A)(vi)">{n.authorizationStatement}</Field>
+					<Field label="Fair Use Considered">{n.fairUseConsidered ? "Yes" : "No"}</Field>
+					{n.note && <Field label="Operator Note">{n.note}</Field>}
+				</section>
+
+				<details className="rounded-box border border-base-300 bg-base-100 p-4">
+					<summary className="cursor-pointer text-sm font-medium">
+						Attestation as Shown to the Complainant
+					</summary>
+					<p className="mt-2 whitespace-pre-wrap text-sm text-base-content/80">
+						{n.attestationTextSnapshot}
+					</p>
+				</details>
+
+				{n.counterNotice && !n.counterNoticeForwardedAt && (
+					<UnsentCopy
+						noticeId={n.id}
+						complainantEmail={n.complainantEmail}
+						copyWindow={data.copyWindowIfSentNow}
+						onSent={async (sentByHand) => {
+							setAcknowledgment({
+								tone: "success",
+								text: sentByHand
+									? `Notice #${n.id}: the counter-notice copy is recorded as sent by hand, so the restore no longer waits on the email.`
+									: `Notice #${n.id}: the email provider accepted the counter-notice copy for the complainant, so the restore no longer waits on it.`,
+							});
+							await reload();
+						}}
+					/>
+				)}
+				{(n.status === "actioned" || n.status === "rejected") && !n.complainantNotifiedAt && (
+					<p className="rounded-box border border-warning bg-base-100 p-4 text-sm text-warning">
+						The complainant was not emailed this decision, because the email was not accepted. Tell{" "}
+						{n.complainantEmail || "them"} the outcome another way.
+					</p>
+				)}
+
+				{n.counterNotice && (
+					<section className="grid gap-4 rounded-box border border-base-300 bg-base-100 p-4 sm:grid-cols-2">
+						<div className="sm:col-span-2">
+							<SectionHeading>Counter-Notice</SectionHeading>
+						</div>
+						<Field label="Subscriber">
+							{`${n.counterNotice.subscriberName}\n${n.counterNotice.subscriberPhone}\n${n.counterNotice.subscriberAddress}`}
+						</Field>
+						<Field label="Filed">{shortDate(n.counterNotice.filedAt)}</Field>
+						<Field label="Good-Faith Statement">{n.counterNotice.goodFaithStatement}</Field>
+						<Field label="Jurisdiction Consent">{n.counterNotice.jurisdictionConsent}</Field>
+					</section>
+				)}
+
+				<section className="rounded-box border border-base-300 bg-base-100 p-4">
+					<SectionHeading>Timeline</SectionHeading>
+					<ul className="space-y-1 text-sm">
+						<li>Received {shortDate(n.receivedAt)}</li>
+						{n.rejectedAt && <li>Rejected {shortDate(n.rejectedAt)}</li>}
+						{n.actionedAt && <li>Taken down {shortDate(n.actionedAt)}</li>}
+						{n.complainantNotifiedAt && (
+							<li>
+								Decision email to the complainant accepted by the email provider{" "}
+								{shortDate(n.complainantNotifiedAt)}
+							</li>
+						)}
+						{n.counterNoticeDueBy && (
+							<li>Counter-notice window closes {shortDate(n.counterNoticeDueBy)}</li>
+						)}
+						{n.counterNoticeFiledAt && (
+							<li>Counter-notice filed {shortDate(n.counterNoticeFiledAt)}</li>
+						)}
+						{n.counterNoticeForwardedAt && (
+							<li>
+								Counter-notice copy to the complainant accepted by the email provider{" "}
+								{shortDate(n.counterNoticeForwardedAt)}
+							</li>
+						)}
+						{n.restoreNoEarlierThan && (
+							<li>Automatic restore no earlier than {shortDate(n.restoreNoEarlierThan)}</li>
+						)}
+						{n.suitFiledAt && <li>Suit recorded {shortDate(n.suitFiledAt)}</li>}
+						{n.finalizedAt && (
+							<li>
+								Final {shortDate(n.finalizedAt)}
+								{n.finalizedReason === "conceded" ? " (the creator conceded)" : ""}, with{" "}
+								{n.buyersRefunded} {n.buyersRefunded === 1 ? "buyer" : "buyers"} refunded
+							</li>
+						)}
+					</ul>
+				</section>
+			</div>
 		</div>
 	);
 }
 
-export default function Dmca() {
+function NoticeQueue() {
+	const [params, setParams] = useSearchParams();
+	const filter = activeFilter(params.get("status"));
+	const status = filterParam(params.get("status"));
 	const { data, loading, error, reload } = useAdminData<QueueResponse>("/api/admin/dmca");
-	const [tab, setTab] = useState("decide");
-	const [selected, setSelected] = useState<number | null>(null);
 
-	if (selected != null) {
-		return <Detail id={selected} onBack={() => setSelected(null)} onChanged={reload} />;
+	const items = (data?.items ?? []).filter(
+		(item) => !filter.statuses || filter.statuses.includes(item.status),
+	);
+	const total = data?.summary.total ?? 0;
+	const expected = data ? expectedIn(filter, data.summary) : 0;
+	// The cap is real only when the queue's total is larger than what the server returned. Gating
+	// the per-view warning on it keeps a row filed between the queue and summary reads from being
+	// reported as a cut-off list.
+	const capped = data != null && data.summary.total > data.limit;
+	const cut = capped && items.length < expected;
+	const limit = data?.limit ?? 0;
+
+	function chooseFilter(value: string) {
+		const next = new URLSearchParams(params);
+		next.set("status", value);
+		setParams(next, { replace: true });
 	}
-
-	const statuses = TABS.find((t) => t.value === tab)?.statuses ?? null;
-	const items = (data?.items ?? []).filter((item) => !statuses || statuses.includes(item.status));
 
 	return (
 		<div>
@@ -626,79 +865,110 @@ export default function Dmca() {
 				</div>
 			)}
 
-			<div role="tablist" className="tabs tabs-box mb-3 w-fit">
-				{TABS.map((t) => (
+			<fieldset
+				className="join mb-3 w-fit max-w-full overflow-x-auto"
+				aria-label="Filter notices by status"
+			>
+				{FILTERS.map((option) => (
 					<button
-						key={t.value}
+						key={option.value}
 						type="button"
-						role="tab"
-						className={`tab ${tab === t.value ? "tab-active" : ""}`}
-						onClick={() => setTab(t.value)}
+						className={`btn btn-sm join-item whitespace-nowrap ${
+							filter.value === option.value ? "btn-active" : ""
+						}`}
+						aria-pressed={filter.value === option.value}
+						aria-controls={RESULTS_ID}
+						onClick={() => chooseFilter(option.value)}
 					>
-						{t.label}
+						{option.label}
 					</button>
 				))}
+			</fieldset>
+
+			<div aria-live="polite" className="mb-3">
+				{data ? (
+					cut ? (
+						<p className="rounded-box border border-warning bg-base-100 p-3 text-sm text-warning">
+							Showing {items.length} of {expected} notices in this view. The queue returns at most{" "}
+							{limit}, so the rest are not listed here; a notice's own address still opens it.
+						</p>
+					) : (
+						<p className="text-sm text-base-content/60">
+							Showing {items.length} of {total} notices in the queue.
+						</p>
+					)
+				) : null}
 			</div>
 
-			{loading && !data ? (
-				<Loading />
-			) : items.length === 0 ? (
-				<p className="text-sm text-base-content/60">No notice is in this state.</p>
-			) : (
-				<div className="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-					<table className="table table-sm">
-						<thead>
-							<tr>
-								<th>Notice</th>
-								<th>Work</th>
-								<th>Complainant</th>
-								<th>Received</th>
-								<th>Clock</th>
-								<th />
-							</tr>
-						</thead>
-						<tbody>
-							{items.map((item) => (
-								<tr key={item.id}>
-									<td>
-										<div className="tabular-nums">#{item.id}</div>
-										<StatusBadge status={item.status} />
-									</td>
-									<td className="max-w-xs text-sm">
-										<WorkLabel
-											workId={item.workId}
-											title={item.workTitle}
-											slug={item.workSlug}
-											publicId={item.workPublicId}
-										/>
-									</td>
-									<td className="text-sm">
-										{item.complainantName || (
-											<span className="text-base-content/50">
-												Removed on the retention schedule
-											</span>
-										)}
-										<div className="text-xs text-base-content/60">{item.complainantEmail}</div>
-									</td>
-									<td className="whitespace-nowrap text-xs">{shortDate(item.receivedAt)}</td>
-									<td className="max-w-xs text-xs text-base-content/70">
-										{clockLine(item) ?? "—"}
-									</td>
-									<td className="text-right">
-										<button
-											type="button"
-											className="btn btn-xs btn-outline"
-											onClick={() => setSelected(item.id)}
-										>
-											Open
-										</button>
-									</td>
+			<section id={RESULTS_ID} aria-label="DMCA notices in this view">
+				{loading && !data ? (
+					<Loading />
+				) : items.length === 0 ? (
+					<p className="text-sm text-base-content/60">No notice is in this view.</p>
+				) : (
+					<div className="overflow-x-auto rounded-box border border-base-300 bg-base-100">
+						<table className="table table-sm">
+							<thead>
+								<tr>
+									<th>Notice</th>
+									<th>Work</th>
+									<th>Complainant</th>
+									<th>Received</th>
+									<th>Clock</th>
+									<th />
 								</tr>
-							))}
-						</tbody>
-					</table>
-				</div>
-			)}
+							</thead>
+							<tbody>
+								{items.map((item) => (
+									<tr key={item.id}>
+										<td>
+											<div className="tabular-nums">#{item.id}</div>
+											<StatusBadge status={item.status} />
+										</td>
+										<td className="max-w-xs text-sm">
+											<WorkLabel
+												workId={item.workId}
+												title={item.workTitle}
+												slug={item.workSlug}
+												publicId={item.workPublicId}
+											/>
+										</td>
+										<td className="text-sm">
+											{item.complainantName || (
+												<span className="text-base-content/50">
+													Removed on the retention schedule
+												</span>
+											)}
+											<div className="text-xs text-base-content/60">{item.complainantEmail}</div>
+										</td>
+										<td className="whitespace-nowrap text-xs">{shortDate(item.receivedAt)}</td>
+										<td className="max-w-xs text-xs text-base-content/70">
+											{clockLine(item) ?? "—"}
+										</td>
+										<td className="text-right">
+											<Link
+												to={{
+													pathname: `/legal/dmca/${item.id}`,
+													search: status ? `?status=${encodeURIComponent(status)}` : "",
+												}}
+												className="btn btn-xs btn-outline"
+												aria-label={`Open notice #${item.id}`}
+											>
+												Open
+											</Link>
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				)}
+			</section>
 		</div>
 	);
+}
+
+export default function Dmca() {
+	const { id } = useParams();
+	return id != null ? <NoticeDetail rawId={id} /> : <NoticeQueue />;
 }
