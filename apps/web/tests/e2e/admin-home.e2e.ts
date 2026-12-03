@@ -12,24 +12,12 @@
  * color 2.7:1 against its ground is invisible to some readers and merely dim to the rest, and
  * nothing but a real browser resolves the theme tokens into the pixels a person sees.
  */
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { db } from "@anthers/db/client";
-import {
-	adminAccountEvents,
-	adminAccounts,
-	adminSessions,
-	adminSignInCodes,
-} from "@anthers/db/schema";
 import type { Page, Route } from "@playwright/test";
-import { eq, inArray } from "drizzle-orm";
-import { ADMIN_ORIGIN, emailedCode, expect, test, trackErrorsStrict } from "./fixtures";
+import { adminTest, expect, trackErrorsStrict } from "./fixtures";
 
+// Filenames and fixture keys only: the account itself is the shared fixture's, so the stamp no
+// longer has to make an email unique.
 const RUN = Date.now().toString(36);
-const OPERATOR_EMAIL = `e2e-home-${RUN}@example.com`;
-const OPERATOR_NAME = `E2E Home ${RUN}`;
-
-const REPO_ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
 
 /** Three days ago, so the deadline is past due whenever this suite runs. */
 const PAST_DUE = new Date(Date.now() - 3 * 86_400_000);
@@ -143,15 +131,6 @@ async function stubHome(
 	}
 }
 
-async function signIn(page: Page) {
-	await page.goto(ADMIN_ORIGIN);
-	await page.getByLabel("Email Address").fill(OPERATOR_EMAIL);
-	await page.getByRole("button", { name: "Send a Code" }).click();
-	await page.getByLabel("Code").fill(await emailedCode(OPERATOR_EMAIL, 15_000, Date.now()));
-	await page.getByRole("button", { name: "Sign In" }).click();
-	await expect(page.getByText(OPERATOR_NAME)).toBeVisible();
-}
-
 /** How far the document is wider than the viewport it was asked for. */
 async function horizontalOverflow(page: Page): Promise<number> {
 	return page.evaluate(
@@ -159,38 +138,14 @@ async function horizontalOverflow(page: Page): Promise<number> {
 	);
 }
 
-test.beforeAll(async () => {
-	execFileSync("bun", ["run", "admin:account", "create", OPERATOR_EMAIL, "--name", OPERATOR_NAME], {
-		cwd: REPO_ROOT,
-		encoding: "utf8",
-	});
-});
-
-test.afterAll(async () => {
-	const operators = await db
-		.select({ id: adminAccounts.id })
-		.from(adminAccounts)
-		.where(eq(adminAccounts.email, OPERATOR_EMAIL));
-	const ids = operators.map((operator) => operator.id);
-	if (ids.length > 0) {
-		await db.delete(adminAccountEvents).where(inArray(adminAccountEvents.accountId, ids));
-		await db.delete(adminSessions).where(inArray(adminSessions.accountId, ids));
-		await db.delete(adminAccounts).where(inArray(adminAccounts.id, ids));
-	}
-	await db.delete(adminSignInCodes).where(eq(adminSignInCodes.email, OPERATOR_EMAIL));
-});
-
-// 🚨 Serial on purpose: every test signs in as this file's single operator, and `fullyParallel`
-// gives each test its own worker — which re-runs the beforeAll and collides on the unique email.
-test.describe
-	.serial("Admin Home", () => {
-		test("the first screen leads with the past-due obligation, collapses healthy queues, and names destinations", async ({
-			page,
-		}) => {
+adminTest.describe("Admin Home", () => {
+	adminTest(
+		"the first screen leads with the past-due obligation, collapses healthy queues, and names destinations",
+		async ({ page, adminOperator: operator }) => {
 			const errors = trackErrorsStrict(page, [/status of 401/]);
 			await stubHome(page);
 			await page.setViewportSize({ width: 1440, height: 1000 });
-			await signIn(page);
+			await operator.signIn(page);
 
 			// The past-due summary is the first substantive block, and it carries the obligation
 			// itself rather than a count that sends the operator looking.
@@ -333,11 +288,12 @@ test.describe
 			});
 
 			expect(errors, `console errors: ${errors.join("\n")}`).toEqual([]);
-		});
+		},
+	);
 
-		test("a failed queue says so and retries in place while its neighbours keep working", async ({
-			page,
-		}) => {
+	adminTest(
+		"a failed queue says so and retries in place while its neighbours keep working",
+		async ({ page, adminOperator: operator }) => {
 			const errors = trackErrorsStrict(page, [
 				/status of 401/,
 				/net::ERR_FAILED/,
@@ -361,7 +317,7 @@ test.describe
 				},
 			});
 			await page.setViewportSize({ width: 1440, height: 1000 });
-			await signIn(page);
+			await operator.signIn(page);
 
 			const queues = page.getByRole("list", { name: "Queue status" });
 			const failing = queues.getByRole("listitem").filter({ hasText: "Quarantine Findings" });
@@ -415,11 +371,12 @@ test.describe
 			await expect(page.getByText("Couldn't reach the API.").first()).toBeVisible();
 
 			expect(errors, `console errors: ${errors.join("\n")}`).toEqual([]);
-		});
+		},
+	);
 
-		test("a queue still being read says it is checking rather than showing an empty count", async ({
-			page,
-		}) => {
+	adminTest(
+		"a queue still being read says it is checking rather than showing an empty count",
+		async ({ page, adminOperator: operator }) => {
 			const errors = trackErrorsStrict(page, [/status of 401/]);
 
 			let release = () => {};
@@ -433,7 +390,7 @@ test.describe
 				},
 			});
 			await page.setViewportSize({ width: 1440, height: 1000 });
-			await signIn(page);
+			await operator.signIn(page);
 
 			const queues = page.getByRole("list", { name: "Queue status" });
 			const checking = queues.getByRole("listitem").filter({ hasText: "Quarantine Findings" });
@@ -451,5 +408,6 @@ test.describe
 			).not.toContainText("Checking…");
 
 			expect(errors, `console errors: ${errors.join("\n")}`).toEqual([]);
-		});
-	});
+		},
+	);
+});
