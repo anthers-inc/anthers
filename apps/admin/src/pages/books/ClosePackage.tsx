@@ -291,7 +291,7 @@ function ClosePackageBody({
 	const [periodInput, setPeriodInput] = useState(initialPeriod);
 	const [submittedPeriod, setSubmittedPeriod] = useState(initialPeriod);
 
-	const { data, loading, error, reload } = useAdminData<ClosePackage>(
+	const { data, loading, reload, state } = useAdminData<ClosePackage>(
 		`/api/admin/books/close-package?period=${encodeURIComponent(submittedPeriod)}`,
 	);
 
@@ -334,7 +334,10 @@ function ClosePackageBody({
 		URL.revokeObjectURL(url);
 	}
 
-	const stale = data != null && data.period.key !== submittedPeriod;
+	// A different period is a different read, so a failed change leaves no old package on
+	// screen to be mistaken for the request. `stale` is the one case where an answer exists
+	// for the same question: a refresh failed, and the package below is the last good one.
+	const stale = state.kind === "stale";
 	const canExport = data != null && !stale && data.readiness.ready && !loading;
 	const newestSettled = settled[0] ?? null;
 
@@ -404,9 +407,9 @@ function ClosePackageBody({
 				{periodsError ? " That list could not be loaded; type a month in the field instead." : ""}
 			</p>
 
-			{error && (
+			{state.kind === "failed" && (
 				<div className="mb-4 space-y-2">
-					<ErrorAlert>{error}</ErrorAlert>
+					<ErrorAlert>{state.error}</ErrorAlert>
 					{newestSettled && newestSettled.key !== submittedPeriod && (
 						<button
 							type="button"
@@ -419,18 +422,28 @@ function ClosePackageBody({
 				</div>
 			)}
 
-			{loading && !data ? (
+			{state.kind === "loading" ? (
 				<Loading />
 			) : (
 				data && (
 					<div className="space-y-10">
-						{stale && (
+						{stale && state.kind === "stale" && (
 							<div role="alert" id="close-stale" className="alert alert-warning">
-								<span>
-									Requested {submittedPeriod}, but the package below is {data.period.label}, loaded
-									before that request. Nothing below describes the requested month, and the export
-									stays disabled until it loads.
-								</span>
+								<div>
+									<div className="font-semibold">Last Good Package</div>
+									<p className="mt-1 text-sm">
+										Loaded{" "}
+										{state.asOf.toLocaleString("en-US", {
+											dateStyle: "medium",
+											timeStyle: "short",
+										})}
+										. The refresh failed: {state.error}
+									</p>
+									<p className="mt-1 text-sm">
+										Nothing below reflects the newer data, and the export is disabled until a read
+										succeeds.
+									</p>
+								</div>
 							</div>
 						)}
 

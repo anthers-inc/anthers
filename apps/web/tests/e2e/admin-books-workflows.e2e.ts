@@ -405,21 +405,19 @@ test.describe
 			expect(rows[1]).toContain("Ready to post after reconciling Stripe clearing");
 			expect(rows[1]).not.toContain("DO NOT POST");
 
-			// A failed period change says what was requested and what is still on screen, and the
-			// export stays disabled until a request actually answers.
+			// A failed period change leaves no old package on screen to be mistaken for the
+			// request: the error names the month and the settled list is the way forward.
 			await page.getByLabel("Close Period").fill("2026-12");
 			await page.getByRole("button", { name: "Show Package" }).click();
 			await expect(page).toHaveURL(/period=2026-12/);
 			await expect(page.getByText("has not settled yet", { exact: false })).toBeVisible();
-			await expect(page.getByText("Requested 2026-12", { exact: false })).toBeVisible();
-			await expect(
-				page.getByText("the package below is October 2026", { exact: false }),
-			).toBeVisible();
-			await expect(page.getByRole("button", { name: "Download CSV" })).toBeDisabled();
+			await expect(page.getByRole("heading", { name: "Entry Lines" })).toHaveCount(0);
+			await expect(page.getByRole("button", { name: "Download CSV" })).toHaveCount(0);
 
 			// The recovery is the newest settled month, and it restores a package that matches.
 			await page.getByRole("button", { name: "Show November 2026" }).click();
-			await expect(page.getByText("Requested 2026-12", { exact: false })).toHaveCount(0);
+			await expect(page.getByRole("heading", { name: "Entry Lines" })).toBeVisible();
+			await expect(page.getByText("Do Not Post", { exact: true }).first()).toBeVisible();
 			await expect(page).toHaveURL(/period=2026-11/);
 
 			expect(errors, `console errors: ${errors.join("\n")}`).toEqual([]);

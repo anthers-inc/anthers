@@ -298,16 +298,50 @@ describe("the close package in the admin app", () => {
 			expect(requests).toContain("/api/admin/books/close-package?period=2026-12");
 			expect(currentUrl()).toContain("period=2026-12");
 			expect(document.body.textContent).toContain("has not settled yet");
-			// The old package is still readable, but never as the requested month.
-			expect(document.body.textContent).toContain("Requested 2026-12");
-			expect(document.body.textContent).toContain("the package below is November 2026");
-			expect(buttonNamed("Download CSV").disabled).toBe(true);
+			// A different period is a different read: the old package is gone, not relabelled.
+			expect(document.body.textContent).not.toContain("Entry Lines");
+			expect(
+				[...document.querySelectorAll("button")].some(
+					(candidate) => candidate.textContent?.trim() === "Download CSV",
+				),
+				"a failed period change still offered its export",
+			).toBe(false);
 
+			// The settled list is the recovery, and it restores a package that matches.
 			click(buttonNamed("Show November 2026"));
 			await settle();
-			expect(document.body.textContent).not.toContain("Requested 2026-12");
+			expect(document.body.textContent).toContain("Entry Lines");
 			expect(buttonNamed("Download CSV").disabled).toBe(false);
 			expect(currentUrl()).toContain("period=2026-11");
+		} finally {
+			view.unmount();
+		}
+	});
+
+	it("keeps a failed refresh of the same package visible but withholds its export", async () => {
+		const view = mount();
+		try {
+			await settle();
+			expect(buttonNamed("Download CSV").disabled).toBe(false);
+
+			// A reload of the same question keeps its last good answer; the header's refresh is
+			// that reload, and a failure must say the package is old rather than presenting it
+			// as current.
+			failures.set("2026-11", "The API answered with something this screen could not read.");
+			click(buttonNamed("Refresh"));
+			await settle();
+
+			expect(document.body.textContent).toContain("Last Good Package");
+			expect(document.body.textContent).toContain("The refresh failed");
+			expect(document.body.textContent).toContain("the export is disabled");
+			expect(document.body.textContent).toContain("November 2026");
+			expect(buttonNamed("Download CSV").disabled).toBe(true);
+
+			failures.delete("2026-11");
+			click(buttonNamed("Refresh"));
+			await settle();
+			expect(document.body.textContent).not.toContain("Last Good Package");
+			expect(buttonNamed("Download CSV").disabled).toBe(false);
 		} finally {
 			view.unmount();
 		}
