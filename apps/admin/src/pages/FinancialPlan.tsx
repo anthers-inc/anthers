@@ -21,7 +21,8 @@
  * a request open on one row cannot report another row complete, an edit typed while a
  * request is open stays pending, and a refusal keeps the draft with a revert and a
  * retry. Settings are a draft too, adopted only when the operator has not typed into
- * them, with a leave-page guard while either side has unsaved work.
+ * them, with a guard on tab close and in-app navigation while either side has unsaved
+ * work.
  *
  * **The wide table keeps its identity and gives phones a different shape.** The phase
  * cell is sticky across horizontal scrolling; below the table's breakpoint the rows
@@ -65,6 +66,7 @@ import {
 } from "../lib/financial-plan-editor";
 import { RowSaveQueue, type RowSaveState, saveIsComplete } from "../lib/financial-plan-save";
 import { useAdminData } from "../lib/load";
+import { useUnsavedNavigationGuard } from "../lib/unsaved-nav-guard";
 
 interface PlanPayload {
 	settings: PlanSettings;
@@ -209,17 +211,23 @@ export default function FinancialPlan() {
 		[coordinator],
 	);
 
-	// A tab close with unsaved work asks first. In-app navigation is the shell's
-	// concern; this is the guard the screen itself can make.
+	// One answer for both halves of the screen: settings have no autosave, rows save per
+	// row, and an edit that is queued, in flight, or refused is still unsaved until the
+	// server has it.
+	const unsaved = settingsDirty || !saveIsComplete(save);
+	const navGuard = useUnsavedNavigationGuard(unsaved);
+
+	// A tab close or reload asks first — the browser's own version of the question the
+	// navigation guard asks inside the app.
 	useEffect(() => {
 		const guard = (event: BeforeUnloadEvent) => {
-			if (!settingsDirty && saveIsComplete(save)) return;
+			if (!unsaved) return;
 			event.preventDefault();
 			event.returnValue = "";
 		};
 		window.addEventListener("beforeunload", guard);
 		return () => window.removeEventListener("beforeunload", guard);
-	}, [settingsDirty, save]);
+	}, [unsaved]);
 
 	/**
 	 * The ledger of the draft as it stands — the shared mapping, computed locally,
@@ -379,9 +387,19 @@ export default function FinancialPlan() {
 	if (!plan.data || !settings) return <Loading />;
 
 	const sel = rows.find((row) => row.id === selectedId) ?? rows.at(-1) ?? null;
+	// Rows the server does not hold yet, whether the save is debounced, open, or refused.
+	// A failed row is still pending, and the union keeps the count honest either way.
+	const unsavedRows = new Set([...save.pending, ...save.saving, ...save.failed.keys()]).size;
 
 	return (
 		<>
+			<LeavePlanDialog
+				open={navGuard.blockedTo !== null}
+				unsavedRows={unsavedRows}
+				settingsDirty={settingsDirty}
+				onStay={navGuard.stay}
+				onLeave={navGuard.leave}
+			/>
 			<PageHeader
 				title="Financial Plan"
 				description="The plan from launch through full-time: admin budgeted at the ceiling, and the charitable programs taking the rest. Every share is a percentage, every figure is also dollars per month, and public resources generate from this data."
@@ -1059,6 +1077,78 @@ function SaveBadge({ state }: { state: RowSaveState }) {
 		<span aria-live="polite" className="flex items-center gap-2 text-xs text-base-content/60">
 			{body}
 		</span>
+	);
+}
+
+// ── Leaving ──────────────────────────────────────────────────────────────────
+
+/** What the leave prompt says has not reached the server, in one sentence. */
+function unsavedPlanCopy(rows: number, settingsDirty: boolean): string {
+	const phases = `${rows} ${rows === 1 ? "phase" : "phases"}`;
+	if (settingsDirty && rows > 0) {
+		return `Your settings changes and edits to ${phases} are unsaved. Leaving now discards anything the server has not confirmed.`;
+	}
+	if (settingsDirty) {
+		return "Your settings changes are unsaved. Leaving now discards them.";
+	}
+	return `Edits to ${phases} are unsaved. Leaving now discards anything the server has not confirmed.`;
+}
+
+/**
+ * The in-app leave prompt: a native `<dialog>` so focus stays inside it, Escape closes
+ * it, and the rest of the page is inert without a focus trap written by hand. It opens
+ * only while a navigation is blocked, and its first button is the one that stays.
+ */
+function LeavePlanDialog(props: {
+	open: boolean;
+	unsavedRows: number;
+	settingsDirty: boolean;
+	onStay: () => void;
+	onLeave: () => void;
+}) {
+	const ref = useRef<HTMLDialogElement>(null);
+
+	useEffect(() => {
+		const dialog = ref.current;
+		if (!dialog) return;
+		if (props.open) {
+			if (!dialog.open) dialog.showModal();
+		} else if (dialog.open) {
+			dialog.close();
+		}
+	}, [props.open]);
+
+	return (
+		<dialog
+			ref={ref}
+			className="modal"
+			aria-labelledby="fp-leave-title"
+			aria-describedby="fp-leave-body"
+			onClose={props.onStay}
+		>
+			<div className="modal-box max-w-md">
+				<h2 id="fp-leave-title" className="text-lg font-semibold">
+					Leave the Financial Plan?
+				</h2>
+				<p id="fp-leave-body" className="mt-2 text-sm text-base-content/70">
+					{unsavedPlanCopy(props.unsavedRows, props.settingsDirty)}
+				</p>
+				<div className="modal-action">
+					<button type="button" className="btn btn-ghost btn-sm" onClick={props.onStay}>
+						Stay on This Page
+					</button>
+					<button type="button" className="btn btn-error btn-sm" onClick={props.onLeave}>
+						Leave and Discard Changes
+					</button>
+				</div>
+			</div>
+			{/* daisyUI's backdrop: a click outside the panel is the same answer as Stay. */}
+			<form method="dialog" className="modal-backdrop">
+				<button type="submit" aria-label="Close this dialog and stay on the page">
+					close
+				</button>
+			</form>
+		</dialog>
 	);
 }
 
