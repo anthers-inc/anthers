@@ -94,8 +94,18 @@ const DEFAULT_STUBS: Array<[string, unknown]> = [
 	["/api/admin/abuse-reports", { reports: [{ id: 1 }] }],
 	["/api/admin/dmca", { summary: { received: 0, counterNoticed: 0 } }],
 	["/api/admin/issue-reports", { reports: [] }],
-	["/api/admin/moderation?filter=reported", { summary: { openReports: 0, reportedSubjects: 0 } }],
-	["/api/admin/rating-appeals", { appeals: [] }],
+	[
+		"/api/admin/moderation?filter=reported",
+		{
+			filter: "reported",
+			items: [],
+			total: 0,
+			hasMore: false,
+			limit: 100,
+			summary: { openReports: 0, reportedSubjects: 0 },
+		},
+	],
+	["/api/admin/rating-appeals", { appeals: [], total: 0, hasMore: false, limit: 100 }],
 	[
 		"/api/admin/disputes",
 		{ items: [], standing: { count: 0, ratio: null, openCount: 0, state: "quiet" } },
@@ -340,7 +350,7 @@ test.describe
 					if (attempts === 1) return route.abort("failed");
 					return route.fulfill({ json: { summary: { openFindings: 3 } } });
 				},
-				"/api/admin/rating-appeals": { appeals: [{ id: 1 }] },
+				"/api/admin/rating-appeals": { appeals: [{ id: 1 }], total: 1, hasMore: false, limit: 100 },
 				"/api/admin/issue-reports": { reports: [{ id: 1 }] },
 			});
 			await page.setViewportSize({ width: 1440, height: 1000 });
