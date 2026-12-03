@@ -468,6 +468,14 @@ test.describe
 				note: "The depiction is explicit, not the subject being difficult.",
 			});
 
+			// The other outcome, from a fresh read of the same mocked queue: a confirmed grant
+			// posts the rating the creator asked for and reports the Work's new rung.
+			await page.reload();
+			await appeals.getByRole("button", { name: /Grant: rate it General/ }).click();
+			await appeals.getByRole("button", { name: "Confirm Grant" }).click();
+			await expect(appeals.getByText(/Granted\./)).toBeVisible();
+			expect(resolved).toMatchObject({ appealId: APPEAL.id, outcome: "granted" });
+
 			await page.getByRole("button", { name: "Sign Out" }).click();
 			await expect(page.getByRole("button", { name: "Send a Code" })).toBeVisible();
 
