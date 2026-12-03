@@ -363,6 +363,13 @@ export default function ModerationQueue() {
 		settleFocus();
 	}, [data, settleFocus]);
 
+	// A refresh is how an operator asks for a clean look, so it also retires a row action's
+	// failure; an error about a row the next answer replaces would outlive its subject.
+	const refresh = useCallback(() => {
+		setActionError(null);
+		reload();
+	}, [reload]);
+
 	/** Re-read the queue after a write, and settle focus once the answer lands. */
 	function reloadAfterAction() {
 		settleWhenAnswered.current = data;
@@ -518,7 +525,7 @@ export default function ModerationQueue() {
 				<button
 					type="button"
 					className="btn btn-sm btn-ghost gap-2"
-					onClick={reload}
+					onClick={refresh}
 					disabled={loading}
 				>
 					<ArrowPathIcon className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
@@ -530,14 +537,14 @@ export default function ModerationQueue() {
 			    no answer at all, and a failed refresh keeps the last good answer under its as-of
 			    time and the failure that made it stale. */}
 			{state.kind === "failed" && (
-				<ReadFailure what="the moderation queue" error={state.error} onRetry={reload} />
+				<ReadFailure what="the moderation queue" error={state.error} onRetry={refresh} />
 			)}
 			{state.kind === "stale" && (
 				<StaleRead
 					what="the moderation queue"
 					asOf={state.asOf}
 					error={state.error}
-					onRetry={reload}
+					onRetry={refresh}
 				/>
 			)}
 
