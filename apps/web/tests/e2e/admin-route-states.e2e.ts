@@ -10,11 +10,11 @@
  * not a red alert in isolation but whether the page still claims an empty queue, a zero, or a
  * current answer while nobody has managed to look.
  *
- * **The domain is intercepted at the browser's edge.** Nothing is created, closed, ingested,
- * suspended or emailed: the reads and the one mocked blocklist write answer from fixtures, and
- * a test that never clicks a destructive control never reaches the real one. The admin account
- * is real, because a mocked session would stop the walk from noticing that the page never
- * loaded under the admin gate at all.
+ * **The domain is intercepted at the browser's edge.** Every read, the rights resolution and the
+ * one blocklist add are answered by fixtures, so no request in this file can create, close,
+ * ingest, suspend, email or quarantine anything. The admin account is real, because a mocked
+ * session would stop the walk from noticing that the page never loaded under the admin gate at
+ * all.
  *
  * The vocabulary is the app's own: `ReadFailure` says "Could not read …" and `StaleRead` says
  * "Showing … as of …", and the tools that predate that contract say what they say. Asserting
