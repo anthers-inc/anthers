@@ -33,6 +33,7 @@ import {
 } from "@anthers/shared/moderation";
 import type { ResourceBand } from "@anthers/shared/resource-thresholds";
 import { RESOURCE_THRESHOLDS } from "@anthers/shared/resource-thresholds";
+import { RIGHTS_ANSWER_MIN } from "@anthers/shared/rights";
 import { zValidator } from "@hono/zod-validator";
 import { and, desc, eq, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -62,6 +63,7 @@ import {
 } from "../services/disputes.js";
 import {
 	counterNoticeRestoreWindow,
+	DMCA_QUEUE_LIMIT,
 	dmcaSummary,
 	forwardCounterNotice,
 	isNoticeStatusRefusal,
@@ -292,10 +294,15 @@ const quarantineSchema = z.object({
 	note: z.string().max(MODERATION_NOTE_MAX).optional(),
 });
 
-/** Closing a public report says which of the two outcomes it got — never just "done". */
+/**
+ * Closing a public report says which of the two outcomes it got — never just "done" — and
+ * why. The note's floor is enforced by `closeAbuseReport`; it is optional here only so the
+ * service's own sentence reaches the operator rather than a generic invalid-body error.
+ */
 const closeAbuseSchema = z.object({
 	reportId: z.number().int().positive(),
 	outcome: z.enum(["resolved", "dismissed"]),
+	note: z.string().max(MODERATION_NOTE_MAX).optional(),
 });
 
 /** Marking an issue report ingested — the queue's one action. */
@@ -1032,13 +1039,39 @@ const adminRoutes = new Hono<AdminEnv>()
 		zValidator("json", z.object({ note: z.string().max(2000).optional() }), invalidBody),
 		async (c) => {
 			const id = Number(c.req.param("id"));
+			const note = (c.req.valid("json").note ?? "").trim();
+
+			// Read the request before writing, because whether the account still exists
+			// decides whether the note is the answer itself or a record of one. A deleted
+			// account's captured address is the only route left to the requester, so a
+			// blank or one-word note would close the request with nothing to send. The
+			// screen refuses this too; this is the write that makes it true.
+			const [existing] = await db
+				.select({ userId: rightsRequests.userId, status: rightsRequests.status })
+				.from(rightsRequests)
+				.where(eq(rightsRequests.id, id))
+				.limit(1);
+			if (existing?.status !== "open") {
+				return c.json({ error: "Not found or already resolved" }, 404);
+			}
+			if (existing.userId == null && note.length < RIGHTS_ANSWER_MIN) {
+				return c.json(
+					{
+						error:
+							"Write the answer itself. The account is gone, so this email is the only copy the requester will receive.",
+						code: "note_required",
+					},
+					400,
+				);
+			}
+
 			const [row] = await db
 				.update(rightsRequests)
 				.set({
 					status: "resolved",
 					resolvedAt: new Date(),
 					resolvedBy: c.get("admin").id,
-					resolutionNote: (c.req.valid("json").note ?? "").trim(),
+					resolutionNote: note,
 				})
 				.where(and(eq(rightsRequests.id, id), eq(rightsRequests.status, "open")))
 				.returning();
@@ -1565,11 +1598,30 @@ const adminRoutes = new Hono<AdminEnv>()
 
 	// Close one. `resolved` means something was done about what it named; `dismissed`
 	// means it was read and needed nothing. Without this the list could only ever grow.
+	// The note is what makes the closed row reviewable tomorrow, so its refusal answers
+	// with the words the operator has to act on rather than a bare 400.
 	.post("/abuse-reports/close", zValidator("json", closeAbuseSchema, invalidBody), async (c) => {
 		const admin = c.get("admin");
-		const { reportId, outcome } = c.req.valid("json");
-		const closed = await closeAbuseReport({ reportId, adminId: admin.id, outcome });
-		if (!closed) return c.json({ error: "No open report with that id" }, 404);
+		const { reportId, outcome, note } = c.req.valid("json");
+		const result = await closeAbuseReport({
+			reportId,
+			adminId: admin.id,
+			outcome,
+			note: note ?? "",
+		});
+		if (result === "note_required") {
+			return c.json(
+				{
+					error:
+						"Write the outcome note: say what was done about the report, or why nothing was needed.",
+					code: "note_required",
+				},
+				400,
+			);
+		}
+		if (result === "not_found") {
+			return c.json({ error: "No open report with that id" }, 404);
+		}
 		return c.json({ closed: true, outcome });
 	})
 
@@ -1743,13 +1795,17 @@ const adminRoutes = new Hono<AdminEnv>()
 	// it answers the reporter without treating the report as a notice.
 	.get("/dmca", async (c) => {
 		const [items, summary] = await Promise.all([loadDmcaQueue(), dmcaSummary()]);
-		return c.json({ items, summary });
+		return c.json({ items, summary, limit: DMCA_QUEUE_LIMIT });
 	})
 
 	// Load a single notice with full detail for the operator's review.
 	.get("/dmca/:id", async (c) => {
 		const notice = await loadNotice(Number(c.req.param("id")));
-		if (!notice) return c.json({ error: "Not found" }, 404);
+		// The sentence is what the admin app frames for a bad or stale notice address, so it says
+		// what happened rather than "Not found".
+		if (!notice) {
+			return c.json({ error: "No DMCA notice has that id.", code: "not_found" }, 404);
+		}
 		// While a counter-notice copy is unsent, the restore window a copy sent right now would give,
 		// so an operator emailing it by hand quotes the dates the restore will actually keep.
 		const { counterNoticeFiledAt, counterNoticeForwardedAt } = notice.notice;
