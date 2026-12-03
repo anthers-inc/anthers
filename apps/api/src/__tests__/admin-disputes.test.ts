@@ -16,6 +16,12 @@
  *   • the flags are computed at read time and scoped honestly: repeat and self-pay to
  *     purchase disputes only (a support charge's creator is not knowable from the
  *     record), large to every dispute over the line, in cents;
+ *   • the evidence deadline, not the flag, is the order: a live window's rows sort
+ *     soonest first, closed rows come last, and a flagged row with a far window does not
+ *     outrank a sooner one;
+ *   • days-left is whole days truncated toward zero and overdue is the same `<=`
+ *     predicate the contest guard refuses on, so the screen and the service agree at the
+ *     boundary;
  *   • the standing states fire from EITHER half of the line — the count is what a small
  *     account trips first, so a state computed from the ratio alone would stay quiet
  *     through it;
@@ -79,10 +85,13 @@ interface DisputeItem {
 	stripeDisputeId: string;
 	kind: "purchase" | "support" | "unlinked";
 	amount: string;
+	currency: string;
 	reason: string;
 	status: string;
 	outcome: string | null;
 	evidenceDueBy: string | null;
+	evidenceDaysLeft: number | null;
+	evidenceOverdue: boolean;
 	createdAt: string;
 	workTitle: string | null;
 	creator: { id: number; handle: string } | null;
@@ -368,14 +377,104 @@ describe("GET /api/admin/disputes — the flags", () => {
 		expect(row?.buyer?.id).toBe(creatorId);
 		expect(row?.creator?.id).toBe(creatorId);
 	});
+});
 
-	it("sorts flagged rows above unflagged ones", async () => {
+describe("the evidence deadline", () => {
+	it("counts whole days toward the window and flags the instant it closes", async () => {
+		const { evidenceDeadline } = await import("../services/admin-disputes.js");
+		const now = new Date("2026-12-02T12:00:00Z");
+
+		// No date is no window, not an overdue one.
+		expect(evidenceDeadline(null, now)).toEqual({ daysLeft: null, overdue: false });
+		// Whole days, truncated: three days and two hours is three days.
+		expect(evidenceDeadline(new Date(now.getTime() + 3 * DAY_MS + 7_200_000), now)).toEqual({
+			daysLeft: 3,
+			overdue: false,
+		});
+		// Four hours is "less than a day left", never "one day left" — the rounding that
+		// would overstate a one-shot submission window.
+		expect(evidenceDeadline(new Date(now.getTime() + 4 * 3_600_000), now)).toEqual({
+			daysLeft: 0,
+			overdue: false,
+		});
+		// The boundary is the contest service's own predicate: due now is closed.
+		expect(evidenceDeadline(new Date(now), now)).toEqual({ daysLeft: 0, overdue: true });
+		// And an overdue window counts backward in whole days without a negative zero.
+		expect(evidenceDeadline(new Date(now.getTime() - 3_600_000), now)).toEqual({
+			daysLeft: 0,
+			overdue: true,
+		});
+		expect(evidenceDeadline(new Date(now.getTime() - 2 * DAY_MS - 3_600_000), now)).toEqual({
+			daysLeft: -2,
+			overdue: true,
+		});
+	});
+
+	it("serves days left and overdue on every row", async () => {
+		const openDue = new Date(Date.now() + 3 * DAY_MS + 2 * 3_600_000);
+		const overdueDue = new Date(Date.now() - 2 * DAY_MS - 3_600_000);
+		const open = await dispute({ evidenceDueBy: openDue });
+		const overdue = await dispute({ evidenceDueBy: overdueDue });
+		const closed = await dispute({
+			status: "lost",
+			outcome: "lost",
+			evidenceDueBy: null,
+		});
+
 		const body = await disputesList();
-		const firstUnflagged = body.items.findIndex((i) => i.flags.length === 0);
-		if (firstUnflagged === -1) return;
-		for (const after of body.items.slice(firstUnflagged)) {
-			expect(after.flags.length).toBe(0);
-		}
+		const openRow = body.items.find((i) => i.id === open.id);
+		const overdueRow = body.items.find((i) => i.id === overdue.id);
+		const closedRow = body.items.find((i) => i.id === closed.id);
+
+		expect(openRow?.evidenceDaysLeft).toBe(3);
+		expect(openRow?.evidenceOverdue).toBe(false);
+		expect(overdueRow?.evidenceDaysLeft).toBe(-2);
+		expect(overdueRow?.evidenceOverdue).toBe(true);
+		// A closed row has no window to count toward, and is not called overdue for it.
+		expect(closedRow?.evidenceDaysLeft).toBeNull();
+		expect(closedRow?.evidenceOverdue).toBe(false);
+	});
+
+	it("orders live windows by deadline, then closed rows, with flags as signals only", async () => {
+		const now = Date.now();
+		// Three open windows in a known order. Unlinked rows carry no creator, so repeat
+		// and self-pay cannot fire and only the amount's large flag is in play.
+		const near = await dispute({
+			amount: "5.00",
+			evidenceDueBy: new Date(now + 3_600_000),
+		});
+		const middle = await dispute({
+			amount: "5.00",
+			evidenceDueBy: new Date(now + 3 * DAY_MS),
+		});
+		const far = await dispute({
+			amount: "5.00",
+			evidenceDueBy: new Date(now + 7 * DAY_MS),
+		});
+		// A large (flagged) dispute with a far window must not outrank a sooner window:
+		// the deadline is the order, and the flag is a badge on the row.
+		const flaggedFar = await dispute({
+			amount: "75.00",
+			evidenceDueBy: new Date(now + 30 * DAY_MS),
+		});
+		// A closed dispute sorts after every open row, whatever its flags or date.
+		const closed = await dispute({
+			status: "lost",
+			outcome: "lost",
+			evidenceDueBy: null,
+			createdAt: new Date(now),
+		});
+
+		const body = await disputesList();
+		const at = (id: number) => body.items.findIndex((i) => i.id === id);
+
+		expect(at(near.id)).toBeGreaterThanOrEqual(0);
+		expect(at(middle.id)).toBeGreaterThanOrEqual(0);
+		expect(at(far.id)).toBeGreaterThanOrEqual(0);
+		expect(at(near.id)).toBeLessThan(at(middle.id));
+		expect(at(middle.id)).toBeLessThan(at(far.id));
+		expect(at(near.id)).toBeLessThan(at(flaggedFar.id));
+		expect(at(flaggedFar.id)).toBeLessThan(at(closed.id));
 	});
 });
 

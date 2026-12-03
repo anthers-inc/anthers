@@ -370,8 +370,16 @@ export async function deleteExpiredAdminSessions(now = new Date()): Promise<numb
 	return gone.length;
 }
 
+/**
+ * How many account changes the Accounts section lists.
+ *
+ * Exported rather than repeated in the route, because the screen states the bound it is reading
+ * and a page that says "50" over a query that returns 25 is worse than one that says nothing.
+ */
+export const ADMIN_ACCOUNT_EVENTS_LIMIT = 50;
+
 /** The most recent changes to admin accounts, newest first, with both parties named. */
-export async function listAdminAccountEvents(limit = 50) {
+export async function listAdminAccountEvents(limit = ADMIN_ACCOUNT_EVENTS_LIMIT) {
 	const subject = alias(adminAccounts, "subject");
 	const actor = alias(adminAccounts, "actor");
 	const rows = await db

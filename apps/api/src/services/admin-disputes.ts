@@ -42,7 +42,11 @@ import {
 import type Decimal from "decimal.js";
 import { and, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import type { DisputeContestEvidence } from "./disputes.js";
 import { disputeActivityRatio } from "./disputes.js";
+
+/** One day in milliseconds, for the evidence deadline's whole-day arithmetic. */
+const DAY_MS = 86_400_000;
 
 /** How the dispute's charge was connected to Anthers, as the list labels it. */
 export type DisputeKind = "purchase" | "support" | "unlinked";
@@ -64,6 +68,17 @@ export interface DisputeRow {
 	/** `won` | `lost` once closed, null while open — our column, not Stripe's. */
 	outcome: string | null;
 	evidenceDueBy: string | null;
+	/**
+	 * Signed whole days between the read and `evidenceDueBy`, truncated toward zero, or
+	 * null when the row carries no evidence window. Zero is less than a day either way;
+	 * `evidenceOverdue` is the flag to branch on rather than the sign.
+	 */
+	evidenceDaysLeft: number | null;
+	/**
+	 * Whether the evidence window has closed at the read's own instant. The same
+	 * `<=` predicate the contest service refuses on, so the button and the guard agree.
+	 */
+	evidenceOverdue: boolean;
 	createdAt: string;
 	/** The Work's title snapshot, which survives the Work's deletion by design. */
 	workTitle: string | null;
@@ -128,7 +143,42 @@ export function disputeStandingState(
 }
 
 /**
- * The dispute list, newest first — open and closed together, flagged rows first.
+ * The evidence deadline as the list and the screen both read it.
+ *
+ * `dueBy` is Stripe's instant. `daysLeft` is whole days between now and it, truncated
+ * toward zero: this is a one-shot submission deadline, and rounding four hours up to
+ * "one day left" would overstate the time a person still has to assemble evidence. So
+ * zero is less than a day either side, and the screen says exactly that. `overdue` uses
+ * the contest service's own predicate, `dueBy <= now`, so a row at the instant of its
+ * deadline reads closed here and is refused there by the same comparison.
+ *
+ * Null `dueBy` is "there is no window" (a closed dispute, or a `warning_*` status), not
+ * "overdue": there is no date to count toward, so both answers are null/false.
+ */
+export function evidenceDeadline(
+	dueBy: Date | null,
+	now: Date,
+): { daysLeft: number | null; overdue: boolean } {
+	if (dueBy === null) return { daysLeft: null, overdue: false };
+	const remaining = dueBy.getTime() - now.getTime();
+	const wholeDays = Math.trunc(remaining / DAY_MS);
+	return {
+		// Truncation can produce negative zero for an overdue window under a day; zero is
+		// the same answer to a reader and serializes without the sign.
+		daysLeft: wholeDays === 0 ? 0 : wholeDays,
+		overdue: remaining <= 0,
+	};
+}
+
+/**
+ * The dispute list: open evidence windows first, soonest deadline first; then the open
+ * rows with no window; then the closed ones, newest first.
+ *
+ * 🚨 **The deadline is the order now, and a flag is a badge rather than a position.**
+ * The earlier list put flagged rows first, which made a large dispute with weeks left
+ * outrank a small one whose window closes tomorrow. A flag still emphasizes the row and
+ * never changes what it means, but what an operator owes next is the window, not the
+ * flag.
  *
  * The flags are computed per row at read time:
  *
@@ -197,6 +247,7 @@ export async function loadDisputes(now: Date = new Date()): Promise<DisputeRow[]
 
 	const mapped = rows.map((r) => {
 		const kind: DisputeKind = r.purchase ? "purchase" : r.invoice ? "support" : "unlinked";
+		const deadline = evidenceDeadline(r.dispute.evidenceDueBy, now);
 		const flags: DisputeFlag[] = [];
 		if (kind === "purchase" && (repeatByCreator.get(r.purchase!.creatorId) ?? 0) >= 2) {
 			flags.push("repeat");
@@ -221,6 +272,8 @@ export async function loadDisputes(now: Date = new Date()): Promise<DisputeRow[]
 			status: r.dispute.status,
 			outcome: r.dispute.outcome,
 			evidenceDueBy: r.dispute.evidenceDueBy?.toISOString() ?? null,
+			evidenceDaysLeft: deadline.daysLeft,
+			evidenceOverdue: deadline.overdue,
 			createdAt: r.dispute.createdAt.toISOString(),
 			workTitle: r.workTitle,
 			workSlug: r.workSlug,
@@ -251,9 +304,26 @@ export async function loadDisputes(now: Date = new Date()): Promise<DisputeRow[]
 		};
 	});
 
-	// Flagged rows first, then newest — the order a person triages in, and the whole
-	// extent of what a flag does: a sort position and an emphasis, never a state change.
-	return mapped.sort((a, b) => b.flags.length - a.flags.length);
+	// Deadline first, flags nowhere in the comparison — see this function's docblock.
+	// The three buckets are a window still owed evidence, another open row (a warning or
+	// an unchallengeable status carries no window), and a closed dispute.
+	const bucket = (row: (typeof mapped)[number]): 0 | 1 | 2 => {
+		if (row.outcome !== null) return 2;
+		return row.evidenceDueBy === null ? 1 : 0;
+	};
+	return mapped.sort((a, b) => {
+		const byBucket = bucket(a) - bucket(b);
+		if (byBucket !== 0) return byBucket;
+		if (bucket(a) === 0) {
+			const byDue =
+				new Date(a.evidenceDueBy as string).getTime() -
+				new Date(b.evidenceDueBy as string).getTime();
+			if (byDue !== 0) return byDue;
+			return b.id - a.id;
+		}
+		const byCreated = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+		return byCreated !== 0 ? byCreated : b.id - a.id;
+	});
 }
 
 /**
@@ -271,6 +341,48 @@ export async function loadDisputes(now: Date = new Date()): Promise<DisputeRow[]
 export async function loadDispute(id: number, now: Date = new Date()): Promise<DisputeRow | null> {
 	const rows = await loadDisputes(now);
 	return rows.find((r) => r.id === id) ?? null;
+}
+
+/** A submitted contest's evidence and the act that sent it, for the on-demand read. */
+export interface DisputeEvidenceRecord {
+	stripeDisputeId: string;
+	/** The admin account that submitted it, or null once that account has been deleted. */
+	submittedBy: { id: number; displayName: string } | null;
+	submittedAt: string | null;
+	/** The evidence exactly as it was sent, or null when this dispute was never contested. */
+	evidence: DisputeContestEvidence | null;
+}
+
+/**
+ * The evidence a dispute was contested with, read only when a person asks for it.
+ *
+ * ⚠️ **On demand rather than in the list.** A submission carries up to forty thousand
+ * characters of evidence, and the list is read on every visit; the receipt (who and when)
+ * belongs on the row, while the evidence itself is history a person opens deliberately.
+ * The row is written only by `submitDisputeEvidence` from the route's validated body, so
+ * the jsonb cast is the shape that writer stored rather than an unvalidated guess.
+ */
+export async function loadDisputeEvidence(id: number): Promise<DisputeEvidenceRecord | null> {
+	const [row] = await db
+		.select({
+			stripeDisputeId: disputes.stripeDisputeId,
+			contestedEvidence: disputes.contestedEvidence,
+			contestedAt: disputes.contestedAt,
+			adminId: adminAccounts.id,
+			adminName: adminAccounts.displayName,
+		})
+		.from(disputes)
+		.leftJoin(adminAccounts, eq(disputes.contestedByAdminId, adminAccounts.id))
+		.where(eq(disputes.id, id))
+		.limit(1);
+	if (!row) return null;
+	return {
+		stripeDisputeId: row.stripeDisputeId,
+		submittedBy:
+			row.adminId === null ? null : { id: row.adminId, displayName: row.adminName ?? "" },
+		submittedAt: row.contestedAt?.toISOString() ?? null,
+		evidence: (row.contestedEvidence as DisputeContestEvidence | null) ?? null,
+	};
 }
 
 /**

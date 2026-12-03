@@ -20,7 +20,8 @@
  * decision for the person reading it, not for a cursor.
  */
 import { useState } from "react";
-import { ErrorAlert, Loading, PageHeader } from "../../components/ui";
+import { ReadFailure, StaleRead } from "../../components/read-state";
+import { Loading, PageHeader } from "../../components/ui";
 import { adminPost, useAdminData } from "../../lib/load";
 
 interface IssueReport {
@@ -137,7 +138,7 @@ function IssueCard({ issue, onIngested }: { issue: IssueReport; onIngested: () =
 
 export default function IssueReports() {
 	const [showIngested, setShowIngested] = useState(false);
-	const { data, loading, error, reload } = useAdminData<{ reports: IssueReport[] }>(
+	const { state, data, loading, reload } = useAdminData<{ reports: IssueReport[] }>(
 		showIngested ? "/api/admin/issue-reports?ingested=1" : "/api/admin/issue-reports",
 	);
 
@@ -156,7 +157,15 @@ export default function IssueReports() {
 				onRefresh={reload}
 				loading={loading}
 			/>
-			{error && <ErrorAlert>{error}</ErrorAlert>}
+
+			{/* Only a successful read licenses an empty state or a row. The failure and the
+			    stale banner replace the claim rather than sitting beside it. */}
+			{state.kind === "failed" && (
+				<ReadFailure what="the issue queue" error={state.error} onRetry={reload} />
+			)}
+			{state.kind === "stale" && (
+				<StaleRead what="the issue queue" asOf={state.asOf} error={state.error} onRetry={reload} />
+			)}
 
 			<div className="mb-4 rounded-box border border-base-300 bg-base-100 p-4 text-sm text-base-content/80">
 				An issue here is a report item, not a work item. Marking one ingested says actual work in
@@ -177,10 +186,10 @@ export default function IssueReports() {
 				</label>
 			</div>
 
-			{loading && !data ? (
+			{state.kind === "loading" ? (
 				<Loading />
-			) : reports.length === 0 ? (
-				<p className="text-sm text-base-content/60">
+			) : data === null ? null : reports.length === 0 ? (
+				<p className="text-sm text-base-content/70">
 					{showIngested ? "Nobody has filed an issue yet." : "No issue report is open."}
 				</p>
 			) : (

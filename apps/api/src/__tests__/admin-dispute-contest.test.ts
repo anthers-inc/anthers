@@ -14,7 +14,8 @@
  *     submission would read as contested while nothing reached the bank) and
  *     exactly the evidence the person assembled — no more, no less;
  *   • the record — who contested, when, and the evidence verbatim, written only
- *     after Stripe accepts;
+ *     after Stripe accepts, and readable later through the on-demand evidence route
+ *     because a one-shot submission has no second copy;
  *   • nothing automatic — the route is the only caller, so the gate tests here
  *     (401 without a session, 401 an Anthers account, 404 off the admin host)
  *     are the whole "can anything else reach it" story.
@@ -141,6 +142,11 @@ async function contest(id: number, evidence: unknown = EVIDENCE) {
 		headers: { ...CONTEST_HEADERS, Cookie: adminCookie },
 		body: JSON.stringify(evidence),
 	});
+}
+
+/** Read back the evidence a contest submitted, the way the admin app's receipt does. */
+async function submittedEvidence(id: number) {
+	return req(`/api/admin/disputes/${id}/evidence`, { headers: { Cookie: adminCookie } });
 }
 
 beforeAll(async () => {
@@ -285,6 +291,12 @@ describe("POST /api/admin/disputes/:id/contest — the gate", () => {
 		);
 		expect(res.status).toBe(404);
 	});
+
+	it("401s the submitted-evidence read with no session", async () => {
+		const d = await dispute();
+		const res = await req(`/api/admin/disputes/${d.id}/evidence`);
+		expect(res.status).toBe(401);
+	});
 });
 
 describe("POST /api/admin/disputes/:id/contest — the submission", () => {
@@ -321,6 +333,42 @@ describe("POST /api/admin/disputes/:id/contest — the submission", () => {
 		// carries who contested it.
 		const body = (await res.json()) as { dispute: { contestedBy: { id: number } | null } };
 		expect(body.dispute.contestedBy?.id).toBe(row.contestedByAdminId ?? undefined);
+	});
+
+	it("keeps the submitted evidence readable after the fact, with who sent it and when", async () => {
+		const d = await dispute();
+		const submitted = await contest(d.id);
+		expect(submitted.status).toBe(200);
+		const [row] = await db.select().from(disputes).where(eq(disputes.id, d.id));
+
+		const res = await submittedEvidence(d.id);
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as {
+			stripeDisputeId: string;
+			submittedBy: { id: number; displayName: string } | null;
+			submittedAt: string | null;
+			evidence: unknown;
+		};
+		// The words exactly as the bank received them, and the act that sent them: this is
+		// the only copy of a one-shot submission.
+		expect(body.stripeDisputeId).toBe(row.stripeDisputeId);
+		expect(body.evidence).toEqual(EVIDENCE);
+		expect(body.submittedBy?.id).toBe(row.contestedByAdminId ?? undefined);
+		expect(body.submittedAt).toBe(row.contestedAt?.toISOString() ?? null);
+	});
+
+	it("returns the receipt shape with a null evidence for a dispute never contested", async () => {
+		const d = await dispute();
+		const res = await submittedEvidence(d.id);
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as { evidence: unknown; submittedAt: string | null };
+		expect(body.evidence).toBeNull();
+		expect(body.submittedAt).toBeNull();
+	});
+
+	it("404s the submitted-evidence read for a dispute that does not exist", async () => {
+		const res = await submittedEvidence(99_999_999);
+		expect(res.status).toBe(404);
 	});
 
 	it("refuses a second submission on an already-contested dispute — Visa's once-rule", async () => {

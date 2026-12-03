@@ -49,6 +49,7 @@ export default function App() {
 				<Route path="legal/quarantine" element={<Quarantine />} />
 				<Route path="legal/abuse-reports" element={<AbuseReports />} />
 				<Route path="legal/dmca" element={<Dmca />} />
+				<Route path="legal/dmca/:id" element={<Dmca />} />
 				<Route path="legal/holds" element={<LegalHolds />} />
 				<Route path="moderation" element={<ModerationQueue />} />
 				<Route path="moderation/noun-blocklist" element={<BadgeBlocklist />} />

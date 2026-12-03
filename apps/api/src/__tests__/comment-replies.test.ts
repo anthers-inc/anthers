@@ -236,7 +236,7 @@ describe("replies", () => {
 	it("🚨 names the post at the top of the thread in the moderation queue, not the comment a reply answers", async () => {
 		await db.update(comments).set({ moderationStatus: "hidden" }).where(eq(comments.id, chain.d));
 		try {
-			const entry = (await loadQueue("hidden")).find(
+			const entry = (await loadQueue("hidden")).items.find(
 				(i) => i.subjectType === "comment" && i.subjectId === chain.d,
 			);
 			expect(entry?.context).toEqual({ kind: "post", slug, title: `Replies ${RUN}` });

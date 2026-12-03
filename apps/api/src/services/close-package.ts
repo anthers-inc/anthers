@@ -65,7 +65,10 @@
  *    hand. The implied figure debits the platform side of each purchase gross of the fee
  *    Stripe deducts from the platform balance, so it runs above the dashboard by the
  *    accumulated purchase-side fee figures — the first live reconciliation will size that
- *    gap, and the note says so rather than hiding it.
+ *    gap, and the note says so rather than hiding it. 🚨 **The control's state is
+ *    `unverifiable` and never `pass`:** a balanced entry proves the lines balance against
+ *    each other and says nothing about Stripe's balance, which is the false green the
+ *    screen used to show.
  *
  * 6. **The Due-to-creators control compares the entries against the `creator_credits`
  *    rows**, the schema's own definition of a creator's balance: credits not yet
@@ -162,6 +165,17 @@ export interface ClosePackage {
 		totalCredits: string;
 		balanced: boolean;
 	};
+	/**
+	 * The one verdict an operator acts on: whether every control this package can check has
+	 * passed. `ready` still requires the manual Stripe reconciliation in `manualSteps` — the
+	 * package cannot verify Stripe's own balance — so it never means "posted" or "verified".
+	 */
+	readiness: {
+		ready: boolean;
+		summary: string;
+		blockers: string[];
+		manualSteps: string[];
+	};
 	schedules: {
 		invoices: {
 			rows: InvoiceScheduleRow[];
@@ -198,6 +212,8 @@ export interface ClosePackage {
 			impliedBalance: string;
 			/** Always false: Anthers' rows cannot verify Stripe's own reported balance. */
 			verifiable: boolean;
+			/** Always `unverifiable` — a balanced entry is not a Stripe reconciliation. */
+			state: "unverifiable";
 			note: string;
 		};
 		dueToCreators: {
@@ -208,6 +224,7 @@ export interface ClosePackage {
 			expected: string;
 			difference: string;
 			pass: boolean;
+			state: "pass" | "fail";
 			note: string;
 		};
 	};
@@ -217,6 +234,14 @@ export interface ClosePackage {
 export type ClosePackageResult =
 	| { ok: true; package: ClosePackage }
 	| { ok: false; code: "bad_period" | "not_settled"; error: string };
+
+/** One month the settlement run has marked, as the period picker lists it. */
+export interface SettledClosePeriod {
+	/** `2026-11`, the same key `closePackage` accepts. */
+	key: string;
+	label: string;
+	settledAt: string;
+}
 
 /** The events the decision's table names whose builds do not exist yet, with the why. */
 const UNBUILT_EVENTS: { event: string; account: string; memo: string }[] = [
@@ -252,10 +277,41 @@ const BOUNDARY_NOTES = [
 ] as const;
 
 /**
+ * The months that have settled, newest first — what the close package's period picker offers.
+ *
+ * The screen needs this because an unsettled month is refused by design, and a refusal is only
+ * useful when the operator can see which month to open instead. `settlement_months` is the
+ * explicit state the refusal reads, so this list and the refusal cannot disagree.
+ */
+export async function settledClosePeriods(limit = 36): Promise<SettledClosePeriod[]> {
+	const rows = rowsOf<{ billing_cycle: string; settled_at: string }>(
+		await db.execute(sql`
+			SELECT billing_cycle, settled_at
+			FROM settlement_months
+			ORDER BY billing_cycle DESC
+			LIMIT ${limit}
+		`),
+	);
+	const out: SettledClosePeriod[] = [];
+	for (const row of rows) {
+		const key = row.billing_cycle.slice(0, 7);
+		const period = parseFilingPeriod(key);
+		if (period?.kind !== "month") continue;
+		out.push({
+			key,
+			label: period.label,
+			settledAt: new Date(row.settled_at).toISOString(),
+		});
+	}
+	return out;
+}
+
+/**
  * Assemble the close package for one settled month, named as `2026-09`. A month that has not
  * settled is refused rather than estimated, because `settlement_months` is the explicit
  * state the 2026-09-14 decision settled on and an estimated close would state creator
- * balances the settlement run has not written.
+ * balances the settlement run has not written. The refusal's recovery is
+ * `settledClosePeriods`: the screen lists the months that will answer.
  */
 export async function closePackage(rawPeriod: string): Promise<ClosePackageResult> {
 	const period = parseFilingPeriod(rawPeriod);
@@ -801,6 +857,35 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 		refundedPurchases.length === 0 &&
 		creditGroups.length === 0;
 
+	// ── The verdict ─────────────────────────────────────────────────────────────────
+	// One answer in the screen's own words. The Stripe clearing control is never a blocker
+	// because it can neither pass nor fail here: it is a step the operator does by hand, and
+	// listing it under `manualSteps` keeps "ready" from claiming Stripe agrees with the rows.
+	const balanced = money(totalDebits) === money(totalCredits);
+	const duePass = dueDifference.isZero();
+	const blockers: string[] = [];
+	if (!balanced) {
+		blockers.push(
+			`The entry does not balance: debits $${money(totalDebits)} against credits $${money(totalCredits)}.`,
+		);
+	}
+	if (!duePass) {
+		blockers.push(
+			`Due to creators disagrees with the creator balances in Anthers' database by $${money(dueDifference)}.`,
+		);
+	}
+	const ready = blockers.length === 0;
+	const readiness: ClosePackage["readiness"] = {
+		ready,
+		summary: ready
+			? "Every control this package can check passes. The Stripe clearing reconciliation remains the operator's step before the entry is posted."
+			: "Do not post this package until the failed controls are resolved.",
+		blockers,
+		manualSteps: [
+			`Reconcile Stripe clearing ($${money(impliedClearing)} implied by these entries) against the Stripe dashboard before posting; the package cannot verify Stripe's own balance.`,
+		],
+	};
+
 	return {
 		ok: true,
 		package: {
@@ -810,8 +895,9 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 				lines: entryLines,
 				totalDebits: money(totalDebits),
 				totalCredits: money(totalCredits),
-				balanced: money(totalDebits) === money(totalCredits),
+				balanced,
 			},
+			readiness,
 			schedules: {
 				invoices: {
 					rows: invoiceRows.map((r) => ({
@@ -888,6 +974,7 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 					monthMovement: money(clearingMovement),
 					impliedBalance: money(impliedClearing),
 					verifiable: false,
+					state: "unverifiable",
 					note: "This balance is implied by Anthers' own entries, from the first recorded row through this period; Anthers' rows cannot verify Stripe's own reported balance, so reconciling it against the Stripe dashboard is the operator's step. The implied figure carries the platform side of each purchase gross of the fee Stripe deducts from the platform balance, so it runs above the dashboard by the accumulated purchase-side fee figures — the first live reconciliation sizes that gap.",
 				},
 				dueToCreators: {
@@ -896,7 +983,8 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 					implied: money(impliedDue),
 					expected: money(expectedCredits),
 					difference: money(dueDifference),
-					pass: dueDifference.isZero(),
+					pass: duePass,
+					state: duePass ? "pass" : "fail",
 					note: "Expected is the sum of creator balances in Anthers' database — every creator_credits row, since credits not yet transferred are a creator's balance and no transfer job exists. A difference means either settlement rows for cycles after this month (regenerating an old package after later months settled) or a settled invoice refunded while its ledger credits still stand, which is the reversal build the 2026-09-14 decision left open.",
 				},
 			},

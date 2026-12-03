@@ -50,7 +50,38 @@ async function generate(outDir: string) {
 		console.error(err || "lex build failed");
 		process.exit(1);
 	}
+	await sortImports(outDir);
 	await sortBarrels(outDir);
+}
+
+/**
+ * Put every generated file's import block into a stable order.
+ *
+ * 🚨 **The directory-read order reaches the `import * as` lines inside a defs file, not just the
+ * barrels.** A space's collection imports are added as each referenced document is resolved, so
+ * `creatorSpace.defs.ts` and `userSpace.defs.ts` listed their imports in whatever order the scan
+ * met those documents: stable on a developer's ext4, different on the CI runner's overlayfs, and
+ * different again between two runs on that runner. The symptom was a `lex:check` red naming a
+ * different file on each rerun while the branch's tree was byte-identical to a green `main`.
+ *
+ * ⚠️ **Reordering import declarations cannot change what a module exports or how it evaluates**,
+ * because every generated module is a pure schema declaration, and the block is sorted the same
+ * way on both the build and the check. A multi-line import would end the run and be left alone
+ * rather than split apart.
+ */
+async function sortImports(outDir: string) {
+	const glob = new Bun.Glob("**/*.ts");
+	for await (const rel of glob.scan({ cwd: outDir })) {
+		const path = join(outDir, rel);
+		const body = await Bun.file(path).text();
+		const lines = body.split("\n");
+		const first = lines.findIndex((l) => l.startsWith("import "));
+		if (first === -1) continue;
+		let end = first + 1;
+		while (end < lines.length && lines[end].startsWith("import ")) end += 1;
+		lines.splice(first, end - first, ...lines.slice(first, end).sort());
+		await Bun.write(path, lines.join("\n"));
+	}
 }
 
 /**
@@ -62,11 +93,11 @@ async function generate(outDir: string) {
  * `--check` then reports the committed tree stale against output nobody changed. It cost a red
  * build on a branch whose only sin was adding enough schemas to make the ordering visible.
  *
- * ⚠️ **This is the one post-process the output gets, and it is safe because reordering
- * `export * as` statements cannot change what a module exports.** It runs on BOTH the build and
- * the check, so the two still compare byte-for-byte and a real difference is still a real
- * difference — which is the property the note above is protecting. Anything that reformatted
- * rather than reordered would break it.
+ * ⚠️ **This is one of exactly two post-processes the output gets, and both are safe because they
+ * only reorder statements whose order carries no meaning.** Each runs on BOTH the build and the
+ * check, so the two still compare byte-for-byte and a real difference is still a real difference —
+ * which is the property the note above is protecting. Anything that reformatted rather than
+ * reordered would break it.
  */
 async function sortBarrels(outDir: string) {
 	const glob = new Bun.Glob("**/*.ts");
