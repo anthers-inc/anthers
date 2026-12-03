@@ -35,6 +35,33 @@ const SUBJECT = `e2e_held_${RUN}`;
 
 const REPO_ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
 
+/**
+ * One rating appeal as `loadOpenAppeals` returns it, mocked at the GET.
+ *
+ * The appeal is an Adult correction contested down to General, because that is the decision
+ * whose consequence the screen has to state: Adult is invisible to everyone who has not
+ * opted in and verified, and granting the appeal reopens the Work.
+ */
+const APPEAL = {
+	id: 81,
+	workId: 3201,
+	requestedMaturity: "general",
+	correctedMaturity: "adult",
+	statement:
+		"This is a coming-of-age story with no explicit content in it, and the rating takes it away from the people it was written for.",
+	createdAt: "2026-11-30T12:00:00.000Z",
+	workTitle: "E2E Appeal Work",
+	workSlug: "e2e-appeal-work",
+	workPublicId: 7001,
+	workNotes: ["violence", "language"],
+	workMaturity: "adult",
+	correction: {
+		note: "Depiction is explicit rather than the subject being difficult.",
+		createdAt: "2026-11-29T12:00:00.000Z",
+		actor: "E2E Operator",
+	},
+};
+
 let subjectId = 0;
 /** The subject account's issued handle, which is what a hold's label now prints. */
 let subjectHandle = "";
@@ -295,15 +322,28 @@ test.describe
 			await people.getByRole("button", { name: "Search" }).click();
 			await people.getByRole("link", { name: "Open" }).first().click();
 
-			// The detail. Suspend with a reason; the form has already said what the hold does.
+			// 🚨 The operator's search is still their search after opening an account. Back
+			// returns to the list it came from rather than to a reset People page, which is how
+			// a second decision on the same search becomes a second search.
+			await page.getByRole("button", { name: "← Back" }).click();
+			await expect(people.getByLabel("Search accounts")).toHaveValue(String(subjectId));
+			await people.getByRole("link", { name: "Open" }).first().click();
+
+			// The detail. Suspend with a reason; the form has already said what the hold does,
+			// and the review restates it before the write.
 			const detail = page.locator("main");
 			await detail.getByLabel("Reason").selectOption("spam");
 			await detail.getByRole("button", { name: "Suspend", exact: true }).click();
+			await expect(detail.getByText(`Suspend @${subjectHandle}?`)).toBeVisible();
+			await detail.getByRole("button", { name: "Confirm Suspension" }).click();
 			await expect(detail.getByText("suspended — no end")).toBeVisible();
 
-			// The held payout shows on the detail, and concluding with no finding records it.
+			// The held payout shows on the detail, and concluding with no finding is reviewed
+			// before it releases the whole hold.
 			await expect(detail.getByText(/\$\d/).first()).toBeVisible();
 			await detail.getByRole("button", { name: "Conclude with No Finding" }).click();
+			await expect(detail.getByText("Release the whole hold?")).toBeVisible();
+			await detail.getByRole("button", { name: "Confirm — Release the Hold" }).click();
 			await expect(
 				detail.getByText("Review concluded with no finding. The held amount pays out in full."),
 			).toBeVisible();
@@ -314,11 +354,95 @@ test.describe
 			).toBeVisible();
 			await expect(detail.getByRole("cell", { name: /Earnings review concluded/ })).toBeVisible();
 
-			// Lift it — two clicks, because reinstatement deserves the same pause a hold does.
+			// Lift it — the account has to say why the suspension is ending, so the record reads
+			// as a decision rather than as a state that changed.
 			await detail.getByRole("button", { name: "Lift the Suspension" }).click();
+			await detail.getByLabel("Why the Suspension Is Ending").fill(`E2E lift, run ${RUN}`);
 			await detail.getByRole("button", { name: "Confirm Lift" }).click();
 			await expect(detail.getByText("Lifted.")).toBeVisible();
 			await expect(detail.getByText("Suspension lifted")).toBeVisible();
+
+			// An id that names nobody is a framed not-found, not a red failure and not a 500.
+			await page.goto(`${ADMIN_ORIGIN}/moderation/people/not-a-number`);
+			await expect(page.getByRole("heading", { name: "No account with that id" })).toBeVisible();
+			await page.goto(`${ADMIN_ORIGIN}/moderation/people/2100000000`);
+			await expect(page.getByRole("heading", { name: "No account with that id" })).toBeVisible();
+
+			await page.getByRole("button", { name: "Sign Out" }).click();
+			await expect(page.getByRole("button", { name: "Send a Code" })).toBeVisible();
+
+			expect(errors, `console errors: ${errors.join("\n")}`).toEqual([]);
+		});
+
+		test("the rating appeals queue shows the Work's evidence and reviews a grant", async ({
+			page,
+		}) => {
+			// 🚨 An appeal is decided on the Work, not only on the creator's paragraph. This walk
+			// proves the queue carries the Work's notes, the correction that is being contested,
+			// and the reach consequence at the decision — and that a grant cannot happen on one
+			// press, while an upheld appeal cannot be closed without an answer.
+			const errors = trackErrorsStrict(page, [/status of 401/]);
+
+			let resolved: { appealId?: number; outcome?: string; note?: string } | null = null;
+			await page.route(/\/api\/admin\/rating-appeals$/, (route) =>
+				route.fulfill({ json: { appeals: [APPEAL] } }),
+			);
+			await page.route(/\/api\/admin\/rating-appeals\/resolve$/, (route) => {
+				resolved = route.request().postDataJSON() as typeof resolved;
+				return route.fulfill({
+					json: { appealId: APPEAL.id, outcome: resolved?.outcome, maturity: "general" },
+				});
+			});
+
+			await page.goto(ADMIN_ORIGIN);
+			await page.getByLabel("Email Address").fill(OPERATOR_EMAIL);
+			await page.getByRole("button", { name: "Send a Code" }).click();
+			await page.getByLabel("Code").fill(await emailedCode(OPERATOR_EMAIL, 15_000, Date.now()));
+			await page.getByRole("button", { name: "Sign In" }).click();
+			await expect(page.getByText(`E2E Operator ${RUN}`)).toBeVisible();
+
+			await page.getByRole("link", { name: "Rating Appeals" }).click();
+			const appeals = page
+				.locator("section", { has: page.getByRole("heading", { name: "Rating Appeals" }) })
+				.first();
+			await expect(appeals.getByText("Violence · Strong Language")).toBeVisible();
+			await expect(
+				appeals.getByText(/Depiction is explicit rather than the subject/),
+			).toBeVisible();
+			await expect(
+				appeals
+					.getByText(/Only accounts that opted in and verified they are adults can reach it/)
+					.first(),
+			).toBeVisible();
+
+			// An upheld appeal with no answer is what this queue exists to prevent.
+			const uphold = appeals.getByRole("button", { name: "Leave It as It Is" });
+			await expect(uphold).toBeDisabled();
+			await appeals
+				.getByLabel("Your Answer to the Creator")
+				.fill("The depiction is explicit, not the subject being difficult.");
+			await expect(uphold).toBeEnabled();
+
+			// A grant is reviewed, and the reach consequence is restated where the grant is made.
+			await appeals.getByRole("button", { name: /Grant: rate it General/ }).click();
+			await expect(appeals.getByText("Grant this appeal?")).toBeVisible();
+			await expect(appeals.getByText(/The Work is Adult today/)).toBeVisible();
+			await expect(appeals.getByText(/Granting rates it General/)).toBeVisible();
+			await expect(appeals.getByRole("button", { name: "Confirm Grant" })).toBeFocused();
+
+			await appeals.getByRole("button", { name: "Keep Reviewing" }).click();
+			await expect(appeals.getByRole("button", { name: "Confirm Grant" })).toHaveCount(0);
+			expect(resolved, "reviewing a grant writes nothing").toBeNull();
+
+			// Upholding sends the answer the creator reads, and the row is gone with its outcome
+			// stated in its place.
+			await uphold.click();
+			await expect(appeals.getByText(/Left as it is/)).toBeVisible();
+			expect(resolved).toMatchObject({
+				appealId: APPEAL.id,
+				outcome: "upheld",
+				note: "The depiction is explicit, not the subject being difficult.",
+			});
 
 			await page.getByRole("button", { name: "Sign Out" }).click();
 			await expect(page.getByRole("button", { name: "Send a Code" })).toBeVisible();
