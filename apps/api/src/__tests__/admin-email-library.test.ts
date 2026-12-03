@@ -99,6 +99,7 @@ describe("GET /email-library — the catalog", () => {
 		expect(res.status).toBe(200);
 		const body = (await res.json()) as {
 			recipient: string;
+			transport: { kind: string; url?: string };
 			entries: { id: string; subject: string; html: string; label: string }[];
 		};
 
@@ -128,6 +129,13 @@ describe("GET /email-library — the catalog", () => {
 		);
 
 		expect(body.recipient).toBe(EMAIL_LIBRARY_TEST_RECIPIENT);
+		// The screen names the transport that actually carries the send. A test session has a
+		// Mailpit catcher, but the assertion is the shape rather than this session's port so
+		// the suite stays honest on a runner that configures a provider instead.
+		expect(["mail-catcher", "provider", "none"]).toContain(body.transport.kind);
+		if (body.transport.kind === "mail-catcher") {
+			expect(body.transport.url).toMatch(/^https?:\/\//);
+		}
 		for (const entry of body.entries) {
 			expect(entry.subject.length).toBeGreaterThan(0);
 			expect(entry.html.length).toBeGreaterThan(0);
