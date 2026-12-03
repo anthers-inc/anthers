@@ -13,6 +13,12 @@
  *
  * The admin account is made with `admin:account`, the script that makes the first one in production,
  * and signed into through the mail catcher, which is where a person would read the code.
+ *
+ * The walks below the legal-hold half cover the surfaces where an operator acts on a person or
+ * on a Work's rating: People's reports and reviewed decisions, the return path to the search
+ * they came from, and Rating Appeals' evidence and confirmed grant. The report evidence and the
+ * appeal queue are mocked at the GET, because the alternative is manufacturing reports and
+ * corrections in a live session, which this suite does not do.
  */
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
