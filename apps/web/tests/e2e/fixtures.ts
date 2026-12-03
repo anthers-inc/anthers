@@ -352,11 +352,13 @@ export function createAdminOperator(
 	options: { superAdmin?: boolean } = {},
 ): AdminOperator {
 	adminOperatorCount += 1;
+	// A local part is 64 characters at most once the run stamp and counter are appended; the
+	// display name is the readable half, so the address keeps only a short slug of it.
 	const slug = label
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, "-")
 		.replace(/^-|-$/g, "")
-		.slice(0, 48);
+		.slice(0, 24);
 	// The pid and the per-worker counter keep two workers of the same run off one address; the
 	// unique column would turn a collision into a beforeAll failure in whichever worker lost.
 	const suffix = `${ADMIN_FIXTURE_RUN}-${process.pid.toString(36)}-${adminOperatorCount}`;
