@@ -215,6 +215,7 @@ const OUTCOME_CLASSES: Record<Outcome["tone"], string> = {
 };
 
 const VALUE_ID = "blocklist-value";
+const KIND_ID = "blocklist-kind";
 const REASON_ID = "blocklist-reason";
 const VALUE_HINT_ID = "blocklist-value-hint";
 const VALUE_PROBLEM_ID = "blocklist-value-problem";
@@ -457,9 +458,12 @@ export default function BadgeBlocklist() {
 			>
 				<SectionHeading>Add an Entry</SectionHeading>
 				<div className="grid gap-3 sm:grid-cols-[12rem_1fr]">
-					<label className="block">
-						<span className="mb-1 block text-sm font-medium">Kind</span>
+					<div>
+						<label htmlFor={KIND_ID} className="mb-1 block text-sm font-medium">
+							Kind
+						</label>
 						<select
+							id={KIND_ID}
 							className="select select-bordered select-sm w-full"
 							value={kind}
 							onChange={(e) => changeKind(e.target.value as BlocklistKind)}
@@ -470,9 +474,11 @@ export default function BadgeBlocklist() {
 								</option>
 							))}
 						</select>
-					</label>
-					<label className="block">
-						<span className="mb-1 block text-sm font-medium">Entry</span>
+					</div>
+					<div>
+						<label htmlFor={VALUE_ID} className="mb-1 block text-sm font-medium">
+							Entry
+						</label>
 						<input
 							id={VALUE_ID}
 							type="text"
@@ -503,10 +509,12 @@ export default function BadgeBlocklist() {
 								change the reason.
 							</p>
 						)}
-					</label>
+					</div>
 				</div>
-				<label className="mt-3 block">
-					<span className="mb-1 block text-sm font-medium">Why It Belongs on the List</span>
+				<div className="mt-3">
+					<label htmlFor={REASON_ID} className="mb-1 block text-sm font-medium">
+						Why It Belongs on the List
+					</label>
 					<textarea
 						id={REASON_ID}
 						className="textarea textarea-bordered w-full"
@@ -524,7 +532,7 @@ export default function BadgeBlocklist() {
 					<p id="blocklist-reason-hint" className="mt-1 text-xs text-base-content/60">
 						Required. The reason is kept with the entry and read at review.
 					</p>
-				</label>
+				</div>
 				{formError && (
 					<p ref={formErrorRef} role="alert" tabIndex={-1} className="mt-3 text-sm text-error">
 						{formError}
