@@ -571,11 +571,13 @@ test.describe
 			await page.goto(`${ADMIN_ORIGIN}/moderation/people/7102`);
 			await expect(page.getByRole("heading", { name: "E2E Report Subject" })).toBeVisible();
 			await expect(page.getByRole("heading", { name: "Open Reports" })).toBeVisible();
-			await expect(page.getByText("Harassment or Hate")).toBeVisible();
-			await expect(
-				page.getByText("They keep messaging people who asked them to stop."),
-			).toBeVisible();
-			await expect(page.getByText("Reported by @e2e_reporter")).toBeVisible();
+			// Scoped to the report card: the same reason label is an option in the Suspend
+			// picker below, and the evidence being asserted is the card's.
+			const report = page.locator("li", {
+				hasText: "They keep messaging people who asked them to stop.",
+			});
+			await expect(report.getByText("Harassment or Hate")).toBeVisible();
+			await expect(report.getByText("Reported by @e2e_reporter")).toBeVisible();
 			await expect(page.getByRole("button", { name: "Suspend", exact: true })).toBeVisible();
 
 			await page.getByRole("button", { name: "Sign Out" }).click();
