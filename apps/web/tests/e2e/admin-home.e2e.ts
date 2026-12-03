@@ -91,9 +91,12 @@ const DEFAULT_STUBS: Array<[string, unknown]> = [
 	["/api/admin/activity", ACTIVITY],
 	["/api/admin/rights-requests", { open: 2, overdue: 1 }],
 	["/api/admin/quarantine", { summary: { openFindings: 0 } }],
-	["/api/admin/abuse-reports", { reports: [{ id: 1 }] }],
+	[
+		"/api/admin/abuse-reports",
+		{ reports: [{ id: 1 }], summary: { open: 1, total: 1 }, limit: 200 },
+	],
 	["/api/admin/dmca", { summary: { received: 0, counterNoticed: 0 } }],
-	["/api/admin/issue-reports", { reports: [] }],
+	["/api/admin/issue-reports", { reports: [], summary: { open: 0, total: 0 }, limit: 200 }],
 	[
 		"/api/admin/moderation?filter=reported",
 		{
@@ -351,7 +354,11 @@ test.describe
 					return route.fulfill({ json: { summary: { openFindings: 3 } } });
 				},
 				"/api/admin/rating-appeals": { appeals: [{ id: 1 }], total: 1, hasMore: false, limit: 100 },
-				"/api/admin/issue-reports": { reports: [{ id: 1 }] },
+				"/api/admin/issue-reports": {
+					reports: [{ id: 1 }],
+					summary: { open: 1, total: 1 },
+					limit: 200,
+				},
 			});
 			await page.setViewportSize({ width: 1440, height: 1000 });
 			await signIn(page);
