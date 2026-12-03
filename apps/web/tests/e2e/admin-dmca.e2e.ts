@@ -335,7 +335,7 @@ test.describe
 			await serveDmca(page, fixture);
 			await signIn(page);
 
-			// The filter is a labelled group of pressed buttons over one results region, not a tab
+			// The filter is a labeled group of pressed buttons over one results region, not a tab
 			// strip with no panels.
 			await page.goto(`${ADMIN_ORIGIN}/legal/dmca?status=closed`);
 			const filters = page.getByRole("group", { name: "Filter notices by status" });

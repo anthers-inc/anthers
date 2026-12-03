@@ -13,7 +13,7 @@
  * back rather than on a blank pane. The list's status filter rides in the query string for the same
  * reason: entering a notice and coming back restores the view the operator left.
  *
- * The filter is a labelled group of pressed buttons over one results region rather than a tab
+ * The filter is a labeled group of pressed buttons over one results region rather than a tab
  * strip. The page has no tab panels — the same table changes its rows — and `role="tab"` without
  * the panel relationship tells a screen reader something different moved from what did.
  *
