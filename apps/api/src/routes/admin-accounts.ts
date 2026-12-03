@@ -19,6 +19,7 @@ import { z } from "zod";
 import type { AdminEnv } from "../middleware/admin.js";
 import { invalidBody } from "../middleware/validate.js";
 import {
+	ADMIN_ACCOUNT_EVENTS_LIMIT,
 	AdminAccountError,
 	type AdminAccountRefusal,
 	changeAdminEmail,
@@ -84,12 +85,23 @@ export const adminAccountRoutes = new Hono<AdminEnv>()
 
 	.get("/", async (c) => {
 		const [accounts, events] = await Promise.all([listAdminAccounts(), listAdminAccountEvents()]);
-		return c.json({ accounts: accounts.map(serializeAdminAccountListing), events });
+		return c.json({
+			accounts: accounts.map(serializeAdminAccountListing),
+			events,
+			eventsLimit: ADMIN_ACCOUNT_EVENTS_LIMIT,
+		});
 	})
 
 	// Inviting creates the account and tells its owner where to sign in. There is nothing to accept:
 	// the account exists from this moment, and signing in with a code sent to the address is the
 	// whole of joining.
+	//
+	// 🚨 **Creation and mail delivery are two outcomes, and the answer reports both.** The account
+	// exists even when the provider refuses the invitation, so collapsing them into one success
+	// message would send an operator away believing an invitation arrived, or believing an account
+	// failed to exist when it did. The send is awaited for that reason; a mail service that hangs
+	// holds this request, but a response that cannot say what happened is worse for the one action
+	// that tells somebody they now have a way in.
 	.post("/", zValidator("json", inviteSchema, invalidBody), async (c) => {
 		const admin = c.get("admin");
 		const input = c.req.valid("json");
@@ -98,10 +110,17 @@ export const adminAccountRoutes = new Hono<AdminEnv>()
 			const refusal = REFUSALS[result.reason];
 			return c.json({ error: refusal.error, code: result.reason }, refusal.status);
 		}
-		void sendAdminInvitationEmail(result.value.email, admin.displayName, adminAppUrl()).catch(
-			(err) => console.error("[admin accounts] failed to send an invitation:", err),
-		);
-		return c.json({ account: serializeAdminAccountListing(result.value) }, 201);
+		const invitation = await sendAdminInvitationEmail(
+			result.value.email,
+			admin.displayName,
+			adminAppUrl(),
+		)
+			.then(({ sent }) => ({ sent }))
+			.catch((err) => {
+				console.error("[admin accounts] failed to send an invitation:", err);
+				return { sent: false };
+			});
+		return c.json({ account: serializeAdminAccountListing(result.value), invitation }, 201);
 	})
 
 	.post("/:id/deactivate", async (c) => {

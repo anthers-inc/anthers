@@ -398,3 +398,58 @@ describe("pruning", () => {
 		expect(sessions.map((s) => s.tokenHash)).not.toContain(hashAdminSessionToken(expired));
 	});
 });
+
+describe("the accounts section's listing and invitation", () => {
+	let cookie: string;
+	let actorId: number;
+	const invited = addr("invited");
+
+	beforeAll(async () => {
+		const email = addr("owner");
+		actorId = (await createAdminAccount({ email, displayName: "Owner", isSuperAdmin: true }, null))
+			.id;
+		cookie = await signIn(email);
+	});
+
+	test("the listing carries the audit bound the page states", async () => {
+		const res = await call(ADMIN_HOST, "/api/admin/accounts", { headers: { Cookie: cookie } });
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as {
+			accounts: unknown[];
+			events: unknown[];
+			eventsLimit: number;
+		};
+		expect(body.eventsLimit).toBe(50);
+		expect(body.events.length).toBeLessThanOrEqual(body.eventsLimit);
+	});
+
+	test("creating an account reports creation and mail delivery separately", async () => {
+		const res = await call(ADMIN_HOST, "/api/admin/accounts", {
+			method: "POST",
+			body: { email: invited, displayName: "Invited", isSuperAdmin: false },
+			headers: { Cookie: cookie },
+		});
+		expect(res.status).toBe(201);
+		const body = (await res.json()) as {
+			account: { email: string; isSuperAdmin: boolean };
+			invitation: { sent: boolean };
+		};
+		// 🚨 The account exists from this response, whatever became of the mail. The test run
+		// never sends mail, so the provider's answer is the failure side of the pair — the
+		// property under test is that the answer says so.
+		expect(body.account.email).toBe(invited);
+		expect(body.account.isSuperAdmin).toBe(false);
+		expect(body.invitation).toEqual({ sent: false });
+
+		const [created] = await db
+			.select({ id: adminAccounts.id })
+			.from(adminAccounts)
+			.where(eq(adminAccounts.email, invited));
+		expect(created).toBeDefined();
+		const event = await db
+			.select({ kind: adminAccountEvents.kind, actorId: adminAccountEvents.actorId })
+			.from(adminAccountEvents)
+			.where(eq(adminAccountEvents.accountId, created.id));
+		expect(event).toContainEqual({ kind: "created", actorId });
+	});
+});
