@@ -42,7 +42,12 @@ import { z } from "zod";
 import { QUEUES } from "../jobs/queue.js";
 import { type AdminEnv, adminHostOnly, requireAdminSession } from "../middleware/admin.js";
 import { invalidBody } from "../middleware/validate.js";
-import { closeAbuseReport, loadAbuseQueue } from "../services/abuse-reports.js";
+import {
+	ABUSE_QUEUE_LIMIT,
+	abuseSummary,
+	closeAbuseReport,
+	loadAbuseQueue,
+} from "../services/abuse-reports.js";
 import { disputeStanding, loadDispute, loadDisputes } from "../services/admin-disputes.js";
 // ── ATProto records (drift report, re-sync, listing correction) ─────────────────────────
 import { driftReport, resyncRecord } from "../services/atproto-drift.js";
@@ -1593,7 +1598,14 @@ const adminRoutes = new Hono<AdminEnv>()
 	// floor; the queue is where the ones that are not get answered.
 	.get("/abuse-reports", async (c) => {
 		const includeClosed = c.req.query("closed") === "1";
-		return c.json({ reports: await loadAbuseQueue({ includeClosed }) });
+		// The total and the cap travel with the rows: a list that stopped at the cap and said
+		// nothing would read as the whole queue, which is the claim this queue must never make
+		// on the read's behalf.
+		const [reports, summary] = await Promise.all([
+			loadAbuseQueue({ includeClosed }),
+			abuseSummary(),
+		]);
+		return c.json({ reports, summary, limit: ABUSE_QUEUE_LIMIT });
 	})
 
 	// Close one. `resolved` means something was done about what it named; `dismissed`

@@ -12,6 +12,12 @@
  * gone it is an email to the address captured with the request, which is why the address was
  * captured. That email is the only copy the requester will ever get, so a send the provider refused
  * is shown and kept on screen until the operator has seen it, rather than vanishing with the reload.
+ *
+ * A failed read says only that it failed: no empty queue and no zeroed figures, because a page that
+ * prints either under an error tells the operator the queue is clear when nobody managed to look.
+ * A failed refresh keeps the last good answer, stamps it with when it arrived, and closes sending
+ * until a read succeeds, because a request answered by somebody else since then is not this
+ * operator's to resolve.
  */
 import {
 	RIGHTS_ANSWER_MIN,
@@ -20,7 +26,8 @@ import {
 	RIGHTS_RESPONSE_DAYS,
 } from "@anthers/shared/rights";
 import { useEffect, useId, useRef, useState } from "react";
-import { ErrorAlert, Loading, PageHeader, SectionHeading, StatCard } from "../../components/ui";
+import { ReadFailure, StaleRead } from "../../components/read-state";
+import { Loading, PageHeader, SectionHeading, StatCard } from "../../components/ui";
 import { adminPost, useAdminData } from "../../lib/load";
 
 interface RightsRequest {
@@ -93,13 +100,20 @@ function DeadlineBadge({ request }: { request: RightsRequest }) {
  * The review is an inline panel rather than a modal: it stays beside the request it
  * answers, so the operator keeps the requester's own words and the answer in view at
  * once. Focus moves into the panel when it opens and back to the trigger when it closes.
+ *
+ * While the list is stale nothing here may send. The request could have been answered by
+ * somebody else since the last good read, and this is the one action on the page that
+ * reaches the requester and cannot be taken back.
  */
 function OpenRequest({
 	request,
 	onResolved,
+	stale,
 }: {
 	request: RightsRequest;
 	onResolved: (message: string) => void;
+	/** True when the list is the last good answer and a later read failed. */
+	stale: boolean;
 }) {
 	const [note, setNote] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -282,7 +296,12 @@ function OpenRequest({
 						</p>
 					)}
 					<div className="mt-3 flex flex-wrap items-center gap-2">
-						<button type="button" className="btn btn-sm btn-primary" onClick={send} disabled={busy}>
+						<button
+							type="button"
+							className="btn btn-sm btn-primary"
+							onClick={send}
+							disabled={busy || stale}
+						>
 							{busy ? "Resolving and sending…" : "Resolve and Send"}
 						</button>
 						<button
@@ -293,6 +312,11 @@ function OpenRequest({
 						>
 							Back to Editing
 						</button>
+						{stale && (
+							<span className="text-xs text-warning">
+								Sending is disabled until the queue refreshes.
+							</span>
+						)}
 					</div>
 				</fieldset>
 			) : (
@@ -305,15 +329,21 @@ function OpenRequest({
 							setError(null);
 							setReviewing(true);
 						}}
-						disabled={busy || !noteReady}
+						disabled={busy || !noteReady || stale}
 					>
 						Review and Send
 					</button>
-					{!noteReady && (
+					{stale ? (
 						<p className="mt-2 text-sm text-warning">
-							The answer must be at least {RIGHTS_ANSWER_MIN} characters: the requester's account is
-							gone, so this email is the only copy they will get.
+							Sending is disabled until the queue refreshes.
 						</p>
+					) : (
+						!noteReady && (
+							<p className="mt-2 text-sm text-warning">
+								The answer must be at least {RIGHTS_ANSWER_MIN} characters: the requester's account
+								is gone, so this email is the only copy they will get.
+							</p>
+						)
 					)}
 				</div>
 			)}
@@ -322,7 +352,7 @@ function OpenRequest({
 }
 
 export default function RightsRequests() {
-	const { data, loading, error, reload } = useAdminData<RightsResponse>(
+	const { state, data, loading, reload } = useAdminData<RightsResponse>(
 		"/api/admin/rights-requests",
 	);
 	const [status, setStatus] = useState("");
@@ -339,9 +369,15 @@ export default function RightsRequests() {
 		await reload();
 	}
 
+	// Only a successful read — current or stale — answers any question this screen asks.
+	// Without one there are no figures and no rows, and the page says only that the read
+	// failed: no zeroed cards, no "No request is waiting".
+	const stale = state.kind === "stale";
 	const open = (data?.requests ?? [])
 		.filter((r) => r.status === "open")
 		.sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime());
+	// The endpoint returns every request, so the resolved rows are the whole resolved set;
+	// `open` and `overdue` arrive counted by the server for the same reason.
 	const resolved = (data?.requests ?? [])
 		.filter((r) => r.status === "resolved")
 		.sort(
@@ -358,7 +394,12 @@ export default function RightsRequests() {
 				onRefresh={reload}
 				loading={loading}
 			/>
-			{error && <ErrorAlert>{error}</ErrorAlert>}
+			{state.kind === "failed" && (
+				<ReadFailure what="the rights queue" error={state.error} onRetry={reload} />
+			)}
+			{state.kind === "stale" && (
+				<StaleRead what="the rights queue" asOf={state.asOf} error={state.error} onRetry={reload} />
+			)}
 			{status && (
 				<p
 					ref={statusRef}
@@ -369,87 +410,90 @@ export default function RightsRequests() {
 					{status}
 				</p>
 			)}
-			{loading && !data ? (
+			{state.kind === "loading" ? (
 				<Loading />
-			) : (
-				data && (
-					<div className="space-y-10">
-						<div className="grid grid-cols-3 gap-3">
-							<StatCard title="Open" value={String(data.open)} />
-							<StatCard title="Overdue" value={String(data.overdue)} />
-							<StatCard title="Resolved" value={String(resolved.length)} />
-						</div>
-
-						<section>
-							<SectionHeading>Open Requests</SectionHeading>
-							{open.length === 0 ? (
-								<p className="text-sm text-success">No request is waiting for an answer.</p>
-							) : (
-								<ul className="flex flex-col gap-3">
-									{open.map((request) => (
-										<OpenRequest key={request.id} request={request} onResolved={handleResolved} />
-									))}
-								</ul>
-							)}
-						</section>
-
-						<section>
-							<SectionHeading>Resolved Requests</SectionHeading>
-							{resolved.length === 0 ? (
-								<p className="text-sm text-base-content/60">No request has been resolved yet.</p>
-							) : (
-								<div className="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-									<table className="table table-sm">
-										<thead>
-											<tr>
-												<th>Requester</th>
-												<th>Kind</th>
-												<th>Received</th>
-												<th>Resolved</th>
-												<th>Note</th>
-											</tr>
-										</thead>
-										<tbody>
-											{resolved.map((r) => {
-												const late =
-													r.resolvedAt != null &&
-													new Date(r.resolvedAt).getTime() > new Date(r.dueAt).getTime();
-												return (
-													<tr key={r.id}>
-														<td className="text-sm">{r.email}</td>
-														<td>
-															<span
-																className="badge badge-sm badge-ghost"
-																title={kindWording(r.kind)}
-															>
-																{kindName(r.kind)}
-															</span>
-														</td>
-														<td className="whitespace-nowrap text-xs">{shortDate(r.createdAt)}</td>
-														<td className="whitespace-nowrap text-xs">
-															{r.resolvedAt ? shortDate(r.resolvedAt) : "—"}
-															{r.resolvedByName && (
-																<div className="text-base-content/60">{r.resolvedByName}</div>
-															)}
-															{late && (
-																<span className="badge badge-sm badge-error badge-outline ml-2">
-																	Late
-																</span>
-															)}
-														</td>
-														<td className="max-w-md text-xs text-base-content/70">
-															{r.resolutionNote || "—"}
-														</td>
-													</tr>
-												);
-											})}
-										</tbody>
-									</table>
-								</div>
-							)}
-						</section>
+			) : data === null ? null : (
+				<div className="space-y-10">
+					<div className="grid grid-cols-3 gap-3">
+						<StatCard title="Open" value={String(data.open)} />
+						<StatCard title="Overdue" value={String(data.overdue)} />
+						<StatCard title="Resolved" value={String(resolved.length)} />
 					</div>
-				)
+
+					<section>
+						<SectionHeading>Open Requests</SectionHeading>
+						{open.length === 0 ? (
+							<p className="text-sm text-success">No request is waiting for an answer.</p>
+						) : (
+							<ul className="flex flex-col gap-3">
+								{open.map((request) => (
+									<OpenRequest
+										key={request.id}
+										request={request}
+										onResolved={handleResolved}
+										stale={stale}
+									/>
+								))}
+							</ul>
+						)}
+					</section>
+
+					<section>
+						<SectionHeading>Resolved Requests</SectionHeading>
+						{resolved.length === 0 ? (
+							<p className="text-sm text-base-content/60">No request has been resolved yet.</p>
+						) : (
+							<div className="overflow-x-auto rounded-box border border-base-300 bg-base-100">
+								<table className="table table-sm">
+									<thead>
+										<tr>
+											<th>Requester</th>
+											<th>Kind</th>
+											<th>Received</th>
+											<th>Resolved</th>
+											<th>Note</th>
+										</tr>
+									</thead>
+									<tbody>
+										{resolved.map((r) => {
+											const late =
+												r.resolvedAt != null &&
+												new Date(r.resolvedAt).getTime() > new Date(r.dueAt).getTime();
+											return (
+												<tr key={r.id}>
+													<td className="text-sm">{r.email}</td>
+													<td>
+														<span
+															className="badge badge-sm badge-ghost"
+															title={kindWording(r.kind)}
+														>
+															{kindName(r.kind)}
+														</span>
+													</td>
+													<td className="whitespace-nowrap text-xs">{shortDate(r.createdAt)}</td>
+													<td className="whitespace-nowrap text-xs">
+														{r.resolvedAt ? shortDate(r.resolvedAt) : "—"}
+														{r.resolvedByName && (
+															<div className="text-base-content/60">{r.resolvedByName}</div>
+														)}
+														{late && (
+															<span className="badge badge-sm badge-error badge-outline ml-2">
+																Late
+															</span>
+														)}
+													</td>
+													<td className="max-w-md text-xs text-base-content/70">
+														{r.resolutionNote || "—"}
+													</td>
+												</tr>
+											);
+										})}
+									</tbody>
+								</table>
+							</div>
+						)}
+					</section>
+				</div>
 			)}
 		</div>
 	);
