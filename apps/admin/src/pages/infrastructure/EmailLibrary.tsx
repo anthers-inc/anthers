@@ -70,17 +70,16 @@ function entryAnchor(id: string): string {
 /**
  * One template's preview.
  *
- * The frame is deliberately short so seventeen of them stay navigable; the caption says
- * the message scrolls rather than leaving a cut-off body looking broken, and Expand gives
- * the whole message without turning the catalog into one endless column.
+ * The frame is deliberately short so seventeen of them stay navigable; the page says the
+ * message scrolls rather than leaving a cut-off body looking broken, and Expand gives the
+ * whole message without turning the catalog into one endless column.
  */
 function EmailPreview({ entry }: { entry: LibraryEntry }) {
 	const [expanded, setExpanded] = useState(false);
 	const frameId = `${entryAnchor(entry.id)}-preview`;
 	return (
 		<div className="mt-3">
-			<div className="flex flex-wrap items-center justify-between gap-2 text-xs text-base-content/60">
-				<span>The message scrolls inside its frame.</span>
+			<div className="flex justify-end">
 				<button
 					type="button"
 					className="btn btn-ghost btn-xs"
@@ -282,7 +281,9 @@ export default function EmailLibrary() {
 			<div className="mb-6 rounded-box border border-base-300 bg-base-100 p-4 text-sm text-pretty text-base-content/80">
 				<p>{explanation}</p>
 				<p className="mt-2 text-xs text-base-content/60">
-					All names, addresses, amounts and references in the previews are invented example data.
+					Previews are fixed-height and scroll inside their frames; “Expand Preview” opens the whole
+					message. All names, addresses, amounts and references in the previews are invented example
+					data.
 				</p>
 			</div>
 

@@ -188,6 +188,8 @@ describe("Email Library's catalog", () => {
 		expect(document.body.textContent).toContain("local mail catcher (Mailpit)");
 		expect(document.body.textContent).toContain("http://localhost:8025");
 		expect((document.body.textContent?.match(/local mail catcher/g) ?? []).length).toBe(1);
+		expect(document.body.textContent).toContain("scroll inside their frames");
+		expect(document.body.textContent).toContain("“Expand Preview” opens the whole message");
 		expect(document.querySelector('input[type="email"]')).toBeNull();
 		expect(document.body.textContent).not.toContain("“Send test” sends this template");
 	});
@@ -202,7 +204,6 @@ describe("Email Library's catalog", () => {
 		if (!frame) throw new Error("The receipt card has no iframe.");
 		expect(expand.getAttribute("aria-expanded")).toBe("false");
 		expect(frame.className).toContain("h-[560px]");
-		expect(receipt.textContent).toContain("The message scrolls inside its frame.");
 
 		act(() => expand.click());
 		expect(expand.getAttribute("aria-expanded")).toBe("true");
