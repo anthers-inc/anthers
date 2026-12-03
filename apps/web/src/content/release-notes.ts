@@ -71,6 +71,26 @@ export interface ReleaseNotesEntry {
  */
 export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 	{
+		version: "2026.12.3",
+		date: "2026-12-03",
+		lede: "The admin app now states what each read returned, acts only on the subject an operator chose, and keeps the evidence behind each decision.",
+		entries: [
+			"A reported Work no longer offers the account controls, and a Work's id cannot reach the suspension route: the queue branches on whether its subject is content, an account, or a Work. Every moderation and legal-hold row action names the comment, Work, account, or hold it acts on, and a hold or quarantine resolves its subject before the write. A custom hold date covers the whole day it names.",
+			"Closing an abuse report requires a note, and the closed card names who closed it, when, and why. A rights request's answer can be sent only from a review naming its recipient and consequence, and a one-word reply to a deleted account is refused. Lifting a suspension or a legal hold requires a note.",
+			"A rating appeal shows the Work's notes, its current rating, and the correction being contested, so upholding or reversing is decided on the Work. A disputed charge is ordered by its evidence deadline, with days left and overdue computed at read time, and the evidence a submission carried stays readable from its receipt.",
+			"The admin queues and records now say when a read failed: the failure and a Retry appear with no empty list, zeroed figure, or all-clear behind it, and a failed refresh keeps the last good answer under the time it arrived. An action that cannot be taken back stays closed while its read is stale.",
+			"A queue that stops at a row cap now states its total and the cap: the moderation queue, rating appeals, issue reports, abuse reports, and the people list. Home's cards read the same totals, so a list that ends no longer reads as the whole queue.",
+			"Home opens with the past-due deadlines and only the queues that hold something, in priority order, with the confirmed-empty ones named in one healthy line. Each queue read carries its own failure and retry, so one endpoint that fails no longer blanks the page or hides a neighbour.",
+			"The admin app works at a phone's width: the rail is a drawer that holds focus and closes on Escape, each route retitles the tab and moves focus, a skip link reaches the content, and secondary text clears the measured contrast in both themes. The sign-in code step takes focus and can be requested again after the server's minute.",
+			"Granting or removing super-admin, deactivating an account, and changing its address all go through one review, with cancel returning focus to the row. Creating an account and delivering its invitation are reported separately, and the audit list states its bound and the zone it reads. The user directory keeps its search and page in the URL.",
+			"Books gained a recurring-work ledger: each filing and close has an occurrence per period, a completed one clears from Home, and a missed one stays. The close package gives one readiness verdict and never passes a control it cannot check, a completed period can be reopened as an audited reversal, and a terminal completion requires its confirmation number.",
+			"The sales-tax worksheet follows the period named in its URL and never shows another period's figures, and an empty period renders a complete zero worksheet. The financial plan editor marks its share fields as percentages, saves each row on its own, and guards an unsaved draft against tab close and in-app navigation.",
+			"Jobs and Services opens with a health verdict built from the jobs, preservation, and resources reads, names the section that holds each failure, and its Refresh reloads all three. The ATProto records page keeps its rows, receipts, and drafts mounted through a refresh, prefills a correction from the row's record, and sends only the fields that changed.",
+			"Failed Mail shows the delivery event instead of a blanket Unsent, counts repeat addresses, and names the ledger reference and account. The Email Library groups its templates, gives each preview an explicit expand control, and puts a test send's progress and result in a live status.",
+			"The Badge Maker's Noun Project blocklist has a Moderation surface of its own. An add reports the local write separately from the vendor push, a partial push says it is incomplete, and a removal names the kind and value while saying the vendor's copy is unchanged.",
+		],
+	},
+	{
 		version: "2026.12.2",
 		date: "2026-12-02",
 		lede: "A creator whose identity Anthers hosts keeps publishing when the permission they gave cannot be renewed.",
