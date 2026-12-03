@@ -19,7 +19,7 @@
  * metrics stay in DO's dashboards; this section is the judgment layer over them.
  *
  * The page's Refresh control reloads all three reads — jobs, preservation and resources — so a
- * button labelled Refresh cannot leave two thirds of the page showing an older instant.
+ * button labeled Refresh cannot leave two thirds of the page showing an older instant.
  */
 
 import {
@@ -377,7 +377,7 @@ function CurrentHealth({
 	});
 
 	return (
-		<section className="mb-10" aria-labelledby="current-health">
+		<section className="mb-10" aria-labeledby="current-health">
 			<div className="rounded-box border border-base-300 bg-base-100 p-4 sm:p-5">
 				<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
 					<h2 id="current-health" className="text-lg font-semibold">

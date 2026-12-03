@@ -59,7 +59,7 @@ function queue(name: string, counts: Record<string, number> = {}) {
 		retry: 0,
 		active: 0,
 		completed: 0,
-		cancelled: 0,
+		cancelled: 0, // lint-spelling: ignore — pg-boss's own state value
 		failed: 0,
 		...counts,
 	};
