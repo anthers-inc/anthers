@@ -20,6 +20,7 @@
 import {
 	ABUSE_OUTCOME_NOTE_MIN,
 	isLegalReason,
+	MODERATION_NOTE_MAX,
 	moderationReasonLabel,
 } from "@anthers/shared/moderation";
 import { useEffect, useId, useRef, useState } from "react";
@@ -255,9 +256,11 @@ function ReportCard({
 			{!open && (
 				<div className="mt-3 border-t border-base-300 pt-3 text-sm">
 					<p className="text-base-content/80">
-						{report.resolvedAt
-							? `Closed by ${report.resolvedByName ?? "an admin account no longer present"} on ${dateTime(report.resolvedAt)}.`
-							: "Closed, but no time or actor was recorded for this older report."}
+						{report.resolvedAt && report.resolvedByName
+							? `Closed by ${report.resolvedByName} on ${dateTime(report.resolvedAt)}.`
+							: report.resolvedAt
+								? `Closed on ${dateTime(report.resolvedAt)}; the operator was not recorded.`
+								: "Closed, but no time or actor was recorded for this older report."}
 					</p>
 					<p className="mt-1 whitespace-pre-wrap text-base-content/70">
 						<span className="font-medium">Outcome note: </span>
@@ -280,7 +283,7 @@ function ReportCard({
 						<dl className="mt-2 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[8rem_1fr]">
 							<dt className="text-base-content/60">Report</dt>
 							<dd>
-								#{report.id} — {moderationReasonLabel(report.reason)}
+								#{report.id} ({moderationReasonLabel(report.reason)})
 								{legal && <span className="text-base-content/60"> (a legal reason)</span>}
 							</dd>
 							<dt className="text-base-content/60">Reported location</dt>
@@ -288,8 +291,8 @@ function ReportCard({
 							<dt className="text-base-content/60">Outcome</dt>
 							<dd>
 								{reviewing === "resolved"
-									? "Resolved — something was done about what this report named."
-									: "Dismissed — the report was read and needed nothing."}
+									? "Resolved: something was done about what this report named."
+									: "Dismissed: the report was read and needed nothing."}
 							</dd>
 							<dt className="text-base-content/60">Consequence</dt>
 							<dd>
@@ -313,7 +316,7 @@ function ReportCard({
 							aria-required
 							className="textarea textarea-bordered mt-2 w-full"
 							rows={3}
-							maxLength={1000}
+							maxLength={MODERATION_NOTE_MAX}
 							value={note}
 							onInput={(e) => setNote(e.currentTarget.value)}
 						/>

@@ -149,7 +149,7 @@ describe("closing an abuse report", () => {
 			expect(panel?.textContent).toContain("Spam or Advertising");
 			expect(panel?.textContent).toContain("https://anthers.org/works/a-report-123456");
 			expect(panel?.textContent).toContain(
-				"Resolved — something was done about what this report named.",
+				"Resolved: something was done about what this report named.",
 			);
 			expect(panel?.textContent).toContain("does not change the reported content");
 			expect(document.activeElement, "focus did not enter the review").toBe(panel);
@@ -192,7 +192,7 @@ describe("closing an abuse report", () => {
 			flushEffects();
 
 			const panel = cardFor(41).querySelector("fieldset");
-			expect(panel?.textContent).toContain("Dismissed — the report was read and needed nothing.");
+			expect(panel?.textContent).toContain("Dismissed: the report was read and needed nothing.");
 			expect(buttonIn(cardFor(41), "Dismiss Report #41").disabled).toBe(true);
 			expect(posts).toHaveLength(0);
 

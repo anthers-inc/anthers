@@ -148,7 +148,7 @@ function OpenRequest({
 			return;
 		}
 		const delivery = onlyCopy
-			? "The email provider accepted the answer, which is the only copy the requester will receive."
+			? "The email provider accepted the answer; that email is the only copy the requester will receive."
 			: result.data.emailed
 				? "The requester has an in-app notice and an email copy."
 				: "The requester has an in-app notice; the email copy was not accepted.";
@@ -220,7 +220,7 @@ function OpenRequest({
 			</label>
 			<p id={noteHelpId} className="mt-0.5 text-xs text-base-content/60">
 				{onlyCopy
-					? `The requester reads this as the message body. Their account is gone, so the email to ${request.email} is the only copy they will receive — write the answer itself, at least ${RIGHTS_ANSWER_MIN} characters.`
+					? `The requester reads this as the message body. Their account is gone, so the email to ${request.email} is the only copy they will receive: write the answer itself, at least ${RIGHTS_ANSWER_MIN} characters.`
 					: "The requester reads this as the message body, and it is recorded on the request for later review."}
 			</p>
 			<textarea
@@ -250,14 +250,14 @@ function OpenRequest({
 						<dd>
 							{kindName(request.kind)}
 							{kindWording(request.kind) && (
-								<span className="text-base-content/60"> — “{kindWording(request.kind)}”</span>
+								<span className="text-base-content/60"> (“{kindWording(request.kind)}”)</span>
 							)}
 						</dd>
 						<dt className="text-base-content/60">Recipient</dt>
 						<dd>
 							{onlyCopy
-								? `${request.email} — the address captured with the request, and the only way left to reach them.`
-								: `${request.email} — the account still exists, so the answer is also an in-app notice and an email to the address the account now uses.`}
+								? `${request.email}: the address captured with the request, and the only way left to reach them.`
+								: `${request.email}. The account still exists, so the answer is also an in-app notice and an email to the address the account now uses.`}
 						</dd>
 						<dt className="text-base-content/60">Consequence</dt>
 						<dd>
