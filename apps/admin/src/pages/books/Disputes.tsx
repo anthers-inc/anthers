@@ -22,6 +22,13 @@
  * span several creators, and a chargeback takes the whole charge, so "whose sale was
  * disputed" is not something the tables can answer for one.
  *
+ * ⭐ **The screen claims only what a successful read licenses.** Figures and rows appear
+ * after an answer, never beside a failure; a failed refresh keeps the last good answer on
+ * screen under its as-of time, and the contest stays closed until a read succeeds, because
+ * a dispute's evidence window can close while the list is stale and a submission is one shot.
+ * A window with no successful payments has no ratio to measure, so its standing reads as not
+ * measurable rather than as a healthy "Quiet".
+ *
  * ⚠️ **The evidence form holds only what Anthers honestly holds.** The fields are the
  * plain-text ones our own record can fill — what was bought, when it was received, the
  * buyer's address, anything worth saying in the open field — and the Visa Compelling
@@ -32,6 +39,7 @@
 import { DISPUTE_LARGE_AMOUNT } from "@anthers/shared/constants";
 import { profileUrl } from "@anthers/web-shared/profile";
 import { useState } from "react";
+import { ReadFailure, StaleRead } from "../../components/read-state";
 import { ErrorAlert, Loading, PageHeader, SectionHeading, StatCard } from "../../components/ui";
 import { adminPost, useAdminData } from "../../lib/load";
 import { useSession } from "../../lib/session";
@@ -89,11 +97,57 @@ const FLAG_NOTES: Record<DisputeItem["flags"][number], string> = {
 	"self-pay": "Self-Pay — the buyer is the creator whose Work this is.",
 };
 
+/**
+ * What a standing card says when the window has no denominator.
+ *
+ * `ratio: null` is the API's own answer for "no successful payments in the window", and
+ * the one thing it must never become on screen is 0% — or "Quiet". Both would report a
+ * healthy window from a measurement that did not happen.
+ */
+const NO_DENOMINATOR = "no successful payments in the window, so there is no ratio to measure";
+
 function ratioLabel(standing: Standing): string {
 	// Null is "nothing to say," never 0%: no successful payments in the window means
 	// there is no ratio, and rendering one would read as "healthy" rather than "empty".
-	if (standing.ratio === null) return "no charges in the window to measure";
+	if (standing.ratio === null) return NO_DENOMINATOR;
 	return `${(standing.ratio * 100).toFixed(2)}% of successful payments`;
+}
+
+/** True when the ratio half of the standing was never measured, so "Quiet" would overclaim. */
+function unmeasured(standing: Standing): boolean {
+	return standing.ratio === null && standing.state === "quiet";
+}
+
+/**
+ * The standing card's verdict.
+ *
+ * 🚨 **"Quiet" is a verdict that the window was measured and nothing crossed a line.** With
+ * no successful payments there is no ratio to measure, and the count alone is not the whole
+ * standing; the card says not measurable instead of turning "nothing to measure" into
+ * "nothing wrong".
+ */
+function standingValue(standing: Standing): string {
+	if (unmeasured(standing)) return "Not Measurable";
+	return standing.state === "early-warning"
+		? "Early-Warning"
+		: standing.state === "approaching"
+			? "Approaching"
+			: "Quiet";
+}
+
+/**
+ * The standing card's explanation. Both lines are stated, because a small account trips the
+ * count first and a large one the ratio — either alone misleads in one direction.
+ */
+function standingSub(standing: Standing): string {
+	if (unmeasured(standing)) return NO_DENOMINATOR;
+	return `early-warning at 0.5% or 5 disputes · approaching at half that · now: ${
+		standing.state === "early-warning"
+			? "early-warning"
+			: standing.state === "approaching"
+				? "approaching"
+				: "below the lines"
+	}`;
 }
 
 /** Whether the contest form can be opened for this dispute at all. */
@@ -107,10 +161,13 @@ function contestable(d: DisputeItem): boolean {
 
 export default function Disputes() {
 	const { siteLink } = useSession();
-	const { data, error, loading, reload } = useAdminData<DisputesResponse>("/api/admin/disputes");
+	const { state, data, loading, reload } = useAdminData<DisputesResponse>("/api/admin/disputes");
 
-	const items = loading && !data ? null : (data?.items ?? []);
-	const openCount = data?.standing.openCount ?? null;
+	// Only a successful read — current or stale — answers any question this screen asks.
+	// Without one there are no figures and no rows, and the page says only that the read
+	// failed: no zeroed cards, no "No disputes".
+	const stale = state.kind === "stale";
+	const items = data?.items ?? null;
 
 	return (
 		<section>
@@ -121,11 +178,16 @@ export default function Disputes() {
 				loading={loading}
 			/>
 
-			{error && <ErrorAlert>{error}</ErrorAlert>}
+			{state.kind === "failed" && (
+				<ReadFailure what="the dispute list" error={state.error} onRetry={reload} />
+			)}
+			{state.kind === "stale" && (
+				<StaleRead what="the dispute list" asOf={state.asOf} error={state.error} onRetry={reload} />
+			)}
 
 			{data && (
 				<div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3">
-					<StatCard title="Open Disputes" value={String(openCount)} />
+					<StatCard title="Open Disputes" value={String(data.standing.openCount)} />
 					<StatCard
 						title="In the Last 30 Days"
 						value={String(data.standing.count)}
@@ -133,33 +195,17 @@ export default function Disputes() {
 					/>
 					<StatCard
 						title="Network Standing"
-						// Both lines stated on the card, because a small account trips the count
-						// first and a large one the ratio — either alone misleads in one direction.
-						sub={`early-warning at 0.5% or 5 disputes · approaching at half that · now: ${
-							data.standing.state === "early-warning"
-								? "early-warning"
-								: data.standing.state === "approaching"
-									? "approaching"
-									: "below the lines"
-						}`}
-						value={
-							data.standing.state === "early-warning"
-								? "Early-Warning"
-								: data.standing.state === "approaching"
-									? "Approaching"
-									: "Quiet"
-						}
+						sub={standingSub(data.standing)}
+						value={standingValue(data.standing)}
 					/>
 				</div>
 			)}
 
 			<SectionHeading>The List</SectionHeading>
-			{!items ? (
-				loading ? (
-					<Loading />
-				) : null
-			) : items.length === 0 ? (
-				<p className="text-sm text-base-content/60">
+			{state.kind === "loading" ? (
+				<Loading />
+			) : items === null ? null : items.length === 0 ? (
+				<p className="text-sm text-base-content/70">
 					No disputes have been recorded. Nothing has been charged back.
 				</p>
 			) : (
@@ -180,7 +226,13 @@ export default function Disputes() {
 							{(items ?? []).map((d) => (
 								// A flagged row is emphasized and nothing more — no state changed, no
 								// row hidden; the flag is an ordering and a color, not a judgment made.
-								<DisputeRow key={d.id} d={d} siteLink={siteLink} onContested={reload} />
+								<DisputeRow
+									key={d.id}
+									d={d}
+									siteLink={siteLink}
+									stale={stale}
+									onContested={reload}
+								/>
 							))}
 						</tbody>
 					</table>
@@ -203,10 +255,13 @@ export default function Disputes() {
 function DisputeRow({
 	d,
 	siteLink,
+	stale,
 	onContested,
 }: {
 	d: DisputeItem;
 	siteLink: (path: string) => string;
+	/** True when the list is the last good answer and a later read failed. */
+	stale: boolean;
 	onContested: () => void;
 }) {
 	const [open, setOpen] = useState(false);
@@ -323,6 +378,8 @@ function DisputeRow({
 							type="button"
 							className="btn btn-xs btn-ghost ml-2"
 							onClick={() => setOpen(!open)}
+							disabled={stale}
+							title={stale ? "The list is stale; refresh again before contesting" : undefined}
 						>
 							{showForm ? "Close" : "Contest…"}
 						</button>
@@ -332,7 +389,7 @@ function DisputeRow({
 			{showForm && (
 				<tr>
 					<td colSpan={7} className="bg-base-200/50">
-						<ContestForm d={d} onContested={onContested} />
+						<ContestForm d={d} stale={stale} onContested={onContested} />
 					</td>
 				</tr>
 			)}
@@ -349,7 +406,16 @@ function DisputeRow({
  * one attesting to the bank. The button names the stakes: one submission only, the
  * countered fee returned only on a win.
  */
-function ContestForm({ d, onContested }: { d: DisputeItem; onContested: () => void }) {
+function ContestForm({
+	d,
+	stale,
+	onContested,
+}: {
+	d: DisputeItem;
+	/** True when the list is stale: a submission is one shot, so it stays closed until a read succeeds. */
+	stale: boolean;
+	onContested: () => void;
+}) {
 	const [description, setDescription] = useState(
 		d.kind === "purchase" && d.workTitle
 			? `A digital purchase on Anthers: "${d.workTitle}" (a ${"$"}${d.amount} charge), which gave the buyer a permanent copy of the Work.`
@@ -446,13 +512,15 @@ function ContestForm({ d, onContested }: { d: DisputeItem; onContested: () => vo
 				<button
 					type="button"
 					className="btn btn-sm btn-error"
-					disabled={busy || description.trim().length === 0}
+					disabled={busy || stale || description.trim().length === 0}
 					onClick={submit}
 				>
 					{busy ? "Submitting…" : "Submit Evidence to Contest"}
 				</button>
-				<span className="text-xs text-base-content/60">
-					One submission only — the deliberate exception, not the default.
+				<span className="text-xs text-base-content/70">
+					{stale
+						? "Contest is disabled until the list refreshes."
+						: "One submission only — the deliberate exception, not the default."}
 				</span>
 			</div>
 		</div>

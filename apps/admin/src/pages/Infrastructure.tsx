@@ -1,17 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Infrastructure: background job and queue health, media processing, the resource view, and
+ * Infrastructure: current job and queue health, media processing, the resource view, and
  * links out to the dashboards where live logs and spend actually live.
  *
  * The links are deliberate rather than a stopgap. DigitalOcean and Cloudflare already show logs,
  * metrics and billing, and an in-app copy of them would be a second picture of the same thing that
  * could only drift. Monitoring built here later is for what those dashboards cannot show.
  *
- * The Resources section below is exactly that kind of monitoring, which is why it renders beside
- * the links rather than replacing them: what DO's own graphs cannot show is (a) whether a reading
- * crosses THIS deployment's thresholds — the "soon vs now" answer — and (b) the trend across
- * snapshots, which is the operator's actual upgrade signal. Raw current metrics stay in DO's
- * dashboards; this section is the judgment layer over them.
+ * ⭐ **The page opens with a verdict, not a tally.** Completion counts describe what already
+ * happened; an operator arriving here needs to know whether anything is wrong now, and only
+ * then the detail behind that answer. Every section still shows its own record, and a section
+ * that fails to load says so in place rather than taking the verdict or its neighbours with it.
+ *
+ * The Resources section is exactly the kind of monitoring the dashboards cannot do, which is why
+ * it renders beside the links rather than replacing them: what DO's own graphs cannot show is
+ * (a) whether a reading crosses THIS deployment's thresholds — the "soon vs now" answer — and
+ * (b) the trend across snapshots, which is the operator's actual upgrade signal. Raw current
+ * metrics stay in DO's dashboards; this section is the judgment layer over them.
+ *
+ * The page's Refresh control reloads all three reads — jobs, preservation and resources — so a
+ * button labeled Refresh cannot leave two thirds of the page showing an older instant.
  */
 
 import {
@@ -24,7 +32,7 @@ import {
 	ChevronDownIcon,
 	ChevronUpIcon,
 } from "@heroicons/react/24/outline";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { ErrorAlert, Loading, PageHeader, SectionHeading } from "../components/ui";
 import { useAdminData } from "../lib/load";
 
@@ -118,6 +126,308 @@ const REMEDY_SENTENCE: Record<Band["remedy"], string> = {
 	off: "The remedy is moving this work off the instance.",
 };
 
+/** The remedy as the table cell's own label, so every band answers "which lever" at a glance. */
+const REMEDY_LABEL: Record<Band["remedy"], string> = {
+	bigger: "Bigger Instance",
+	more: "More Instances",
+	off: "Move off the Instance",
+};
+
+/**
+ * A reading in its signal's own unit. CPU and memory are percentages and keep one decimal;
+ * restarts and other counts are integers, never `2.0`; a duration is minutes.
+ */
+function formatReading(signal: ResourceSignal, value: number): string {
+	if (signal === "cpu" || signal === "memory") return `${value.toFixed(1)}%`;
+	if (signal === "duration") return `${Number.isInteger(value) ? value : value.toFixed(1)} min`;
+	return String(Math.round(value));
+}
+
+/** One threshold in the same unit as its reading. */
+function formatThreshold(signal: ResourceSignal, value: number): string {
+	if (signal === "cpu" || signal === "memory") return `${value}%`;
+	if (signal === "duration") return `${value} min`;
+	return String(value);
+}
+
+/** "1 job", "2 jobs" — a count read as a phrase rather than a bare figure. */
+function countLabel(n: number, one: string, many = `${one}s`): string {
+	return `${n} ${n === 1 ? one : many}`;
+}
+
+/** "a", "a and b", "a, b, and c" — the list form a sentence needs. */
+function joinList(items: string[]): string {
+	if (items.length <= 1) return items[0] ?? "";
+	if (items.length === 2) return `${items[0]} and ${items[1]}`;
+	return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
+}
+
+type HealthTone = "bad" | "warn" | "ok" | "unknown";
+
+interface HealthFinding {
+	tone: "bad" | "warn";
+	text: string;
+	href: string;
+}
+
+interface HealthReading {
+	tone: HealthTone;
+	label: string;
+	summary: string;
+	findings: HealthFinding[];
+}
+
+/**
+ * The verdict the page opens with, from the three reads that report on it.
+ *
+ * 🚨 **"No problems detected" is only ever said when every read answered.** A read that failed
+ * is a partial reading, because the one section that would have shown the problem is exactly
+ * the one that did not answer — and a green badge over a failed request is the shape of a
+ * monitoring page nobody can trust. A missing snapshot is likewise stated rather than passed
+ * over: thresholds with no readings are guidance, not an all-clear.
+ */
+function healthReading(input: {
+	jobs: Jobs | null;
+	jobsError: string | null;
+	preservationError: string | null;
+	resources: Resources | null;
+	resourcesError: string | null;
+	/** True only while the page is still waiting on its first answer from any section. */
+	firstLoad: boolean;
+}): HealthReading {
+	const { jobs, jobsError, preservationError, resources, resourcesError, firstLoad } = input;
+	const findings: HealthFinding[] = [];
+	const unread: string[] = [];
+	if (jobsError) unread.push("the job queues");
+	if (preservationError) unread.push("the preservation inventory");
+	if (resourcesError) unread.push("the resource readings");
+
+	if (jobs) {
+		const failed = jobs.pgboss.queues.reduce((n, q) => n + q.failed, 0);
+		const retrying = jobs.pgboss.queues.reduce((n, q) => n + q.retry, 0);
+		if (!jobs.pgboss.available) {
+			findings.push({
+				tone: "warn",
+				href: "#job-queues",
+				text: "The job queue has no schema yet, so there is no queue state to read.",
+			});
+		}
+		if (failed > 0) {
+			findings.push({
+				tone: "bad",
+				href: "#job-queues",
+				text: `${countLabel(failed, "failed job")} still in the queues.`,
+			});
+		}
+		if (retrying > 0) {
+			findings.push({
+				tone: "warn",
+				href: "#job-queues",
+				text: `${countLabel(retrying, "job")} waiting to retry.`,
+			});
+		}
+		const failedMedia = jobs.transcodes.problems.filter((p) => !p.stuck).length;
+		const stuckMedia = jobs.transcodes.problems.filter((p) => p.stuck).length;
+		if (failedMedia > 0) {
+			findings.push({
+				tone: "bad",
+				href: "#media-processing",
+				text: `${countLabel(failedMedia, "media job")} failed.`,
+			});
+		}
+		if (stuckMedia > 0) {
+			findings.push({
+				tone: "warn",
+				href: "#media-processing",
+				text: `${countLabel(stuckMedia, "media job")} has been processing for over 30 minutes.`,
+			});
+		}
+	}
+
+	if (resources) {
+		if (!resources.hasSnapshots) {
+			findings.push({
+				tone: "warn",
+				href: "#resources",
+				text: "No resource snapshot has been recorded, so the thresholds have no readings.",
+			});
+		} else {
+			const newest = resources.components
+				.map((entry) => entry.snapshottedAt)
+				.filter((at): at is string => at !== null)
+				.sort()
+				.at(-1);
+			if (newest && Date.now() - new Date(newest).getTime() > 24 * 60 * 60 * 1000) {
+				findings.push({
+					tone: "warn",
+					href: "#resources",
+					text: `The newest resource snapshot is from ${new Date(newest).toLocaleString()}, so these readings do not describe the last day.`,
+				});
+			}
+			const missing = resources.components
+				.filter((entry) => entry.bands.length > 0 && entry.snapshottedAt === null)
+				.map((entry) => entry.component);
+			if (missing.length > 0) {
+				findings.push({
+					tone: "warn",
+					href: "#resources",
+					text: `No reading yet for ${joinList(missing)}.`,
+				});
+			}
+			for (const entry of resources.components) {
+				const now: string[] = [];
+				const soon: string[] = [];
+				for (const band of entry.bands) {
+					const value = SIGNAL_VALUE[band.signal](entry.latest);
+					if (value === null) continue;
+					const state = bandFor(entry.component, band.signal, value);
+					if (state === "now") now.push(SIGNAL_LABELS[band.signal]);
+					else if (state === "soon") soon.push(SIGNAL_LABELS[band.signal]);
+				}
+				if (now.length > 0) {
+					findings.push({
+						tone: "bad",
+						href: "#resources",
+						text: `The ${entry.component} component is past its now band on ${joinList(now)}.`,
+					});
+				} else if (soon.length > 0) {
+					findings.push({
+						tone: "warn",
+						href: "#resources",
+						text: `The ${entry.component} component is inside its soon band on ${joinList(soon)}.`,
+					});
+				}
+			}
+		}
+	}
+
+	if (firstLoad) {
+		return {
+			tone: "unknown",
+			label: "Reading Current Health",
+			summary: "Reading the queues, media jobs, and resource snapshots.",
+			findings: [],
+		};
+	}
+
+	const bad = findings.filter((finding) => finding.tone === "bad").length;
+	if (bad > 0) {
+		return {
+			tone: "bad",
+			label: "Attention Needed",
+			summary: bad === 1 ? "One item needs attention now." : `${bad} items need attention now.`,
+			findings,
+		};
+	}
+	if (unread.length > 0) {
+		if (!jobs && !resources) {
+			return {
+				tone: "unknown",
+				label: "Health Unavailable",
+				summary: "None of the job, preservation, or resource reads answered. Try Refresh.",
+				findings,
+			};
+		}
+		return {
+			tone: "warn",
+			label: "Partial Reading",
+			summary: `Could not read ${joinList(unread)}, so this verdict covers only what answered.`,
+			findings,
+		};
+	}
+	if (findings.length > 0) {
+		return {
+			tone: "warn",
+			label: "Worth a Look",
+			summary:
+				findings.length === 1
+					? "One item needs a look before this page can call everything healthy."
+					: `${findings.length} items need a look before this page can call everything healthy.`,
+			findings,
+		};
+	}
+	return {
+		tone: "ok",
+		label: "No Problems Detected",
+		summary:
+			"The queues, media jobs, and resource readings this page covers are inside their thresholds.",
+		findings: [],
+	};
+}
+
+/** The badge class for a verdict tone. */
+const HEALTH_BADGE: Record<HealthTone, string> = {
+	bad: "badge-error",
+	warn: "badge-warning",
+	ok: "badge-success",
+	unknown: "badge-ghost",
+};
+
+/** The verdict card at the top of the page: what is wrong now, and where to read about it. */
+function CurrentHealth({
+	jobs,
+	jobsError,
+	preservationError,
+	resources,
+	resourcesError,
+	firstLoad,
+	loading,
+}: {
+	jobs: Jobs | null;
+	jobsError: string | null;
+	preservationError: string | null;
+	resources: Resources | null;
+	resourcesError: string | null;
+	firstLoad: boolean;
+	loading: boolean;
+}) {
+	const health = healthReading({
+		jobs,
+		jobsError,
+		preservationError,
+		resources,
+		resourcesError,
+		firstLoad,
+	});
+
+	return (
+		<section className="mb-10" aria-labelledby="current-health">
+			<div className="rounded-box border border-base-300 bg-base-100 p-4 sm:p-5">
+				<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+					<h2 id="current-health" className="text-lg font-semibold">
+						Current Health
+					</h2>
+					<span className={`badge ${HEALTH_BADGE[health.tone]}`}>{health.label}</span>
+					{loading && health.tone !== "unknown" && (
+						<span className="text-xs text-base-content/60" role="status">
+							Refreshing…
+						</span>
+					)}
+				</div>
+				<p className="mt-2 text-sm text-base-content/70">{health.summary}</p>
+				{health.findings.length > 0 && (
+					<ul className="mt-3 space-y-1 text-sm">
+						{health.findings.map((finding) => (
+							<li key={finding.text} className="flex gap-2">
+								<span
+									className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${finding.tone === "bad" ? "bg-error" : "bg-warning"}`}
+									aria-hidden="true"
+								/>
+								<span>
+									{finding.text}{" "}
+									<a href={finding.href} className="link">
+										See the Detail
+									</a>
+								</span>
+							</li>
+						))}
+					</ul>
+				)}
+			</div>
+		</section>
+	);
+}
+
 /** A small sparkline of the last few trend points, as inline SVG — no chart library for this. */
 function Sparkline({ points }: { points: number[] }) {
 	if (points.length < 2) return null;
@@ -140,11 +450,18 @@ function Sparkline({ points }: { points: number[] }) {
 	);
 }
 
-/** One component's card: shape, each signal against its bands, the trend, and the remedies. */
+/**
+ * One component's card: shape, each signal against its bands, the trend, and the remedies.
+ *
+ * ⭐ **The threshold table renders even with no snapshot.** A card that collapsed to "run the
+ * snapshot command" threw away the only part of the section that answers the operator's actual
+ * question — which lever would this signal argue for — so every band renders its unit, both
+ * thresholds and its remedy, with a No Reading badge where the value is absent.
+ */
 function ComponentCard({ entry }: { entry: ComponentView }) {
 	return (
-		<div className="rounded-box border border-base-300 bg-base-100 p-4">
-			<div className="flex items-baseline justify-between">
+		<div className="min-w-0 rounded-box border border-base-300 bg-base-100 p-4">
+			<div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
 				<span className="font-mono text-sm font-semibold">{entry.component}</span>
 				<span className="text-xs text-base-content/60">
 					{entry.kind === "static"
@@ -153,50 +470,77 @@ function ComponentCard({ entry }: { entry: ComponentView }) {
 				</span>
 			</div>
 
-			{!entry.snapshottedAt ? (
-				<p className="mt-2 text-sm text-base-content/60">
-					No snapshot yet — run <code className="font-mono text-xs">make resource-snapshot</code>.
+			{entry.snapshottedAt ? (
+				<p className="mt-1 text-xs text-base-content/60">
+					Reading taken {new Date(entry.snapshottedAt).toLocaleString()}.
 				</p>
 			) : (
-				<table className="table table-sm mt-2">
-					<thead>
-						<tr>
-							<th>Signal</th>
-							<th className="text-right">Latest</th>
-							<th className="text-right">Soon At</th>
-							<th className="text-right">Now At</th>
-							<th>Reading</th>
-						</tr>
-					</thead>
-					<tbody>
-						{entry.bands.map((band) => {
-							const value = SIGNAL_VALUE[band.signal](entry.latest);
-							const bandState =
-								value === null ? null : bandFor(entry.component, band.signal, value);
-							return (
-								<tr key={band.signal}>
-									<td>{SIGNAL_LABELS[band.signal]}</td>
-									<td className="text-right tabular-nums">
-										{value === null ? "—" : `${value.toFixed ? value.toFixed(1) : value}`}
-									</td>
-									<td className="text-right tabular-nums text-base-content/60">{band.soonAt}</td>
-									<td className="text-right tabular-nums text-base-content/60">{band.nowAt}</td>
-									<td>
-										{value === null ? (
-											<span className="badge badge-ghost badge-sm">No Reading</span>
-										) : bandState === "now" ? (
-											<span className="badge badge-error badge-sm">Upgrade Now</span>
-										) : bandState === "soon" ? (
-											<span className="badge badge-warning badge-sm">Upgrade Soon</span>
-										) : (
-											<span className="badge badge-success badge-sm">Within Bands</span>
-										)}
-									</td>
-								</tr>
-							);
-						})}
-					</tbody>
-				</table>
+				<p className="mt-2 text-sm text-base-content/60">
+					No snapshot yet. Run <code className="font-mono text-xs">make resource-snapshot</code> on
+					the operator machine; the thresholds below stay as guidance until then.
+				</p>
+			)}
+
+			{entry.bands.length > 0 ? (
+				<div className="-mx-1 mt-2 overflow-x-auto px-1">
+					<table className="table table-sm">
+						<thead>
+							<tr>
+								<th>Signal</th>
+								<th className="text-right">Latest</th>
+								<th className="text-right">Soon / Now</th>
+								<th>Remedy</th>
+								<th>Reading</th>
+							</tr>
+						</thead>
+						<tbody>
+							{entry.bands.map((band) => {
+								const value = SIGNAL_VALUE[band.signal](entry.latest);
+								const bandState =
+									value === null ? null : bandFor(entry.component, band.signal, value);
+								return (
+									<tr key={band.signal}>
+										<td>
+											{SIGNAL_LABELS[band.signal]}
+											<span className="block text-xs text-base-content/50">{band.unit}</span>
+										</td>
+										<td className="text-right tabular-nums">
+											{value === null ? "—" : formatReading(band.signal, value)}
+										</td>
+										<td className="whitespace-nowrap text-right tabular-nums text-base-content/60">
+											{formatThreshold(band.signal, band.soonAt)} /{" "}
+											{formatThreshold(band.signal, band.nowAt)}
+										</td>
+										<td className="text-xs">{REMEDY_LABEL[band.remedy]}</td>
+										<td>
+											{value === null ? (
+												<span className="badge badge-ghost badge-sm whitespace-nowrap">
+													No Reading
+												</span>
+											) : bandState === "now" ? (
+												<span className="badge badge-error badge-sm whitespace-nowrap">
+													Upgrade Now
+												</span>
+											) : bandState === "soon" ? (
+												<span className="badge badge-warning badge-sm whitespace-nowrap">
+													Upgrade Soon
+												</span>
+											) : (
+												<span className="badge badge-success badge-sm whitespace-nowrap">
+													Within Bands
+												</span>
+											)}
+										</td>
+									</tr>
+								);
+							})}
+						</tbody>
+					</table>
+				</div>
+			) : (
+				<p className="mt-2 text-sm text-base-content/60">
+					No compute signals to read for a static site.
+				</p>
 			)}
 
 			{/* The trend: one sparkline per metric the component carries, newest on the right. */}
@@ -233,12 +577,13 @@ function ComponentCard({ entry }: { entry: ComponentView }) {
 			{entry.bands.map((band) => {
 				const value = SIGNAL_VALUE[band.signal](entry.latest);
 				const bandState = value === null ? null : bandFor(entry.component, band.signal, value);
-				if (bandState === null) return null;
+				if (bandState === null || value === null) return null;
 				return (
 					<div key={`${band.signal}-cue`} className="mt-2 rounded bg-base-200/50 p-2 text-xs">
-						<strong>{bandState === "now" ? "Upgrade now" : "Upgrade soon"}:</strong>{" "}
-						{SIGNAL_LABELS[band.signal]} {bandState === "now" ? "crossed" : "is near"} its{" "}
-						{bandState} band. {REMEDY_SENTENCE[band.remedy]}
+						<strong>{bandState === "now" ? "Upgrade Now" : "Upgrade Soon"}:</strong>{" "}
+						{SIGNAL_LABELS[band.signal]} is at {formatReading(band.signal, value)},{" "}
+						{bandState === "now" ? "past" : "inside"} its {bandState} band.{" "}
+						{REMEDY_SENTENCE[band.remedy]}
 						{band.precondition && (
 							<>
 								{" "}
@@ -250,6 +595,9 @@ function ComponentCard({ entry }: { entry: ComponentView }) {
 			})}
 
 			<p className="mt-2 text-xs text-base-content/50">{entry.note}</p>
+			{entry.latest?.notes && (
+				<p className="mt-1 text-xs text-base-content/50">Snapshot note: {entry.latest.notes}</p>
+			)}
 		</div>
 	);
 }
@@ -269,11 +617,17 @@ interface Preservation {
 	monthlyCost: number;
 }
 
-function PreservationSection() {
-	const { data, loading, error } = useAdminData<Preservation>("/api/admin/preservation");
-
+function PreservationSection({
+	data,
+	loading,
+	error,
+}: {
+	data: Preservation | null;
+	loading: boolean;
+	error: string | null;
+}) {
 	return (
-		<section>
+		<section id="preservation" className="scroll-mt-6">
 			<SectionHeading>Preservation</SectionHeading>
 			{error && <ErrorAlert>{error}</ErrorAlert>}
 			{loading && !data ? (
@@ -302,36 +656,44 @@ function PreservationSection() {
 	);
 }
 
-function ResourcesSection() {
-	const { data, loading, error } = useAdminData<Resources>("/api/admin/infrastructure/resources");
-
+function ResourcesSection({
+	data,
+	loading,
+	error,
+}: {
+	data: Resources | null;
+	loading: boolean;
+	error: string | null;
+}) {
 	return (
-		<section>
+		<section id="resources" className="scroll-mt-6">
 			<SectionHeading>Resources</SectionHeading>
 			{error && <ErrorAlert>{error}</ErrorAlert>}
 			{loading && !data ? (
 				<Loading />
 			) : data ? (
-				data.hasSnapshots ? (
+				<>
+					{!data.hasSnapshots && (
+						<div className="alert mb-3">
+							<span>
+								No snapshot has been recorded yet. Run{" "}
+								<code className="font-mono text-xs">{data.howToSnapshot}</code> on the operator
+								machine; until then the thresholds below are guidance with no reading behind them.
+							</span>
+						</div>
+					)}
 					<div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
 						{data.components.map((entry) => (
 							<ComponentCard key={entry.component} entry={entry} />
 						))}
 					</div>
-				) : (
-					<div className="alert">
-						<span>
-							No snapshot yet — run <code className="font-mono text-xs">{data.howToSnapshot}</code>{" "}
-							on the operator machine to record one.
-						</span>
-					</div>
-				)
+					<p className="mt-3 text-sm text-base-content/60">
+						Snapshots come from the operator's own{" "}
+						<code className="font-mono text-xs">make resource-snapshot</code> run; the app cannot
+						read DigitalOcean's metrics for itself. {data.spendNote}
+					</p>
+				</>
 			) : null}
-			<p className="mt-3 text-sm text-base-content/60">
-				Snapshots come from the operator's own{" "}
-				<code className="font-mono text-xs">make resource-snapshot</code> run — the app cannot read
-				DigitalOcean's metrics for itself. {data?.spendNote}
-			</p>
 		</section>
 	);
 }
@@ -362,24 +724,30 @@ const OPERATOR_LINKS = [
 ];
 
 /**
- * An error cell that starts as one clipped line and expands to the full, selectable text on click.
- * Long failure messages are the whole story of a failure row; the tooltip could show them but not
- * let an operator copy them, so the toggle is the cell itself rather than a separate control.
+ * An error cell that starts as one clipped line and expands to the full, selectable text.
+ * Long failure messages are the whole story of a failure row, so the expanded form is ordinary
+ * text with the browser's own selection rather than the text of a button; the collapse control
+ * is a separate small button below it.
  */
 function ExpansibleError({ text }: { text: string }) {
 	const [expanded, setExpanded] = useState(false);
 	if (!text) return <>—</>;
 
 	return expanded ? (
-		<button
-			type="button"
-			className="block max-w-md whitespace-pre-wrap break-words text-left font-mono text-xs text-error"
-			onClick={() => setExpanded(false)}
-			aria-expanded
-		>
-			{text}
-			<ChevronUpIcon className="ml-1 inline h-3 w-3 align-[-1px] text-base-content/40" />
-		</button>
+		<div className="max-w-md">
+			<pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-xs text-error select-text">
+				{text}
+			</pre>
+			<button
+				type="button"
+				className="mt-1 inline-flex items-center gap-1 text-xs text-base-content/60 hover:text-primary"
+				onClick={() => setExpanded(false)}
+				aria-expanded
+			>
+				Collapse
+				<ChevronUpIcon className="h-3 w-3" />
+			</button>
+		</div>
 	) : (
 		<button
 			type="button"
@@ -394,30 +762,102 @@ function ExpansibleError({ text }: { text: string }) {
 	);
 }
 
+/**
+ * The queue table. Split from the section so the actionable rows and the idle remainder
+ * render through one shape and cannot drift apart.
+ */
+function QueueTable({ rows }: { rows: QueueRow[] }) {
+	return (
+		<div className="overflow-x-auto rounded-box border border-base-300 bg-base-100">
+			<table className="table table-sm">
+				<thead>
+					<tr>
+						<th>Queue</th>
+						<th className="text-right">Active</th>
+						<th className="text-right">Waiting</th>
+						<th className="text-right">Retry</th>
+						<th className="text-right">Failed</th>
+					</tr>
+				</thead>
+				<tbody>
+					{rows.map((q) => (
+						<tr key={q.name}>
+							<td className="font-mono text-xs">{q.name}</td>
+							<td className="text-right tabular-nums">{q.active || "—"}</td>
+							<td className="text-right tabular-nums">{q.created || "—"}</td>
+							<td className="text-right tabular-nums">
+								{q.retry ? <span className="text-warning">{q.retry}</span> : "—"}
+							</td>
+							<td className="text-right tabular-nums">
+								{q.failed ? <span className="font-semibold text-error">{q.failed}</span> : "—"}
+							</td>
+						</tr>
+					))}
+				</tbody>
+			</table>
+		</div>
+	);
+}
+
 export default function Infrastructure() {
-	const { data: jobs, loading, error, reload } = useAdminData<Jobs>("/api/admin/jobs");
+	const jobs = useAdminData<Jobs>("/api/admin/jobs");
+	const preservation = useAdminData<Preservation>("/api/admin/preservation");
+	const resources = useAdminData<Resources>("/api/admin/infrastructure/resources");
+
+	const reloadAll = useCallback(() => {
+		void jobs.reload();
+		void preservation.reload();
+		void resources.reload();
+	}, [jobs.reload, preservation.reload, resources.reload]);
+
+	const loading = jobs.loading || preservation.loading || resources.loading;
+	const queueRows = jobs.data?.pgboss.queues ?? [];
+	const actionableQueues = queueRows.filter(
+		(q) => q.active > 0 || q.created > 0 || q.retry > 0 || q.failed > 0,
+	);
+	const idleQueues = queueRows.filter(
+		(q) => q.active === 0 && q.created === 0 && q.retry === 0 && q.failed === 0,
+	);
 
 	return (
 		<div>
 			<PageHeader
 				title="Jobs and Services"
 				description="Background jobs, media processing, and the dashboards for logs and spend."
-				onRefresh={reload}
+				onRefresh={reloadAll}
 				loading={loading}
 			/>
-			{error && <ErrorAlert>{error}</ErrorAlert>}
-			{loading && !jobs ? (
+
+			<CurrentHealth
+				jobs={jobs.data}
+				jobsError={jobs.error}
+				preservationError={preservation.error}
+				resources={resources.data}
+				resourcesError={resources.error}
+				firstLoad={loading && (!jobs.data || !preservation.data || !resources.data)}
+				loading={loading}
+			/>
+
+			{jobs.error && (
+				<ErrorAlert>
+					The jobs read failed: {jobs.error}
+					{jobs.data
+						? " The media and queue sections below are from the last successful read."
+						: ""}
+				</ErrorAlert>
+			)}
+			{jobs.loading && !jobs.data ? (
 				<Loading />
 			) : (
-				jobs && (
+				jobs.data && (
 					<div className="space-y-10">
-						<section>
+						<section id="media-processing" className="scroll-mt-6">
 							<SectionHeading>Media Processing</SectionHeading>
-							{Object.keys(jobs.transcodes.counts).length === 0 ? (
+							{Object.keys(jobs.data.transcodes.counts).length === 0 ? (
 								<p className="text-sm text-base-content/60">No media job has been recorded yet.</p>
 							) : (
 								<div className="flex flex-wrap gap-2">
-									{Object.entries(jobs.transcodes.counts).map(([status, n]) => (
+									{Object.entries(jobs.data.transcodes.counts).map(([status, n]) => (
 										<span
 											key={status}
 											className={`badge ${status === "failed" ? "badge-error" : status === "completed" ? "badge-success" : "badge-ghost"}`}
@@ -427,7 +867,7 @@ export default function Infrastructure() {
 									))}
 								</div>
 							)}
-							{jobs.transcodes.problems.length > 0 && (
+							{jobs.data.transcodes.problems.length > 0 && (
 								<div className="mt-3 overflow-x-auto rounded-box border border-base-300 bg-base-100">
 									<table className="table table-sm">
 										<thead>
@@ -440,7 +880,7 @@ export default function Infrastructure() {
 											</tr>
 										</thead>
 										<tbody>
-											{jobs.transcodes.problems.map((p) => (
+											{jobs.data.transcodes.problems.map((p) => (
 												<tr key={p.id}>
 													<td className="tabular-nums">#{p.id}</td>
 													<td>{p.mediaType}</td>
@@ -469,15 +909,22 @@ export default function Infrastructure() {
 			)}
 
 			<section className="mt-10">
-				<PreservationSection />
+				<PreservationSection
+					data={preservation.data}
+					loading={preservation.loading}
+					error={preservation.error}
+				/>
 			</section>
 
 			<section className="mt-10">
-				<SectionHeading>Resources</SectionHeading>
-				<ResourcesSection />
+				<ResourcesSection
+					data={resources.data}
+					loading={resources.loading}
+					error={resources.error}
+				/>
 			</section>
 
-			<section className="mt-10">
+			<section id="dashboards" className="mt-10 scroll-mt-6">
 				<SectionHeading>Dashboards</SectionHeading>
 				<p className="mb-3 text-sm text-base-content/60">
 					Live logs and billing are in DigitalOcean, and media storage is in Cloudflare R2.
@@ -504,10 +951,10 @@ export default function Infrastructure() {
 			{/* Job Queues sits last: it is the section an operator consults least often, so the page
 			    reads in the order an operator reaches for it. It only renders when the jobs data is
 			    in, as the sections above it do when they fail. */}
-			{jobs && (
-				<section className="mt-10">
+			{jobs.data && (
+				<section id="job-queues" className="mt-10 scroll-mt-6">
 					<SectionHeading>Job Queues</SectionHeading>
-					{!jobs.pgboss.available ? (
+					{!jobs.data.pgboss.available ? (
 						<div className="alert">
 							<span>
 								The job queue has no schema yet, because the worker has not run against this
@@ -515,46 +962,40 @@ export default function Infrastructure() {
 							</span>
 						</div>
 					) : (
-						<div className="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-							<table className="table table-sm">
-								<thead>
-									<tr>
-										<th>Queue</th>
-										<th className="text-right">Active</th>
-										<th className="text-right">Waiting</th>
-										<th className="text-right">Retry</th>
-										<th className="text-right">Failed</th>
-									</tr>
-								</thead>
-								<tbody>
-									{jobs.pgboss.queues.map((q) => (
-										<tr key={q.name}>
-											<td className="font-mono text-xs">{q.name}</td>
-											<td className="text-right tabular-nums">{q.active || "—"}</td>
-											<td className="text-right tabular-nums">{q.created || "—"}</td>
-											<td className="text-right tabular-nums">
-												{q.retry ? <span className="text-warning">{q.retry}</span> : "—"}
-											</td>
-											<td className="text-right tabular-nums">
-												{q.failed ? (
-													<span className="font-semibold text-error">{q.failed}</span>
-												) : (
-													"—"
-												)}
-											</td>
-										</tr>
-									))}
-								</tbody>
-							</table>
-						</div>
+						<>
+							{/* A queue with nothing in flight is not an operator's question; the actionable
+							    rows lead and the idle remainder stays one disclosure away. */}
+							{actionableQueues.length === 0 ? (
+								<p className="text-sm text-success">
+									No queue has a job active, waiting, retrying, or failed.
+								</p>
+							) : (
+								<>
+									<p className="mb-2 text-sm text-base-content/60">
+										{countLabel(actionableQueues.length, "queue")} with work in flight or a failure.
+									</p>
+									<QueueTable rows={actionableQueues} />
+								</>
+							)}
+							{idleQueues.length > 0 && (
+								<details className="mt-3">
+									<summary className="cursor-pointer text-sm text-base-content/70">
+										Show {countLabel(idleQueues.length, "idle queue")}
+									</summary>
+									<div className="mt-2">
+										<QueueTable rows={idleQueues} />
+									</div>
+								</details>
+							)}
+						</>
 					)}
 
-					{jobs.pgboss.available && (
-						<div className="mt-4">
+					{jobs.data.pgboss.available && (
+						<div id="recent-failures" className="mt-4 scroll-mt-6">
 							<div className="mb-2 text-xs uppercase tracking-wide text-base-content/50">
 								Recent Failures
 							</div>
-							{jobs.pgboss.failures.length === 0 ? (
+							{jobs.data.pgboss.failures.length === 0 ? (
 								<p className="text-sm text-success">No job has failed recently.</p>
 							) : (
 								<div className="overflow-x-auto rounded-box border border-base-300 bg-base-100">
@@ -568,7 +1009,7 @@ export default function Infrastructure() {
 											</tr>
 										</thead>
 										<tbody>
-											{jobs.pgboss.failures.map((f) => (
+											{jobs.data.pgboss.failures.map((f) => (
 												<tr key={`${f.queue}-${f.createdOn}`}>
 													<td className="font-mono text-xs">{f.queue}</td>
 													<td>

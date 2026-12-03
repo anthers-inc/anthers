@@ -570,14 +570,21 @@ describe("content ratings", () => {
 
 			const res = await req("/api/admin/rating-appeals", { headers: { Cookie: operator } });
 			expect(res.status).toBe(200);
-			const { appeals } = (await res.json()) as {
+			const { appeals, total, limit } = (await res.json()) as {
 				appeals: {
 					id: number;
 					workNotes: string[];
 					workMaturity: string;
 					correction: { note: string; actor: string | null; createdAt: string } | null;
 				}[];
+				total: number;
+				limit: number;
 			};
+			// The page's rows are a slice of a counted queue, not the whole of it: the count
+			// comes from the same open-appeal predicate, so it can never be smaller than the
+			// rows beside it.
+			expect(limit).toBe(100);
+			expect(total).toBeGreaterThanOrEqual(appeals.length);
 			const queued = appeals.find((entry) => entry.id === row.id);
 			expect(queued).toBeDefined();
 			expect(queued!.workNotes).toEqual(["violence"]);

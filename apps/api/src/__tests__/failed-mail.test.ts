@@ -47,6 +47,12 @@ const BOUNCED_MSG = `fm-receipt-${crypto.randomUUID().slice(0, 8)}`;
 let refusedReceiptId = 0;
 let bouncedReceiptId = 0;
 
+// A NOTIFICATION the provider accepted and the receiving server later refused. Its
+// non-null `sentAt` keeps it out of the unsent list, and the accepted-then-failed list
+// used to name receipts only — the coverage gap this fixture pins.
+const BOUNCED_NOTIFICATION_MSG = `fm-notif-bounce-${crypto.randomUUID().slice(0, 8)}`;
+let bouncedNotificationId = 0;
+
 async function adminSession(): Promise<string> {
 	const admin = await createAdminFixture(`fm_admin_${RUN}`);
 	return admin.cookie;
@@ -125,6 +131,24 @@ beforeAll(async () => {
 		})
 		.returning({ id: outboundEmails.id });
 	bouncedReceiptId = bounced.id;
+
+	// The accepted notification, which the same webhook matching will mark bounced. The
+	// row is written the way `notify` writes one that landed: `sentAt` set, because the
+	// provider accepted it, and therefore invisible to the unsent query.
+	const [bouncedNotification] = await db
+		.insert(outboundEmails)
+		.values({
+			dedupeKey: `notification:fm-bounced-note:${RUN}`,
+			kind: "notification",
+			userId: suppressedUserId,
+			recipient: `fm_bounced_note_${RUN}@example.com`,
+			subject: `Accepted then bounced ${RUN}`,
+			detail: { notificationKind: "test_bounced_fm", category: "essential" },
+			sentAt: new Date(),
+			messageId: BOUNCED_NOTIFICATION_MSG,
+		})
+		.returning({ id: outboundEmails.id });
+	bouncedNotificationId = bouncedNotification.id;
 }, DB_SETUP_TIMEOUT);
 
 afterAll(async () => {
@@ -139,7 +163,9 @@ afterAll(async () => {
 				noteIds.map((n) => n.id),
 			),
 		);
-	const receiptIds = [refusedReceiptId, bouncedReceiptId].filter((n) => n > 0);
+	const receiptIds = [refusedReceiptId, bouncedReceiptId, bouncedNotificationId].filter(
+		(n) => n > 0,
+	);
 	if (receiptIds.length > 0)
 		await db.delete(outboundEmails).where(inArray(outboundEmails.id, receiptIds));
 	// The notifications this suite wrote leave their ledger rows behind deliberately — a
@@ -204,6 +230,25 @@ describe("the webhook matching", () => {
 		expect(row.deliveryEvent).toBe("bounced");
 	});
 
+	it("a bounce against an ACCEPTED notification's message id lands on its row", async () => {
+		// The row has `sentAt`, so the unsent query will never see it. This is the half the
+		// old receipt-only accepted-then-failed query dropped on the floor.
+		const at = new Date();
+		await recordDeliveryEvent({
+			messageId: BOUNCED_NOTIFICATION_MSG,
+			event: "bounced",
+			occurredAt: at,
+		});
+		const [row] = await db
+			.select()
+			.from(outboundEmails)
+			.where(eq(outboundEmails.id, bouncedNotificationId));
+		expect(row.kind).toBe("notification");
+		expect(row.sentAt).not.toBeNull();
+		expect(row.deliveryEvent).toBe("bounced");
+		expect(row.deliveryEventAt?.toISOString()).toBe(at.toISOString());
+	});
+
 	it("an event for an email no row names matches nothing, which is the ordinary case", async () => {
 		expect(
 			await recordDeliveryEvent({
@@ -216,20 +261,64 @@ describe("the webhook matching", () => {
 });
 
 describe("the admin surface", () => {
-	it("lists the intended-but-unsent notification, the refused receipt and the bounce — and not the suppressed one", async () => {
+	it("lists the intended-but-unsent notification, the refused receipt, the bounce — and the accepted notification that later failed", async () => {
 		const res = await req("/api/admin/failed-mail", { headers: { Cookie: adminCookie } });
 		expect(res.status).toBe(200);
 		const body = (await res.json()) as {
-			failedNotes: { id: number; title: string }[];
+			readAt: string;
+			limits: { perList: number };
+			truncated: {
+				failedNotes: boolean;
+				refusedReceipts: boolean;
+				bouncedOrWorse: boolean;
+			};
+			failedNotes: { id: number; title: string; deliveryEvent: string | null }[];
 			refusedReceipts: { id: number }[];
-			bouncedOrWorse: { id: number; deliveryEvent: string }[];
+			bouncedOrWorse: {
+				id: number;
+				family: string;
+				kind: string;
+				title: string;
+				deliveryEvent: string;
+				email: string;
+				reference: string;
+			}[];
 		};
 		expect(body.failedNotes.some((n) => n.title === `Intended but unsent ${RUN}`)).toBe(true);
 		expect(body.refusedReceipts.some((r) => r.id === refusedReceiptId)).toBe(true);
+
 		const bounce = body.bouncedOrWorse.find((r) => r.id === bouncedReceiptId);
 		expect(bounce?.deliveryEvent).toBe("bounced");
+
+		// 🚨 The coverage gap: a notification with `sentAt` set is not in the unsent list,
+		// and its bounce must be in the accepted-then-failed list even though it is not a
+		// receipt. Its own kind, title and ledger reference travel with it.
+		expect(body.failedNotes.some((n) => n.id === bouncedNotificationId)).toBe(false);
+		const notificationBounce = body.bouncedOrWorse.find((r) => r.id === bouncedNotificationId);
+		expect(notificationBounce).toMatchObject({
+			family: "notification",
+			kind: "test_bounced_fm",
+			title: `Accepted then bounced ${RUN}`,
+			deliveryEvent: "bounced",
+			reference: `notification:fm-bounced-note:${RUN}`,
+		});
+
+		// A row with no send stamp stays in the unsent list even when a webhook has since
+		// reported against it, and carries the event so the page can render the truth rather
+		// than a blanket "Unsent". It is not duplicated into the accepted list.
+		const carried = body.failedNotes.find((n) => n.id === failedMailId);
+		expect(carried?.deliveryEvent).toBe("bounced");
+		expect(body.bouncedOrWorse.some((r) => r.id === failedMailId)).toBe(false);
+
 		// The suppressed notice — in-app mail suppressed by the delivery map — is in NEITHER
 		// list, because no ledger row was ever written for it.
 		expect(body.failedNotes.some((n) => n.title === `Suppressed ${RUN}`)).toBe(false);
+
+		// The page states its own cap and read time rather than implying the lists are whole.
+		expect(body.limits.perList).toBe(100);
+		expect(Number.isNaN(Date.parse(body.readAt))).toBe(false);
+		expect(typeof body.truncated.failedNotes).toBe("boolean");
+		expect(typeof body.truncated.refusedReceipts).toBe("boolean");
+		expect(typeof body.truncated.bouncedOrWorse).toBe("boolean");
 	});
 });

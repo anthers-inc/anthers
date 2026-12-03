@@ -11,8 +11,14 @@
  * through Resend for real. The inbox preview is why the iframe is what it is — mail HTML
  * lives inside providers' markup with its own cascade, so `srcDoc` shows the body as a
  * message would carry it, `sandbox=""` keeps scripts and navigation out.
+ *
+ * 🚨 **The screen does not make an operator find the destination in a paragraph.** The
+ * fixed recipient is stated once for the whole catalog, the transport that actually carries
+ * the send is named from the server's own answer, and each card's result appears in a live
+ * status beside the button that caused it. Seventeen previews are enough length without
+ * repeating the same helper sentence under each one.
  */
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { ErrorAlert, Loading, PageHeader, SectionHeading } from "../../components/ui";
 import { adminPost, useAdminData } from "../../lib/load";
 
@@ -27,6 +33,11 @@ interface LibraryEntry {
 
 interface LibraryResponse {
 	recipient: string;
+	/**
+	 * Where a test send really goes in this process. `mail-catcher` is a dev session's
+	 * Mailpit, `provider` is Resend, and `none` means no key and no catcher are configured.
+	 */
+	transport: { kind: "mail-catcher"; url: string } | { kind: "provider" } | { kind: "none" };
 	entries: LibraryEntry[];
 }
 
@@ -38,66 +49,200 @@ interface SendResult {
 	messageId: string | null;
 }
 
-/** Fixed-height preview: the body scrolls inside the frame rather than stretching the page. */
-function EmailPreview({ html }: { html: string }) {
+type SendState =
+	| { tone: "idle" }
+	| { tone: "sending" }
+	| { tone: "success"; message: string }
+	| { tone: "error"; message: string };
+
+/** A stable, readable anchor for a group heading and each entry. */
+function groupAnchor(group: string): string {
+	return `library-group-${group
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-|-$/g, "")}`;
+}
+
+function entryAnchor(id: string): string {
+	return `library-${id}`;
+}
+
+/**
+ * One template's preview.
+ *
+ * The frame is deliberately short so seventeen of them stay navigable; the page says the
+ * message scrolls rather than leaving a cut-off body looking broken, and Expand gives the
+ * whole message without turning the catalog into one endless column.
+ */
+function EmailPreview({ entry }: { entry: LibraryEntry }) {
+	const [expanded, setExpanded] = useState(false);
+	const frameId = `${entryAnchor(entry.id)}-preview`;
 	return (
-		<iframe
-			title="Email Preview"
-			srcDoc={html}
-			sandbox=""
-			className="mt-2 h-[560px] w-full rounded border border-base-300 bg-white"
-		/>
+		<div className="mt-3">
+			<div className="flex justify-end">
+				<button
+					type="button"
+					className="btn btn-ghost btn-xs"
+					aria-expanded={expanded}
+					aria-controls={frameId}
+					onClick={() => setExpanded((open) => !open)}
+				>
+					{expanded ? "Shrink Preview" : "Expand Preview"}
+				</button>
+			</div>
+			<iframe
+				id={frameId}
+				title={`Preview of the ${entry.label} email`}
+				srcDoc={entry.html}
+				sandbox=""
+				className={`mt-1 w-full rounded border border-base-300 bg-white ${
+					expanded ? "h-[1200px]" : "h-[560px]"
+				}`}
+			/>
+		</div>
 	);
 }
 
+/** The sentence that names the destination when the send is accepted. */
+function sentMessage(transport: LibraryResponse["transport"], to: string): string {
+	if (transport.kind === "mail-catcher") {
+		return `Accepted by the local mail catcher at ${transport.url}.`;
+	}
+	if (transport.kind === "provider") {
+		return `Sent to ${to}. The provider accepted it; arrival is not confirmed.`;
+	}
+	return "The send was accepted, but no destination is configured here.";
+}
+
+function notSentMessage(transport: LibraryResponse["transport"]): string {
+	if (transport.kind === "none") return "No destination is configured here, so nothing was sent.";
+	if (transport.kind === "mail-catcher") return "The mail catcher refused it; nothing was sent.";
+	return "The provider did not accept the send.";
+}
+
 /** One template: its description, the subject line the send carries, preview, and the send. */
-function EmailCard({ entry, recipient }: { entry: LibraryEntry; recipient: string }) {
+function EmailCard({
+	entry,
+	transport,
+}: {
+	entry: LibraryEntry;
+	transport: LibraryResponse["transport"];
+}) {
 	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-	const [done, setDone] = useState<string | null>(null);
+	const [state, setState] = useState<SendState>({ tone: "idle" });
+	const statusId = `send-status-${entry.id}`;
 
 	const send = async () => {
 		setBusy(true);
-		setError(null);
-		setDone(null);
+		setState({ tone: "sending" });
 		const result = await adminPost<SendResult>("/api/admin/email-library/send", {
 			id: entry.id,
 		});
 		setBusy(false);
 		if (!result.ok) {
-			setError(result.error);
+			setState({ tone: "error", message: result.error });
 			return;
 		}
-		setDone(
+		setState(
 			result.data.sent
-				? `Sent to ${result.data.to} — check the inbox.`
-				: "The provider did not accept the send (with no key or mail catcher, it went nowhere).",
+				? { tone: "success", message: sentMessage(transport, result.data.to) }
+				: { tone: "error", message: notSentMessage(transport) },
 		);
 	};
 
+	const status =
+		state.tone === "sending"
+			? "Sending…"
+			: state.tone === "success" || state.tone === "error"
+				? state.message
+				: "";
+	const statusTone =
+		state.tone === "error"
+			? "text-error"
+			: state.tone === "success"
+				? "text-success"
+				: "text-base-content/60";
+
 	return (
-		<div className="rounded-box border border-base-300 bg-base-100 p-4">
-			<div className="flex items-start justify-between gap-2">
+		<article
+			id={entryAnchor(entry.id)}
+			className="scroll-mt-24 rounded-box border border-base-300 bg-base-100 p-4"
+		>
+			<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
 				<div className="min-w-0">
-					<span className="text-sm font-semibold">{entry.label}</span>
-					<p className="mt-1 text-xs text-base-content/60">{entry.description}</p>
-					<p className="mt-1 text-xs text-base-content/45">
+					<h3 className="text-sm font-semibold">{entry.label}</h3>
+					<p className="mt-1 text-xs text-pretty text-base-content/70">{entry.description}</p>
+					<p className="mt-1 break-words text-xs text-base-content/60">
 						subject: <span className="italic">{entry.subject}</span>
 					</p>
 				</div>
-				<button type="button" className="btn btn-sm shrink-0" onClick={send} disabled={busy}>
-					Send test
-				</button>
+				<div className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
+					<button
+						type="button"
+						className="btn btn-sm"
+						onClick={send}
+						disabled={busy}
+						aria-describedby={statusId}
+					>
+						Send Test
+					</button>
+					<p
+						id={statusId}
+						role="status"
+						aria-live="polite"
+						className={`min-h-4 max-w-[20rem] text-left text-xs text-pretty sm:text-right ${statusTone}`}
+					>
+						{status}
+					</p>
+				</div>
 			</div>
-			<EmailPreview html={entry.html} />
-			{error && <ErrorAlert>{error}</ErrorAlert>}
-			{done && <p className="mt-2 text-xs text-success">{done}</p>}
-			{!error && !done && (
-				<p className="mt-2 text-xs text-base-content/40">
-					“Send test” sends this template, with this placeholder content, to {recipient}.
-				</p>
-			)}
-		</div>
+			<EmailPreview entry={entry} />
+		</article>
+	);
+}
+
+function TransportNote({ transport }: { transport: LibraryResponse["transport"] }) {
+	if (transport.kind === "mail-catcher") {
+		return (
+			<>
+				In this session it lands in the local mail catcher (Mailpit) at{" "}
+				<a className="link break-all" href={transport.url} target="_blank" rel="noreferrer">
+					{transport.url}
+				</a>
+				, not a real inbox.
+			</>
+		);
+	}
+	if (transport.kind === "provider") {
+		return (
+			<>This console is configured to send through Resend, so a test send reaches a real inbox.</>
+		);
+	}
+	return (
+		<>No mail catcher or provider key is configured in this session, so a test send goes nowhere.</>
+	);
+}
+
+function GroupSection({
+	group,
+	entries,
+	transport,
+}: {
+	group: string;
+	entries: LibraryEntry[];
+	transport: LibraryResponse["transport"];
+}) {
+	return (
+		<section id={groupAnchor(group)} className="mb-6 scroll-mt-20">
+			<SectionHeading>
+				{group} ({entries.length})
+			</SectionHeading>
+			<div className="flex flex-col gap-4">
+				{entries.map((entry) => (
+					<EmailCard key={entry.id} entry={entry} transport={transport} />
+				))}
+			</div>
+		</section>
 	);
 }
 
@@ -106,30 +251,82 @@ export default function EmailLibrary() {
 
 	if (loading) return <Loading />;
 	if (error) return <ErrorAlert>{error}</ErrorAlert>;
-	if (!data) return null;
+	if (!data) return <ErrorAlert>No response.</ErrorAlert>;
 
 	const groups: string[] = [];
+	const byGroup = new Map<string, LibraryEntry[]>();
 	for (const entry of data.entries) {
-		if (!groups.includes(entry.group)) groups.push(entry.group);
+		if (!byGroup.has(entry.group)) {
+			groups.push(entry.group);
+			byGroup.set(entry.group, []);
+		}
+		byGroup.get(entry.group)?.push(entry);
 	}
+
+	const explanation: ReactNode = (
+		<>
+			Each “Send Test” posts that one template, with the example content shown, to{" "}
+			<span className="font-medium">{data.recipient}</span>. Sends are one at a time, never a batch.{" "}
+			<TransportNote transport={data.transport} />
+		</>
+	);
 
 	return (
 		<div>
 			<PageHeader
 				title="Email Library"
-				description={`Every standard and automatic email Anthers sends, rendered with placeholder data. “Send test” posts a template to ${data.recipient} so it can be seen in a real inbox.`}
+				description={`Every standard and automatic email Anthers sends, rendered with placeholder data. ${data.entries.length} templates are in the catalog.`}
 			/>
-			{groups.map((group) => (
-				<div className="mb-6" key={group}>
-					<SectionHeading>{group}</SectionHeading>
-					<div className="flex flex-col gap-4">
-						{data.entries
-							.filter((entry) => entry.group === group)
-							.map((entry) => (
-								<EmailCard key={entry.id} entry={entry} recipient={data.recipient} />
-							))}
-					</div>
+
+			<div className="mb-6 rounded-box border border-base-300 bg-base-100 p-4 text-sm text-pretty text-base-content/80">
+				<p>{explanation}</p>
+				<p className="mt-2 text-xs text-base-content/60">
+					Previews are fixed-height and scroll inside their frames; “Expand Preview” opens the whole
+					message. All names, addresses, amounts and references in the previews are invented example
+					data.
+				</p>
+			</div>
+
+			<nav
+				aria-labelledby="email-library-index"
+				className="mb-6 rounded-box border border-base-300 bg-base-100 p-4"
+			>
+				<h2 id="email-library-index" className="text-sm font-semibold">
+					Jump to a Template
+				</h2>
+				<div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+					{groups.map((group) => {
+						const entries = byGroup.get(group) ?? [];
+						return (
+							<div key={group}>
+								<a
+									className="link link-hover text-sm font-semibold"
+									href={`#${groupAnchor(group)}`}
+								>
+									{group} ({entries.length})
+								</a>
+								<ul className="mt-1 flex flex-col gap-0.5 text-xs">
+									{entries.map((entry) => (
+										<li key={entry.id}>
+											<a className="link link-hover" href={`#${entryAnchor(entry.id)}`}>
+												{entry.label}
+											</a>
+										</li>
+									))}
+								</ul>
+							</div>
+						);
+					})}
 				</div>
+			</nav>
+
+			{groups.map((group) => (
+				<GroupSection
+					key={group}
+					group={group}
+					entries={byGroup.get(group) ?? []}
+					transport={data.transport}
+				/>
 			))}
 		</div>
 	);

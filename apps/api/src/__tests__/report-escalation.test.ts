@@ -220,7 +220,7 @@ describe.skipIf(SKIP_ABUSE_TESTS)("What the console can see", () => {
 	 */
 	async function itemFor(commentId: number) {
 		const queue = await loadQueue("reported");
-		return queue.find((i) => i.subjectType === "comment" && i.subjectId === commentId);
+		return queue.items.find((i) => i.subjectType === "comment" && i.subjectId === commentId);
 	}
 
 	it("says a legal report has not reached a human, and then that it has", async () => {

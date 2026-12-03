@@ -19,8 +19,12 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
-import { recurringObligationCompletions, salesTaxFilingSettings } from "@anthers/db/schema";
-import { inArray } from "drizzle-orm";
+import {
+	recurringObligationCompletions,
+	recurringObligationReversals,
+	salesTaxFilingSettings,
+} from "@anthers/db/schema";
+import { and, eq, inArray } from "drizzle-orm";
 import app from "../index";
 import { RECURRING_OBLIGATIONS } from "../services/recurring.js";
 import { createAccount } from "./account-fixture";
@@ -69,6 +73,12 @@ interface InstanceView {
 	state: "late" | "upcoming" | "completed" | "skipped";
 	title: string;
 	completion: CompletionView | null;
+	reversals: {
+		reversedAt: string;
+		reversedBy: number | null;
+		reversedByName: string | null;
+		reason: string;
+	}[];
 }
 
 interface ObligationView {
@@ -89,6 +99,7 @@ interface RecurringResponse {
 			effectiveFrom: string;
 			confirmedAt: string | null;
 			confirmedBy: number | null;
+			nextEffectiveFrom: string;
 		};
 	};
 	notes: string[];
@@ -152,12 +163,17 @@ function complete(obligationId: string, periodKey: string, body: unknown) {
 	);
 }
 
-function reopen(obligationId: string, periodKey: string) {
+function reopen(obligationId: string, periodKey: string, reason?: string) {
 	return req(
 		`/api/admin/recurring/${encodeURIComponent(obligationId)}/instances/${encodeURIComponent(periodKey)}/reopen`,
 		{
 			method: "POST",
-			headers: { Cookie: adminCookie, Origin: ADMIN_HOST },
+			headers: {
+				Cookie: adminCookie,
+				...(reason === undefined ? {} : { "Content-Type": "application/json" }),
+				Origin: ADMIN_HOST,
+			},
+			body: reason === undefined ? undefined : JSON.stringify({ reason }),
 		},
 	);
 }
@@ -261,15 +277,80 @@ describe("the completion record — filed and missed are different", () => {
 		);
 	});
 
-	it("reopens the period and puts it back on the deadline list", async () => {
-		const res = await reopen("co-sales-tax-return", "2026-Q4");
+	it("reopens the period with a recorded reason, keeping the completion and its evidence", async () => {
+		const refused = await reopen("co-sales-tax-return", "2026-Q4", "");
+		expect(refused.status).toBe(400);
+		expect(((await refused.json()) as { error?: string }).error).toBe(
+			"Say why this record is being reopened.",
+		);
+
+		const res = await reopen(
+			"co-sales-tax-return",
+			"2026-Q4",
+			"The confirmation number belonged to the previous quarter.",
+		);
 		expect(res.status).toBe(200);
 
 		const body = await work();
-		expect(instance(body, "co-sales-tax-return", "2026-Q4").state).not.toBe("completed");
+		const reopened = instance(body, "co-sales-tax-return", "2026-Q4");
+		expect(reopened.state).not.toBe("completed");
+		expect(reopened.completion).toBeNull();
+		expect(reopened.reversals).toHaveLength(1);
+		expect(reopened.reversals[0]).toMatchObject({
+			reason: "The confirmation number belonged to the previous quarter.",
+			reversedByName: adminDisplayName,
+		});
+		expect(new Date(reopened.reversals[0].reversedAt).getTime()).not.toBeNaN();
+
+		// Nothing was deleted: the completion row keeps its evidence, and the reversal carries
+		// the same snapshot beside the actor and the reason.
+		const [kept] = await db
+			.select()
+			.from(recurringObligationCompletions)
+			.where(
+				and(
+					eq(recurringObligationCompletions.obligationId, "co-sales-tax-return"),
+					eq(recurringObligationCompletions.periodKey, "2026-Q4"),
+				),
+			);
+		expect(kept?.outcome).toBe("reopened");
+		expect(kept?.confirmation).toBe(`CO-${id}`);
+		expect(kept?.amountPaid).toBe("12.34");
+		const [reversal] = await db
+			.select()
+			.from(recurringObligationReversals)
+			.where(
+				and(
+					eq(recurringObligationReversals.obligationId, "co-sales-tax-return"),
+					eq(recurringObligationReversals.periodKey, "2026-Q4"),
+				),
+			);
+		expect(reversal?.reason).toBe("The confirmation number belonged to the previous quarter.");
+		expect(reversal?.outcome).toBe("completed");
+		expect(reversal?.confirmation).toBe(`CO-${id}`);
+		expect(reversal?.amountPaid).toBe("12.34");
+		expect(reversal?.reversedBy).not.toBeNull();
 
 		const list = await deadlines();
 		expect(list.deadlines.map((row) => row.key)).toContain("recurring:co-sales-tax-return:2026-Q4");
+	});
+
+	it("records the period again after a reopen, and keeps the reversal history", async () => {
+		const res = await complete("co-sales-tax-return", "2026-Q4", {
+			outcome: "completed",
+			confirmation: `CO-${id}-2`,
+			amountPaid: "12.34",
+		});
+		expect(res.status).toBe(200);
+
+		const body = await work();
+		const again = instance(body, "co-sales-tax-return", "2026-Q4");
+		expect(again.state).toBe("completed");
+		expect(again.completion?.confirmation).toBe(`CO-${id}-2`);
+		expect(again.reversals).toHaveLength(1);
+		expect(again.reversals[0].reason).toBe(
+			"The confirmation number belonged to the previous quarter.",
+		);
 	});
 
 	it("skips a conditional period with a reason, and refuses a skip without one", async () => {
@@ -287,6 +368,23 @@ describe("the completion record — filed and missed are different", () => {
 
 		const body = await work();
 		expect(instance(body, "form-990-t", "2027").state).toBe("skipped");
+	});
+
+	it("refuses a terminal completion without a confirmation, and records one with it", async () => {
+		const refused = await complete("form-990", "2027", { outcome: "completed" });
+		expect(refused.status).toBe(400);
+		expect(((await refused.json()) as { code?: string }).code).toBe("confirmation_required");
+		// The refusal wrote nothing: the period is still open.
+		expect(instance(await work(), "form-990", "2027").state).not.toBe("completed");
+
+		const res = await complete("form-990", "2027", {
+			outcome: "completed",
+			confirmation: `IRS-${id}`,
+			notes: "Filed through the accountant's portal.",
+		});
+		expect(res.status).toBe(200);
+		const recorded = (await res.json()) as InstanceView;
+		expect(recorded.completion?.confirmation).toBe(`IRS-${id}`);
 	});
 });
 
@@ -317,8 +415,12 @@ describe("refusals write nothing", () => {
 });
 
 describe("the sales-tax frequency is a setting with a history", () => {
-	it("confirms the assumed quarter, then appends a monthly change for the next boundary", async () => {
-		// First confirmation dates the schedule at its first period — the assumed quarterly.
+	it("states the date a save would use, then confirms the assumed quarter", async () => {
+		// Before any confirmation, the page's predicted date is the obligation's first period —
+		// the first confirmation is what dates the schedule at all.
+		const before = await work();
+		expect(before.settings.salesTax.nextEffectiveFrom).toBe("2026-10-01");
+
 		const first = await req("/api/admin/recurring/sales-tax-frequency", {
 			method: "PUT",
 			headers: {
@@ -329,6 +431,16 @@ describe("the sales-tax frequency is a setting with a history", () => {
 			body: JSON.stringify({ period: "quarter" }),
 		});
 		expect(first.status).toBe(200);
+		const setting = (await first.json()) as RecurringResponse["settings"]["salesTax"];
+		expect(setting.effectiveFrom).toBe("2026-10-01");
+		expect(setting.confirmedAt).not.toBeNull();
+	});
+
+	it("offers the next boundary as the date a change will take effect", async () => {
+		const before = await work();
+		const next = before.settings.salesTax.nextEffectiveFrom;
+		expect(next).toMatch(/^\d{4}-\d{2}-01$/);
+		expect(next > before.settings.salesTax.effectiveFrom).toBe(true);
 
 		const res = await req("/api/admin/recurring/sales-tax-frequency", {
 			method: "PUT",
@@ -341,6 +453,8 @@ describe("the sales-tax frequency is a setting with a history", () => {
 		});
 		expect(res.status).toBe(200);
 		const setting = (await res.json()) as RecurringResponse["settings"]["salesTax"];
+		// The date the page stated before the click is the date the server wrote.
+		expect(setting.effectiveFrom).toBe(next);
 		expect(setting.period).toBe("month");
 		expect(setting.confirmedAt).not.toBeNull();
 
@@ -357,10 +471,12 @@ afterAll(async () => {
 	if (savedAdminUrl === undefined) delete process.env.ADMIN_URL;
 	else process.env.ADMIN_URL = savedAdminUrl;
 
+	const obligations = ["co-sales-tax-return", "form-990-t", "form-990"];
+	await db
+		.delete(recurringObligationReversals)
+		.where(inArray(recurringObligationReversals.obligationId, obligations));
 	await db
 		.delete(recurringObligationCompletions)
-		.where(
-			inArray(recurringObligationCompletions.obligationId, ["co-sales-tax-return", "form-990-t"]),
-		);
+		.where(inArray(recurringObligationCompletions.obligationId, obligations));
 	await db.delete(salesTaxFilingSettings);
 });

@@ -74,6 +74,9 @@ async function queue(cookie: string, filter: string) {
 	return (await res.json()) as {
 		filter: string;
 		items: QueueItem[];
+		total: number;
+		hasMore: boolean;
+		limit: number;
 		summary: { openReports: number; hiddenComments: number; hiddenReviews: number };
 	};
 }
@@ -334,9 +337,14 @@ describe("The operator queue", () => {
 		);
 
 		try {
-			const { items } = await queue(admin, "reported");
+			const { items, total, hasMore, limit } = await queue(admin, "reported");
 			const entry = items.find((i) => i.subjectType === "comment" && i.subjectId === commentId);
 			expect(entry).toBeDefined();
+			// The count is of subjects the queue can actually show, so the stranded reports
+			// above neither fill the page nor read as a queue the operator has not reached
+			// the end of.
+			expect(total).toBeLessThan(limit);
+			expect(hasMore).toBe(false);
 			// And none of the orphans are served as queue entries either.
 			//
 			// 🚨 Match on the PAIR, never the bare id. Reports are polymorphic over
