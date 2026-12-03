@@ -9,6 +9,13 @@
  * reports its own loading, failure and retry, so one bad queue cannot leave a card on a bare
  * ellipsis forever or take the sections beside it down.
  *
+ * ⭐ **A count is the total the read was told, never the length of a capped list.** The abuse,
+ * rating-appeal and issue queues stop at a row cap and carry their own total; a card that
+ * counted the rows would quietly under-report the day the cap bites, which is the one morning
+ * the number matters. The header's Refresh re-reads every queue, and a refresh that fails over a
+ * count already on screen keeps the count, its link and its destination, stamped with when it
+ * arrived and offering Retry — a figure that had an answer is never replaced by a bare failure.
+ *
  * Deadlines sit directly behind the queues because they are the same kind of thing: work owed by
  * a date. Every obligation with a due date, from the rights requests and DMCA windows in the
  * database to the Compliance Calendar's filings, is in one list — past due at the top, terminal
@@ -26,7 +33,7 @@ import {
 	YAxis,
 } from "recharts";
 import { Loading, PageHeader, SectionHeading, StatCard } from "../components/ui";
-import { useAdminData } from "../lib/load";
+import { type AdminRead, useAdminData } from "../lib/load";
 
 interface Activity {
 	admins: number;
@@ -35,6 +42,32 @@ interface Activity {
 	comments: { new24h: number; new7d: number };
 	uploads: { total: number };
 	series: { date: string; signups: number; posts: number }[];
+}
+
+/** The abuse queue's answer: rows, the totals behind the view, and the row cap that produced it. */
+interface AbuseQueue {
+	reports: unknown[];
+	/** How many reports the same view covers; larger than `reports` when the row cap cut it. */
+	summary: { open: number; total: number };
+	/** The queue's row cap, so a count can be stated as the total rather than as a list length. */
+	limit: number;
+}
+
+/** The issue queue's answer, shaped the same way: rows, both totals and the cap. */
+interface IssueQueue {
+	reports: unknown[];
+	summary: { open: number; total: number };
+	limit: number;
+}
+
+/** The rating-appeal queue's answer: the open page, its total, and the cap it was read under. */
+interface AppealsQueue {
+	appeals: unknown[];
+	/** How many open appeals the read matches in all, before the server's row cap. */
+	total: number;
+	/** True when `total` names more appeals than this page returned. */
+	hasMore: boolean;
+	limit: number;
 }
 
 interface DeadlineRow {
@@ -139,11 +172,46 @@ interface AttentionItem {
 	to: string;
 	/** Lower comes first when more than one has work. */
 	rank: number;
+	/** The last good count; null means no answer has arrived yet. */
 	count: number | null;
+	/** When that count arrived, present exactly when `count` is. */
+	asOf: Date | null;
+	/** A later read failed, so `count` is the last good answer rather than a current one. */
+	staleError: string | null;
+	/** The first read failed and there is no count at all. */
 	error: string | null;
 	detail?: string;
 	urgent: boolean;
 	reload: () => void;
+}
+
+/**
+ * One queue's count, as far as its read licenses it: a figure only once an answer has arrived,
+ * the last good one while a refresh has failed, and nothing before the first answer.
+ *
+ * The state union is what makes "a count with no successful read behind it" unrepresentable,
+ * and it is why a failed refresh keeps its count instead of falling to the failure card: the
+ * answer is still there, and only the label changed.
+ */
+function queueCount<T>(read: AdminRead<T>, countOf: (data: T) => number) {
+	const answered = read.state.kind === "ready" || read.state.kind === "stale" ? read.state : null;
+	return {
+		count: answered ? countOf(answered.data) : null,
+		asOf: answered?.asOf ?? null,
+		staleError: read.state.kind === "stale" ? read.state.error : null,
+		error: read.state.kind === "failed" ? read.state.error : null,
+	};
+}
+
+/** When a count arrived, for the stale label. The same stamp the shared stale banner carries. */
+function asOfLabel(at: Date): string {
+	return at.toLocaleString(undefined, {
+		year: "numeric",
+		month: "short",
+		day: "numeric",
+		hour: "numeric",
+		minute: "2-digit",
+	});
 }
 
 /**
@@ -165,6 +233,8 @@ const QUEUE_ORDER = {
 /**
  * Renders the state the read is actually in. Zero is not a card: a healthy queue is named in
  * the summary below the grid, where eight zeroes cannot bury the two queues that need a person.
+ * A zero from a failed refresh is the exception, because "nothing is waiting" is a claim only a
+ * successful read licenses — that card stays, carrying the warning that it is old.
  */
 function AttentionCard({ item }: { item: AttentionItem }) {
 	if (item.error) {
@@ -190,28 +260,44 @@ function AttentionCard({ item }: { item: AttentionItem }) {
 		);
 	}
 	return (
-		<Link
-			to={item.to}
-			className={`block h-full rounded-box border bg-base-100 p-4 transition-colors hover:border-primary/50 ${
-				item.urgent ? "border-error" : "border-base-300"
+		<div
+			className={`flex h-full flex-col rounded-box border bg-base-100 p-4 transition-colors hover:border-primary/50 ${
+				item.urgent ? "border-error" : item.staleError ? "border-warning" : "border-base-300"
 			}`}
 		>
-			<div className="flex items-start justify-between gap-2">
-				<span className="text-sm font-medium">{item.title}</span>
-				<span className={`text-2xl font-semibold tabular-nums ${item.urgent ? "text-error" : ""}`}>
-					{item.count}
-				</span>
-			</div>
-			{item.detail && (
-				<div
-					className={`mt-0.5 text-xs ${
-						item.urgent ? "font-medium text-error" : "text-base-content/70"
-					}`}
-				>
-					{item.detail}
+			<Link to={item.to} className="block">
+				<div className="flex items-start justify-between gap-2">
+					<span className="text-sm font-medium">{item.title}</span>
+					<span
+						className={`text-2xl font-semibold tabular-nums ${item.urgent ? "text-error" : ""}`}
+					>
+						{item.count}
+					</span>
+				</div>
+				{item.detail && (
+					<div
+						className={`mt-0.5 text-xs ${
+							item.urgent ? "font-medium text-error" : "text-base-content/70"
+						}`}
+					>
+						{item.detail}
+					</div>
+				)}
+			</Link>
+			{/* The count and its link stay, stamped with when the answer arrived and paired with
+			    the retry that would make it current again. A failure over an answer is never a
+			    reason to throw the answer away. */}
+			{item.staleError && item.asOf && (
+				<div role="alert" className="mt-2 border-t border-warning/40 pt-2">
+					<p className="text-xs text-warning">
+						Showing this count as of {asOfLabel(item.asOf)}. A refresh failed: {item.staleError}
+					</p>
+					<button type="button" className="btn btn-xs mt-1.5" onClick={item.reload}>
+						Retry
+					</button>
 				</div>
 			)}
-		</Link>
+		</div>
 	);
 }
 
@@ -421,10 +507,10 @@ export default function Home() {
 	const moderation = useAdminData<{ summary: { openReports: number; reportedSubjects: number } }>(
 		"/api/admin/moderation?filter=reported",
 	);
-	const appeals = useAdminData<{ appeals: unknown[] }>("/api/admin/rating-appeals");
+	const appeals = useAdminData<AppealsQueue>("/api/admin/rating-appeals");
 	const quarantine = useAdminData<{ summary: { openFindings: number } }>("/api/admin/quarantine");
-	const abuse = useAdminData<{ reports: unknown[] }>("/api/admin/abuse-reports");
-	const issues = useAdminData<{ reports: unknown[] }>("/api/admin/issue-reports");
+	const abuse = useAdminData<AbuseQueue>("/api/admin/abuse-reports");
+	const issues = useAdminData<IssueQueue>("/api/admin/issue-reports");
 	const dmca = useAdminData<{
 		summary: { received: number; counterNoticed: number };
 	}>("/api/admin/dmca");
@@ -440,8 +526,27 @@ export default function Home() {
 	}>("/api/admin/disputes");
 
 	const a = activity.data;
-	const dmcaOpen = dmca.data ? dmca.data.summary.received + dmca.data.summary.counterNoticed : null;
 	const pastDueCount = deadlines.data?.deadlines.filter((d) => d.pastDue).length ?? 0;
+
+	// One control re-reads every queue, the way every other screen's header refresh does. Each
+	// read keeps the answer it already had while the new one is in flight, so a card never
+	// blinks back to an ellipsis, and a failure over that answer becomes the card's stale label.
+	const reads = [
+		activity,
+		rights,
+		moderation,
+		appeals,
+		quarantine,
+		abuse,
+		issues,
+		dmca,
+		deadlines,
+		disputes,
+	];
+	const refreshAll = () => {
+		for (const read of reads) read.reload();
+	};
+	const refreshing = reads.some((read) => read.loading);
 
 	// The destination pages read no filter query — `/moderation` opens on its reported tab, and
 	// the others have no filtered URL either — so the most specific existing route is the page
@@ -453,8 +558,7 @@ export default function Home() {
 			title: "Rights Requests",
 			to: "/legal/rights-requests",
 			rank: QUEUE_ORDER.rights,
-			count: rights.data?.open ?? null,
-			error: rights.error,
+			...queueCount(rights, (data) => data.open),
 			detail: rights.data ? `${rights.data.overdue} past the 30-day deadline` : undefined,
 			urgent: (rights.data?.overdue ?? 0) > 0,
 			reload: rights.reload,
@@ -464,8 +568,7 @@ export default function Home() {
 			title: "Quarantine Findings",
 			to: "/legal/quarantine",
 			rank: QUEUE_ORDER.quarantine,
-			count: quarantine.data?.summary.openFindings ?? null,
-			error: quarantine.error,
+			...queueCount(quarantine, (data) => data.summary.openFindings),
 			detail: quarantine.data ? "A person must review each finding." : undefined,
 			urgent: (quarantine.data?.summary.openFindings ?? 0) > 0,
 			reload: quarantine.reload,
@@ -475,8 +578,9 @@ export default function Home() {
 			title: "Abuse Reports",
 			to: "/legal/abuse-reports",
 			rank: QUEUE_ORDER.abuse,
-			count: abuse.data?.reports.length ?? null,
-			error: abuse.error,
+			// The queue's own total, not the rows on hand: the list stops at a cap, and a card
+			// that counted its rows would under-report exactly when the queue outgrew the screen.
+			...queueCount(abuse, (data) => data.summary.open),
 			urgent: false,
 			reload: abuse.reload,
 		},
@@ -485,8 +589,7 @@ export default function Home() {
 			title: "DMCA Notices",
 			to: "/legal/dmca",
 			rank: QUEUE_ORDER.dmca,
-			count: dmcaOpen,
-			error: dmca.error,
+			...queueCount(dmca, (data) => data.summary.received + data.summary.counterNoticed),
 			urgent: false,
 			reload: dmca.reload,
 		},
@@ -495,8 +598,7 @@ export default function Home() {
 			title: "Issue Reports",
 			to: "/issues",
 			rank: QUEUE_ORDER.issues,
-			count: issues.data?.reports.length ?? null,
-			error: issues.error,
+			...queueCount(issues, (data) => data.summary.open),
 			urgent: false,
 			reload: issues.reload,
 		},
@@ -505,8 +607,7 @@ export default function Home() {
 			title: "Moderation Reports",
 			to: "/moderation",
 			rank: QUEUE_ORDER.moderation,
-			count: moderation.data?.summary.openReports ?? null,
-			error: moderation.error,
+			...queueCount(moderation, (data) => data.summary.openReports),
 			detail: moderation.data
 				? `about ${moderation.data.summary.reportedSubjects} things`
 				: undefined,
@@ -518,8 +619,8 @@ export default function Home() {
 			title: "Rating Appeals",
 			to: "/moderation/appeals",
 			rank: QUEUE_ORDER.appeals,
-			count: appeals.data?.appeals.length ?? null,
-			error: appeals.error,
+			// The appeal queue is read one page at a time and carries the size behind the page.
+			...queueCount(appeals, (data) => data.total),
 			urgent: false,
 			reload: appeals.reload,
 		},
@@ -528,8 +629,7 @@ export default function Home() {
 			title: "Disputes",
 			to: "/books/disputes",
 			rank: QUEUE_ORDER.disputes,
-			count: disputes.data?.standing.openCount ?? null,
-			error: disputes.error,
+			...queueCount(disputes, (data) => data.standing.openCount),
 			urgent: disputes.data?.standing.state === "early-warning",
 			detail:
 				disputes.data?.standing.state === "early-warning"
@@ -542,15 +642,26 @@ export default function Home() {
 	];
 
 	const byRank = (left: AttentionItem, right: AttentionItem) => left.rank - right.rank;
+	/** True when this card has a count to show: a successful answer, current or stale. */
+	const answered = (item: AttentionItem): item is AttentionItem & { count: number } =>
+		item.count !== null;
 	const urgent = attention
-		.filter((item) => !item.error && item.count !== null && item.count > 0 && item.urgent)
+		.filter((item) => answered(item) && item.count > 0 && item.urgent)
 		.sort(byRank);
-	const failed = attention.filter((item) => item.error !== null).sort(byRank);
+	// Only a read that has no answer at all is a failure card. A stale count is not here: it
+	// belongs with the work it reports, carrying the warning that it is old.
+	const failed = attention.filter((item) => !answered(item) && item.error !== null).sort(byRank);
+	// A stale zero stays on the page: the last answer said nothing was waiting, and the read
+	// that would confirm it failed, which is not the same fact as a confirmed empty queue.
 	const waiting = attention
-		.filter((item) => !item.error && item.count !== null && item.count > 0 && !item.urgent)
+		.filter(
+			(item) => answered(item) && !item.urgent && (item.count > 0 || item.staleError !== null),
+		)
 		.sort(byRank);
-	const checking = attention.filter((item) => !item.error && item.count === null).sort(byRank);
-	const healthy = attention.filter((item) => !item.error && item.count === 0).sort(byRank);
+	const checking = attention.filter((item) => !answered(item) && item.error === null).sort(byRank);
+	const healthy = attention
+		.filter((item) => answered(item) && item.count === 0 && item.staleError === null)
+		.sort(byRank);
 	const shown = [...urgent, ...failed, ...waiting, ...checking];
 
 	return (
@@ -558,6 +669,8 @@ export default function Home() {
 			<PageHeader
 				title="Home"
 				description="What is waiting on somebody, and how the platform is growing."
+				onRefresh={refreshAll}
+				loading={refreshing}
 			/>
 
 			<section className="mb-10">

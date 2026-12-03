@@ -24,7 +24,7 @@
 
 import { db } from "@anthers/db/client";
 import { issueReports } from "@anthers/db/schema";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 
 export const ISSUE_SUMMARY_MAX = 200;
 export const ISSUE_SUMMARY_MIN = 5;
@@ -79,6 +79,13 @@ export interface IssueQueueItem {
 	ingestedAt: string | null;
 }
 
+/**
+ * The most reports the operator queue returns, in either view. The console states this figure
+ * whenever the total is larger, because a capped list that does not say so reads as the whole
+ * queue.
+ */
+export const ISSUE_QUEUE_LIMIT = 200;
+
 /** The operator's list of issue reports. Open ones first, newest first. */
 export async function loadIssueQueue(
 	opts: { includeIngested?: boolean; limit?: number } = {},
@@ -88,7 +95,7 @@ export async function loadIssueQueue(
 		.from(issueReports)
 		.where(opts.includeIngested ? undefined : eq(issueReports.status, "open"))
 		.orderBy(desc(issueReports.createdAt))
-		.limit(opts.limit ?? 200);
+		.limit(opts.limit ?? ISSUE_QUEUE_LIMIT);
 
 	return rows.map((r) => ({
 		id: r.id,
@@ -126,4 +133,27 @@ export async function ingestIssueReport(input: {
 		.where(and(eq(issueReports.id, input.issueId), eq(issueReports.status, "open")))
 		.returning({ id: issueReports.id });
 	return rows.length > 0;
+}
+
+/**
+ * How many reports the queue holds, so the console can state what its row cap left out.
+ *
+ * Both figures are needed because the two views ask different questions: the open view asks
+ * how many reports nobody has ingested yet, and the all view asks how many have ever been
+ * filed. Both are counted from the same table the rows are read from and under the two
+ * predicates the two views use, so neither can describe a different set than its list.
+ */
+export async function issueSummary(): Promise<{ open: number; total: number }> {
+	const rows = await db
+		.select({ status: issueReports.status, n: sql<number>`count(*)::int` })
+		.from(issueReports)
+		.groupBy(issueReports.status);
+	let open = 0;
+	let total = 0;
+	for (const row of rows) {
+		const n = Number(row.n);
+		total += n;
+		if (row.status === "open") open += n;
+	}
+	return { open, total };
 }
