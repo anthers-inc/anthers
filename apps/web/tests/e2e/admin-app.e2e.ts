@@ -670,8 +670,9 @@ test.describe
 			// wrong-path fetch produced. The empty-state message is asserted *only* when the
 			// counts say zero — a full `verify` runs after the gauntlet's fixtures have
 			// published real Works, so the database is not always empty and this test must
-			// not care which state it lands in.
-			await expect(page.getByText("report generated")).toBeVisible();
+			// not care which state it lands in. The freshness line carries the settled-load
+			// sentence, so it proves the report answered without pinning its timestamp.
+			await expect(page.getByText("Each load asks the network again.")).toBeVisible();
 			await expect(page.getByText("Couldn't reach the API.", { exact: false })).toHaveCount(0);
 			await expect(page.getByText("rows walked")).toBeVisible();
 
