@@ -362,23 +362,23 @@ describe("Admin close package", () => {
 
 		// The invoice event: clearing NET of the recorded fee, the fee expensed, the tax
 		// payable, and Badge revenue separate from the creator liability.
-		expect(line(pkg, "An invoice is paid", "Stripe clearing")).toMatchObject({ debit: "29.27" });
-		expect(line(pkg, "An invoice is paid", "Payment processing expense")).toMatchObject({
+		expect(line(pkg, "An invoice is paid", "Stripe Clearing")).toMatchObject({ debit: "29.27" });
+		expect(line(pkg, "An invoice is paid", "Payment Processing Fees")).toMatchObject({
 			debit: "1.47",
 		});
-		expect(line(pkg, "An invoice is paid", "Sales tax payable")).toMatchObject({ credit: "1.74" });
-		expect(line(pkg, "An invoice is paid", "Support collected not yet settled")).toMatchObject({
+		expect(line(pkg, "An invoice is paid", "Sales Tax Payable")).toMatchObject({ credit: "1.74" });
+		expect(line(pkg, "An invoice is paid", "Due to Creators – Unsettled Support")).toMatchObject({
 			credit: "18.00",
 		});
-		expect(line(pkg, "An invoice is paid", "Badge revenue")).toMatchObject({ credit: "11.00" });
+		expect(line(pkg, "An invoice is paid", "Badge Revenue")).toMatchObject({ credit: "11.00" });
 
 		// The settlement event bridges gross to net through the expense account: $10.00 of
 		// directed lines relieved, $9.71 credited, the $0.29 creator-borne fee returned.
-		expect(line(pkg, "A month settles", "Support collected not yet settled")).toMatchObject({
+		expect(line(pkg, "A month settles", "Due to Creators – Unsettled Support")).toMatchObject({
 			debit: "10.00",
 		});
-		expect(line(pkg, "A month settles", "Due to creators")).toMatchObject({ credit: "9.71" });
-		expect(line(pkg, "A month settles", "Payment processing expense")).toMatchObject({
+		expect(line(pkg, "A month settles", "Due to Creators")).toMatchObject({ credit: "9.71" });
+		expect(line(pkg, "A month settles", "Payment Processing Fees")).toMatchObject({
 			credit: "0.29",
 		});
 
@@ -387,37 +387,37 @@ describe("Admin close package", () => {
 		const poolLines = pkg.entry.lines.filter(
 			(l) =>
 				l.event === "The Time Pool is distributed" &&
-				l.account === "Time Pool distributions (program)",
+				l.account === "Time Pool Distributions",
 		);
 		expect(poolLines.map((l) => l.debit).sort()).toEqual(["0.25", "3.00"]);
 
 		// The purchase event: clearing takes Anthers' share ONLY — tax plus the platform
 		// side of the price — never the creator's $28.53 of earnings; the creator's fee
 		// share is credited, not expensed, because creators bear card processing at cost.
-		expect(line(pkg, "A Work is purchased", "Stripe clearing")).toMatchObject({ debit: "4.23" });
-		expect(line(pkg, "A Work is purchased", "Sales tax payable")).toMatchObject({ credit: "2.76" });
-		expect(line(pkg, "A Work is purchased", "Payment processing expense")).toMatchObject({
+		expect(line(pkg, "A Work is purchased", "Stripe Clearing")).toMatchObject({ debit: "4.23" });
+		expect(line(pkg, "A Work is purchased", "Sales Tax Payable")).toMatchObject({ credit: "2.76" });
+		expect(line(pkg, "A Work is purchased", "Payment Processing Fees")).toMatchObject({
 			credit: "1.47",
 		});
 
 		// The refund events, both halves.
-		expect(line(pkg, "A refund or chargeback", "Stripe clearing")).toMatchObject({
+		expect(line(pkg, "A refund or chargeback", "Stripe Clearing")).toMatchObject({
 			credit: "15.44",
 		});
-		expect(line(pkg, "A refund or chargeback", "Sales tax payable")).toMatchObject({
+		expect(line(pkg, "A refund or chargeback", "Sales Tax Payable")).toMatchObject({
 			debit: "2.56",
 		});
 		// The purchase refund's sunk processing is an Anthers expense — debited at the
 		// refund event, distinct from the invoice-paid fee debit.
 		expect(
 			pkg.entry.lines.find(
-				(l) => l.account === "Payment processing expense" && l.event === "A refund or chargeback",
+				(l) => l.account === "Payment Processing Fees" && l.event === "A refund or chargeback",
 			),
 		).toMatchObject({ debit: "0.88" });
-		expect(line(pkg, "A refund or chargeback", "Support collected not yet settled")).toMatchObject({
+		expect(line(pkg, "A refund or chargeback", "Due to Creators – Unsettled Support")).toMatchObject({
 			debit: "8.00",
 		});
-		expect(line(pkg, "A refund or chargeback", "Badge revenue")).toMatchObject({ debit: "4.00" });
+		expect(line(pkg, "A refund or chargeback", "Badge Revenue")).toMatchObject({ debit: "4.00" });
 
 		// Debits equal credits, and the package says so.
 		expect(pkg.entry.totalDebits).toBe(pkg.entry.totalCredits);

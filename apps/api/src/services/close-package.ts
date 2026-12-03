@@ -12,7 +12,7 @@
  * creators' money as Anthers' own revenue or spending. Creator-directed support and Work
  * purchases are a liability to the creator and never touch the profit and loss; Badge money
  * is program-service revenue; Time Pool distributions are a program-service expense. The
- * account names below are transcribed from the decision's entry table exactly.
+ * account names come from Wave's chart of accounts, held in `CLOSE_ACCOUNTS` below.
  *
  * ⚠️ **A sibling of `books.ts` rather than an extension of it.** The worksheet and the
  * forecast are about tax exposure; this is the books themselves, and its docblock carries
@@ -24,11 +24,11 @@
  * 1. **A purchase never moves Due to creators.** The completion transfer sent the creator's
  *    share straight to the creator's own Stripe balance, where it is already theirs — Anthers
  *    never held it beyond the seconds between the charge and the transfer, so no liability
- *    arises. The purchase debits Stripe clearing for Anthers'
+ *    arises. The purchase debits Stripe Clearing for Anthers'
  *    share only (the tax plus the fee figures the row recorded — `amount − creator_earnings`
- *    is the platform side of the price), and the fee is CREDITED against payment processing
- *    expense rather than debited: creators bear card processing at cost, so the profit and
- *    loss carries only Anthers' own processing, never a creator's. The Due-to-creators
+ *    is the platform side of the price), and the fee is CREDITED against Payment Processing
+ *    Fees rather than debited: creators bear card processing at cost, so the profit and
+ *    loss carries only Anthers' own processing, never a creator's. The Due to Creators
  *    control confirms the treatment — purchases write no `creator_credits` rows, and the
  *    liability ties to those rows alone.
  *    ⚠️ This is the one place this module departs from the decision's entry table, which
@@ -39,13 +39,13 @@
  *    `creator_credits` rows permanently. The departure is recorded in the task note.
  *
  * 2. **The settlement bridges gross to net through the processing expense account.** The
- *    invoice event credits Support collected not yet settled with the creator lines gross;
- *    settlement credits Due to creators net of the creator-borne share of card processing,
+ *    invoice event credits Due to Creators – Unsettled Support with the creator lines gross;
+ *    settlement credits Due to Creators net of the creator-borne share of card processing,
  *    which is how `settle-cycle` writes `creator_credits`. The difference is credited back
- *    to payment processing expense, so Anthers' processing expense ends at its own share of
+ *    to Payment Processing Fees, so Anthers' processing expense ends at its own share of
  *    the fee and a creator's share never inflates it.
  *
- * 3. **The charitable ledger draws no journal line.** Badge revenue already books the
+ * 3. **The charitable ledger draws no journal line.** Badge Revenue already books the
  *    supporter's whole Anthers line and the Time Pool expense debits against it, so a
  *    remainder line would double-count; the `charitable_ledger` movements are carried in the
  *    settlement schedule as supporting detail instead. The Anthers-funded free Time Pool —
@@ -70,7 +70,7 @@
  *    each other and says nothing about Stripe's balance, which is the false green the
  *    screen used to show.
  *
- * 6. **The Due-to-creators control compares the entries against the `creator_credits`
+ * 6. **The Due to Creators control compares the entries against the `creator_credits`
  *    rows**, the schema's own definition of a creator's balance: credits not yet
  *    transferred, and no transfer job exists, so today that is every row. It fails plainly
  *    when the two disagree, and the note names the two causes a difference can have —
@@ -94,6 +94,27 @@ const CENTS = (d: Decimal) => d.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
 const D = (v: unknown) => new Decimal(v == null || v === "" ? 0 : (v as string));
 const money = (d: Decimal) => CENTS(d).toFixed(2);
 const ZERO = new Decimal(0);
+
+/**
+ * The account names in Wave's chart of accounts, transcribed exactly from the internal
+ * wiki's *Chart of Accounts* (`Internal Wiki/10-19 Governance & Records/23 - Chart of Accounts.md`).
+ *
+ * 🚨 **A line cannot post to an account that does not exist**, so these strings are the
+ * contract between this package and the books. They live in one map so the export and the
+ * chart cannot drift, and a rename is an edit here and in the wiki document together.
+ * Dispute fees have no account of their own: they are Stripe charges and belong in
+ * Payment Processing Fees alongside Tax, Billing and payout fees.
+ */
+export const CLOSE_ACCOUNTS = {
+	stripeClearing: "Stripe Clearing",
+	salesTaxPayable: "Sales Tax Payable",
+	dueToCreators: "Due to Creators",
+	unsettledSupport: "Due to Creators – Unsettled Support",
+	badgeRevenue: "Badge Revenue",
+	paymentProcessingFees: "Payment Processing Fees",
+	timePoolDistributions: "Time Pool Distributions",
+	operatingBank: "Anthers Checking - 9508",
+} as const;
 
 /** One journal line, as a person checks it and as the CSV export carries it. */
 export interface ClosePackageLine {
@@ -247,22 +268,22 @@ export interface SettledClosePeriod {
 const UNBUILT_EVENTS: { event: string; account: string; memo: string }[] = [
 	{
 		event: "A transfer reaches a creator's balance, 14 days later",
-		account: "Due to creators",
+		account: CLOSE_ACCOUNTS.dueToCreators,
 		memo: "No transfer job exists yet — nothing records a transfer — so this line stays zero until the 2026-09-14 collect-and-pay-out decision's transfer build lands.",
 	},
 	{
 		event: "Stripe's payout fees are recharged to a creator",
-		account: "Stripe clearing",
+		account: CLOSE_ACCOUNTS.stripeClearing,
 		memo: "No recharge path exists yet, so this line stays zero until the payout-fee recharge is built.",
 	},
 	{
 		event: "A refund or chargeback",
-		account: "Dispute fees",
-		memo: "Refunds are recorded, but no dispute webhook exists — there are no dispute rows and no dispute fees anywhere in Anthers' database — so the dispute half of this line and the Dispute fees account stay zero.",
+		account: CLOSE_ACCOUNTS.paymentProcessingFees,
+		memo: "Refunds are recorded, but no dispute webhook exists — there are no dispute rows and no dispute fees anywhere in Anthers' database — so the dispute half of this line stays zero. Dispute fees book to Payment Processing Fees alongside every other Stripe charge.",
 	},
 	{
 		event: "Stripe pays out to the operating bank",
-		account: "Operating bank",
+		account: CLOSE_ACCOUNTS.operatingBank,
 		memo: "Anthers' rows record nothing about Stripe's payouts to the bank, so this line stays zero; the payout is what the operator sees on Stripe's dashboard when reconciling the clearing control.",
 	},
 ];
@@ -592,35 +613,35 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 	const invAnthers = entryInvoices.reduce((s, r) => s.plus(anthersOf(r)), ZERO);
 	push(
 		"An invoice is paid",
-		"Stripe clearing",
+		CLOSE_ACCOUNTS.stripeClearing,
 		"debit",
 		invNet,
 		`Invoices paid for ${period.label}, net of processing fees — the fee never reached the clearing balance.`,
 	);
 	push(
 		"An invoice is paid",
-		"Payment processing expense",
+		CLOSE_ACCOUNTS.paymentProcessingFees,
 		"debit",
 		invFee,
 		"Card processing recorded on the month's paid invoices — Anthers' own charge.",
 	);
 	push(
 		"An invoice is paid",
-		"Sales tax payable",
+		CLOSE_ACCOUNTS.salesTaxPayable,
 		"credit",
 		invTax,
 		"Sales tax collected on the month's paid invoices — the only thing added on top.",
 	);
 	push(
 		"An invoice is paid",
-		"Support collected not yet settled",
+		CLOSE_ACCOUNTS.unsettledSupport,
 		"credit",
 		invCreator,
 		"The creator-directed lines, gross — held until the month settles.",
 	);
 	push(
 		"An invoice is paid",
-		"Badge revenue",
+		CLOSE_ACCOUNTS.badgeRevenue,
 		"credit",
 		invAnthers,
 		"The Badge (Anthers) line of the month's paid invoices — program-service revenue.",
@@ -636,21 +657,21 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 	const feeShare = Decimal.max(0, settledGross.minus(supportCredits));
 	push(
 		"A month settles",
-		"Support collected not yet settled",
+		CLOSE_ACCOUNTS.unsettledSupport,
 		"debit",
 		supportCredits.plus(feeShare),
 		"The settled invoices' directed lines, relieved from the holding account.",
 	);
 	push(
 		"A month settles",
-		"Due to creators",
+		CLOSE_ACCOUNTS.dueToCreators,
 		"credit",
 		supportCredits,
 		"Support credited at settlement, net of the creator-borne share of card processing.",
 	);
 	push(
 		"A month settles",
-		"Payment processing expense",
+		CLOSE_ACCOUNTS.paymentProcessingFees,
 		"credit",
 		feeShare,
 		"The creator-borne share of card processing, credited back — creators bear it at cost, so it never touches the profit and loss.",
@@ -666,7 +687,7 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 		.reduce((s, g) => s.plus(D(g.total)), ZERO);
 	push(
 		"The Time Pool is distributed",
-		"Time Pool distributions (program)",
+		CLOSE_ACCOUNTS.timePoolDistributions,
 		"debit",
 		poolSupporter,
 		"Time Pool and Stickers paid by time this month, from what supporters gave — a program-service expense against the Badge revenue that funded it.",
@@ -674,7 +695,7 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 	);
 	push(
 		"The Time Pool is distributed",
-		"Due to creators",
+		CLOSE_ACCOUNTS.dueToCreators,
 		"credit",
 		poolSupporter,
 		"The pool's credits at settlement, from the supporters' own money.",
@@ -682,7 +703,7 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 	);
 	push(
 		"The Time Pool is distributed",
-		"Time Pool distributions (program)",
+		CLOSE_ACCOUNTS.timePoolDistributions,
 		"debit",
 		poolAnthers,
 		"The free accounts' Time Pool — Anthers' own money spent on their behalf, a genuine program-service expense.",
@@ -690,7 +711,7 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 	);
 	push(
 		"The Time Pool is distributed",
-		"Due to creators",
+		CLOSE_ACCOUNTS.dueToCreators,
 		"credit",
 		poolAnthers,
 		"The free pool's credits at settlement, from Anthers' own funds.",
@@ -707,21 +728,21 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 	const purFee = purchaseRows.reduce((s, r) => s.plus(D(r.processing_fee)), ZERO);
 	push(
 		"A Work is purchased",
-		"Stripe clearing",
+		CLOSE_ACCOUNTS.stripeClearing,
 		"debit",
 		purClearing,
 		"Purchases charged this month — Anthers' share only: the tax plus the platform side of the price. The completion transfer sent the creator's share straight to the creator's balance.",
 	);
 	push(
 		"A Work is purchased",
-		"Sales tax payable",
+		CLOSE_ACCOUNTS.salesTaxPayable,
 		"credit",
 		purTax,
 		"Sales tax collected on purchases — Anthers is the marketplace facilitator.",
 	);
 	push(
 		"A Work is purchased",
-		"Payment processing expense",
+		CLOSE_ACCOUNTS.paymentProcessingFees,
 		"credit",
 		purFee,
 		"Card processing on purchases, borne by the creator's share of the price — credited, never an Anthers expense.",
@@ -735,21 +756,21 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 	const refPurShortfall = refundedPurchases.reduce((s, r) => s.plus(D(r.processing_fee)), ZERO);
 	push(
 		"A refund or chargeback",
-		"Sales tax payable",
+		CLOSE_ACCOUNTS.salesTaxPayable,
 		"debit",
 		refPurTax,
 		"Tax returned with refunded purchases.",
 	);
 	push(
 		"A refund or chargeback",
-		"Payment processing expense",
+		CLOSE_ACCOUNTS.paymentProcessingFees,
 		"debit",
 		refPurShortfall,
 		"What the refund could not recover — the sunk processing fee, absorbed by the remainder.",
 	);
 	push(
 		"A refund or chargeback",
-		"Stripe clearing",
+		CLOSE_ACCOUNTS.stripeClearing,
 		"credit",
 		refPurTax.plus(refPurShortfall),
 		"Purchase refunds this month — the buyer's charge returned; the creator's transfer was clawed back in their own balance.",
@@ -768,35 +789,35 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 	const refInvTotal = refundedInvoices.reduce((s, r) => s.plus(D(r.total)), ZERO);
 	push(
 		"A refund or chargeback",
-		"Sales tax payable",
+		CLOSE_ACCOUNTS.salesTaxPayable,
 		"debit",
 		refInvTax,
 		"Tax returned with refunded and disputed renewals.",
 	);
 	push(
 		"A refund or chargeback",
-		"Support collected not yet settled",
+		CLOSE_ACCOUNTS.unsettledSupport,
 		"debit",
 		refInvUnsettled,
 		"Directed support returned before its month settled — it never credited anybody.",
 	);
 	push(
 		"A refund or chargeback",
-		"Due to creators",
+		CLOSE_ACCOUNTS.dueToCreators,
 		"debit",
 		refInvSettled,
 		"Directed support returned after settlement — the ledger's credits stand until the reversal build lands, and the Due-to-creators control flags that gap.",
 	);
 	push(
 		"A refund or chargeback",
-		"Badge revenue",
+		CLOSE_ACCOUNTS.badgeRevenue,
 		"debit",
 		refInvAnthers,
 		"Badge revenue returned with the refunded renewals.",
 	);
 	push(
 		"A refund or chargeback",
-		"Stripe clearing",
+		CLOSE_ACCOUNTS.stripeClearing,
 		"credit",
 		refInvTotal,
 		"The buyer's renewal charge returned in full; Stripe kept its fee, which the entry expensed when the invoice was paid.",
@@ -820,7 +841,10 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 	// entry is what a person checks and posts.
 	const merged = new Map<string, ClosePackageLine>();
 	for (const line of lines) {
-		const key = `${line.event}||${line.account}||${line.key ?? ""}`;
+		// A zero unbuilt line states a boundary and must never merge into a real one: its
+		// note is the point of the line, and folding dispute fees into Payment Processing
+		// Fees would otherwise absorb it into the refund's own fee line.
+		const key = `${line.event}||${line.account}||${line.key ?? (line.unbuilt ? "unbuilt" : "")}`;
 		const existing = merged.get(key);
 		if (!existing) {
 			merged.set(key, { ...line });
@@ -838,7 +862,7 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 
 	// ── The reconciliation controls ────────────────────────────────────────────────
 	const clearingMovement = entryLines
-		.filter((l) => l.account === "Stripe clearing" && !l.unbuilt)
+		.filter((l) => l.account === CLOSE_ACCOUNTS.stripeClearing && !l.unbuilt)
 		.reduce((s, l) => s.plus(D(l.debit)).minus(D(l.credit)), ZERO);
 	const impliedClearing = D(invoiceImplied?.implied ?? 0).plus(D(purchaseImplied?.implied ?? 0));
 
