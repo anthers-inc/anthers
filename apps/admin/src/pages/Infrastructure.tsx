@@ -315,7 +315,7 @@ function healthReading(input: {
 		return {
 			tone: "bad",
 			label: "Attention Needed",
-			summary: `${countLabel(bad, "reading")} ${bad === 1 ? "needs" : "need"} attention now.`,
+			summary: bad === 1 ? "One item needs attention now." : `${bad} items need attention now.`,
 			findings,
 		};
 	}
@@ -339,7 +339,10 @@ function healthReading(input: {
 		return {
 			tone: "warn",
 			label: "Worth a Look",
-			summary: `${countLabel(findings.length, "reading")} ${findings.length === 1 ? "is" : "are"} close to a threshold.`,
+			summary:
+				findings.length === 1
+					? "One item needs a look before this page can call everything healthy."
+					: `${findings.length} items need a look before this page can call everything healthy.`,
 			findings,
 		};
 	}
