@@ -287,13 +287,13 @@ function healthReading(input: {
 					findings.push({
 						tone: "bad",
 						href: "#resources",
-						text: `${entry.component} is past its now band on ${joinList(now)}.`,
+						text: `The ${entry.component} component is past its now band on ${joinList(now)}.`,
 					});
 				} else if (soon.length > 0) {
 					findings.push({
 						tone: "warn",
 						href: "#resources",
-						text: `${entry.component} is inside its soon band on ${joinList(soon)}.`,
+						text: `The ${entry.component} component is inside its soon band on ${joinList(soon)}.`,
 					});
 				}
 			}
@@ -322,7 +322,7 @@ function healthReading(input: {
 		return {
 			tone: "warn",
 			label: "Partial Reading",
-			summary: `Could not read ${joinList(unread)}; what answered is below.`,
+			summary: `Could not read ${joinList(unread)}, so this verdict covers only what answered.`,
 			findings,
 		};
 	}
@@ -402,7 +402,7 @@ function CurrentHealth({
 								<span>
 									{finding.text}{" "}
 									<a href={finding.href} className="link">
-										See the detail
+										See the Detail
 									</a>
 								</span>
 							</li>
@@ -462,8 +462,8 @@ function ComponentCard({ entry }: { entry: ComponentView }) {
 				</p>
 			) : (
 				<p className="mt-2 text-sm text-base-content/60">
-					No snapshot yet — run <code className="font-mono text-xs">make resource-snapshot</code> on
-					the operator machine. The thresholds below stay as guidance until then.
+					No snapshot yet. Run <code className="font-mono text-xs">make resource-snapshot</code> on
+					the operator machine; the thresholds below stay as guidance until then.
 				</p>
 			)}
 
@@ -474,8 +474,7 @@ function ComponentCard({ entry }: { entry: ComponentView }) {
 							<tr>
 								<th>Signal</th>
 								<th className="text-right">Latest</th>
-								<th className="text-right">Soon At</th>
-								<th className="text-right">Now At</th>
+								<th className="text-right">Soon / Now</th>
 								<th>Remedy</th>
 								<th>Reading</th>
 							</tr>
@@ -494,22 +493,28 @@ function ComponentCard({ entry }: { entry: ComponentView }) {
 										<td className="text-right tabular-nums">
 											{value === null ? "—" : formatReading(band.signal, value)}
 										</td>
-										<td className="text-right tabular-nums text-base-content/60">
-											{formatThreshold(band.signal, band.soonAt)}
-										</td>
-										<td className="text-right tabular-nums text-base-content/60">
+										<td className="whitespace-nowrap text-right tabular-nums text-base-content/60">
+											{formatThreshold(band.signal, band.soonAt)} /{" "}
 											{formatThreshold(band.signal, band.nowAt)}
 										</td>
 										<td className="text-xs">{REMEDY_LABEL[band.remedy]}</td>
 										<td>
 											{value === null ? (
-												<span className="badge badge-ghost badge-sm">No Reading</span>
+												<span className="badge badge-ghost badge-sm whitespace-nowrap">
+													No Reading
+												</span>
 											) : bandState === "now" ? (
-												<span className="badge badge-error badge-sm">Upgrade Now</span>
+												<span className="badge badge-error badge-sm whitespace-nowrap">
+													Upgrade Now
+												</span>
 											) : bandState === "soon" ? (
-												<span className="badge badge-warning badge-sm">Upgrade Soon</span>
+												<span className="badge badge-warning badge-sm whitespace-nowrap">
+													Upgrade Soon
+												</span>
 											) : (
-												<span className="badge badge-success badge-sm">Within Bands</span>
+												<span className="badge badge-success badge-sm whitespace-nowrap">
+													Within Bands
+												</span>
 											)}
 										</td>
 									</tr>
@@ -670,7 +675,7 @@ function ResourcesSection({
 					</div>
 					<p className="mt-3 text-sm text-base-content/60">
 						Snapshots come from the operator's own{" "}
-						<code className="font-mono text-xs">make resource-snapshot</code> run — the app cannot
+						<code className="font-mono text-xs">make resource-snapshot</code> run; the app cannot
 						read DigitalOcean's metrics for itself. {data.spendNote}
 					</p>
 				</>
@@ -818,7 +823,14 @@ export default function Infrastructure() {
 				loading={loading}
 			/>
 
-			{jobs.error && <ErrorAlert>The jobs read failed: {jobs.error}</ErrorAlert>}
+			{jobs.error && (
+				<ErrorAlert>
+					The jobs read failed: {jobs.error}
+					{jobs.data
+						? " The media and queue sections below are from the last successful read."
+						: ""}
+				</ErrorAlert>
+			)}
 			{jobs.loading && !jobs.data ? (
 				<Loading />
 			) : (

@@ -476,13 +476,11 @@ describe("the resource thresholds", () => {
 
 		const cpu = signalRow("CPU");
 		expect(cell(cpu, 1)).toBe("80.0%");
-		expect(cell(cpu, 2)).toBe("70%");
-		expect(cell(cpu, 3)).toBe("90%");
+		expect(cell(cpu, 2)).toBe("70% / 90%");
 
 		const restarts = signalRow("Restarts");
 		expect(cell(restarts, 1)).toBe("2");
-		expect(cell(restarts, 2)).toBe("2");
-		expect(cell(restarts, 3)).toBe("3");
+		expect(cell(restarts, 2)).toBe("2 / 3");
 
 		expect(pageText()).toContain("CPU is at 80.0%, inside its soon band.");
 		expect(pageText()).toContain("Snapshot note: peak during a transcode");

@@ -210,36 +210,62 @@ function RecordDiff({
 	derived: Record<string, unknown>;
 	record: Record<string, unknown>;
 }) {
+	const rows = fieldRows(derived, record);
 	return (
-		<div className="mt-2 max-h-96 max-w-full min-w-0 overflow-auto rounded bg-base-200 p-2">
-			<table className="table table-fixed table-sm w-full">
-				<colgroup>
-					<col className="w-[26%]" />
-					<col className="w-[37%]" />
-					<col className="w-[37%]" />
-				</colgroup>
-				<thead>
-					<tr>
-						<th className="sticky top-0 bg-base-200">Field</th>
-						<th className="sticky top-0 bg-base-200">What the Row Derives Now</th>
-						<th className="sticky top-0 bg-base-200">What the Record Says</th>
-					</tr>
-				</thead>
-				<tbody>
-					{fieldRows(derived, record).map(({ field, derived, record, differs }) => (
-						<tr key={field} className={differs ? "bg-error/10" : "text-base-content/45"}>
-							<td className="break-all font-mono text-xs font-semibold">{field}</td>
-							<td>
-								<DiffCell value={derived} />
-							</td>
-							<td>
-								<DiffCell value={record} />
-							</td>
+		<>
+			{/* A phone cannot hold three readable columns; each field stacks, with the two sides
+			    one under the other, so a long value wraps across the card rather than into a
+			    narrow sliver. The table takes over as soon as there is width for it. */}
+			<div className="mt-2 max-h-96 overflow-auto rounded bg-base-200 p-2 md:hidden">
+				{rows.map(({ field, derived: derivedValue, record: recordValue, differs }) => (
+					<div
+						key={field}
+						className={`rounded p-2 ${differs ? "bg-error/10" : "text-base-content/60"}`}
+					>
+						<div className="break-all font-mono text-xs font-semibold">{field}</div>
+						<div className="mt-1">
+							<div className="text-xs font-semibold text-base-content/60">
+								What the Row Derives Now
+							</div>
+							<DiffCell value={derivedValue} />
+						</div>
+						<div className="mt-1">
+							<div className="text-xs font-semibold text-base-content/60">What the Record Says</div>
+							<DiffCell value={recordValue} />
+						</div>
+					</div>
+				))}
+			</div>
+			<div className="mt-2 hidden max-h-96 max-w-full min-w-0 overflow-auto rounded bg-base-200 p-2 md:block">
+				<table className="table table-fixed table-sm w-full">
+					<colgroup>
+						<col className="w-[30%]" />
+						<col className="w-[35%]" />
+						<col className="w-[35%]" />
+					</colgroup>
+					<thead>
+						<tr>
+							<th className="sticky top-0 bg-base-200">Field</th>
+							<th className="sticky top-0 bg-base-200">What the Row Derives Now</th>
+							<th className="sticky top-0 bg-base-200">What the Record Says</th>
 						</tr>
-					))}
-				</tbody>
-			</table>
-		</div>
+					</thead>
+					<tbody>
+						{rows.map(({ field, derived: derivedValue, record: recordValue, differs }) => (
+							<tr key={field} className={differs ? "bg-error/10" : "text-base-content/45"}>
+								<td className="break-all font-mono text-xs font-semibold">{field}</td>
+								<td>
+									<DiffCell value={derivedValue} />
+								</td>
+								<td>
+									<DiffCell value={recordValue} />
+								</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</div>
+		</>
 	);
 }
 
@@ -342,12 +368,13 @@ function ReportFreshness({
 			{stale
 				? "The last read failed. This report was generated "
 				: loading
-					? "Refreshing. The report below was generated "
+					? "Refreshing. This report was generated "
 					: "Generated "}
 			<time dateTime={generatedAt} title={exact}>
 				{age}
 			</time>
-			{`, at ${exact}.`} {!loading && !stale && "Each load asks the network again."}
+			{`, at ${exact}.`} {loading && !stale && "The new read is in flight."}{" "}
+			{!loading && !stale && "Each load asks the network again."}
 		</p>
 	);
 }
@@ -440,7 +467,10 @@ function DriftRowView({
 	};
 
 	return (
-		<div className="min-w-0 rounded-box border border-base-300 bg-base-100 p-4">
+		<div
+			className="min-w-0 rounded-box border border-base-300 bg-base-100 p-4"
+			data-record-row={rowKey(row)}
+		>
 			<div className="flex flex-wrap items-start justify-between gap-2">
 				<div className="min-w-0">
 					<span className="font-mono text-sm font-semibold">
@@ -618,14 +648,14 @@ export default function AtProtoRecords() {
 								className="min-w-0 rounded-box border border-base-300 bg-base-100 p-3"
 								title={STATUS_BADGES[s].label}
 							>
-								<div className="truncate text-xs text-base-content/60">
+								<div className="break-words text-xs text-base-content/60">
 									{STATUS_BADGES[s].label}
 								</div>
 								<div className="text-lg font-semibold tabular-nums">{report.counts[s]}</div>
 							</div>
 						))}
 						<div className="min-w-0 rounded-box border border-base-300 bg-base-100 p-3">
-							<div className="truncate text-xs text-base-content/60">rows walked</div>
+							<div className="break-words text-xs text-base-content/60">rows walked</div>
 							<div className="text-lg font-semibold tabular-nums">
 								{report.counts.works + report.counts.posts + report.counts.projects}
 							</div>

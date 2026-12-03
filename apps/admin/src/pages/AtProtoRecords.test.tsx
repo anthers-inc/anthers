@@ -305,7 +305,7 @@ describe("the report's freshness", () => {
 
 		holdNext("/api/admin/atproto/drift");
 		click(findButton("Refresh"));
-		expect(pageText()).toContain("Refreshing. The report below was generated");
+		expect(pageText()).toContain("Refreshing. This report was generated");
 		expect(document.querySelector("time")?.getAttribute("datetime")).toBe(
 			"2026-12-02T08:00:00.000Z",
 		);
