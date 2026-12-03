@@ -25,6 +25,7 @@ import Dmca from "./pages/legal/Dmca";
 import LegalHolds from "./pages/legal/LegalHolds";
 import Quarantine from "./pages/legal/Quarantine";
 import RightsRequests from "./pages/legal/RightsRequests";
+import BadgeBlocklist from "./pages/moderation/BadgeBlocklist";
 import ModerationQueue from "./pages/moderation/ModerationQueue";
 import People from "./pages/moderation/People";
 import RatingAppeals from "./pages/moderation/RatingAppeals";
@@ -51,6 +52,7 @@ export default function App() {
 				<Route path="legal/dmca/:id" element={<Dmca />} />
 				<Route path="legal/holds" element={<LegalHolds />} />
 				<Route path="moderation" element={<ModerationQueue />} />
+				<Route path="moderation/noun-blocklist" element={<BadgeBlocklist />} />
 				<Route path="moderation/appeals" element={<RatingAppeals />} />
 				<Route path="moderation/people" element={<People />} />
 				<Route path="moderation/people/:id" element={<People />} />

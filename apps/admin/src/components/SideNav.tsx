@@ -37,6 +37,7 @@ export const SECTIONS: { title: string; items: NavItem[]; superAdminOnly?: boole
 		title: "Moderation",
 		items: [
 			{ to: "/moderation", label: "Queue", end: true },
+			{ to: "/moderation/noun-blocklist", label: "Badge Maker Blocklist" },
 			{ to: "/moderation/appeals", label: "Rating Appeals" },
 			{ to: "/moderation/people", label: "People" },
 		],
