@@ -26,6 +26,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import {
+	badgeCharges,
 	creatorCredits,
 	invoiceLines,
 	invoices,
@@ -35,6 +36,7 @@ import {
 import Decimal from "decimal.js";
 import { eq } from "drizzle-orm";
 import app from "../index";
+import { anthersUserId } from "../services/anthers-badges.js";
 import { createAccount } from "./account-fixture";
 import { createAdminFixture } from "./admin-fixture";
 import { purgeAccountsCreatedHere, purgeAdminAccountsCreatedHere } from "./cleanup";
@@ -490,22 +492,115 @@ describe("Admin close package", () => {
 		expect(periods.map((period) => period.key)).not.toContain(UNSETTLED_PERIOD);
 	});
 
-	it("fails the Due-to-creators control plainly when the ledger disagrees", async () => {
-		// A credit for a cycle after the month being closed: regenerating an old package
-		// after later months settled is one of the two causes the control's note names.
+	it("ignores a later cycle's credits, and fails plainly on a settled refund whose credits stand", async () => {
+		// A credit for a cycle after the month being closed is a different month's liability,
+		// not a discrepancy here — the false failure a regenerated old month used to show.
 		await insertCredit("support", "supporter", "4.44", "2019-12-01");
+		const later = await body(PERIOD);
+		expect(later.controls.dueToCreators.pass).toBe(true);
+		expect(later.controls.dueToCreators.expected).toBe("12.96");
+
+		// A settled invoice refunded while its ledger credits still stand is the genuine gap:
+		// the entry relieves the liability but the credit still exists.
+		const refunded = await insertInvoice({
+			subtotal: "4.44",
+			tax: "0.00",
+			processingFee: "0.00",
+			status: "refunded",
+			settledAt: new Date("2019-11-02T02:00:00Z"),
+			creatorLine: "4.44",
+		});
 		const pkg = await body(PERIOD);
 		expect(pkg.controls.dueToCreators.pass).toBe(false);
 		expect(pkg.controls.dueToCreators.state).toBe("fail");
 		expect(pkg.controls.dueToCreators.difference).toBe("4.44");
-		// The entry itself still balances — the disagreement is in the control, not the lines.
 		expect(pkg.entry.balanced).toBe(true);
-		// The verdict is one answer, and it is "do not post"; the unverifiable control is still
-		// not turned into a second failure.
 		expect(pkg.readiness.ready).toBe(false);
 		expect(pkg.readiness.blockers.join(" ")).toContain("4.44");
 		expect(pkg.controls.stripeClearing.state).toBe("unverifiable");
+		await db.delete(invoices).where(eq(invoices.id, refunded.id));
 		await db.delete(creatorCredits).where(eq(creatorCredits.billingCycle, "2019-12-01"));
+	});
+
+	it("splits the Badge cart rail between Anthers' own revenue and a creator's liability", async () => {
+		const platformId = await anthersUserId();
+		const anthersIntent = `pi_close_${run}_anthers`;
+		const creatorIntent = `pi_close_${run}_creator`;
+		await db.insert(badgeCharges).values([
+			{
+				buyerId,
+				creatorId: platformId,
+				badgeLabel: "Root",
+				threshold: "3.00",
+				chargedAmount: "3.00",
+				processingFee: "0.39",
+				salesTax: "0.14",
+				billingCycle: CYCLE,
+				stripePaymentIntentId: anthersIntent,
+				status: "completed",
+			},
+			{
+				buyerId,
+				creatorId,
+				badgeLabel: "A creator's Badge",
+				threshold: "3.00",
+				chargedAmount: "3.00",
+				processingFee: "0.39",
+				salesTax: "0.14",
+				billingCycle: CYCLE,
+				stripePaymentIntentId: creatorIntent,
+				status: "completed",
+			},
+		]);
+		// The settlement credits those charges produced, one to each issuer.
+		await db.insert(creatorCredits).values([
+			{
+				creatorId: platformId,
+				subscriberId: buyerId,
+				billingCycle: CYCLE,
+				kind: "support",
+				fundedBy: "supporter",
+				amount: "2.61",
+				settledAt: new Date("2019-11-02T06:00:00Z"),
+			},
+			{
+				creatorId,
+				subscriberId: buyerId,
+				billingCycle: CYCLE,
+				kind: "support",
+				fundedBy: "supporter",
+				amount: "2.61",
+				settledAt: new Date("2019-11-02T06:00:00Z"),
+			},
+		]);
+
+		const pkg = await body(PERIOD);
+		// Anthers' own rung is program-service revenue, with its card fee as Anthers' own cost.
+		expect(line(pkg, "The Anthers Badge is charged", "Badge Revenue")).toMatchObject({
+			credit: "3.00",
+		});
+		expect(line(pkg, "The Anthers Badge is charged", "Payment Processing Fees")).toMatchObject({
+			debit: "0.39",
+		});
+		expect(line(pkg, "The Anthers Badge is charged", "Stripe Clearing")).toMatchObject({
+			debit: "2.75",
+		});
+		// The other issuer is a liability, held gross until the month settles.
+		expect(line(pkg, "A creator's Badge is charged", "Due to Creators – Unsettled Support")).toMatchObject(
+			{ credit: "3.00" },
+		);
+		// The control excludes Anthers' own balance: the fixture's 12.96 plus this creator's
+		// 2.61, and never Anthers' own 2.61 — the figure that would read 18.18 if it leaked in.
+		expect(pkg.controls.dueToCreators.expected).toBe("15.57");
+		expect(pkg.controls.dueToCreators.pass).toBe(true);
+		expect(pkg.entry.balanced).toBe(true);
+		// The schedule carries the same split, so the entry can be traced back to its rows.
+		expect(pkg.schedules.badgeCharges.totals.anthersLine).toBe("3.00");
+		expect(pkg.schedules.badgeCharges.totals.creatorLines).toBe("3.00");
+		expect(pkg.schedules.badgeCharges.count).toBe(2);
+
+		await db.delete(badgeCharges).where(eq(badgeCharges.stripePaymentIntentId, anthersIntent));
+		await db.delete(badgeCharges).where(eq(badgeCharges.stripePaymentIntentId, creatorIntent));
 	});
 });
 

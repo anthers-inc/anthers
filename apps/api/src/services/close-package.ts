@@ -71,12 +71,19 @@
  *    screen used to show.
  *
  * 6. **The Due to Creators control compares the entries against the `creator_credits`
- *    rows**, the schema's own definition of a creator's balance: credits not yet
- *    transferred, and no transfer job exists, so today that is every row. It fails plainly
- *    when the two disagree, and the note names the two causes a difference can have —
- *    settlement rows for cycles after the month being closed (regenerating an old package),
- *    and a settled invoice refunded while its ledger credits still stand, which is the
- *    reversal build the 2026-09-14 decision left open.
+ *    rows for every issuer except Anthers' own account, through the month being closed.** The
+ *    schema's definition of a creator's balance is credits not yet transferred, and no
+ *    transfer job exists, so today that is every row. Two exclusions keep the control honest:
+ *    Anthers' own account's balance is Anthers' own money rather than a liability, and a later
+ *    cycle's credits are a different month's liability rather than a discrepancy here.
+ *
+ * 7. **The Badge cart rail is a third money path, and it splits by issuer.** `badge_charges`
+ *    arrived on 2026-10-15, after this package was first built, and a Badge bought through
+ *    the cart is not an invoice. The rail is read beside the invoices: Anthers' own rungs book
+ *    Badge Revenue with the card fee as Anthers' own cost, and every other issuer goes through
+ *    the two liability accounts with the fee credited back at settlement. The same split
+ *    applies to invoice lines directed at Anthers' own account, which stay in the residual
+ *    (`anthersOf`) rather than becoming a liability.
  *
  * ⚠️ **Read-only.** Nothing here writes; the rows it reads are written by the checkout
  * webhook (`purchases`), `services/invoices.ts` (`invoices`), `jobs/settle-cycle.ts`
@@ -85,9 +92,10 @@
  */
 
 import { db } from "@anthers/db/client";
-import { charitableLedger, invoiceLines } from "@anthers/db/schema";
+import { badgeCharges, charitableLedger, invoiceLines } from "@anthers/db/schema";
 import Decimal from "decimal.js";
 import { inArray, sql } from "drizzle-orm";
+import { anthersUserId } from "./anthers-badges.js";
 import { parseFilingPeriod, rowsOf } from "./books.js";
 
 const CENTS = (d: Decimal) => d.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
@@ -220,6 +228,26 @@ export interface ClosePackage {
 				creatorEarnings: string;
 			};
 		};
+		/** The Badge cart rail's completed charges, with the issuer split that decides revenue against liability. */
+		badgeCharges: {
+			rows: {
+				id: number;
+				badgeLabel: string | null;
+				issuer: "anthers" | "creator";
+				chargedAmount: string;
+				salesTax: string;
+				processingFee: string;
+				createdAt: string;
+			}[];
+			count: number;
+			totals: {
+				chargedAmount: string;
+				salesTax: string;
+				processingFee: string;
+				anthersLine: string;
+				creatorLines: string;
+			};
+		};
 		settlement: {
 			credits: CreditGroupRow[];
 			remainder: LedgerRow[];
@@ -291,6 +319,7 @@ const UNBUILT_EVENTS: { event: string; account: string; memo: string }[] = [
 /** What the package always says, carried to the screen verbatim like the worksheet's notes. */
 const BOUNDARY_NOTES = [
 	"Creator-directed support and Work purchases are a liability to the creator and never touch the profit and loss; Badge money is program-service revenue; Time Pool distributions are a program-service expense.",
+	"Anthers' own account issues its ladder like any other issuer, and its Badge is program-service revenue rather than a liability: Due to Creators excludes Anthers' own balance, and the card fee on Anthers' own Badge is Anthers' own cost.",
 	"The 14-day transfer to a creator's balance, the payout-fee recharge and chargeback handling are not built yet, from the 2026-09-14 decision on collecting and paying out — those lines are shown at zero and the omission closes when those jobs land.",
 	"Paused renewals were charged on the card but credit nobody while the suspension stands; they enter the books when reinstatement re-keys them to paid, so their tax appears on the sales-tax worksheet before it appears here.",
 	"An account name must already exist in the books' chart of accounts in Wave before the line is posted — Wave cannot create it from an import.",
@@ -348,6 +377,10 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 	const cycle = `${period.start.getUTCFullYear()}-${String(period.start.getUTCMonth() + 1).padStart(2, "0")}-01`;
 	const start = period.start.toISOString();
 	const end = period.end.toISOString();
+	// Anthers' own issuer is revenue, never a liability: the Anthers account issues its ladder
+	// like any other issuer and settlement credits it like any other, so every split below
+	// turns on this one id. Identified by its handle, as everywhere else in the codebase.
+	const platformId = await anthersUserId();
 
 	const [marker] = rowsOf<{ settled_at: string }>(
 		await db.execute(sql`
@@ -420,7 +453,9 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 	// how `recordPaidInvoice` splits it and what makes the entry balance by construction.
 	const creatorByInvoice = new Map<number, Decimal>();
 	for (const line of lineRows) {
-		if (line.creatorId == null) continue;
+		// A line directed at Anthers' own account is Anthers' own revenue, so it stays in
+		// the residual (`anthersOf`) rather than becoming a liability to a creator.
+		if (line.creatorId == null || line.creatorId === platformId) continue;
 		creatorByInvoice.set(
 			line.invoiceId,
 			(creatorByInvoice.get(line.invoiceId) ?? ZERO).plus(D(line.amount)),
@@ -489,8 +524,47 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 		`),
 	);
 
-	// The Due-to-creators control's ledger side: every credit, cut by where its cycle sits
-	// against the month being closed.
+	// ── The Badge cart rail (added 2026-10-15, after this package was first built) ────
+	// A Badge bought through the cart is not an invoice: `badge_charges` carries it, one row
+	// per line, with the line's pinned fee share and tax share. Only `completed` rows are
+	// money; a pending checkout was never charged. Split by issuer, because Anthers' own
+	// rungs are program-service revenue and every other issuer's are a liability.
+	const badgeRows = rowsOf<{
+		id: number;
+		creator_id: number | null;
+		badge_label: string | null;
+		charged_amount: string;
+		sales_tax: string;
+		processing_fee: string;
+		created_at: string;
+	}>(
+		await db.execute(sql`
+			SELECT id, creator_id, badge_label, charged_amount, sales_tax, processing_fee, created_at
+			FROM badge_charges
+			WHERE billing_cycle = ${cycle} AND status = 'completed'
+			ORDER BY id
+		`),
+	);
+	const anthersBadges = badgeRows.filter((r) => r.creator_id === platformId);
+	const creatorBadges = badgeRows.filter((r) => r.creator_id !== platformId);
+	const sumBadge = (rows: typeof badgeRows, column: "charged_amount" | "sales_tax" | "processing_fee") =>
+		rows.reduce((s, r) => s.plus(D(r[column])), ZERO);
+
+	// The settlement's support credits, split the same way: Anthers' own account's credit is
+	// its own money rather than a liability, so only the other issuers' credits count here.
+	const [supportTotals] = rowsOf<{ creators: string; anthers: string }>(
+		await db.execute(sql`
+			SELECT
+				COALESCE(sum(amount) FILTER (WHERE creator_id <> ${platformId}), 0)::numeric(14, 2)::text AS creators,
+				COALESCE(sum(amount) FILTER (WHERE creator_id = ${platformId}), 0)::numeric(14, 2)::text AS anthers
+			FROM creator_credits
+			WHERE billing_cycle = ${cycle} AND kind = 'support'
+		`),
+	);
+
+	// The Due-to-creators control's ledger side: every credit owed to a creator, cut by where
+	// its cycle sits against the month being closed. Anthers' own account is excluded
+	// throughout: its balance is Anthers' own money, not a liability to a third party.
 	const [creditTotals] = rowsOf<{
 		before: string;
 		during: string;
@@ -499,10 +573,10 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 	}>(
 		await db.execute(sql`
 			SELECT
-				COALESCE(sum(amount) FILTER (WHERE billing_cycle < ${cycle}), 0)::numeric(14, 2)::text AS before,
-				COALESCE(sum(amount) FILTER (WHERE billing_cycle = ${cycle}), 0)::numeric(14, 2)::text AS during,
-				COALESCE(sum(amount) FILTER (WHERE billing_cycle > ${cycle}), 0)::numeric(14, 2)::text AS after,
-				COALESCE(sum(amount), 0)::numeric(14, 2)::text AS all
+				COALESCE(sum(amount) FILTER (WHERE billing_cycle < ${cycle} AND creator_id <> ${platformId}), 0)::numeric(14, 2)::text AS before,
+				COALESCE(sum(amount) FILTER (WHERE billing_cycle = ${cycle} AND creator_id <> ${platformId}), 0)::numeric(14, 2)::text AS during,
+				COALESCE(sum(amount) FILTER (WHERE billing_cycle > ${cycle} AND creator_id <> ${platformId}), 0)::numeric(14, 2)::text AS after,
+				COALESCE(sum(amount) FILTER (WHERE creator_id <> ${platformId}), 0)::numeric(14, 2)::text AS all
 			FROM creator_credits
 		`),
 	);
@@ -564,6 +638,15 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 			FROM purchases
 			WHERE (status IN ('completed', 'refunded') AND created_at < ${end}::timestamptz)
 				OR (status = 'refunded' AND refunded_at < ${end}::timestamptz)
+		`),
+	);
+	// The Badge rail's contribution to the clearing balance: what each completed charge
+	// actually settled for, gross of the tax it carried and net of the card fee.
+	const [badgeImplied] = rowsOf<{ implied: string }>(
+		await db.execute(sql`
+			SELECT COALESCE(sum(charged_amount + sales_tax - processing_fee), 0)::numeric(14, 2)::text AS implied
+			FROM badge_charges
+			WHERE billing_cycle <= ${cycle} AND status = 'completed'
 		`),
 	);
 
@@ -647,11 +730,77 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 		"The Badge (Anthers) line of the month's paid invoices — program-service revenue.",
 	);
 
+	// 1b. A Badge is charged through the cart — Anthers' own rungs as revenue, every other
+	//     issuer as a liability, with the card fee following the same gross-to-net bridge.
+	push(
+		"The Anthers Badge is charged",
+		CLOSE_ACCOUNTS.stripeClearing,
+		"debit",
+		sumBadge(anthersBadges, "charged_amount")
+			.plus(sumBadge(anthersBadges, "sales_tax"))
+			.minus(sumBadge(anthersBadges, "processing_fee")),
+		"Anthers' own Badge charges, net of the card fee.",
+	);
+	push(
+		"The Anthers Badge is charged",
+		CLOSE_ACCOUNTS.paymentProcessingFees,
+		"debit",
+		sumBadge(anthersBadges, "processing_fee"),
+		"The card fee on Anthers' own Badge, which is Anthers' own cost.",
+	);
+	push(
+		"The Anthers Badge is charged",
+		CLOSE_ACCOUNTS.salesTaxPayable,
+		"credit",
+		sumBadge(anthersBadges, "sales_tax"),
+		"Sales tax collected on Anthers' own Badge.",
+	);
+	push(
+		"The Anthers Badge is charged",
+		CLOSE_ACCOUNTS.badgeRevenue,
+		"credit",
+		sumBadge(anthersBadges, "charged_amount"),
+		"Anthers' own Badge, program-service revenue — never a liability to a creator.",
+	);
+
+	push(
+		"A creator's Badge is charged",
+		CLOSE_ACCOUNTS.stripeClearing,
+		"debit",
+		sumBadge(creatorBadges, "charged_amount")
+			.plus(sumBadge(creatorBadges, "sales_tax"))
+			.minus(sumBadge(creatorBadges, "processing_fee")),
+		"Creators' Badge charges, net of the card fee.",
+	);
+	push(
+		"A creator's Badge is charged",
+		CLOSE_ACCOUNTS.paymentProcessingFees,
+		"debit",
+		sumBadge(creatorBadges, "processing_fee"),
+		"The card fee on creators' Badges, borne by the creators and credited back at settlement.",
+	);
+	push(
+		"A creator's Badge is charged",
+		CLOSE_ACCOUNTS.salesTaxPayable,
+		"credit",
+		sumBadge(creatorBadges, "sales_tax"),
+		"Sales tax collected on creators' Badges.",
+	);
+	push(
+		"A creator's Badge is charged",
+		CLOSE_ACCOUNTS.unsettledSupport,
+		"credit",
+		sumBadge(creatorBadges, "charged_amount"),
+		"The creator-directed Badge charges, gross — held until the month settles.",
+	);
+
 	// 2. A month settles — the bridge from gross to net, through the expense account.
-	const supportCredits = creditGroups
-		.filter((g) => g.kind === "support")
-		.reduce((s, g) => s.plus(D(g.total)), ZERO);
-	const settledGross = settledInvoices.reduce((s, r) => s.plus(creatorOf(r.id)), ZERO);
+	// Only the other issuers' support credits are a liability: Anthers' own account's credit
+	// is Anthers' own money, and it never reaches these lines.
+	const supportCredits = D(supportTotals?.creators ?? 0);
+	const settledGross = settledInvoices
+		.reduce((s, r) => s.plus(creatorOf(r.id)), ZERO)
+		.plus(sumBadge(creatorBadges, "charged_amount"));
 	// The creator-borne share of card processing is the difference between what settlement
 	// relieved and what it credited — derived from the rows, never recomputed from a rate.
 	const feeShare = Decimal.max(0, settledGross.minus(supportCredits));
@@ -864,11 +1013,16 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 	const clearingMovement = entryLines
 		.filter((l) => l.account === CLOSE_ACCOUNTS.stripeClearing && !l.unbuilt)
 		.reduce((s, l) => s.plus(D(l.debit)).minus(D(l.credit)), ZERO);
-	const impliedClearing = D(invoiceImplied?.implied ?? 0).plus(D(purchaseImplied?.implied ?? 0));
+	const impliedClearing = D(invoiceImplied?.implied ?? 0)
+		.plus(D(purchaseImplied?.implied ?? 0))
+		.plus(D(badgeImplied?.implied ?? 0));
 
 	const opening = D(creditTotals?.before ?? 0);
 	const during = D(creditTotals?.during ?? 0);
-	const expectedCredits = D(creditTotals?.all ?? 0);
+	// Expected is the liability through the month being closed, not every credit ever
+	// written: a later cycle's settlement is a different month's liability, and counting it
+	// would fail an old package regenerated after later months settled.
+	const expectedCredits = opening.plus(during);
 	// The entry's own Due-to-creators movement: what settlement credited, less what the
 	// settled refunds relieved.
 	const dueMovement = during.minus(refInvSettled);
@@ -879,6 +1033,7 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 		entryInvoices.length === 0 &&
 		purchaseRows.length === 0 &&
 		refundedPurchases.length === 0 &&
+		badgeRows.length === 0 &&
 		creditGroups.length === 0;
 
 	// ── The verdict ─────────────────────────────────────────────────────────────────
@@ -972,6 +1127,25 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 						),
 					},
 				},
+				badgeCharges: {
+					rows: badgeRows.map((r) => ({
+						id: r.id,
+						badgeLabel: r.badge_label,
+						issuer: r.creator_id === platformId ? ("anthers" as const) : ("creator" as const),
+						chargedAmount: money(D(r.charged_amount)),
+						salesTax: money(D(r.sales_tax)),
+						processingFee: money(D(r.processing_fee)),
+						createdAt: new Date(r.created_at).toISOString(),
+					})),
+					count: badgeRows.length,
+					totals: {
+						chargedAmount: money(sumBadge(badgeRows, "charged_amount")),
+						salesTax: money(sumBadge(badgeRows, "sales_tax")),
+						processingFee: money(sumBadge(badgeRows, "processing_fee")),
+						anthersLine: money(sumBadge(anthersBadges, "charged_amount")),
+						creatorLines: money(sumBadge(creatorBadges, "charged_amount")),
+					},
+				},
 				settlement: {
 					credits: creditGroups.map((g) => ({
 						kind: g.kind,
@@ -1009,7 +1183,7 @@ export async function closePackage(rawPeriod: string): Promise<ClosePackageResul
 					difference: money(dueDifference),
 					pass: duePass,
 					state: duePass ? "pass" : "fail",
-					note: "Expected is the sum of creator balances in Anthers' database — every creator_credits row, since credits not yet transferred are a creator's balance and no transfer job exists. A difference means either settlement rows for cycles after this month (regenerating an old package after later months settled) or a settled invoice refunded while its ledger credits still stand, which is the reversal build the 2026-09-14 decision left open.",
+					note: "Expected is the sum of creator balances through the month being closed, excluding Anthers' own account, whose balance is Anthers' own money rather than a liability to a third party. Credits not yet transferred are a creator's balance and no transfer job exists, so that is every creator_credits row for other issuers up to this cycle. A difference means a settled invoice refunded while its ledger credits still stand, which is the reversal build the 2026-09-14 decision left open.",
 				},
 			},
 			notes: [...BOUNDARY_NOTES],
