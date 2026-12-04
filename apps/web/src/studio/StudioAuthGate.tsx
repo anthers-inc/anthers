@@ -49,8 +49,8 @@ export default function StudioAuthGate({ children }: { children: ReactNode }) {
 					<div className="card-body">
 						<h1 className="card-title text-xl">Creator mode isn't on yet</h1>
 						<p className="text-sm text-base-content/60">
-							The Studio is for creators. Turn on creator mode in your account settings, then reopen
-							this app.
+							The Creator side is for creators. Turn on creator mode in your account settings, then
+							reopen this app.
 						</p>
 						<div className="card-actions mt-4">
 							<a

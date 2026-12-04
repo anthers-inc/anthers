@@ -2,10 +2,27 @@
 /**
  * Where the wiki is, for the links that leave the app for it.
  *
- * `anthers.wiki` serves the vault published from `~/Anthers/wiki-anthers`, and its
- * roadmap is Anthers' only roadmap (2026-10-23): the app keeps no roadmap page of its
- * own, so every link to the roadmap goes through this constant and the address is
- * written once.
+ * `anthers.wiki` serves the vault published from `~/Anthers/wiki-anthers`.
+ */
+
+/**
+ * The wiki's front door, linked as the first item in the signed-in Help menu.
+ *
+ * The root serves `Anthers Overview`, the vault's introduction and its map of the
+ * documentation. The two guides and the roadmap are linked beside it so the menu can name
+ * the audiences directly rather than making everybody land on the overview first.
+ */
+export const WIKI_URL = "https://anthers.wiki";
+
+/** The User Guide's landing page, `20.00 First Steps` under `20 First Steps`. */
+export const USER_GUIDE_HOME_URL = "https://anthers.wiki/first-steps";
+
+/** The Creator Guide's landing page, `30.00 Getting Started` under `30 Getting Started`. */
+export const CREATOR_GUIDE_HOME_URL = "https://anthers.wiki/getting-started";
+
+/**
+ * The roadmap, Anthers' only one (2026-10-23): the app keeps no roadmap page of its own,
+ * so every link to it goes through this constant and the address is written once.
  */
 export const WIKI_ROADMAP_URL = "https://anthers.wiki/roadmap";
 
@@ -28,7 +45,7 @@ export const CREDITS_WIKI_URL = "https://anthers.wiki/credits-collaborators/cred
 export const USER_GUIDE_URL = "https://anthers.wiki/first-steps/your-first-visit";
 
 /**
- * The creator's walkthrough, linked from the Studio's checklist in the same corner.
+ * The creator's walkthrough, linked from the creator checklist in the same corner.
  *
  * The page is `30.01 Releasing Your First Work` under `30 Getting Started`, and it covers
  * the profile, the first Work, the release, the announcement and the first Badge in

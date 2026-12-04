@@ -367,11 +367,7 @@ export default function DesktopAuthorizePage() {
 										onClick={confirm}
 										disabled={phase === "authorizing"}
 									>
-										{phase === "authorizing"
-											? "Signing in…"
-											: mobile
-												? "Sign in to Anthers"
-												: "Sign in to Studio"}
+										{phase === "authorizing" ? "Signing in…" : "Sign in to Anthers"}
 									</button>
 								</div>
 							</>

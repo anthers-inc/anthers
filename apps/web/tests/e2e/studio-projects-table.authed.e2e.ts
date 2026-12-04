@@ -84,7 +84,7 @@ test("the sidebar carries the Projects filters below the Studio nav, and they mo
 	await expect(aside.getByRole("heading", { name: "Status" })).toBeVisible();
 	await expect(aside.getByRole("heading", { name: "Types" })).toBeVisible();
 	const navBottom = await aside
-		.getByRole("navigation", { name: "Studio", exact: true })
+		.getByRole("navigation", { name: "Creator", exact: true })
 		.evaluate((el) => el.getBoundingClientRect().bottom);
 	const filtersTop = await aside
 		.getByRole("heading", { name: "Search" })

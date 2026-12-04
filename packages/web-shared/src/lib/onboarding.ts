@@ -90,9 +90,9 @@ type ReaderProfile = Pick<User, "avatar" | "bio" | "creatorMode">;
  * The user's checklist: four parts of the app, each opened by its row.
  *
  * ⚠️ **Creator mode is an offer, not a step.** Every creator begins as a user, but most
- * users will never want the Studio, so the row says what the door is for and nothing
- * more. Its link goes to `/studio`, whose gate is already the place that explains creator
- * mode and leads to the switch.
+ * users will never want the Creator side, so the row says what the door is for and
+ * nothing more. Its link goes to `/studio`, whose gate is already the place that explains
+ * creator mode and leads to the switch.
  *
  * ⚠️ **The follow row has no door because the card stands where following happens.** The
  * checklist is drawn at the top of Discovery (`DiscoverPage`), and a row whose link
@@ -123,7 +123,7 @@ export function readerChecklistItems(
 		},
 		{
 			key: "studio",
-			label: "Open the Studio if you want to make something",
+			label: "Open the Creator side if you want to make something",
 			state: user.creatorMode ? "done" : "todo",
 			href: "/studio",
 		},

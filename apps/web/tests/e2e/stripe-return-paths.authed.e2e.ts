@@ -39,7 +39,7 @@ const EXPECTATIONS: Record<keyof typeof STRIPE_RETURN_PATHS, (page: Page) => Pro
 	connectReturn: async (page) => {
 		await expect(page.getByRole("heading", { name: "Payments" })).toBeVisible();
 		await expect(
-			page.getByRole("navigation", { name: "Studio", exact: true }),
+			page.getByRole("navigation", { name: "Creator", exact: true }),
 			"left the Studio shell — this is the catch-all rendering something else",
 		).toBeVisible();
 	},
