@@ -12,6 +12,12 @@
  * says what the stream is made of, Library says what is kept, and Discovery says how
  * its recipe works. `actions` is where a tab's own control rides at the right edge,
  * which is how Network keeps its "How does the feed work?" affordance.
+ *
+ * ⚠️ **The subtitle spans the content width, and that is deliberate.** A readable-measure
+ * cap belongs on body prose, not on a one-paragraph promise sitting above a grid that
+ * uses the whole area: at 768px Discovery's three sentences wrap short of the content
+ * they introduce, and the header reads as a narrower column than everything under it.
+ * A tab's copy length varies, so the width is the container's rather than a number here.
  */
 
 import type { ComponentType } from "react";
@@ -36,7 +42,7 @@ export default function TabHeader({
 					<Icon className="h-5 w-5 shrink-0 text-primary" />
 					{title}
 				</h1>
-				<p className="mt-1 max-w-3xl text-sm leading-relaxed text-base-content/60">{subtitle}</p>
+				<p className="mt-1 text-sm leading-relaxed text-base-content/60">{subtitle}</p>
 			</div>
 			{actions}
 		</div>
