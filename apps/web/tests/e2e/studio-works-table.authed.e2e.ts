@@ -94,7 +94,7 @@ test("the Works table renders with its filters in the sidebar, below the Studio 
 	// registration bug that rendered nothing would be caught by the visibility calls
 	// above; this one catches a registration that rendered somewhere else.
 	const navBottom = await aside
-		.getByRole("navigation", { name: "Studio", exact: true })
+		.getByRole("navigation", { name: "Creator", exact: true })
 		.evaluate((el) => el.getBoundingClientRect().bottom);
 	const filtersTop = await aside
 		.getByRole("heading", { name: "Search" })

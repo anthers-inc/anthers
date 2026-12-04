@@ -134,7 +134,7 @@ test.describe("on a desktop", () => {
 		// to /settings. The creator sign-in lands in this test's own context only.
 		await signInAsCreator(context);
 		await page.goto(`${WEB_ORIGIN}/studio`);
-		const studioNav = page.getByRole("navigation", { name: "Studio", exact: true });
+		const studioNav = page.getByRole("navigation", { name: "Creator", exact: true });
 		await expect(studioNav).toBeVisible();
 		await expect.poll(async () => (await railState(page)).asideWidth).toBe(256);
 

@@ -210,7 +210,7 @@ function DesktopHomeSection() {
 							onChange={() => choose("studio")}
 						/>
 						<span className="label-text">
-							<span className="font-medium">The Studio</span>
+							<span className="font-medium">The Creator side</span>
 							<span className="block text-xs text-base-content/70">
 								Your Catalog, uploads and drafts
 							</span>
@@ -3127,8 +3127,8 @@ export default function SettingsPage() {
 				<div className="alert alert-info mb-4">
 					<span>
 						{user && !user.emailVerified
-							? "The Studio is for creators, but creator mode needs a confirmed email address. The address on this account is not confirmed yet."
-							: "The Studio is for creators, so we brought you here. Turn on creator mode below and it opens."}
+							? "The Creator side is for creators, but creator mode needs a confirmed email address. The address on this account is not confirmed yet."
+							: "The Creator side is for creators, so we brought you here. Turn on creator mode below and it opens."}
 					</span>
 				</div>
 			)}

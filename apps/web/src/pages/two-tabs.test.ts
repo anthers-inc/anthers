@@ -22,6 +22,7 @@ const read = (path: string) => readFileSync(join(import.meta.dir, path), "utf8")
 
 const library = read("LibraryPage.tsx");
 const discovery = read("DiscoverPage.tsx");
+const header = read("../components/layout/TabHeader.tsx");
 const layout = read("../components/layout/LoggedInLayout.tsx");
 const tabs = read("../lib/user-tabs.ts");
 const app = read("../App.tsx");
@@ -48,6 +49,17 @@ describe("the two user tabs share one header", () => {
 		// copy that survives verbatim, because it is a promise rather than a description.
 		expect(discovery).toContain("Your network, and everything else on Anthers");
 		expect(discovery).toContain("There's no paid promotion or hidden algorithms");
+	});
+
+	/**
+	 * The subtitle introduces content that uses the whole area, so it spans that area
+	 * too. A readable-measure cap here sits the promise in a narrower column than the
+	 * grid beneath it, which Discovery's three sentences make plain.
+	 */
+	it("lets the subtitle use the width the layout gives it", () => {
+		expect(header, "the subtitle is capped short of the content below it").not.toContain(
+			"max-w-3xl",
+		);
 	});
 });
 
