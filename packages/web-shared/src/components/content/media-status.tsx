@@ -42,6 +42,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Work } from "../../lib/types";
 import type { WorkUpload } from "../../lib/work-uploads";
+import { type ChipTone, chipClasses } from "./chip";
 
 /**
  * One chip in the variant row — the three states, as icons beside the name.
@@ -79,6 +80,7 @@ export function VariantChip({
 	details?: ReactNode;
 }) {
 	const [menuOpen, setMenuOpen] = useState(false);
+	const tone: ChipTone = ready ? "success" : running ? "warning" : "muted";
 	const chip = ready ? (
 		<CheckIcon className="size-3.5" />
 	) : running || planned ? (
@@ -89,15 +91,7 @@ export function VariantChip({
 	if (!actions?.onReplace && !actions?.onRemove) {
 		return (
 			<ChipInfo details={details} focusable>
-				<span
-					className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs ${
-						ready
-							? "border-success/40 bg-success/10 text-success"
-							: running
-								? "border-warning/40 bg-warning/10 text-warning"
-								: "border-base-300 text-base-content/40"
-					}`}
-				>
+				<span className={chipClasses(tone)}>
 					{chip}
 					{name}
 				</span>

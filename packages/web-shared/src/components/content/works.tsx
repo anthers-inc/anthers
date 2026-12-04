@@ -24,6 +24,7 @@ import {
 import type { ComponentType } from "react";
 import type { ContentType, Work } from "../../lib/types";
 import { isUploading, useSourceUpload } from "../../lib/work-uploads";
+import { type ChipTone, chipClasses } from "./chip";
 import { VariantChip } from "./media-status";
 import { processingStatusText } from "./processing";
 import { type AccessState, accessState } from "./work-state";
@@ -166,42 +167,46 @@ export function ProcessingBadge({ item }: { item: Work }) {
 	}
 }
 
-const ACCESS_BADGES: Record<AccessState, { label: string; className: string; title: string }> = {
+/**
+ * The access states, as the same status chip the Media Status column uses. The tone is the
+ * state's own — neutral for staging, error for a locked release, success for the two free
+ * states, info for the two paid ones — while the shell stays one shell, so the column reads
+ * as one family rather than a solid badge beside an outlined one.
+ */
+const ACCESS_BADGES: Record<AccessState, { label: string; tone: ChipTone; title: string }> = {
 	private: {
 		label: "Private",
-		className: "badge-neutral",
+		tone: "neutral",
 		title: "Only you can see this. Release it to put it in your public Catalog.",
 	},
 	locked: {
 		label: "Nobody Can Open",
-		className: "badge-error",
+		tone: "error",
 		title: "Released, but no access row allows anyone in. Set access on this Work.",
 	},
 	"public-access": {
 		label: "Public Access",
-		// The outlined form Free Download and Badge Gated already use (Parker, 2026-12-04):
-		// the solid success badge read as a different kind of object in the same column.
-		className: "badge-success badge-outline",
+		tone: "success",
 		title: "Free to everyone, nothing to clear. Earns from the Time Pool.",
 	},
 	free: {
 		label: "Free Download",
-		className: "badge-success badge-outline",
+		tone: "success",
 		title: "Free to everyone, but it doesn't stream — so it isn't Public Access.",
 	},
-	sale: { label: "For Sale", className: "badge-info", title: "Anyone can buy this." },
+	sale: { label: "For Sale", tone: "info", title: "Anyone can buy this." },
 	gated: {
 		label: "Badge Gated",
-		className: "badge-info badge-outline",
+		tone: "info",
 		title: "Reachable by people supporting you at one of your Badge levels.",
 	},
 };
 
-/** The Work's release + access state, as one badge. */
+/** The Work's release + access state, as one chip in the shared status-chip shell. */
 export function AccessBadge({ item }: { item: Work }) {
 	const badge = ACCESS_BADGES[accessState(item)];
 	return (
-		<span className={`badge badge-sm ${badge.className}`} title={badge.title}>
+		<span className={chipClasses(badge.tone)} title={badge.title}>
 			{badge.label}
 		</span>
 	);
