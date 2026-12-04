@@ -24,6 +24,7 @@ import {
 import type { ComponentType } from "react";
 import type { ContentType, Work } from "../../lib/types";
 import { isUploading, useSourceUpload } from "../../lib/work-uploads";
+import { VariantChip } from "./media-status";
 import { processingStatusText } from "./processing";
 import { type AccessState, accessState } from "./work-state";
 
@@ -152,7 +153,10 @@ export function ProcessingBadge({ item }: { item: Work }) {
 				</span>
 			);
 		case "ready":
-			return <span className="badge badge-success badge-sm">Ready</span>;
+			// The same chip the per-variant row uses (Parker, 2026-12-04): a solid badge
+			// beside outlined Original/Ladder chips read as a different kind of object, and
+			// the outlined form is the one a creator scans down a back catalog.
+			return <VariantChip name="Ready" ready="ready" />;
 		case "failed":
 			return <span className="badge badge-error badge-sm">Failed</span>;
 		case "canceled":
