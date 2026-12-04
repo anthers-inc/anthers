@@ -49,7 +49,7 @@ import { API_URL, signInAsCreator, WEB_ORIGIN } from "./fixtures";
  * is now the creator's own profile, and its label is an account's name rather than a constant.
  */
 function studioNav(page: Page) {
-	return page.getByRole("navigation", { name: "Studio", exact: true });
+	return page.getByRole("navigation", { name: "Creator", exact: true });
 }
 
 test("/studio resolves to the Studio and its creator gate", async ({ page }) => {
@@ -111,7 +111,7 @@ test("the Studio has its own chrome, and keeps it where neither mode owns the pa
 	// asks for. A loaded CI runner is exactly where that arithmetic bites.
 	test.setTimeout(120_000);
 	await signInAsCreator(context);
-	const studioSidebar = page.getByRole("navigation", { name: "Studio", exact: true });
+	const studioSidebar = page.getByRole("navigation", { name: "Creator", exact: true });
 	const userSidebar = page.getByRole("navigation", { name: "Anthers", exact: true });
 	const modeSwitch = page.getByRole("navigation", { name: "User or Creator" });
 	const header = page.getByRole("banner");
