@@ -179,7 +179,9 @@ const ACCESS_BADGES: Record<AccessState, { label: string; className: string; tit
 	},
 	"public-access": {
 		label: "Public Access",
-		className: "badge-success",
+		// The outlined form Free Download and Badge Gated already use (Parker, 2026-12-04):
+		// the solid success badge read as a different kind of object in the same column.
+		className: "badge-success badge-outline",
 		title: "Free to everyone, nothing to clear. Earns from the Time Pool.",
 	},
 	free: {
