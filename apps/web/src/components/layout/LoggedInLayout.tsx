@@ -22,6 +22,7 @@ import PlayerBar from "../media/PlayerBar";
 import AccountMenu from "./AccountMenu";
 import AlphaNotice from "./AlphaNotice";
 import { type AppMode, useAppMode } from "./app-mode";
+import HelpMenu from "./HelpMenu";
 import IdentityServerBanner from "./IdentityServerBanner";
 import NotificationBell from "./NotificationBell";
 import PublishingPermissionBanner from "./PublishingPermissionBanner";
@@ -385,15 +386,17 @@ export default function LoggedInLayout() {
 						</div>
 
 						<div className="navbar-end gap-1">
-							{/* Theme, notifications, cart — in that order, left to right (Parker,
-					    2026-11-13). All three hold their place; only a count badge is
-					    conditional, because a permanent "0" is noise and a control that comes
-					    and goes is worse. The theme picker is the marketing shell's own
-					    dropdown, because the choice is about the page in front of the user in
-					    either mode. The bell's count rides the shared store so one poll serves
-					    every surface. The cart is the one surface where money changes hands, so
-					    it should not depend on being non-empty to exist. Studio leaves out the
-					    bell and the cart: creator chrome, not reader chrome. */}
+							{/* Theme, notifications, cart and Help — in that order, left to right
+					    (Parker, 2026-11-13; Help added 2026-12-04). All four hold their place;
+					    only a count badge is conditional, because a permanent "0" is noise and
+					    a control that comes and goes is worse. The theme picker is the marketing
+					    shell's own dropdown, because the choice is about the page in front of
+					    the user in either mode. The bell's count rides the shared store so one
+					    poll serves every surface. The cart is the one surface where money
+					    changes hands, so it should not depend on being non-empty to exist.
+					    Creator mode leaves out the bell and the cart: creator chrome, not
+					    reader chrome. Help stays in both modes, because the wiki is the
+					    creator's documentation as much as the user's. */}
 							<ThemeSelect />
 							{!studio && <NotificationBell />}
 							{!studio && (
@@ -412,6 +415,7 @@ export default function LoggedInLayout() {
 									)}
 								</Link>
 							)}
+							<HelpMenu />
 							{/* The account menu, in the one header both modes share. It replaced the
 							    cards inside the settings pages, so ending a session is one click from
 							    anywhere rather than a trip to the page that happens to hold a card. */}
@@ -475,7 +479,7 @@ export default function LoggedInLayout() {
 						    Library and Discovery. Each nav is named, so a user (and a spec) can
 						    tell which one is on screen. */}
 							{studio ? (
-								<nav aria-label="Studio" className="p-3 flex flex-col gap-0.5">
+								<nav aria-label="Creator" className="p-3 flex flex-col gap-0.5">
 									{/* The creator's own profile, where the Dashboard lives now. It leads the nav
 									    because it is the creator's home, and it carries their face rather than an
 									    icon — the one row here that names a person instead of a place in the app. */}

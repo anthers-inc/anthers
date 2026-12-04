@@ -100,7 +100,7 @@ test("a Studio arrival stops explaining the toggle once the toggle is on", async
 	);
 
 	await page.goto("/settings?creator=1");
-	const notice = page.getByText(/The Studio is for creators, so we brought you here/);
+	const notice = page.getByText(/The Creator side is for creators, so we brought you here/);
 	await expect(notice).toBeVisible();
 	await expect(page).toHaveURL(/\/settings\?tab=account$/);
 
