@@ -15,6 +15,9 @@ const WIKI = "https://anthers.wiki";
 
 test("the Help menu names the wiki, both guides and the roadmap", async ({ page }) => {
 	await page.goto("/discovery");
+	// Render proof: the menu lives in the shell, so without this a page stuck on its
+	// spinner would still pass every assertion below.
+	await expect(page.getByRole("heading", { name: "Discovery" })).toBeVisible();
 
 	const help = page.getByRole("button", { name: "Help and guides" });
 	await expect(help).toBeVisible();
