@@ -339,7 +339,11 @@ async function resumeExistingSend(
 }
 
 async function enqueueBulkEmail(sendId: number): Promise<void> {
-	await queue.send(QUEUES.BULK_EMAIL, { sendId }, JOB_OPTIONS[QUEUES.BULK_EMAIL]);
+	const jobId = await queue.send(QUEUES.BULK_EMAIL, { sendId }, JOB_OPTIONS[QUEUES.BULK_EMAIL]);
+	// A null id means pg-boss did not take the job. The send row is already written, so the
+	// operator's retry of the same review re-enqueues it; a 200 here would leave them watching
+	// a progress card that never moves.
+	if (!jobId) throw new Error(`The bulk email queue did not accept send ${sendId}.`);
 }
 
 /** One send as the compose screen's recent list and the progress card read it. */

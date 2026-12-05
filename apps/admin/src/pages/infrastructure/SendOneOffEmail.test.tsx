@@ -169,11 +169,11 @@ describe("sending a one-off message", () => {
 			act(() => expand.click());
 			expect(buttonNamed("Shrink Preview").getAttribute("aria-expanded")).toBe("true");
 			expect((frame as HTMLIFrameElement).className).toContain("h-[1200px]");
-			expect(buttonNamed("Send to 42 accounts").disabled).toBe(true);
+			expect(buttonNamed("Send to 42 Accounts").disabled).toBe(true);
 
 			check();
-			expect(buttonNamed("Send to 42 accounts").disabled).toBe(false);
-			click("Send to 42 accounts");
+			expect(buttonNamed("Send to 42 Accounts").disabled).toBe(false);
+			click("Send to 42 Accounts");
 
 			const send = transport.reads.find(
 				(candidate) => candidate.path === "/api/admin/bulk-email/send",
@@ -240,7 +240,7 @@ describe("sending a one-off message", () => {
 			typeInto(field('input[type="text"]'), "A note, edited");
 
 			expect(document.querySelector("iframe")).toBeNull();
-			expect(button("Send to 42 accounts")).toBeUndefined();
+			expect(button("Send to 42 Accounts")).toBeUndefined();
 			expect(pageText()).not.toContain("This message will go to 42 accounts.");
 			expect(buttonNamed("Review the Message").disabled).toBe(false);
 		} finally {
@@ -259,7 +259,7 @@ describe("sending a one-off message", () => {
 			answerRead("/api/admin/bulk-email/preview", review(42));
 			await settle();
 			check();
-			click("Send to 42 accounts");
+			click("Send to 42 Accounts");
 
 			const send = transport.reads.find(
 				(candidate) => candidate.path === "/api/admin/bulk-email/send",
@@ -280,7 +280,7 @@ describe("sending a one-off message", () => {
 			// The review described a group that no longer exists, so it is gone and the counts
 			// are being re-read.
 			expect(document.querySelector("iframe")).toBeNull();
-			expect(button("Send to 42 accounts")).toBeUndefined();
+			expect(button("Send to 42 Accounts")).toBeUndefined();
 			answerRead("/api/admin/bulk-email", catalog({ everyone: 43, hosted: 30, creators: 7 }));
 			await settle();
 			expect(pageText()).toContain("43 accounts");

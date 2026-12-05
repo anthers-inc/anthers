@@ -71,6 +71,11 @@ function accountsLabel(count: number): string {
 	return count === 1 ? "1 account" : `${count.toLocaleString()} accounts`;
 }
 
+/** The same count as a button's title-case label. */
+function accountsTitle(count: number): string {
+	return count === 1 ? "1 Account" : `${count.toLocaleString()} Accounts`;
+}
+
 function formatWhen(iso: string): string {
 	return new Date(iso).toLocaleString(undefined, {
 		dateStyle: "medium",
@@ -331,7 +336,7 @@ export default function SendOneOffEmail() {
 						<>
 							<div className="mb-6 rounded-box border border-base-300 bg-base-100 p-4 text-sm text-pretty text-base-content/80">
 								<p>
-									The send goes through the same Resend path every Anthers email uses.{" "}
+									The send uses the same sender every Anthers email uses.{" "}
 									<TransportNote transport={data.transport} />
 								</p>
 							</div>
@@ -437,10 +442,13 @@ export default function SendOneOffEmail() {
 								>
 									<SectionHeading>Review and Confirm</SectionHeading>
 									<p className="text-sm text-pretty text-base-content/80">
-										This message will go to {accountsLabel(review.audience.count)}.{" "}
-										{review.audience.sample.length < review.audience.count
-											? `The first ${review.audience.sample.length.toLocaleString()} addresses are listed.`
-											: "Every address is listed."}
+										{review.audience.count === 0
+											? "No one is in this group, so there is nothing to send."
+											: `This message will go to ${accountsLabel(review.audience.count)}. ${
+													review.audience.sample.length < review.audience.count
+														? `The first ${review.audience.sample.length.toLocaleString()} addresses are listed.`
+														: "Every address is listed."
+												}`}
 									</p>
 									<ul className="mt-2 flex flex-col gap-1 text-sm">
 										{review.audience.sample.map((recipient) => (
@@ -505,7 +513,7 @@ export default function SendOneOffEmail() {
 												review.audience.count > data.maxRecipients
 											}
 										>
-											{sending ? "Sending…" : `Send to ${accountsLabel(review.audience.count)}`}
+											{sending ? "Sending…" : `Send to ${accountsTitle(review.audience.count)}`}
 										</button>
 										{error && (
 											<p role="alert" className="text-sm text-pretty text-error">

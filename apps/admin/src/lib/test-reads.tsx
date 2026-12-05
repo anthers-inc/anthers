@@ -43,6 +43,17 @@ function toResponse({ status, body }: { status: number; body: unknown }): Respon
 	});
 }
 
+/** A request body as the test wants to assert on it, leaving a non-JSON body as it arrived. */
+function parsedBody(body: BodyInit | null | undefined): unknown {
+	if (!body) return null;
+	if (typeof body !== "string") return body;
+	try {
+		return JSON.parse(body);
+	} catch {
+		return body;
+	}
+}
+
 /**
  * Replace `fetch` with the admin test transport, and return the reads it has collected plus
  * the restore the test's `afterEach` must call.
@@ -66,7 +77,7 @@ export function mockAdminReads(): { reads: PendingRead[]; restore: () => void } 
 			reads.push({
 				path: `${url.pathname}${url.search}`,
 				method: init?.method ?? "GET",
-				body: init?.body ? JSON.parse(String(init.body)) : null,
+				body: parsedBody(init?.body),
 				respond: (reply) => resolve(toResponse(reply)),
 			});
 		});

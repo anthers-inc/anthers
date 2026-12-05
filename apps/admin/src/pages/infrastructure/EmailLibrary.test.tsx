@@ -193,6 +193,9 @@ describe("Email Library's catalog", () => {
 		expect((document.body.textContent?.match(/local mail catcher/g) ?? []).length).toBe(1);
 		expect(document.body.textContent).toContain("scroll inside their frames");
 		expect(document.body.textContent).toContain("“Expand Preview” opens the whole message");
+		// The one-off tool is reachable from the catalog rather than only by address.
+		const compose = document.querySelector('a[href="/infrastructure/email-library/compose"]');
+		expect(compose?.textContent).toContain("Write a One-Off Message");
 		expect(document.querySelector('input[type="email"]')).toBeNull();
 		expect(document.body.textContent).not.toContain("“Send test” sends this template");
 	});

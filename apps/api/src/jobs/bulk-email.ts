@@ -18,7 +18,7 @@
  */
 
 import { db } from "@anthers/db/client";
-import { bulkEmailSends, outboundEmails } from "@anthers/db/schema";
+import { bulkEmailSends, outboundEmails, users } from "@anthers/db/schema";
 import { eq, like, sql } from "drizzle-orm";
 import { BULK_EMAIL_SEND_INTERVAL_MS, bulkEmailLedgerPrefix } from "../services/bulk-email.js";
 import { sendEmail } from "../services/email.js";
@@ -45,7 +45,10 @@ export async function runBulkEmailSend(
 				dedupeKey: `${prefix}${recipient.userId}`,
 				kind: "bulk-email",
 				recipient: recipient.email,
-				userId: recipient.userId,
+				// The account may have been erased between the snapshot and this send. The address
+				// the operator approved is still the one being mailed; a missing row leaves the
+				// ledger's account tie null rather than failing the whole send on a foreign key.
+				userId: sql`(SELECT id FROM ${users} WHERE ${users.id} = ${recipient.userId})`,
 				subject: send.subject,
 				detail: { audience: send.audienceId, bulkSendId: String(send.id) },
 			})
