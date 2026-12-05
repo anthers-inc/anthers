@@ -990,7 +990,7 @@ async function earningsByWork(creatorId: number): Promise<{
 		(line.workId == null && line.publicId == null ? "Not tied to a Work" : "Deleted Work");
 
 	const works = [...lines.values()]
-		.filter((line) => line.timePool.gt(0) || line.sales.gt(0))
+		.filter((line) => !line.timePool.isZero() || !line.sales.isZero())
 		.sort((a, b) => {
 			const byTotal = b.timePool.plus(b.sales).comparedTo(a.timePool.plus(a.sales));
 			if (byTotal !== 0) return byTotal;
