@@ -40,6 +40,7 @@ import { sweepSignupChallenges } from "../services/signup-challenges.js";
 import { deleteExpiredSignupCodes } from "../services/signup-codes.js";
 import { publishFundLedger } from "../services/time-pool-fund.js";
 import { type AccessReceiptsJobData, accessReceiptsJob } from "./access-receipts.js";
+import { runBulkEmailSend } from "./bulk-email.js";
 import { runConnectionCensus } from "./connection-census.js";
 import { runDeadlineReminderSweep } from "./deadline-reminders.js";
 import { type DistributePoolData, distributePool } from "./distribute-pool.js";
@@ -169,6 +170,15 @@ async function start() {
 			}
 		},
 	);
+
+	// One one-off message at a time, so the provider sees one paced stream rather than several
+	// racing sends. The job's payload is the send id; the row carries the frozen recipients and
+	// the message, and the ledger inside is what makes a duplicate delivery harmless.
+	await queue.work<{ sendId: number }>(QUEUES.BULK_EMAIL, { localConcurrency: 1 }, async (jobs) => {
+		for (const job of jobs) {
+			await runBulkEmailSend(job.data.sendId);
+		}
+	});
 
 	await queue.work<SyncWorkListingData>(
 		QUEUES.SYNC_WORK_LISTING,

@@ -17,6 +17,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:tes
 
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
+const { MemoryRouter } = await import("react-router-dom");
 const { SessionProvider } = await import("../../lib/session");
 const { default: EmailLibrary } = await import("./EmailLibrary");
 
@@ -106,9 +107,11 @@ function mount(): void {
 	const root = createRoot(container);
 	act(() => {
 		root.render(
-			<SessionProvider>
-				<EmailLibrary />
-			</SessionProvider>,
+			<MemoryRouter>
+				<SessionProvider>
+					<EmailLibrary />
+				</SessionProvider>
+			</MemoryRouter>,
 		);
 	});
 	mounted.push(() => {
@@ -190,6 +193,9 @@ describe("Email Library's catalog", () => {
 		expect((document.body.textContent?.match(/local mail catcher/g) ?? []).length).toBe(1);
 		expect(document.body.textContent).toContain("scroll inside their frames");
 		expect(document.body.textContent).toContain("“Expand Preview” opens the whole message");
+		// The one-off tool is reachable from the catalog rather than only by address.
+		const compose = document.querySelector('a[href="/infrastructure/email-library/compose"]');
+		expect(compose?.textContent).toContain("Write a One-Off Message");
 		expect(document.querySelector('input[type="email"]')).toBeNull();
 		expect(document.body.textContent).not.toContain("“Send test” sends this template");
 	});

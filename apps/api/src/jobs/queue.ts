@@ -437,6 +437,10 @@ export const QUEUES = {
 	// half of the 2026-09-14 decision. Deduped per item+kind through `outbound_emails`, so
 	// a daily re-gather of the same rows never mails twice.
 	DEADLINE_REMINDERS: "deadline-reminders",
+	// Drain one one-off message's frozen recipient snapshot, pacing the provider and writing a
+	// ledger row before each send so a retry cannot mail the same person twice. The send row,
+	// not the job payload, carries who and what. See jobs/bulk-email.ts.
+	BULK_EMAIL: "bulk-email",
 	// Take back the video HLS run prefixes no transcode row points at — the partial
 	// ladders of encodes that died mid-job, since 2026-10-10's per-variant restructure
 	// gives every retry its own prefix. Enumeration from storage, references from rows;
@@ -672,6 +676,16 @@ export const JOB_OPTIONS: Record<string, SendOptions> = {
 	[QUEUES.DEADLINE_REMINDERS]: {
 		retryLimit: 2,
 		expireInMinutes: 30,
+	},
+	// The handler paces one recipient every 600 ms, so the 5,000-recipient cap is about fifty
+	// minutes; three hours leaves room for a slow provider and a re-delivery. The heartbeat is
+	// what notices a worker that died mid-send, and the per-recipient ledger latch makes the
+	// re-delivery safe rather than a second mail.
+	[QUEUES.BULK_EMAIL]: {
+		retryLimit: 2,
+		retryDelay: 60,
+		expireInMinutes: 180,
+		heartbeatSeconds: 60,
 	},
 };
 
