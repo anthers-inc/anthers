@@ -33,6 +33,17 @@ interface SampleRecipient {
 	handle: string;
 }
 
+interface ListRecipient {
+	email: string;
+	handle: string;
+}
+
+interface FullListResponse {
+	audience: { id: string; label: string; count: number };
+	recipients: ListRecipient[];
+	truncated: boolean;
+}
+
 interface Catalog {
 	transport: MailTransport;
 	maxRecipients: number;
@@ -157,6 +168,53 @@ function SendProgress({ sendId, onAnother }: { sendId: number; onAnother: () => 
 	);
 }
 
+/** The whole group, fetched only when the operator asks to see beyond the review's sample. */
+function FullRecipientList({ audienceId, onHide }: { audienceId: string; onHide: () => void }) {
+	const { state, data, reload } = useAdminData<FullListResponse>(
+		`/api/admin/bulk-email/recipients?audience=${encodeURIComponent(audienceId)}`,
+	);
+
+	return (
+		<div className="mt-3 rounded-box border border-base-300 bg-base-100 p-3">
+			<div className="flex items-center justify-between gap-3">
+				<p className="text-sm font-medium">All Recipients</p>
+				<button type="button" className="btn btn-ghost btn-xs" onClick={onHide}>
+					Hide
+				</button>
+			</div>
+			{state.kind === "failed" && (
+				<ReadFailure what="the recipient list" error={state.error} onRetry={reload} />
+			)}
+			{state.kind === "stale" && (
+				<StaleRead
+					what="the recipient list"
+					asOf={state.asOf}
+					error={state.error}
+					onRetry={reload}
+				/>
+			)}
+			{state.kind === "loading" && <Loading />}
+			{data && (
+				<>
+					<p className="mt-1 text-xs text-pretty text-base-content/60">
+						{data.truncated
+							? `The first ${data.recipients.length.toLocaleString()} of ${data.audience.count.toLocaleString()} addresses are listed; one send carries at most that many.`
+							: `${data.audience.count.toLocaleString()} addresses, listed by account age.`}
+					</p>
+					<ul className="mt-2 max-h-80 overflow-y-auto rounded border border-base-300 bg-base-200 p-2 text-sm">
+						{data.recipients.map((recipient) => (
+							<li key={recipient.email} className="flex flex-wrap gap-x-2 py-0.5">
+								<span className="break-all">{recipient.email}</span>
+								<span className="text-base-content/60">@{recipient.handle}</span>
+							</li>
+						))}
+					</ul>
+				</>
+			)}
+		</div>
+	);
+}
+
 function RecentSends({ sends }: { sends: SendSummary[] }) {
 	return (
 		<section aria-label="Recent One-Off Messages" className="mt-6">
@@ -213,6 +271,7 @@ export default function SendOneOffEmail() {
 	const [review, setReview] = useState<Review | null>(null);
 	const [confirmed, setConfirmed] = useState(false);
 	const [expanded, setExpanded] = useState(false);
+	const [showAll, setShowAll] = useState(false);
 	const [reviewing, setReviewing] = useState(false);
 	const [sending, setSending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -232,6 +291,7 @@ export default function SendOneOffEmail() {
 		setReview(null);
 		setConfirmed(false);
 		setExpanded(false);
+		setShowAll(false);
 		setError(null);
 	};
 
@@ -267,6 +327,7 @@ export default function SendOneOffEmail() {
 		setReview(result.data);
 		setConfirmed(false);
 		setExpanded(false);
+		setShowAll(false);
 	};
 
 	const sendNow = async () => {
@@ -288,6 +349,7 @@ export default function SendOneOffEmail() {
 				setReview(null);
 				setConfirmed(false);
 				setExpanded(false);
+				setShowAll(false);
 				reload();
 			}
 			setError(result.error);
@@ -458,6 +520,21 @@ export default function SendOneOffEmail() {
 											</li>
 										))}
 									</ul>
+									{review.audience.count > review.audience.sample.length &&
+										(showAll ? (
+											<FullRecipientList
+												audienceId={review.audience.id}
+												onHide={() => setShowAll(false)}
+											/>
+										) : (
+											<button
+												type="button"
+												className="btn btn-ghost btn-xs mt-2"
+												onClick={() => setShowAll(true)}
+											>
+												Show All {review.audience.count.toLocaleString()} Recipients
+											</button>
+										))}
 									{review.audience.count > data.maxRecipients && (
 										<p className="mt-2 text-sm text-error">
 											One send carries at most {accountsLabel(data.maxRecipients)}; this group is

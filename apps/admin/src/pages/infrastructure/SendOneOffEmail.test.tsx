@@ -160,6 +160,25 @@ describe("sending a one-off message", () => {
 			expect(pageText()).toContain("The first 2 addresses are listed.");
 			expect(pageText()).toContain("first@example.com");
 			expect(pageText()).toContain("@second");
+
+			// The sample is not the whole list: the operator can open every address before
+			// confirming, and the list is the same group the send will resolve.
+			click("Show All 42 Recipients");
+			answerRead("/api/admin/bulk-email/recipients?audience=every-user", {
+				audience: { id: "every-user", label: "Every User", count: 42 },
+				recipients: Array.from({ length: 42 }, (_, index) => ({
+					email: `person${index}@example.com`,
+					handle: `person${index}`,
+				})),
+				truncated: false,
+			});
+			await settle();
+			expect(pageText()).toContain("All Recipients");
+			expect(pageText()).toContain("42 addresses, listed by account age.");
+			expect(pageText()).toContain("person41@example.com");
+			click("Hide");
+			expect(pageText()).not.toContain("All Recipients");
+
 			const frame = document.querySelector("iframe");
 			expect(frame?.getAttribute("title")).toBe("Preview of the one-off message");
 			expect(frame?.getAttribute("sandbox")).toBe("");

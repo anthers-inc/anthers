@@ -144,6 +144,27 @@ export const bulkEmailRoutes = new Hono<AdminEnv>()
 		});
 	})
 
+	// The whole recipient list, for the review's "show all" rather than the first twelve. A read
+	// of the same predicate the send resolves; capped at the tool's own maximum, which a group
+	// larger than it has already been refused by the send path.
+	.get("/recipients", async (c) => {
+		const audienceId = c.req.query("audience") ?? "";
+		const loaded = await listBulkEmailAudience(audienceId, BULK_EMAIL_MAX_RECIPIENTS + 1);
+		if (!loaded) return c.json({ error: "No such recipient group." }, 404);
+		const count = await countBulkEmailAudience(loaded.audience);
+		return c.json({
+			audience: {
+				id: loaded.audience.id,
+				label: loaded.audience.label,
+				count,
+			},
+			recipients: loaded.recipients
+				.slice(0, BULK_EMAIL_MAX_RECIPIENTS)
+				.map(({ email, handle }) => ({ email, handle })),
+			truncated: count > BULK_EMAIL_MAX_RECIPIENTS,
+		});
+	})
+
 	// The progress card's poll. A send's counts come from the ledger when the job closes, so an
 	// unfinished send reports partial numbers rather than claiming success.
 	.get("/sends/:id", async (c) => {

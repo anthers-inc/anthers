@@ -281,6 +281,37 @@ describe("POST /bulk-email/preview — the review", () => {
 	});
 });
 
+describe("GET /bulk-email/recipients — the whole group", () => {
+	it("answers every address the send would resolve, not only the review's sample", async () => {
+		const res = await req("/api/admin/bulk-email/recipients?audience=creator", {
+			headers: { Cookie: adminCookie },
+		});
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as {
+			audience: { id: string; label: string; count: number };
+			recipients: { email: string; handle: string }[];
+			truncated: boolean;
+		};
+		expect(body.audience.id).toBe("creator");
+		expect(body.audience.label).toBe("Every Creator");
+		expect(body.audience.count).toBeGreaterThanOrEqual(1);
+		expect(body.recipients).toHaveLength(Math.min(body.audience.count, 5_000));
+		expect(body.recipients.some((recipient) => recipient.email === creator.email)).toBe(true);
+		for (const recipient of body.recipients) {
+			expect(recipient.email).toContain("@");
+			expect(recipient.handle.length).toBeGreaterThan(0);
+		}
+		expect(body.truncated).toBe(false);
+	});
+
+	it("404s for a group that does not exist", async () => {
+		const res = await req("/api/admin/bulk-email/recipients?audience=not-a-group", {
+			headers: { Cookie: adminCookie },
+		});
+		expect(res.status).toBe(404);
+	});
+});
+
 describe("POST /bulk-email/send — the confirmed send", () => {
 	const reviewBody = {
 		audience: "creator",
