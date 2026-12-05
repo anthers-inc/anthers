@@ -26,6 +26,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import {
+	badgeCharges,
 	creatorCredits,
 	invoiceLines,
 	invoices,
@@ -35,6 +36,7 @@ import {
 import Decimal from "decimal.js";
 import { eq } from "drizzle-orm";
 import app from "../index";
+import { anthersUserId } from "../services/anthers-badges.js";
 import { createAccount } from "./account-fixture";
 import { createAdminFixture } from "./admin-fixture";
 import { purgeAccountsCreatedHere, purgeAdminAccountsCreatedHere } from "./cleanup";
@@ -92,6 +94,17 @@ interface Package {
 	schedules: {
 		invoices: { rows: unknown[]; count: number; totals: Record<string, string> };
 		purchases: { rows: unknown[]; count: number; totals: Record<string, string> };
+		badgeCharges: {
+			rows: unknown[];
+			count: number;
+			totals: {
+				chargedAmount: string;
+				salesTax: string;
+				processingFee: string;
+				anthersLine: string;
+				creatorLines: string;
+			};
+		};
 		settlement: {
 			credits: { kind: string; fundedBy: string; count: number; total: string }[];
 			remainder: unknown[];
@@ -362,62 +375,62 @@ describe("Admin close package", () => {
 
 		// The invoice event: clearing NET of the recorded fee, the fee expensed, the tax
 		// payable, and Badge revenue separate from the creator liability.
-		expect(line(pkg, "An invoice is paid", "Stripe clearing")).toMatchObject({ debit: "29.27" });
-		expect(line(pkg, "An invoice is paid", "Payment processing expense")).toMatchObject({
+		expect(line(pkg, "An invoice is paid", "Stripe Clearing")).toMatchObject({ debit: "29.27" });
+		expect(line(pkg, "An invoice is paid", "Payment Processing Fees")).toMatchObject({
 			debit: "1.47",
 		});
-		expect(line(pkg, "An invoice is paid", "Sales tax payable")).toMatchObject({ credit: "1.74" });
-		expect(line(pkg, "An invoice is paid", "Support collected not yet settled")).toMatchObject({
+		expect(line(pkg, "An invoice is paid", "Sales Tax Payable")).toMatchObject({ credit: "1.74" });
+		expect(line(pkg, "An invoice is paid", "Due to Creators – Unsettled Support")).toMatchObject({
 			credit: "18.00",
 		});
-		expect(line(pkg, "An invoice is paid", "Badge revenue")).toMatchObject({ credit: "11.00" });
+		expect(line(pkg, "An invoice is paid", "Badge Revenue")).toMatchObject({ credit: "11.00" });
 
 		// The settlement event bridges gross to net through the expense account: $10.00 of
 		// directed lines relieved, $9.71 credited, the $0.29 creator-borne fee returned.
-		expect(line(pkg, "A month settles", "Support collected not yet settled")).toMatchObject({
+		expect(line(pkg, "A month settles", "Due to Creators – Unsettled Support")).toMatchObject({
 			debit: "10.00",
 		});
-		expect(line(pkg, "A month settles", "Due to creators")).toMatchObject({ credit: "9.71" });
-		expect(line(pkg, "A month settles", "Payment processing expense")).toMatchObject({
+		expect(line(pkg, "A month settles", "Due to Creators")).toMatchObject({ credit: "9.71" });
+		expect(line(pkg, "A month settles", "Payment Processing Fees")).toMatchObject({
 			credit: "0.29",
 		});
 
 		// The Time Pool books one line per funding — a supporter's pool is a pass-through
 		// against Badge revenue, a free account's is Anthers' own money spent.
 		const poolLines = pkg.entry.lines.filter(
-			(l) =>
-				l.event === "The Time Pool is distributed" &&
-				l.account === "Time Pool distributions (program)",
+			(l) => l.event === "The Time Pool is distributed" && l.account === "Time Pool Distributions",
 		);
 		expect(poolLines.map((l) => l.debit).sort()).toEqual(["0.25", "3.00"]);
 
 		// The purchase event: clearing takes Anthers' share ONLY — tax plus the platform
 		// side of the price — never the creator's $28.53 of earnings; the creator's fee
 		// share is credited, not expensed, because creators bear card processing at cost.
-		expect(line(pkg, "A Work is purchased", "Stripe clearing")).toMatchObject({ debit: "4.23" });
-		expect(line(pkg, "A Work is purchased", "Sales tax payable")).toMatchObject({ credit: "2.76" });
-		expect(line(pkg, "A Work is purchased", "Payment processing expense")).toMatchObject({
+		expect(line(pkg, "A Work is purchased", "Stripe Clearing")).toMatchObject({ debit: "4.23" });
+		expect(line(pkg, "A Work is purchased", "Sales Tax Payable")).toMatchObject({ credit: "2.76" });
+		expect(line(pkg, "A Work is purchased", "Payment Processing Fees")).toMatchObject({
 			credit: "1.47",
 		});
 
 		// The refund events, both halves.
-		expect(line(pkg, "A refund or chargeback", "Stripe clearing")).toMatchObject({
+		expect(line(pkg, "A refund or chargeback", "Stripe Clearing")).toMatchObject({
 			credit: "15.44",
 		});
-		expect(line(pkg, "A refund or chargeback", "Sales tax payable")).toMatchObject({
+		expect(line(pkg, "A refund or chargeback", "Sales Tax Payable")).toMatchObject({
 			debit: "2.56",
 		});
 		// The purchase refund's sunk processing is an Anthers expense — debited at the
 		// refund event, distinct from the invoice-paid fee debit.
 		expect(
 			pkg.entry.lines.find(
-				(l) => l.account === "Payment processing expense" && l.event === "A refund or chargeback",
+				(l) => l.account === "Payment Processing Fees" && l.event === "A refund or chargeback",
 			),
 		).toMatchObject({ debit: "0.88" });
-		expect(line(pkg, "A refund or chargeback", "Support collected not yet settled")).toMatchObject({
+		expect(
+			line(pkg, "A refund or chargeback", "Due to Creators – Unsettled Support"),
+		).toMatchObject({
 			debit: "8.00",
 		});
-		expect(line(pkg, "A refund or chargeback", "Badge revenue")).toMatchObject({ debit: "4.00" });
+		expect(line(pkg, "A refund or chargeback", "Badge Revenue")).toMatchObject({ debit: "4.00" });
 
 		// Debits equal credits, and the package says so.
 		expect(pkg.entry.totalDebits).toBe(pkg.entry.totalCredits);
@@ -490,22 +503,115 @@ describe("Admin close package", () => {
 		expect(periods.map((period) => period.key)).not.toContain(UNSETTLED_PERIOD);
 	});
 
-	it("fails the Due-to-creators control plainly when the ledger disagrees", async () => {
-		// A credit for a cycle after the month being closed: regenerating an old package
-		// after later months settled is one of the two causes the control's note names.
+	it("ignores a later cycle's credits, and fails plainly on a settled refund whose credits stand", async () => {
+		// A credit for a cycle after the month being closed is a different month's liability,
+		// not a discrepancy here — the false failure a regenerated old month used to show.
 		await insertCredit("support", "supporter", "4.44", "2019-12-01");
+		const later = await body(PERIOD);
+		expect(later.controls.dueToCreators.pass).toBe(true);
+		expect(later.controls.dueToCreators.expected).toBe("12.96");
+
+		// A settled invoice refunded while its ledger credits still stand is the genuine gap:
+		// the entry relieves the liability but the credit still exists.
+		const refunded = await insertInvoice({
+			subtotal: "4.44",
+			tax: "0.00",
+			processingFee: "0.00",
+			status: "refunded",
+			settledAt: new Date("2019-11-02T02:00:00Z"),
+			creatorLine: "4.44",
+		});
 		const pkg = await body(PERIOD);
 		expect(pkg.controls.dueToCreators.pass).toBe(false);
 		expect(pkg.controls.dueToCreators.state).toBe("fail");
 		expect(pkg.controls.dueToCreators.difference).toBe("4.44");
-		// The entry itself still balances — the disagreement is in the control, not the lines.
 		expect(pkg.entry.balanced).toBe(true);
-		// The verdict is one answer, and it is "do not post"; the unverifiable control is still
-		// not turned into a second failure.
 		expect(pkg.readiness.ready).toBe(false);
 		expect(pkg.readiness.blockers.join(" ")).toContain("4.44");
 		expect(pkg.controls.stripeClearing.state).toBe("unverifiable");
+		await db.delete(invoices).where(eq(invoices.id, refunded.id));
 		await db.delete(creatorCredits).where(eq(creatorCredits.billingCycle, "2019-12-01"));
+	});
+
+	it("splits the Badge cart rail between Anthers' own revenue and a creator's liability", async () => {
+		const platformId = await anthersUserId();
+		const anthersIntent = `pi_close_${run}_anthers`;
+		const creatorIntent = `pi_close_${run}_creator`;
+		await db.insert(badgeCharges).values([
+			{
+				buyerId,
+				creatorId: platformId,
+				badgeLabel: "Root",
+				threshold: "3.00",
+				chargedAmount: "3.00",
+				processingFee: "0.39",
+				salesTax: "0.14",
+				billingCycle: CYCLE,
+				stripePaymentIntentId: anthersIntent,
+				status: "completed",
+			},
+			{
+				buyerId,
+				creatorId,
+				badgeLabel: "A creator's Badge",
+				threshold: "3.00",
+				chargedAmount: "3.00",
+				processingFee: "0.39",
+				salesTax: "0.14",
+				billingCycle: CYCLE,
+				stripePaymentIntentId: creatorIntent,
+				status: "completed",
+			},
+		]);
+		// The settlement credits those charges produced, one to each issuer.
+		await db.insert(creatorCredits).values([
+			{
+				creatorId: platformId,
+				subscriberId: buyerId,
+				billingCycle: CYCLE,
+				kind: "support",
+				fundedBy: "supporter",
+				amount: "2.61",
+				settledAt: new Date("2019-11-02T06:00:00Z"),
+			},
+			{
+				creatorId,
+				subscriberId: buyerId,
+				billingCycle: CYCLE,
+				kind: "support",
+				fundedBy: "supporter",
+				amount: "2.61",
+				settledAt: new Date("2019-11-02T06:00:00Z"),
+			},
+		]);
+
+		const pkg = await body(PERIOD);
+		// Anthers' own rung is program-service revenue, with its card fee as Anthers' own cost.
+		expect(line(pkg, "The Anthers Badge is charged", "Badge Revenue")).toMatchObject({
+			credit: "3.00",
+		});
+		expect(line(pkg, "The Anthers Badge is charged", "Payment Processing Fees")).toMatchObject({
+			debit: "0.39",
+		});
+		expect(line(pkg, "The Anthers Badge is charged", "Stripe Clearing")).toMatchObject({
+			debit: "2.75",
+		});
+		// The other issuer is a liability, held gross until the month settles.
+		expect(
+			line(pkg, "A creator's Badge is charged", "Due to Creators – Unsettled Support"),
+		).toMatchObject({ credit: "3.00" });
+		// The control excludes Anthers' own balance: the fixture's 12.96 plus this creator's
+		// 2.61, and never Anthers' own 2.61 — the figure that would read 18.18 if it leaked in.
+		expect(pkg.controls.dueToCreators.expected).toBe("15.57");
+		expect(pkg.controls.dueToCreators.pass).toBe(true);
+		expect(pkg.entry.balanced).toBe(true);
+		// The schedule carries the same split, so the entry can be traced back to its rows.
+		expect(pkg.schedules.badgeCharges.totals.anthersLine).toBe("3.00");
+		expect(pkg.schedules.badgeCharges.totals.creatorLines).toBe("3.00");
+		expect(pkg.schedules.badgeCharges.count).toBe(2);
+
+		await db.delete(badgeCharges).where(eq(badgeCharges.stripePaymentIntentId, anthersIntent));
+		await db.delete(badgeCharges).where(eq(badgeCharges.stripePaymentIntentId, creatorIntent));
 	});
 });
 
