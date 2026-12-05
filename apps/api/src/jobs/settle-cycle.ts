@@ -43,6 +43,7 @@ import {
 	invoiceLines,
 	invoices,
 	poolDistributions,
+	poolDistributionWorks,
 	settlementMonths,
 	userCycles,
 	users,
@@ -58,7 +59,7 @@ import { cardFee, creatorFeeShare, paymentsSplit } from "@anthers/shared/fees";
 import Decimal from "decimal.js";
 import { and, eq, inArray, isNotNull, isNull, like, lt, notInArray, or, sql } from "drizzle-orm";
 import { freeSliceForCycle } from "../services/time-pool-fund.js";
-import { computeMonth, type MonthCharge } from "./distribute-pool.js";
+import { computeMonth, type MonthCharge, type MonthDistribution } from "./distribute-pool.js";
 
 export interface SettleCycleData {
 	/**
@@ -151,7 +152,7 @@ async function supportersIn(month: string, only?: number): Promise<number[]> {
 }
 
 /** A paid invoice for the month, as the charges `computeMonth` splits. */
-interface PaidCharge extends MonthCharge {
+export interface PaidCharge extends MonthCharge {
 	/** The invoice row, when the charge is one — null for a checkout's badge charges. */
 	invoiceId: number | null;
 	/** What the charge actually bore: Stripe's own figure, or the pinned shares summed. */
@@ -289,6 +290,46 @@ type Entitlement = Map<string, { creatorId: number; kind: CreditKind; amount: De
 const keyOf = (creatorId: number, kind: CreditKind) => `${creatorId}:${kind}`;
 
 /**
+ * One supporter-month's entitlement, from the charges actually paid for it.
+ *
+ * 🚨 **The one read of a month, shared by settlement and by the one-time Work-split backfill.**
+ * The caller supplies the Fund's slice (or, for a free month being backfilled, the pool the
+ * settlement actually distributed), and everything else is the same computation that credits
+ * the money. A second arithmetic here would let a backfill disagree with the ledger it is
+ * supposed to divide.
+ */
+export async function monthEntitlement(
+	userId: number,
+	month: string,
+	freeTimePool: number,
+): Promise<{
+	distribution: MonthDistribution;
+	charges: PaidCharge[];
+	paid: boolean;
+	anthersDollars: number;
+}> {
+	const charges = await paidChargesFor(userId, month);
+	const paid = charges.length > 0;
+	const anthersDollars = supportAmount(
+		Decimal.max(
+			0,
+			charges.reduce((sum, c) => sum.plus(c.anthers), new Decimal(0)),
+		).toNumber(),
+	);
+	const month$ = await computeMonth({
+		userId,
+		cycle: month,
+		start: cycleStart(month),
+		end: cycleEnd(month),
+		anthersDollars,
+		charges,
+		includeStickers: paid,
+		freeTimePool,
+	});
+	return { distribution: month$, charges, paid, anthersDollars };
+}
+
+/**
  * Settle one supporter's month. Returns whether anything was written.
  *
  * 🚨 **One transaction per supporter-month.** The credits, the remainder, the final distribution
@@ -301,25 +342,12 @@ async function settleSupporterMonth(
 	now: Date,
 	freeTimePool: number,
 ): Promise<boolean> {
-	const charges = await paidChargesFor(userId, month);
-	const paid = charges.length > 0;
-	const anthersDollars = supportAmount(
-		Decimal.max(
-			0,
-			charges.reduce((sum, c) => sum.plus(c.anthers), new Decimal(0)),
-		).toNumber(),
-	);
-
-	const month$ = await computeMonth({
-		userId,
-		cycle: month,
-		start: cycleStart(month),
-		end: cycleEnd(month),
-		anthersDollars,
+	const {
+		distribution: month$,
 		charges,
-		includeStickers: paid,
-		freeTimePool,
-	});
+		paid,
+		anthersDollars,
+	} = await monthEntitlement(userId, month, freeTimePool);
 
 	// A supporter who paid nothing to Anthers — free, or giving only to creators — draws
 	// the free Time Pool, which the Fund funds from its published cycle value.
@@ -489,6 +517,55 @@ async function settleSupporterMonth(
 						poolDistributions.billingCycle,
 					],
 					set: { ...values, updatedAt: now },
+				});
+		}
+
+		// 4b. The same pool amounts divided by Work, made final beside them. The estimate's
+		// rows for this subscriber-month go first — a Work the paid month no longer credits
+		// must not survive as an estimate beside a final pool row — while a suspended
+		// creator's rows stay untouched for the same reason their pool row does.
+		await tx
+			.delete(poolDistributionWorks)
+			.where(
+				and(
+					eq(poolDistributionWorks.subscriberId, userId),
+					eq(poolDistributionWorks.billingCycle, month),
+					suspendedIds.length > 0
+						? or(
+								isNull(poolDistributionWorks.creatorId),
+								notInArray(poolDistributionWorks.creatorId, suspendedIds),
+							)
+						: undefined,
+				),
+			);
+		for (const work of month$.works) {
+			if (!earnable.get(work.creatorId)) continue;
+			// A Work whose cents rounded to zero keeps its row: its seconds are part of the
+			// audit, and the creator's pool sum is unchanged by a zero beside it.
+			await tx
+				.insert(poolDistributionWorks)
+				.values({
+					subscriberId: userId,
+					creatorId: work.creatorId,
+					workId: work.workId ?? 0,
+					billingCycle: month,
+					poolAmount: work.poolAmount.toFixed(2),
+					attentionSeconds: work.attentionSeconds,
+					settledAt: now,
+				})
+				.onConflictDoUpdate({
+					target: [
+						poolDistributionWorks.subscriberId,
+						poolDistributionWorks.creatorId,
+						poolDistributionWorks.workId,
+						poolDistributionWorks.billingCycle,
+					],
+					set: {
+						poolAmount: work.poolAmount.toFixed(2),
+						attentionSeconds: work.attentionSeconds,
+						settledAt: now,
+						updatedAt: now,
+					},
 				});
 		}
 

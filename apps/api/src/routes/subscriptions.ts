@@ -813,6 +813,213 @@ async function earningsBySource(creatorId: number): Promise<{
 	};
 }
 
+// ── Earnings by Work ─────────────────────────────────────────────────────────
+
+/** One Work's lifetime line in the per-Work revenue view. */
+export interface CreatorWorkEarningsLine {
+	/** The Work's row id, or null when the money cannot name one. */
+	workId: number | null;
+	/** The durable half of the Work's URL; null only for the not-tied-to-a-Work row. */
+	publicId: number | null;
+	/** The creator's URL slug, when the Work still exists to supply one. */
+	slug: string | null;
+	title: string;
+	type: string | null;
+	/** Settled Time Pool money this Work's Public Access seconds earned. */
+	timePool: string;
+	/** Sale credits whose receipt names this Work, before returned money comes off. */
+	sales: string;
+	/** The two columns added; the server's figure, never a browser-side sum. */
+	total: string;
+}
+
+/** A pending per-Work line while the two ledgers are merged by identity. */
+interface WorkLedgerLine {
+	workId: number | null;
+	publicId: number | null;
+	slug: string | null;
+	title: string | null;
+	type: string | null;
+	timePool: Decimal;
+	sales: Decimal;
+}
+
+/**
+ * The same lifetime money the card already totals, divided by the Work it came from.
+ *
+ * 🚨 **Two ledgers, one identity each.** Time Pool money is read from
+ * `pool_distribution_works`, where settlement recorded the Work split from the same seconds it
+ * credited; sale credits are read from `creator_credits` and named by their purchase's Work.
+ * Both are settled money: a `pool_distribution_works` row is only counted once `settled_at` is
+ * stamped, and a sale credit is already final when it is written.
+ *
+ * ⚠️ **The not-tied-to-a-Work row is where the remainder goes, never the floor of a dropped
+ * row.** `netting_reversal` credits have no purchase, a receipt whose Work was deleted keeps
+ * only its snapshot, and seconds that named no Work land in `work_id = 0`. Folding all of them
+ * into one line is what lets the Sales column sum to the card's Sales source line; the Time
+ * Pool column sums to the settled pool credits for the cycles recorded since this table began.
+ */
+async function earningsByWork(creatorId: number): Promise<{
+	works: CreatorWorkEarningsLine[];
+	totals: { timePool: string; sales: string; total: string };
+}> {
+	const [poolResult, salesResult] = await Promise.all([
+		db.execute(sql`
+			SELECT
+				pdw.work_id AS work_id,
+				w.public_id AS public_id,
+				w.slug AS slug,
+				w.title AS title,
+				w.type AS type,
+				SUM(CAST(pdw.pool_amount AS numeric)) AS time_pool
+			FROM pool_distribution_works pdw
+			LEFT JOIN works w ON w.id = pdw.work_id
+			WHERE pdw.creator_id = ${creatorId}
+				AND pdw.settled_at IS NOT NULL
+			GROUP BY pdw.work_id, w.public_id, w.slug, w.title, w.type
+		`),
+		db.execute(sql`
+			SELECT
+				COALESCE(p.work_id, 0) AS work_id,
+				COALESCE(w.public_id, p.work_public_id) AS public_id,
+				w.slug AS slug,
+				COALESCE(w.title, p.work_title) AS title,
+				COALESCE(w.type, p.work_type) AS type,
+				SUM(CAST(cc.amount AS numeric)) AS sales
+			FROM creator_credits cc
+			LEFT JOIN purchases p ON p.id = cc.purchase_id
+			LEFT JOIN works w ON w.id = p.work_id
+			WHERE cc.creator_id = ${creatorId}
+				AND cc.kind IN ('sale', 'netting_reversal')
+			GROUP BY
+				COALESCE(p.work_id, 0),
+				COALESCE(w.public_id, p.work_public_id),
+				w.slug,
+				COALESCE(w.title, p.work_title),
+				COALESCE(w.type, p.work_type)
+		`),
+	]);
+
+	const lines = new Map<string, WorkLedgerLine>();
+	/**
+	 * A live Work is keyed by its row id; a sale whose Work is gone is keyed by the receipt's
+	 * public id, the durable half that survives deletion; everything else shares the no-Work
+	 * line. The keys never collide across the three cases.
+	 */
+	const keyOf = (row: { workId: number | null; publicId: number | null }) => {
+		if (row.workId != null && row.workId > 0) return `work:${row.workId}`;
+		if (row.publicId != null) return `public:${row.publicId}`;
+		return "none";
+	};
+	const lineOf = (row: {
+		workId: number | null;
+		publicId: number | null;
+		slug: string | null;
+		title: string | null;
+		type: string | null;
+	}) => {
+		const key = keyOf(row);
+		let line = lines.get(key);
+		if (!line) {
+			line = {
+				workId: row.workId != null && row.workId > 0 ? row.workId : null,
+				publicId: row.publicId,
+				slug: row.slug,
+				title: row.title,
+				type: row.type,
+				timePool: new Decimal(0),
+				sales: new Decimal(0),
+			};
+			lines.set(key, line);
+		}
+		// The live Work's own fields win, and a receipt's snapshot fills only what the live
+		// row cannot (a Work deleted after the sale). A later null never erases an earlier
+		// title.
+		if (row.publicId != null) line.publicId = row.publicId;
+		if (row.slug != null) line.slug = row.slug;
+		if (row.title != null) line.title = row.title;
+		if (row.type != null) line.type = row.type;
+		return line;
+	};
+
+	for (const row of rowsOf<{
+		work_id: number | null;
+		public_id: string | number | null;
+		slug: string | null;
+		title: string | null;
+		type: string | null;
+		time_pool: string | null;
+	}>(poolResult)) {
+		const line = lineOf({
+			workId: row.work_id,
+			publicId: row.public_id == null ? null : Number(row.public_id),
+			slug: row.slug,
+			title: row.title,
+			type: row.type,
+		});
+		line.timePool = line.timePool.plus(row.time_pool ?? 0);
+	}
+
+	for (const row of rowsOf<{
+		work_id: number | null;
+		public_id: string | number | null;
+		slug: string | null;
+		title: string | null;
+		type: string | null;
+		sales: string | null;
+	}>(salesResult)) {
+		const line = lineOf({
+			workId: row.work_id,
+			publicId: row.public_id == null ? null : Number(row.public_id),
+			slug: row.slug,
+			title: row.title,
+			type: row.type,
+		});
+		line.sales = line.sales.plus(row.sales ?? 0);
+	}
+
+	let timePoolTotal = new Decimal(0);
+	let salesTotal = new Decimal(0);
+	for (const line of lines.values()) {
+		timePoolTotal = timePoolTotal.plus(line.timePool);
+		salesTotal = salesTotal.plus(line.sales);
+	}
+
+	const displayTitle = (line: WorkLedgerLine) =>
+		line.title ??
+		(line.workId == null && line.publicId == null ? "Not tied to a Work" : "Deleted Work");
+
+	const works = [...lines.values()]
+		.filter((line) => !line.timePool.isZero() || !line.sales.isZero())
+		.sort((a, b) => {
+			const byTotal = b.timePool.plus(b.sales).comparedTo(a.timePool.plus(a.sales));
+			if (byTotal !== 0) return byTotal;
+			return displayTitle(a).localeCompare(displayTitle(b));
+		})
+		.map((line) => {
+			const title = displayTitle(line);
+			return {
+				workId: line.workId,
+				publicId: line.publicId,
+				slug: line.slug,
+				title,
+				type: line.type,
+				timePool: line.timePool.toFixed(2),
+				sales: line.sales.toFixed(2),
+				total: line.timePool.plus(line.sales).toFixed(2),
+			};
+		});
+
+	return {
+		works,
+		totals: {
+			timePool: timePoolTotal.toFixed(2),
+			sales: salesTotal.toFixed(2),
+			total: timePoolTotal.plus(salesTotal).toFixed(2),
+		},
+	};
+}
+
 // ─── Routes ──────────────────────────────────────────────────────────────────
 
 const subscriptionRoutes = new Hono()
@@ -2022,6 +2229,7 @@ const subscriptionRoutes = new Hono()
 		// pages already publish, and the rows have to reconcile to a division of the ledger
 		// rather than to a second arithmetic that could disagree with it.
 		const bySource = await earningsBySource(user.id);
+		const byWork = await earningsByWork(user.id);
 
 		return c.json({
 			poolTotal: earnings.poolTotal,
@@ -2075,6 +2283,15 @@ const subscriptionRoutes = new Hono()
 			sources: bySource.sources,
 			/** Lifetime credits across every source, before returned money is recovered. */
 			earnedTotal: bySource.earnedTotal,
+			/**
+			 * The same lifetime money divided by the Work behind it, for the two sources that
+			 * name one: settled Time Pool shares and sale credits whose receipt names a Work.
+			 * Badges and Stickers are directed at the creator, so they have no row here; the
+			 * card's by-source table is where they stay.
+			 */
+			works: byWork.works,
+			/** The two Work columns' own totals, computed server-side so the table reconciles. */
+			worksTotals: byWork.totals,
 		});
 	})
 

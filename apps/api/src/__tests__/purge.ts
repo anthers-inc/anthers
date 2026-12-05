@@ -44,6 +44,7 @@ import {
 	moderationReports,
 	outboundEmails,
 	poolDistributions,
+	poolDistributionWorks,
 	posts,
 	purchases,
 	reviews,
@@ -193,6 +194,16 @@ export async function purgeAccountIds(ids: number[]): Promise<void> {
 			.delete(poolDistributions)
 			.where(
 				or(inArray(poolDistributions.subscriberId, ids), inArray(poolDistributions.creatorId, ids)),
+			);
+		// The Work split is the same payment record one level down, with the same set-null
+		// columns, so it needs the same delete while the account ids still name it.
+		await db
+			.delete(poolDistributionWorks)
+			.where(
+				or(
+					inArray(poolDistributionWorks.subscriberId, ids),
+					inArray(poolDistributionWorks.creatorId, ids),
+				),
 			);
 
 		// Settlement's records name their people through `set null` columns for the same reason:

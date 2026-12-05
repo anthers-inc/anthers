@@ -22,6 +22,8 @@ import {
 	creatorTransferCredits,
 	creatorTransfers,
 	poolDistributions,
+	poolDistributionWorks,
+	purchases,
 } from "@anthers/db/schema";
 import { currentCycleKey } from "@anthers/shared/billing-cycle";
 import { inArray } from "drizzle-orm";
@@ -29,6 +31,7 @@ import app from "../index";
 import { createAccount, type FixtureAccount } from "./account-fixture";
 import { purgeAccountsCreatedHere } from "./cleanup";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
+import { insertWork } from "./work-fixtures";
 
 purgeAccountsCreatedHere();
 
@@ -38,10 +41,15 @@ const CYCLE = currentCycleKey();
 let all: FixtureAccount;
 let stickersOnly: FixtureAccount;
 let split: FixtureAccount;
+let byWork: FixtureAccount;
 const rowIds: number[] = [];
 const creditIds: number[] = [];
 const transferIds: number[] = [];
 const nettingIds: number[] = [];
+const workRowIds: number[] = [];
+const purchaseIds: number[] = [];
+let liveWorkId = 0;
+let liveWorkPublicId = 0;
 
 async function earningsFor(account: FixtureAccount) {
 	const res = await app.fetch(
@@ -66,6 +74,17 @@ async function earningsFor(account: FixtureAccount) {
 			held: string;
 			transferred: string;
 		}>;
+		works: Array<{
+			workId: number | null;
+			publicId: number | null;
+			slug: string | null;
+			title: string;
+			type: string | null;
+			timePool: string;
+			sales: string;
+			total: string;
+		}>;
+		worksTotals: { timePool: string; sales: string; total: string };
 	};
 }
 
@@ -169,6 +188,113 @@ beforeAll(async () => {
 	await db
 		.insert(creatorNettingApplications)
 		.values({ nettingId: netting.id, creditId: stickerId, amount: "0.50" });
+
+	// The by-Work half: settled Time Pool shares and sale credits whose receipts name Works —
+	// one live, one deleted — plus an untied sale and a handed-back dispute credit. The two
+	// columns must be the same money the by-source table above states, not a second estimate.
+	byWork = await createAccount(`ern_work_${RUN}`);
+	const liveWork = await insertWork({
+		creatorId: byWork.userId,
+		type: "game",
+		title: "A Work that earned",
+	});
+	const secondWork = await insertWork({
+		creatorId: byWork.userId,
+		type: "audio",
+		title: "A Work that earned less",
+	});
+	liveWorkId = liveWork.id;
+	liveWorkPublicId = liveWork.publicId;
+	const [livePurchase] = await db
+		.insert(purchases)
+		.values({
+			workId: liveWork.id,
+			creatorId: byWork.userId,
+			// Deliberately different from the live title: the Work's own row wins while it exists.
+			workTitle: "The receipt's older title",
+			workType: liveWork.type,
+			workPublicId: liveWork.publicId,
+			type: "digital",
+			amount: "8.00",
+			processingFee: "0.53",
+			creatorEarnings: "6.00",
+			stripePaymentIntentId: `pi_EXAMPLE_${RUN}_live`,
+			status: "completed",
+		})
+		.returning({ id: purchases.id });
+	const [deletedPurchase] = await db
+		.insert(purchases)
+		.values({
+			// The Work was deleted after the sale; the receipt's snapshot is what survives.
+			workId: null,
+			creatorId: byWork.userId,
+			workTitle: "A Work since deleted",
+			workType: "game",
+			workPublicId: 987_654_321,
+			type: "digital",
+			amount: "2.50",
+			processingFee: "0.30",
+			creatorEarnings: "2.00",
+			stripePaymentIntentId: `pi_EXAMPLE_${RUN}_gone`,
+			status: "completed",
+		})
+		.returning({ id: purchases.id });
+	for (const purchase of [livePurchase, deletedPurchase]) purchaseIds.push(purchase.id);
+
+	const creditFor = async (kind: string, amount: string, purchaseId?: number) => {
+		const [row] = await db
+			.insert(creatorCredits)
+			.values({
+				creatorId: byWork.userId,
+				billingCycle: CYCLE,
+				kind,
+				fundedBy: "supporter",
+				amount,
+				settledAt: new Date(),
+				purchaseId: purchaseId ?? null,
+			})
+			.returning({ id: creatorCredits.id });
+		creditIds.push(row.id);
+	};
+	await creditFor("sale", "6.00", livePurchase.id);
+	await creditFor("sale", "2.00", deletedPurchase.id);
+	await creditFor("sale", "1.00");
+	await creditFor("netting_reversal", "0.50");
+	await creditFor("time_pool", "7.00");
+
+	const workRows = await db
+		.insert(poolDistributionWorks)
+		.values([
+			{
+				subscriberId: byWork.userId,
+				creatorId: byWork.userId,
+				workId: liveWork.id,
+				billingCycle: CYCLE,
+				poolAmount: "4.00",
+				attentionSeconds: 400,
+				settledAt: new Date(),
+			},
+			{
+				subscriberId: byWork.userId,
+				creatorId: byWork.userId,
+				workId: secondWork.id,
+				billingCycle: CYCLE,
+				poolAmount: "2.50",
+				attentionSeconds: 250,
+				settledAt: new Date(),
+			},
+			{
+				subscriberId: byWork.userId,
+				creatorId: byWork.userId,
+				workId: 0,
+				billingCycle: CYCLE,
+				poolAmount: "0.50",
+				attentionSeconds: 50,
+				settledAt: new Date(),
+			},
+		])
+		.returning({ id: poolDistributionWorks.id });
+	for (const row of workRows) workRowIds.push(row.id);
 }, DB_SETUP_TIMEOUT);
 
 describe("creator earnings", () => {
@@ -274,6 +400,86 @@ describe("earnings by source", () => {
 			"sale",
 		]);
 		expect(earnings.sources.every((line) => line.earned === "0.00")).toBe(true);
+		expect(earnings.works).toEqual([]);
+		expect(earnings.worksTotals).toEqual({ timePool: "0.00", sales: "0.00", total: "0.00" });
+	});
+});
+
+describe("earnings by Work", () => {
+	const lineOf = (earnings: Awaited<ReturnType<typeof earningsFor>>, source: string) =>
+		earnings.sources.find((line) => line.source === source)!;
+	const byTitle = (earnings: Awaited<ReturnType<typeof earningsFor>>, title: string) =>
+		earnings.works.find((line) => line.title === title);
+
+	it("🚨 sums to the by-source lines it divides", async () => {
+		const earnings = await earningsFor(byWork);
+		expect(earnings.worksTotals).toEqual({
+			timePool: "7.00",
+			sales: "9.50",
+			total: "16.50",
+		});
+		// The columns are the same money the Lifetime table states, not a second arithmetic.
+		expect(earnings.worksTotals.timePool).toBe(lineOf(earnings, "time_pool").earned);
+		expect(earnings.worksTotals.sales).toBe(lineOf(earnings, "sale").earned);
+		expect(earnings.works.reduce((total, line) => total + cents(line.timePool), 0)).toBe(
+			cents(earnings.worksTotals.timePool),
+		);
+		expect(earnings.works.reduce((total, line) => total + cents(line.sales), 0)).toBe(
+			cents(earnings.worksTotals.sales),
+		);
+	});
+
+	it("names each Work and the source it earned from", async () => {
+		const earnings = await earningsFor(byWork);
+		expect(byTitle(earnings, "A Work that earned")).toMatchObject({
+			workId: liveWorkId,
+			publicId: liveWorkPublicId,
+			// The live Work's title wins over the receipt's older snapshot.
+			title: "A Work that earned",
+			timePool: "4.00",
+			sales: "6.00",
+			total: "10.00",
+		});
+		expect(byTitle(earnings, "A Work that earned less")).toMatchObject({
+			timePool: "2.50",
+			sales: "0.00",
+			total: "2.50",
+		});
+	});
+
+	it("keeps a sale named by its receipt after the Work is gone", async () => {
+		const earnings = await earningsFor(byWork);
+		expect(byTitle(earnings, "A Work since deleted")).toMatchObject({
+			workId: null,
+			publicId: 987_654_321,
+			slug: null,
+			timePool: "0.00",
+			sales: "2.00",
+			total: "2.00",
+		});
+	});
+
+	it("puts untied sales and seconds in one remainder line rather than dropping them", async () => {
+		const earnings = await earningsFor(byWork);
+		// A sale with no purchase, a won dispute's handed-back credit, and pool seconds that
+		// named no Work all land here; the row is what makes the columns reconcile.
+		expect(byTitle(earnings, "Not tied to a Work")).toMatchObject({
+			workId: null,
+			publicId: null,
+			timePool: "0.50",
+			sales: "1.50",
+			total: "2.00",
+		});
+	});
+
+	it("reads largest total first", async () => {
+		const earnings = await earningsFor(byWork);
+		expect(earnings.works.map((line) => line.title)).toEqual([
+			"A Work that earned",
+			"A Work that earned less",
+			"A Work since deleted",
+			"Not tied to a Work",
+		]);
 	});
 });
 
@@ -282,6 +488,12 @@ describe("earnings by source", () => {
 afterAll(async () => {
 	if (rowIds.length > 0) {
 		await db.delete(poolDistributions).where(inArray(poolDistributions.id, rowIds));
+	}
+	if (workRowIds.length > 0) {
+		await db.delete(poolDistributionWorks).where(inArray(poolDistributionWorks.id, workRowIds));
+	}
+	if (purchaseIds.length > 0) {
+		await db.delete(purchases).where(inArray(purchases.id, purchaseIds));
 	}
 	// Order matters even with the cascades: a netting's applications and a transfer's coverage
 	// rows are deleted with their parents, and the credits they name go last.
