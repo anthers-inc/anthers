@@ -189,6 +189,8 @@ test("a failed earnings read is not a cycle that earned nothing", async ({ page,
 					nettingOpenTotal: "0",
 					sources: [],
 					earnedTotal: "0",
+					works: [],
+					worksTotals: { timePool: "0", sales: "0", total: "0" },
 					cycle: null,
 				},
 			});
