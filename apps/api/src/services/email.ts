@@ -135,6 +135,26 @@ export function mailCatcherUrl(
 }
 
 /**
+ * Where this process's mail actually goes, so a screen can name it.
+ *
+ * 🚨 **The catcher wins inside a session even when a provider key is present**, exactly as it
+ * does inside {@link sendEmail}. A panel that read the key first would tell an operator a send
+ * reaches a real inbox while the session's mail catcher is the thing taking it.
+ */
+export type MailTransport =
+	| { kind: "mail-catcher"; url: string }
+	| { kind: "provider" }
+	| { kind: "none" };
+
+export function mailTransport(
+	env: Record<string, string | undefined> = process.env,
+): MailTransport {
+	const catcher = mailCatcherUrl(env);
+	if (catcher) return { kind: "mail-catcher", url: catcher };
+	return env.RESEND_API_KEY ? { kind: "provider" } : { kind: "none" };
+}
+
+/**
  * Hand a message to the session's mail catcher through its send API.
  *
  * ⭐ **It takes precedence over Resend inside a session**, including when `make dev` has put the dev

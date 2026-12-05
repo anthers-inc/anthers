@@ -656,6 +656,42 @@ describe("badgeTable — the published ladder adds up", () => {
 });
 
 /**
+ * `figures.ts` keeps `BADGE_TABLE` as plain numbers, maintained by hand, because the SPA
+ * must never import `fees.ts` — and its own comment says nothing fails the build when the
+ * two disagree. This is the failure. The 2026-11-02 guard census changed Root's published
+ * storage from `0.81` to `0.82` and the whole suite stayed green, because only `timePool`
+ * and `remainder` were pinned. The wiki's Badge table — and the crossover that reads the
+ * remainder — publish these figures, so a wrong one reaches a page while the suite is green.
+ *
+ * The comparison is the whole row rather than the field that happened to be caught: a
+ * storage-only assertion would close the example and leave `stickers`, `timePoolByTime`,
+ * `payments` and `support` unheld behind it.
+ */
+describe("BADGE_TABLE — every published field is the model's", () => {
+	test("each row equals the ladder's lines, field for field", () => {
+		for (const row of BADGE_TABLE) {
+			const model = supportBreakdownDisplay(row.monthly, 0);
+			expect<string>(row.charge, `${row.badge} charge`).toBe(model.charge.toFixed(2));
+			expect<string>(row.timePool, `${row.badge} timePool`).toBe(model.timePool.toFixed(2));
+			expect<string>(row.timePoolByTime, `${row.badge} timePoolByTime`).toBe(
+				model.timePoolByTime.toFixed(2),
+			);
+			expect<string>(row.stickers, `${row.badge} stickers`).toBe(model.stickers.toFixed(2));
+			expect<string>(row.storage, `${row.badge} storage`).toBe(model.storage.toFixed(2));
+			expect<string>(row.payments, `${row.badge} payments`).toBe(model.cardOnAnthers.toFixed(2));
+			expect<string>(row.remainder, `${row.badge} remainder`).toBe(model.remainder.toFixed(2));
+			expect<string>(row.support, `${row.badge} support`).toBe(model.support.toFixed(2));
+		}
+	});
+
+	test("it is the paid ladder exactly — no missing rung and no free one", () => {
+		// The canonical derived ladder, so a row that quietly disappears is a failure
+		// rather than one fewer loop iteration.
+		expect<string[]>(BADGE_TABLE.map((r) => r.badge)).toEqual(badgeTable().map((r) => r.badge));
+	});
+});
+
+/**
  * What the bundled storage allowance costs Anthers.
  *
  * 🚨 **The figure the ladder had no home for**, and the one that makes the solvency ruling

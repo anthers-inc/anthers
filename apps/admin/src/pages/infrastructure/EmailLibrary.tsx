@@ -18,7 +18,10 @@
  * status beside the button that caused it. Seventeen previews are enough length without
  * repeating the same helper sentence under each one.
  */
+
 import { useState } from "react";
+import { Link } from "react-router-dom";
+import { type MailTransport, TransportNote } from "../../components/mail-transport";
 import { ReadFailure, StaleRead } from "../../components/read-state";
 import { Loading, PageHeader, SectionHeading } from "../../components/ui";
 import { adminPost, useAdminData } from "../../lib/load";
@@ -38,7 +41,7 @@ interface LibraryResponse {
 	 * Where a test send really goes in this process. `mail-catcher` is a dev session's
 	 * Mailpit, `provider` is Resend, and `none` means no key and no catcher are configured.
 	 */
-	transport: { kind: "mail-catcher"; url: string } | { kind: "provider" } | { kind: "none" };
+	transport: MailTransport;
 	entries: LibraryEntry[];
 }
 
@@ -207,28 +210,6 @@ function EmailCard({
 	);
 }
 
-function TransportNote({ transport }: { transport: LibraryResponse["transport"] }) {
-	if (transport.kind === "mail-catcher") {
-		return (
-			<>
-				In this session it lands in the local mail catcher (Mailpit) at{" "}
-				<a className="link break-all" href={transport.url} target="_blank" rel="noreferrer">
-					{transport.url}
-				</a>
-				, not a real inbox.
-			</>
-		);
-	}
-	if (transport.kind === "provider") {
-		return (
-			<>This console is configured to send through Resend, so a test send reaches a real inbox.</>
-		);
-	}
-	return (
-		<>No mail catcher or provider key is configured in this session, so a test send goes nowhere.</>
-	);
-}
-
 function GroupSection({
 	group,
 	entries,
@@ -283,6 +264,21 @@ export default function EmailLibrary() {
 				onRefresh={reload}
 				loading={loading}
 			/>
+
+			{/* The catalog's sibling tool, named where an operator already looks for mail. The
+			    link is a separate page so composing does not bury seventeen previews. */}
+			<div className="mb-6 flex flex-col gap-3 rounded-box border border-base-300 bg-base-100 p-4 sm:flex-row sm:items-center sm:justify-between">
+				<div>
+					<h2 className="text-sm font-semibold">Send to a Group</h2>
+					<p className="mt-1 text-sm text-pretty text-base-content/70">
+						Write one message and choose who receives it. The recipients and the rendered message
+						are shown before anything sends.
+					</p>
+				</div>
+				<Link className="btn btn-sm shrink-0" to="/infrastructure/email-library/compose">
+					Write a One-Off Message
+				</Link>
+			</div>
 
 			{/* Only a successful read licenses a template, a preview or a send. A failed refresh
 			    keeps the catalog under the banner's as-of time, with every test send closed
