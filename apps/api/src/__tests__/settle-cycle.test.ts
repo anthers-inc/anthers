@@ -18,6 +18,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import {
+	attentionEvents,
 	badgeCharges,
 	badges,
 	charitableLedger,
@@ -40,6 +41,7 @@ import { timePoolFundActual } from "@anthers/shared/time-pool-fund";
 import Decimal from "decimal.js";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
 import app from "../index";
+import { backfillPoolWorks } from "../jobs/backfill-pool-works";
 import { distributePool } from "../jobs/distribute-pool";
 import { settleCycle } from "../jobs/settle-cycle";
 import { createAccount } from "./account-fixture";
@@ -749,6 +751,145 @@ describe("the month's rows and its marker", () => {
 			.from(settlementMonths)
 			.where(eq(settlementMonths.billingCycle, month));
 		expect(marker?.settledAt.getTime()).toBe(inFebruary.getTime());
+	});
+});
+
+/**
+ * The one-time backfill for cycles settled before `pool_distribution_works` existed.
+ *
+ * It reads the settled cents as the authority and the retained raw attention as the proportions,
+ * so the tests care about two things: the rebuilt rows sum to the settled pool row, and a window
+ * that no longer matches the settled seconds is refused rather than guessed at.
+ */
+describe("backfilling a settled month's Work split", () => {
+	it("rebuilds the split from the retained attention and the settled cents", async () => {
+		const creator = await makeUser("creator");
+		const main = await insertWork({ creatorId: creator, type: "game", title: "The main Work" });
+		const short = await insertWork({ creatorId: creator, type: "game", title: "The short Work" });
+		const { userId } = await makeSupporter(12);
+
+		await watch(userId, creator, 1800, { workId: main.id });
+		await watch(userId, creator, 600, {
+			workId: short.id,
+			endsAt: new Date("2031-05-15T10:00:00Z"),
+		});
+		await paidInvoice(userId, { anthers: 6 });
+		await settle(userId);
+
+		const [poolRow] = await db
+			.select()
+			.from(poolDistributions)
+			.where(
+				and(
+					eq(poolDistributions.subscriberId, userId),
+					eq(poolDistributions.creatorId, creator),
+					eq(poolDistributions.billingCycle, MONTH),
+				),
+			);
+		// The pre-feature state: the month settled and the pool row is final, but no Work
+		// split was ever recorded.
+		await db
+			.delete(poolDistributionWorks)
+			.where(
+				and(
+					eq(poolDistributionWorks.subscriberId, userId),
+					eq(poolDistributionWorks.billingCycle, MONTH),
+				),
+			);
+
+		const result = await backfillPoolWorks({
+			apply: true,
+			now: AFTER,
+			cycle: MONTH,
+			subscriberId: userId,
+		});
+		expect(result).toMatchObject({ creators: 1, rows: 2, skipped: [] });
+
+		const rows = await db
+			.select()
+			.from(poolDistributionWorks)
+			.where(
+				and(
+					eq(poolDistributionWorks.subscriberId, userId),
+					eq(poolDistributionWorks.creatorId, creator),
+					eq(poolDistributionWorks.billingCycle, MONTH),
+				),
+			);
+		expect(rows).toHaveLength(2);
+		expect(rows.every((row) => row.settledAt?.getTime() === poolRow.settledAt?.getTime())).toBe(
+			true,
+		);
+		const rebuiltTotal = rows.reduce((sum, row) => sum.plus(row.poolAmount), new Decimal(0));
+		expect(rebuiltTotal.toFixed(2)).toBe(new Decimal(poolRow.poolAmount).toFixed(2));
+		const shortRow = rows.find((row) => row.workId === short.id)!;
+		expect(shortRow.attentionSeconds).toBe(600);
+		expect(new Decimal(shortRow.poolAmount).div(poolRow.poolAmount).toNumber()).toBeCloseTo(
+			0.25,
+			2,
+		);
+
+		// A second run finds the creator covered and writes nothing.
+		const again = await backfillPoolWorks({
+			apply: true,
+			now: AFTER,
+			cycle: MONTH,
+			subscriberId: userId,
+		});
+		expect(again.rows).toBe(0);
+		expect(again.skipped).toEqual([]);
+	});
+
+	it("refuses a split whose retained seconds no longer match the settled row", async () => {
+		const creator = await makeUser("creator");
+		const main = await insertWork({ creatorId: creator, type: "game", title: "The pruned Work" });
+		const short = await insertWork({
+			creatorId: creator,
+			type: "game",
+			title: "The retained Work",
+		});
+		const { userId } = await makeSupporter(12);
+
+		await watch(userId, creator, 1800, { workId: main.id });
+		await watch(userId, creator, 600, {
+			workId: short.id,
+			endsAt: new Date("2031-05-15T10:00:00Z"),
+		});
+		await paidInvoice(userId, { anthers: 6 });
+		await settle(userId);
+
+		await db
+			.delete(poolDistributionWorks)
+			.where(
+				and(
+					eq(poolDistributionWorks.subscriberId, userId),
+					eq(poolDistributionWorks.billingCycle, MONTH),
+				),
+			);
+		// The main Work's seconds are gone, as a retention prune would leave them: the
+		// remaining window can no longer reproduce the settled 2,400 seconds.
+		await db
+			.delete(attentionEvents)
+			.where(and(eq(attentionEvents.userId, userId), eq(attentionEvents.workId, main.id)));
+
+		const result = await backfillPoolWorks({
+			apply: true,
+			now: AFTER,
+			cycle: MONTH,
+			subscriberId: userId,
+		});
+		expect(result.rows).toBe(0);
+		expect(result.skipped).toHaveLength(1);
+		expect(result.skipped[0]?.reason).toContain("no longer match");
+		const rows = await db
+			.select()
+			.from(poolDistributionWorks)
+			.where(
+				and(
+					eq(poolDistributionWorks.subscriberId, userId),
+					eq(poolDistributionWorks.billingCycle, MONTH),
+				),
+			);
+		expect(rows).toHaveLength(0);
 	});
 });
 

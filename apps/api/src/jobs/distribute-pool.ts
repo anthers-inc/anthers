@@ -581,7 +581,7 @@ function workSharesOf(input: {
 }
 
 /** Push a round-to-cents drift onto the largest amount, the same rule `correctDrift` applies. */
-function correctAmountDrift<K>(amounts: Map<K, Decimal>, target: Decimal) {
+export function correctAmountDrift<K>(amounts: Map<K, Decimal>, target: Decimal) {
 	if (amounts.size === 0) return;
 	let total = new Decimal(0);
 	for (const value of amounts.values()) total = total.plus(value);
