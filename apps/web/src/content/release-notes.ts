@@ -71,6 +71,18 @@ export interface ReleaseNotesEntry {
  */
 export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 	{
+		version: "2026.12.4",
+		date: "2026-12-05",
+		lede: "A creator's earnings now name the Work behind each Time Pool dollar and each sale, and the wiki is reachable from the signed-in top bar.",
+		entries: [
+			"A creator's earnings card on Analytics and Payments now divides the Time Pool and sales by Work, so each Work's own earnings are visible instead of only the creator's total. The Time Pool's Public Access seconds are recorded per Work as the month is estimated and again when it settles, and the rows add up to the pool the creator was credited.",
+			"A Work deleted after settlement keeps its row, seconds that named no Work keep their own line, and Badges and Stickers stay in the source table because they support the creator rather than a single Work. The Sales column covers the sale credits the card already reports, which are physical goods; a digital purchase pays out at checkout and is not one of them.",
+			"The wiki now sits behind a Help menu in the signed-in top bar, so a user can reach its pages from anywhere in the app.",
+			"The Studio's Works table uses one set of status chips across its rows, a Work's media variants explain themselves on hover, and a tab header's subtitle uses the content width instead of wrapping early.",
+			"Operators can send a one-off email to a named group of accounts from the admin app, and the send reports its progress and result beside the message being composed.",
+		],
+	},
+	{
 		version: "2026.12.3",
 		date: "2026-12-03",
 		lede: "The admin app now states what each read returned, acts only on the subject an operator chose, and keeps the evidence behind each decision.",
