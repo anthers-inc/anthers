@@ -49,6 +49,7 @@ import {
 	attentionEvents,
 	badges,
 	poolDistributions,
+	poolDistributionWorks,
 	stickers,
 	stripeCustomers,
 	userBadges,
@@ -58,7 +59,7 @@ import { supportAmount, timePoolFor } from "@anthers/shared/constants";
 import { creatorFeeShare } from "@anthers/shared/fees";
 import { SHARE_LINK_POOL_FRACTION } from "@anthers/shared/public-access";
 import Decimal from "decimal.js";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { anthersUserId } from "../services/anthers-badges.js";
 import { creditedAttention } from "../services/attention-ranges.js";
 import { activeFreeAccountIdsForCycle, freeSliceForCycle } from "../services/time-pool-fund.js";
@@ -129,9 +130,30 @@ export interface MonthCharge {
 	pinnedFee?: Decimal | null;
 }
 
+/**
+ * One Work's share of one creator's Time Pool for the month.
+ *
+ * 🚨 **`poolAmount` is a division of the creator's `poolAmount`, not a second entitlement.** The
+ * rows of one creator sum to exactly the cents `pool_distributions.pool_amount` carries, and a
+ * Work with no attributable seconds never appears. `workId` is null for the seconds that named
+ * no Work; the writer stores the null bucket as `0`.
+ */
+export interface WorkPoolShare {
+	creatorId: number;
+	workId: number | null;
+	poolAmount: Decimal;
+	attentionSeconds: number;
+}
+
 /** A supporter's month, split among creators. */
 export interface MonthDistribution {
 	distributions: Map<number, Dist>;
+	/**
+	 * The same pool amounts divided by the Work whose Public Access seconds earned them. Each
+	 * creator's rows sum to that creator's `distributions.poolAmount`; nothing here is money
+	 * beyond what the distributor map already carries.
+	 */
+	works: WorkPoolShare[];
 	/** The Time Pool the month funds — a fixed share of what was given to Anthers, or the free one. */
 	timePool: Decimal;
 	/** What of the Time Pool reached creators by time, after rounding is conserved. */
@@ -228,6 +250,28 @@ export async function computeMonth(input: {
 		]);
 	};
 
+	/**
+	 * The same seconds, kept per Work within each creator — the numerator of the per-Work split.
+	 * A Work's owners each get their share under the Work's own id, so a Collab Work's rows are
+	 * one per owner and still sum to the Work's credited seconds.
+	 */
+	type WorkSeconds = Map<number | null, number>;
+	const ownByWork = new Map<number, WorkSeconds>();
+	const sharedByWork = new Map<number, WorkSeconds>();
+	const addWorkSeconds = (
+		byCreator: Map<number, WorkSeconds>,
+		creatorId: number,
+		workId: number | null,
+		seconds: number,
+	) => {
+		let byWork = byCreator.get(creatorId);
+		if (!byWork) {
+			byWork = new Map();
+			byCreator.set(creatorId, byWork);
+		}
+		byWork.set(workId, (byWork.get(workId) ?? 0) + seconds);
+	};
+
 	/** The user's own watching, and what their links funded — each split within itself. */
 	const own = new Map<number, number>();
 	const shared = new Map<number, number>();
@@ -236,8 +280,10 @@ export async function computeMonth(input: {
 	for (const row of attentionRows) {
 		if (row.totalSeconds <= 0) continue;
 		const bucket = row.viaShareLink ? shared : own;
+		const byWork = row.viaShareLink ? sharedByWork : ownByWork;
 		for (const [creatorId, seconds] of sharesOf(row)) {
 			bucket.set(creatorId, (bucket.get(creatorId) ?? 0) + seconds);
+			addWorkSeconds(byWork, creatorId, row.workId, seconds);
 			if (row.viaShareLink) totalShared += seconds;
 			else totalOwn += seconds;
 		}
@@ -427,7 +473,131 @@ export async function computeMonth(input: {
 		ensure(creatorId).attentionSeconds = Math.round(seconds);
 	}
 
-	return { distributions, timePool, distributedByTime, stickerTotal };
+	const works = workSharesOf({
+		distributions,
+		ownByWork,
+		sharedByWork,
+		ownPool,
+		sharedPool,
+		totalOwn,
+		totalShared,
+	});
+
+	return { distributions, works, timePool, distributedByTime, stickerTotal };
+}
+
+/**
+ * Divide each creator's final pool amount by the Work whose seconds earned it.
+ *
+ * 🚨 **The division is of the cents the creator was actually credited**, so the rows sum to the
+ * pool row exactly rather than to a second arithmetic that drifts beside it. The unrounded
+ * per-Work amounts are first formed from the two pool slices — own watching and share-link time
+ * carry different dollar-per-second rates — then scaled to the creator's final amount (which the
+ * pot's own drift correction may have moved by a cent) and rounded with the remainder on the
+ * largest Work, the same rule the creator pot uses.
+ */
+function workSharesOf(input: {
+	distributions: Map<number, Dist>;
+	ownByWork: Map<number, Map<number | null, number>>;
+	sharedByWork: Map<number, Map<number | null, number>>;
+	ownPool: Decimal;
+	sharedPool: Decimal;
+	totalOwn: number;
+	totalShared: number;
+}): WorkPoolShare[] {
+	const shares: WorkPoolShare[] = [];
+	for (const [creatorId, d] of input.distributions) {
+		if (d.poolAmount.lte(0)) continue;
+		const ownWork = input.ownByWork.get(creatorId) ?? new Map<number | null, number>();
+		const sharedWork = input.sharedByWork.get(creatorId) ?? new Map<number | null, number>();
+		const workIds = new Set<number | null>([...ownWork.keys(), ...sharedWork.keys()]);
+		// A creator with pool money but no Work-level seconds can only be the no-Work bucket;
+		// keeping it named is what preserves the identity rather than dropping the money.
+		if (workIds.size === 0) workIds.add(null);
+
+		const raw = new Map<number | null, Decimal>();
+		let rawTotal = new Decimal(0);
+		for (const workId of workIds) {
+			let amount = new Decimal(0);
+			const ownSeconds = ownWork.get(workId) ?? 0;
+			const sharedSeconds = sharedWork.get(workId) ?? 0;
+			if (input.ownPool.gt(0) && input.totalOwn > 0) {
+				amount = amount.plus(input.ownPool.mul(ownSeconds).div(input.totalOwn));
+			}
+			if (input.sharedPool.gt(0) && input.totalShared > 0) {
+				amount = amount.plus(input.sharedPool.mul(sharedSeconds).div(input.totalShared));
+			}
+			raw.set(workId, amount);
+			rawTotal = rawTotal.plus(amount);
+		}
+		if (rawTotal.lte(0)) {
+			raw.clear();
+			raw.set(null, d.poolAmount);
+			rawTotal = d.poolAmount;
+		}
+
+		const amounts = new Map<number | null, Decimal>();
+		for (const [workId, amount] of raw) {
+			const scaled = rawTotal.eq(d.poolAmount) ? amount : amount.mul(d.poolAmount).div(rawTotal);
+			amounts.set(workId, CENTS(scaled));
+		}
+		correctAmountDrift(amounts, d.poolAmount);
+
+		// The stored seconds are integers too, so they get the same correction: the rows
+		// must sum to the creator's `attention_seconds` or the money and the time beside it
+		// would be divided from different populations.
+		const seconds = new Map<number | null, number>();
+		for (const workId of raw.keys()) {
+			seconds.set(workId, Math.round((ownWork.get(workId) ?? 0) + (sharedWork.get(workId) ?? 0)));
+		}
+		let secondsTotal = 0;
+		for (const value of seconds.values()) secondsTotal += value;
+		const secondsDrift = d.attentionSeconds - secondsTotal;
+		if (secondsDrift !== 0 && seconds.size > 0) {
+			let largestKey: number | null = null;
+			let largestValue = -1;
+			for (const [workId, value] of seconds) {
+				if (value > largestValue) {
+					largestKey = workId;
+					largestValue = value;
+				}
+			}
+			seconds.set(largestKey!, Math.max(0, (seconds.get(largestKey!) ?? 0) + secondsDrift));
+		}
+
+		for (const [workId, amount] of amounts) {
+			// A Work whose share rounds to zero still keeps its row: the seconds it earned are
+			// the denominator the split can be audited against, and the money identity is
+			// unchanged by a zero beside it.
+			shares.push({
+				creatorId,
+				workId,
+				poolAmount: amount,
+				attentionSeconds: seconds.get(workId) ?? 0,
+			});
+		}
+	}
+	return shares;
+}
+
+/** Push a round-to-cents drift onto the largest amount, the same rule `correctDrift` applies. */
+function correctAmountDrift<K>(amounts: Map<K, Decimal>, target: Decimal) {
+	if (amounts.size === 0) return;
+	let total = new Decimal(0);
+	for (const value of amounts.values()) total = total.plus(value);
+	const drift = target.minus(total);
+	if (drift.isZero()) return;
+	let largestKey: K | undefined;
+	let largest: Decimal | null = null;
+	for (const [key, value] of amounts) {
+		if (!largest || value.gt(largest)) {
+			largest = value;
+			largestKey = key;
+		}
+	}
+	if (largestKey !== undefined) {
+		amounts.set(largestKey, (amounts.get(largestKey) ?? new Decimal(0)).plus(drift));
+	}
 }
 
 function newDist(): Dist {
@@ -493,7 +663,7 @@ async function distributeForAccount(
 		)
 		.groupBy(badges.creatorId);
 
-	const { distributions } = await computeMonth({
+	const { distributions, works } = await computeMonth({
 		userId: acct.userId,
 		cycle: cycleDate,
 		start,
@@ -543,6 +713,57 @@ async function distributeForAccount(
 				// already closed, and an estimate must never write over what was credited.
 				setWhere: isNull(poolDistributions.settledAt),
 			});
+	}
+
+	// The same month divided by Work, as the estimate half of `pool_distribution_works`. The
+	// rows carry no money until settlement stamps them. ⚠️ **The settled guard has to be a
+	// read, not only the upsert's `setWhere`**: a conflicting row is protected, but a Work the
+	// estimate no longer names would otherwise insert a fresh null row into a cycle settlement
+	// has already closed. A creator with a settled pool row for this month is therefore skipped
+	// whole, matching the pool row's own rule that an estimate never rewrites final money.
+	if (works.length > 0) {
+		const settledCreators = new Set(
+			(
+				await db
+					.select({ creatorId: poolDistributions.creatorId })
+					.from(poolDistributions)
+					.where(
+						and(
+							eq(poolDistributions.subscriberId, acct.userId),
+							eq(poolDistributions.billingCycle, cycleDate),
+							isNotNull(poolDistributions.settledAt),
+						),
+					)
+			)
+				.map((row) => row.creatorId)
+				.filter((id): id is number => id != null),
+		);
+		for (const work of works) {
+			if (settledCreators.has(work.creatorId)) continue;
+			await db
+				.insert(poolDistributionWorks)
+				.values({
+					subscriberId: acct.userId,
+					creatorId: work.creatorId,
+					workId: work.workId ?? 0,
+					billingCycle: cycleDate,
+					poolAmount: work.poolAmount.toString(),
+					attentionSeconds: work.attentionSeconds,
+				})
+				.onConflictDoUpdate({
+					target: [
+						poolDistributionWorks.subscriberId,
+						poolDistributionWorks.creatorId,
+						poolDistributionWorks.workId,
+						poolDistributionWorks.billingCycle,
+					],
+					set: {
+						poolAmount: work.poolAmount.toString(),
+						attentionSeconds: work.attentionSeconds,
+					},
+					setWhere: isNull(poolDistributionWorks.settledAt),
+				});
+		}
 	}
 }
 

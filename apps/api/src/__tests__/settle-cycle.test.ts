@@ -25,6 +25,7 @@ import {
 	invoiceLines,
 	invoices,
 	poolDistributions,
+	poolDistributionWorks,
 	poolFundLedger,
 	settlementMonths,
 	stickers,
@@ -45,6 +46,7 @@ import { createAccount } from "./account-fixture";
 import { ensureAnthersLadder } from "./anthers-ladder-fixture";
 import { insertAttentionRange } from "./attention-fixture.js";
 import { purgeAccountIds, purgeAccountsCreatedHere } from "./cleanup";
+import { insertWork } from "./work-fixtures";
 
 await ensureAnthersLadder();
 purgeAccountsCreatedHere();
@@ -259,16 +261,23 @@ async function watch(
 	userId: number,
 	creatorId: number,
 	seconds: number,
-	opts: { publicAccess?: boolean; viaShareLink?: boolean } = {},
+	opts: {
+		publicAccess?: boolean;
+		viaShareLink?: boolean;
+		workId?: number | null;
+		/** A distinct window for a second range; overlapping ranges are split, not summed. */
+		endsAt?: Date;
+	} = {},
 ) {
 	await insertAttentionRange({
 		userId,
 		creatorId,
+		workId: opts.workId ?? null,
 		eventType: "watch",
 		seconds,
 		publicAccess: opts.publicAccess ?? true,
 		viaShareLink: opts.viaShareLink ?? false,
-		endsAt: WATCHED_AT,
+		endsAt: opts.endsAt ?? WATCHED_AT,
 	});
 }
 
@@ -595,6 +604,109 @@ describe("the month's rows and its marker", () => {
 			);
 		expect(row.settledAt).not.toBeNull();
 		expect(new Decimal(row.poolAmount).toFixed(2)).toBe(new Decimal(timePoolFor(6)).toFixed(2));
+	});
+
+	it("🚨 stamps the per-Work split final, and it sums to the credited pool", async () => {
+		const creator = await makeUser("creator");
+		const main = await insertWork({ creatorId: creator, type: "game", title: "The main Work" });
+		const short = await insertWork({ creatorId: creator, type: "game", title: "The short Work" });
+		const { userId, accountId } = await makeSupporter(12);
+
+		// Two non-overlapping ranges, a quarter and three quarters of the credited time.
+		await watch(userId, creator, 600, {
+			workId: short.id,
+			endsAt: new Date("2031-05-15T10:00:00Z"),
+		});
+		await watch(userId, creator, 1800, {
+			workId: main.id,
+			endsAt: new Date("2031-05-15T12:00:00Z"),
+		});
+		// The estimate reads the $12 held today; the paid month is $6.
+		await distributePool({ accountId });
+		await paidInvoice(userId, { anthers: 6 });
+		await settle(userId);
+
+		const [poolRow] = await db
+			.select()
+			.from(poolDistributions)
+			.where(
+				and(
+					eq(poolDistributions.subscriberId, userId),
+					eq(poolDistributions.creatorId, creator),
+					eq(poolDistributions.billingCycle, MONTH),
+				),
+			);
+		const rows = await db
+			.select()
+			.from(poolDistributionWorks)
+			.where(
+				and(
+					eq(poolDistributionWorks.subscriberId, userId),
+					eq(poolDistributionWorks.creatorId, creator),
+					eq(poolDistributionWorks.billingCycle, MONTH),
+				),
+			);
+		expect(rows).toHaveLength(2);
+		expect(rows.every((row) => row.settledAt != null)).toBe(true);
+
+		const workTotal = rows.reduce((sum, row) => sum.plus(row.poolAmount), new Decimal(0));
+		expect(workTotal.toFixed(2)).toBe(new Decimal(poolRow.poolAmount).toFixed(2));
+		// The sum is the money the creator was actually credited, not a parallel arithmetic.
+		expect(workTotal.toFixed(2)).toBe((await creditsFrom(userId)).total(creator, "time_pool"));
+		const shortRow = rows.find((row) => row.workId === short.id)!;
+		expect(new Decimal(shortRow.poolAmount).div(poolRow.poolAmount).toNumber()).toBeCloseTo(
+			0.25,
+			2,
+		);
+		expect(shortRow.attentionSeconds).toBe(600);
+	});
+
+	it("never adds a per-Work estimate row to a settled month", async () => {
+		const creator = await makeUser("creator");
+		const work = await insertWork({ creatorId: creator, type: "game", title: "The settled Work" });
+		const { userId, accountId } = await makeSupporter(12);
+		await watch(userId, creator, 1800, { workId: work.id });
+		await paidInvoice(userId, { anthers: 6 });
+		await settle(userId);
+
+		const before = await db
+			.select()
+			.from(poolDistributionWorks)
+			.where(
+				and(
+					eq(poolDistributionWorks.subscriberId, userId),
+					eq(poolDistributionWorks.creatorId, creator),
+					eq(poolDistributionWorks.billingCycle, MONTH),
+				),
+			);
+		expect(before).toHaveLength(1);
+
+		// Time that arrives after the month closed — the estimate still runs against the month
+		// because the account's period did not advance, and it must not add a row beside the
+		// final ones or rewrite what they say.
+		const lateWork = await insertWork({ creatorId: creator, type: "game", title: "A late Work" });
+		await watch(userId, creator, 600, {
+			workId: lateWork.id,
+			endsAt: new Date("2031-05-16T12:00:00Z"),
+		});
+		await distributePool({ accountId });
+
+		const after = await db
+			.select()
+			.from(poolDistributionWorks)
+			.where(
+				and(
+					eq(poolDistributionWorks.subscriberId, userId),
+					eq(poolDistributionWorks.creatorId, creator),
+					eq(poolDistributionWorks.billingCycle, MONTH),
+				),
+			);
+		expect(after).toHaveLength(1);
+		expect(after[0]).toMatchObject({
+			workId: work.id,
+			poolAmount: before[0].poolAmount,
+			settledAt: before[0].settledAt,
+		});
 	});
 
 	it("🚨 tells a creator whether their month is still an estimate", async () => {

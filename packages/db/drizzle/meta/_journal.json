@@ -1653,6 +1653,13 @@
       "when": 1796271863406,
       "tag": "20261203-042423_motionless_vanisher",
       "breakpoints": true
+    },
+    {
+      "idx": 236,
+      "version": "7",
+      "when": 1796500429257,
+      "tag": "20261205-195349_tidy_wrecker",
+      "breakpoints": true
     }
   ]
 }

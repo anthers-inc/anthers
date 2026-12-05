@@ -23,9 +23,18 @@
  * creator is looking at names its source instead of sitting under a heading as an unexplained
  * number. The Total row is the server's own lifetime figures, not the browser's sum of the rows.
  *
+ * ⭐ **A third block names the Work behind the two sources that can.** Time Pool money and sales
+ * are the only parts of the ledger that attach to a Work; Badges and Stickers are directed at
+ * the creator and deliberately stay in the by-source table rather than being divided across
+ * Works they never named. The By Work table's Total row is the server's own sums, so a reader can
+ * see that the two columns are the same money the card already totals — not a second estimate.
+ *
  * ⭐ **One component, two surfaces.** Payments shows it in full and Analytics reuses it, so the
  * two pages cannot drift into different totals or different words for the same thing again.
  */
+import { useAuth } from "../../lib/auth";
+import { creatorWorkUrl } from "../../lib/profile";
+import { Link } from "../../lib/router";
 import type { CreatorEarnings, CreatorEarningsSource } from "../../lib/types";
 import { EarningsBasis } from "./EarningsBasis";
 
@@ -67,8 +76,10 @@ export function EarningsSummary({
 	/** Analytics fits the same figures into a smaller card. */
 	compact?: boolean;
 }) {
+	const { user } = useAuth();
 	const size = compact ? "text-lg" : "text-xl";
 	const hasCurrent = parseFloat(earnings.total) > 0 || earnings.subscriberCount > 0;
+	const canLink = Boolean(user?.handle);
 
 	return (
 		<div className="flex flex-col gap-5">
@@ -141,6 +152,75 @@ export function EarningsSummary({
 						Still recovering ${earnings.nettingOpenTotal}, which later earnings will cover.
 					</p>
 				)}
+			</div>
+
+			<div>
+				<h4 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
+					By Work
+				</h4>
+				{earnings.works.length === 0 ? (
+					<p
+						className={`mt-2 ${compact ? "text-xs text-base-content/40" : "text-sm text-base-content/60"}`}
+					>
+						No Work has earned anything yet.
+					</p>
+				) : (
+					<div className="overflow-x-auto mt-2">
+						<table className="table table-sm">
+							<thead>
+								<tr>
+									<th>Work</th>
+									<th className="text-right">Time Pool</th>
+									<th className="text-right">Sales</th>
+									<th className="text-right">Total</th>
+								</tr>
+							</thead>
+							<tbody>
+								{earnings.works.map((work) => {
+									const linkable = Boolean(
+										canLink && work.slug != null && work.publicId != null && user?.handle,
+									);
+									const label = <span className="text-sm font-medium">{work.title}</span>;
+									return (
+										<tr key={`${work.workId ?? "none"}:${work.publicId ?? "none"}:${work.title}`}>
+											<td>
+												{linkable ? (
+													<Link
+														to={creatorWorkUrl(user!.handle, `${work.slug}-${work.publicId}`)}
+														className="link link-hover text-sm font-medium"
+													>
+														{work.title}
+													</Link>
+												) : (
+													label
+												)}
+												{work.type && (
+													<div className="text-xs text-base-content/40">{work.type}</div>
+												)}
+											</td>
+											<td className="text-right tabular-nums">${work.timePool}</td>
+											<td className="text-right tabular-nums">${work.sales}</td>
+											<td className="text-right tabular-nums">${work.total}</td>
+										</tr>
+									);
+								})}
+								{/* The server's own column totals, for the same reason the Lifetime
+								    table uses its own: the rows divide money the card already holds. */}
+								<tr className="font-semibold">
+									<td>Total</td>
+									<td className="text-right tabular-nums">${earnings.worksTotals.timePool}</td>
+									<td className="text-right tabular-nums">${earnings.worksTotals.sales}</td>
+									<td className="text-right tabular-nums">${earnings.worksTotals.total}</td>
+								</tr>
+							</tbody>
+						</table>
+					</div>
+				)}
+				<p
+					className={`mt-2 ${compact ? "text-xs text-base-content/40" : "text-xs text-base-content/50"}`}
+				>
+					Badges and Stickers support you rather than a single Work, so they have no row here.
+				</p>
 			</div>
 		</div>
 	);

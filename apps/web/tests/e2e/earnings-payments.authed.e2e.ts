@@ -28,6 +28,29 @@ const earnings = (overrides: Record<string, unknown> = {}) => ({
 		{ source: "sticker", earned: "0.00", recovered: "0.00", held: "0.00", transferred: "0.00" },
 		{ source: "sale", earned: "2.00", recovered: "0.00", held: "2.00", transferred: "0.00" },
 	],
+	works: [
+		{
+			workId: 41,
+			publicId: 123456789,
+			slug: "a-work",
+			title: "A Work",
+			type: "game",
+			timePool: "3.00",
+			sales: "2.00",
+			total: "5.00",
+		},
+		{
+			workId: 42,
+			publicId: 123456790,
+			slug: "another-work",
+			title: "Another Work",
+			type: "audio",
+			timePool: "1.00",
+			sales: "0.00",
+			total: "1.00",
+		},
+	],
+	worksTotals: { timePool: "4.00", sales: "2.00", total: "6.00" },
 	...overrides,
 });
 
@@ -55,17 +78,30 @@ test("Payments separates this cycle from lifetime and names every line", async (
 	await expect(card.getByText("$6.50")).toBeVisible();
 
 	await expect(card.getByText("Lifetime")).toBeVisible();
+	const lifetimeTable = card
+		.locator("table")
+		.filter({ has: page.getByRole("columnheader", { name: "Source" }) });
 	// The held total is no longer a lone figure: it names the source it came from, and the
 	// row carries the same dollars as that source's earned and transferred figures.
-	const timePool = card.getByRole("row", { name: /Time Pool/ });
+	const timePool = lifetimeTable.getByRole("row", { name: /Time Pool/ });
 	await expect(timePool).toContainText("$4.00");
 	await expect(timePool).toContainText("$3.00");
 	await expect(
 		card.getByText("Still recovering $0.50, which later earnings will cover."),
 	).toBeVisible();
-	const total = card.getByRole("row", { name: /^Total/ });
+	const total = lifetimeTable.getByRole("row", { name: /^Total/ });
 	await expect(total).toContainText("$16.00");
 	await expect(total).toContainText("$10.00");
+
+	await expect(card.getByRole("heading", { name: "By Work" })).toBeVisible();
+	const workTable = card
+		.locator("table")
+		.filter({ has: page.getByRole("columnheader", { name: "Time Pool" }) });
+	const workRow = workTable.getByRole("row", { name: /A Work/ });
+	await expect(workRow).toContainText("$3.00");
+	await expect(workRow).toContainText("$2.00");
+	await expect(workRow).toContainText("$5.00");
+	await expect(workTable.getByRole("row", { name: /^Total/ })).toContainText("$6.00");
 });
 
 test("a cycle with no income keeps its zero state and the lifetime figures", async ({
@@ -89,8 +125,10 @@ test("a cycle with no income keeps its zero state and the lifetime figures", asy
 	const card = page.locator(".card", { has: page.getByRole("heading", { name: "Earnings" }) });
 	await expect(card.getByText("No support income is recorded for this cycle yet.")).toBeVisible();
 	await expect(card.getByText("Lifetime")).toBeVisible();
-	const total = card.getByRole("row", { name: /^Total/ });
-	await expect(total).toContainText("$10.00");
+	const lifetimeTable = card
+		.locator("table")
+		.filter({ has: page.getByRole("columnheader", { name: "Source" }) });
+	await expect(lifetimeTable.getByRole("row", { name: /^Total/ })).toContainText("$10.00");
 });
 
 test("the old Earnings address redirects to Payments", async ({ page, context }) => {
@@ -117,7 +155,13 @@ test("Analytics shows the same figures and terminology", async ({ page, context 
 	// The same by-source table as Payments, in the same words: Analytics does not get a
 	// second telling of where the money came from.
 	await expect(card.getByRole("columnheader", { name: "Held" })).toBeVisible();
-	await expect(card.getByRole("row", { name: /Time Pool/ })).toContainText("$3.00");
+	await expect(card.getByRole("columnheader", { name: "Time Pool" })).toBeVisible();
+	const lifetimeTable = card
+		.locator("table")
+		.filter({ has: page.getByRole("columnheader", { name: "Source" }) });
+	await expect(lifetimeTable.getByRole("row", { name: /Time Pool/ })).toContainText("$3.00");
+	// Analytics gets the same By Work table, not a second telling of which Work earned what.
+	await expect(card.getByRole("row", { name: /Another Work/ })).toContainText("$1.00");
 	await expect(
 		card.getByText("Still recovering $0.50, which later earnings will cover."),
 	).toBeVisible();

@@ -43,6 +43,7 @@ import {
 	invoiceLines,
 	invoices,
 	poolDistributions,
+	poolDistributionWorks,
 	settlementMonths,
 	userCycles,
 	users,
@@ -489,6 +490,55 @@ async function settleSupporterMonth(
 						poolDistributions.billingCycle,
 					],
 					set: { ...values, updatedAt: now },
+				});
+		}
+
+		// 4b. The same pool amounts divided by Work, made final beside them. The estimate's
+		// rows for this subscriber-month go first — a Work the paid month no longer credits
+		// must not survive as an estimate beside a final pool row — while a suspended
+		// creator's rows stay untouched for the same reason their pool row does.
+		await tx
+			.delete(poolDistributionWorks)
+			.where(
+				and(
+					eq(poolDistributionWorks.subscriberId, userId),
+					eq(poolDistributionWorks.billingCycle, month),
+					suspendedIds.length > 0
+						? or(
+								isNull(poolDistributionWorks.creatorId),
+								notInArray(poolDistributionWorks.creatorId, suspendedIds),
+							)
+						: undefined,
+				),
+			);
+		for (const work of month$.works) {
+			if (!earnable.get(work.creatorId)) continue;
+			// A Work whose cents rounded to zero keeps its row: its seconds are part of the
+			// audit, and the creator's pool sum is unchanged by a zero beside it.
+			await tx
+				.insert(poolDistributionWorks)
+				.values({
+					subscriberId: userId,
+					creatorId: work.creatorId,
+					workId: work.workId ?? 0,
+					billingCycle: month,
+					poolAmount: work.poolAmount.toFixed(2),
+					attentionSeconds: work.attentionSeconds,
+					settledAt: now,
+				})
+				.onConflictDoUpdate({
+					target: [
+						poolDistributionWorks.subscriberId,
+						poolDistributionWorks.creatorId,
+						poolDistributionWorks.workId,
+						poolDistributionWorks.billingCycle,
+					],
+					set: {
+						poolAmount: work.poolAmount.toFixed(2),
+						attentionSeconds: work.attentionSeconds,
+						settledAt: now,
+						updatedAt: now,
+					},
 				});
 		}
 

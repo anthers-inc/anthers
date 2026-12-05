@@ -1484,6 +1484,24 @@ export interface CreatorEarningsSourceLine {
 	transferred: string;
 }
 
+/** One Work's lifetime money in the Revenue card's By Work table. */
+export interface CreatorWorkEarnings {
+	/** The Work's row id, or null when the money cannot name one. */
+	workId: number | null;
+	/** The durable half of the Work's URL; null only for the not-tied-to-a-Work row. */
+	publicId: number | null;
+	/** The creator's URL slug, when the Work still exists to supply one. */
+	slug: string | null;
+	title: string;
+	type: string | null;
+	/** Settled Time Pool money this Work's Public Access seconds earned. */
+	timePool: string;
+	/** Sale credits whose receipt names this Work, before returned money comes off. */
+	sales: string;
+	/** The two columns added; the server's figure, never a browser-side sum. */
+	total: string;
+}
+
 export interface CreatorEarnings {
 	/** The Time Pool split by attention — Public Access time, not directed money. */
 	poolTotal: string;
@@ -1527,6 +1545,14 @@ export interface CreatorEarnings {
 	sources: CreatorEarningsSourceLine[];
 	/** Lifetime credits across every source, before recovered money comes off. */
 	earnedTotal: string;
+	/**
+	 * The same lifetime money divided by the Work behind it, for the sources that name one:
+	 * settled Time Pool shares and sale credits. Badges and Stickers are directed at the
+	 * creator and stay in the by-source table above.
+	 */
+	works: CreatorWorkEarnings[];
+	/** The two Work columns' own totals, computed server-side so the table reconciles. */
+	worksTotals: { timePool: string; sales: string; total: string };
 }
 
 /**

@@ -1147,6 +1147,69 @@ export const poolDistributions = pgTable(
 	],
 );
 
+/**
+ * One `pool_distributions` row divided by the Work whose Public Access seconds earned it.
+ *
+ * ⭐ **The per-Work half of the pool ledger, written where the division happens.** `computeMonth`
+ * already knows each subscriber's credited seconds per Work when it computes the creator's pool
+ * amount, so the split is recorded there rather than reconstructed later. `attention_daily` is
+ * identity-free and could only re-attribute a creator's aggregate total, and raw
+ * `attention_events` are pruned at `ATTENTION_RAW_RETENTION_DAYS`; a settled cycle must not lose
+ * its breakdown with them. These rows are the estimate while `settled_at` is null and final once
+ * settlement stamps them, exactly as `pool_distributions` is.
+ *
+ * 🚨 **The rows of one subscriber-creator-cycle sum exactly to that pool row's `pool_amount`**,
+ * with rounding corrected onto the largest Work. A Work's row is the money its seconds earned,
+ * not a share assigned after the fact; Badges and Stickers are directed at a creator and have no
+ * row here.
+ *
+ * ⚠️ **`work_id` carries no foreign key on purpose.** This is a payment record, so it outlives
+ * the Work it names — a deleted Work's row keeps its id and the money stays attributable. `0` is
+ * the sentinel for seconds that named no Work (a Work already deleted when the month settled);
+ * `works.id` is a positive serial, so an ordinary row can never collide with it.
+ */
+// org — a Work-level division of a payment record. Money cannot federate.
+export const poolDistributionWorks = pgTable(
+	"pool_distribution_works",
+	{
+		id: serial("id").primaryKey(),
+		/** Whose month it came from. Set null on delete, like the pool row it divides. */
+		subscriberId: integer("subscriber_id").references(() => users.id, {
+			onDelete: "set null",
+		}),
+		/** Who was paid. Set null on delete, like the pool row it divides. */
+		creatorId: integer("creator_id").references(() => users.id, { onDelete: "set null" }),
+		/** The Work whose attention earned this share; `0` when no Work was named. */
+		workId: integer("work_id").notNull().default(0),
+		/** The month the money is for, `YYYY-MM-01`. */
+		billingCycle: text("billing_cycle").notNull(),
+		/** This Work's share of the creator's `pool_amount`, rounded to cents. */
+		poolAmount: numeric("pool_amount").notNull().default("0.00"),
+		/** The Public Access seconds behind `pool_amount`, rounded. */
+		attentionSeconds: integer("attention_seconds").notNull().default(0),
+		/**
+		 * When settlement made this row final, or null while it is the nightly estimate.
+		 * The same discipline the pool row carries: an estimate is never money, and a
+		 * stamped row is never rewritten.
+		 */
+		settledAt: timestamp("settled_at", { withTimezone: true }),
+		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+		updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		// The nightly estimate and settlement both upsert on this key; `work_id` is NOT NULL so
+		// the key is total, and the null-bucket sentinel keeps it that way.
+		uniqueIndex("uq_pool_dist_work_sub_creator_work_cycle").on(
+			table.subscriberId,
+			table.creatorId,
+			table.workId,
+			table.billingCycle,
+		),
+		// The creator's own read: which Works earned, across every settled cycle.
+		index("idx_pool_dist_works_creator").on(table.creatorId, table.billingCycle),
+	],
+);
+
 // ── The Time Pool Fund ───────────────────────────────────────────────────────
 // org — the Time Pool Fund is Anthers' own charitable fund (the subsidy of free
 // accounts' Time Pools), so the ledger is org money, per published cycle.
