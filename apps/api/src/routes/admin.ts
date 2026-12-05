@@ -85,7 +85,7 @@ import {
 	restoreWork,
 	takeDownWork,
 } from "../services/dmca.js";
-import { mailCatcherUrl, sendEmail, sendRightsRequestAnswerEmail } from "../services/email.js";
+import { mailTransport, sendEmail, sendRightsRequestAnswerEmail } from "../services/email.js";
 import {
 	EMAIL_LIBRARY_TEST_RECIPIENT,
 	emailLibrary,
@@ -164,6 +164,7 @@ import { loadUserDirectory } from "../services/user-directory.js";
 import { editWorkListing, notifyListingCorrected } from "../services/work-edit.js";
 import { adminAccountRoutes } from "./admin-accounts.js";
 import { adminAuthRoutes } from "./admin-auth.js";
+import { bulkEmailRoutes } from "./admin-bulk-email.js";
 
 /** The drift statuses a re-sync report may answer with, as an enum for the schema. */
 const DRIFT_KINDS = ["work", "post", "project"] as const;
@@ -491,6 +492,7 @@ const adminRoutes = new Hono<AdminEnv>()
 	.route("/auth", adminAuthRoutes)
 	.use("*", requireAdminSession)
 	.route("/accounts", adminAccountRoutes)
+	.route("/bulk-email", bulkEmailRoutes)
 
 	// ── Activity ────────────────────────────────────────────────────────────
 	// Platform counts + a 14-day sign-up/post series for the chart. One round
@@ -1657,17 +1659,11 @@ const adminRoutes = new Hono<AdminEnv>()
 	.get("/email-library", async (c) => {
 		// 🚨 **The screen names where a send really goes.** In a dev session the mail
 		// catcher takes precedence inside `sendEmail`, so "sent to admin@anthers.org" would
-		// be technically true and practically misleading. The transport is computed from
-		// the same function the sender uses, and the URL is the session's own catcher.
-		const catcher = mailCatcherUrl();
-		const transport = catcher
-			? { kind: "mail-catcher" as const, url: catcher }
-			: process.env.RESEND_API_KEY
-				? { kind: "provider" as const }
-				: { kind: "none" as const };
+		// be technically true and practically misleading. `mailTransport` is the same
+		// decision the sender makes, and its URL is the session's own catcher.
 		return c.json({
 			recipient: EMAIL_LIBRARY_TEST_RECIPIENT,
-			transport,
+			transport: mailTransport(),
 			entries: emailLibrary.map((entry) => {
 				const rendered = entry.render();
 				return {

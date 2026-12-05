@@ -17,6 +17,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:tes
 
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
+const { MemoryRouter } = await import("react-router-dom");
 const { SessionProvider } = await import("../../lib/session");
 const { default: EmailLibrary } = await import("./EmailLibrary");
 
@@ -106,9 +107,11 @@ function mount(): void {
 	const root = createRoot(container);
 	act(() => {
 		root.render(
-			<SessionProvider>
-				<EmailLibrary />
-			</SessionProvider>,
+			<MemoryRouter>
+				<SessionProvider>
+					<EmailLibrary />
+				</SessionProvider>
+			</MemoryRouter>,
 		);
 	});
 	mounted.push(() => {

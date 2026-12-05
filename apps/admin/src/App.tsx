@@ -20,6 +20,7 @@ import Infrastructure from "./pages/Infrastructure";
 import EmailLibrary from "./pages/infrastructure/EmailLibrary";
 import FailedMail from "./pages/infrastructure/FailedMail";
 import IssueReports from "./pages/infrastructure/IssueReports";
+import SendOneOffEmail from "./pages/infrastructure/SendOneOffEmail";
 import AbuseReports from "./pages/legal/AbuseReports";
 import Dmca from "./pages/legal/Dmca";
 import LegalHolds from "./pages/legal/LegalHolds";
@@ -60,6 +61,7 @@ export default function App() {
 				<Route path="infrastructure/atproto" element={<AtProtoRecords />} />
 				<Route path="infrastructure/failed-mail" element={<FailedMail />} />
 				<Route path="infrastructure/email-library" element={<EmailLibrary />} />
+				<Route path="infrastructure/email-library/compose" element={<SendOneOffEmail />} />
 				<Route path="issues" element={<IssueReports />} />
 				<Route path="books/sales-tax" element={<SalesTaxWorksheet />} />
 				<Route path="books/sales-tax-forecast" element={<SalesTaxForecast />} />

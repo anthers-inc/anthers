@@ -222,22 +222,28 @@ function failureText(error: unknown): string {
 	return "Couldn't reach the API.";
 }
 
-/** Send a JSON body to an admin endpoint, answering with the parsed body or the error to show. */
+/**
+ * Send a JSON body to an admin endpoint, answering with the parsed body or the error to show.
+ *
+ * The status travels beside the error because some refusals are a different state rather than a
+ * message: a send refused because its recipient count moved has to clear the review and re-read
+ * the group, where a network failure leaves the review intact so the operator can retry it.
+ */
 async function adminSend<T>(
 	method: "POST" | "PUT",
 	path: string,
 	body?: unknown,
-): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
+): Promise<{ ok: true; data: T } | { ok: false; error: string; status: number | null }> {
 	try {
 		const res = await apiFetch(path, {
 			method,
 			headers: body === undefined ? undefined : { "Content-Type": "application/json" },
 			body: body === undefined ? undefined : JSON.stringify(body),
 		});
-		if (!res.ok) return { ok: false, error: await errorText(res) };
+		if (!res.ok) return { ok: false, error: await errorText(res), status: res.status };
 		return { ok: true, data: (await res.json()) as T };
 	} catch {
-		return { ok: false, error: "Couldn't reach the API." };
+		return { ok: false, error: "Couldn't reach the API.", status: null };
 	}
 }
 

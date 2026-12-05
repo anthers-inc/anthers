@@ -16,10 +16,14 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { act, createElement, render } from "./render-hooks";
 import { SessionProvider } from "./session";
 
-/** One read the mounted tree has issued and the test has not answered yet. */
+/** One request the mounted tree has issued and the test has not answered yet. */
 export interface PendingRead {
 	/** The path it asked for, query included — the request identity the screen keyed it by. */
 	path: string;
+	/** The method it used, so a test can tell a read from a send on the same path. */
+	method: string;
+	/** The parsed JSON body of a POST or PUT, or null for a read. */
+	body: unknown;
 	/** Answer it. The status and body are the test's to choose; `error` bodies use `{ error }`. */
 	respond: (reply: { status: number; body: unknown }) => void;
 }
@@ -46,7 +50,7 @@ function toResponse({ status, body }: { status: number; body: unknown }): Respon
 export function mockAdminReads(): { reads: PendingRead[]; restore: () => void } {
 	const reads: PendingRead[] = [];
 	const real = globalThis.fetch;
-	globalThis.fetch = ((input: string | URL | Request) => {
+	globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
 		const url = new URL(
 			typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
 			"http://admin.invalid",
@@ -61,6 +65,8 @@ export function mockAdminReads(): { reads: PendingRead[]; restore: () => void } 
 		return new Promise<Response>((resolve) => {
 			reads.push({
 				path: `${url.pathname}${url.search}`,
+				method: init?.method ?? "GET",
+				body: init?.body ? JSON.parse(String(init.body)) : null,
 				respond: (reply) => resolve(toResponse(reply)),
 			});
 		});

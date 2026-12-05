@@ -157,6 +157,14 @@ export const ADMIN_ROUTES: AdminRoute[] = [
 		content: "0 templates are in the catalog.",
 	},
 	{
+		// A sub-route of the Email Library rather than a rail item: reached from the catalog's link.
+		path: "/infrastructure/email-library/compose",
+		nav: null,
+		title: "Email Library — Anthers Admin",
+		heading: "Send a One-Off Message",
+		content: "12 accounts",
+	},
+	{
 		path: "/issues",
 		nav: "Issue Reports",
 		title: "Issue Reports — Anthers Admin",
@@ -394,6 +402,33 @@ const EMAIL_LIBRARY = {
 	recipient: "library@example.test",
 	transport: { kind: "mail-catcher", url: "http://localhost:8025" },
 	entries: [],
+};
+
+const BULK_EMAIL = {
+	transport: { kind: "mail-catcher", url: "http://localhost:8025" },
+	maxRecipients: 5_000,
+	sampleLimit: 12,
+	audiences: [
+		{
+			id: "every-user",
+			label: "Every User",
+			description: "Every verified account that is not suspended and is not pending deletion.",
+			count: 12,
+		},
+		{
+			id: "hosted-identity",
+			label: "Every User with a Hosted Identity",
+			description: "The accounts above whose AT Protocol identity Anthers hosts.",
+			count: 10,
+		},
+		{
+			id: "creator",
+			label: "Every Creator",
+			description: "The accounts above with creator standing.",
+			count: 3,
+		},
+	],
+	recent: [],
 };
 
 const ACCOUNTS = {
@@ -635,6 +670,7 @@ export type AdminReadKey =
 	| "atprotoDrift"
 	| "failedMail"
 	| "emailLibrary"
+	| "bulkEmail"
 	| "issues"
 	| "financialPlan"
 	| "accounts"
@@ -681,6 +717,7 @@ function keyFor(url: URL): AdminReadKey | null {
 	if (path === "/api/admin/atproto/drift") return "atprotoDrift";
 	if (path === "/api/admin/failed-mail") return "failedMail";
 	if (path === "/api/admin/email-library") return "emailLibrary";
+	if (path === "/api/admin/bulk-email") return "bulkEmail";
 	if (path === "/api/admin/issue-reports") return "issues";
 	if (path === "/api/admin/financial-plan") return "financialPlan";
 	if (path === "/api/admin/accounts") return "accounts";
@@ -746,6 +783,8 @@ function defaultFor(key: AdminReadKey, url: URL): AdminReadValue {
 			return FAILED_MAIL;
 		case "emailLibrary":
 			return EMAIL_LIBRARY;
+		case "bulkEmail":
+			return BULK_EMAIL;
 		case "financialPlan":
 			return FINANCIAL_PLAN;
 		case "accounts":
