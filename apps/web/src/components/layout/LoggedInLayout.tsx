@@ -186,7 +186,7 @@ function ProfileRow({ rail, active }: { rail: boolean; active: boolean }) {
  *
  * ⚠️ **The rail still carries every placeholder**, because the collapsed sidebar is a
  * navigation column rather than a set of decorative glyphs: the label moves into an `sr-only`
- * span, the hover title keeps the pointer's name, and the glyph stays centred.
+ * span, the hover title keeps the pointer's name, and the glyph stays centered.
  */
 function StudioPlaceRow({
 	place,

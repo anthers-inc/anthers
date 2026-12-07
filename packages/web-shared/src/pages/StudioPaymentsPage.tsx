@@ -137,7 +137,7 @@ export default function PaymentsPage() {
 
 	/**
 	 * The selected cycle rides the address, so a month is shareable and a reload keeps it.
-	 * Only a well-formed month key is honoured; anything else is left to the read to answer
+	 * Only a well-formed month key is honored; anything else is left to the read to answer
 	 * with the current cycle rather than asking for a month nobody has.
 	 */
 	const cycleParam = searchParams.get("cycle");
