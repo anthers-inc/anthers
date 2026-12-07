@@ -17,7 +17,13 @@ import { isApplePlatform } from "../../lib/platform";
 import { studioUrl } from "../../lib/studio";
 import { USER_TABS, userTabPath } from "../../lib/user-tabs";
 import { CREATOR_GUIDE_URL } from "../../lib/wiki";
-import { isStudioNavActive, STUDIO_NAV } from "../../studio/studio-nav";
+import {
+	isStudioNavActive,
+	isStudioNavGroup,
+	STUDIO_NAV,
+	STUDIO_NAV_PLACES,
+	type StudioNavPlace,
+} from "../../studio/studio-nav";
 import PlayerBar from "../media/PlayerBar";
 import AccountMenu from "./AccountMenu";
 import AlphaNotice from "./AlphaNotice";
@@ -31,6 +37,17 @@ import SearchBar from "./SearchBar";
 import { ViewFilterProvider } from "./search/filter-context";
 
 /**
+ * The one selection treatment every nav row shares, so a row's tone cannot drift from the row
+ * beside it. The active state is `primary` and never `secondary`: light `--color-secondary` is
+ * a soft yellow that as *text* on the cream base is nearly invisible (`sidebar-row-class`
+ * carries the same rule for the selectable lists).
+ */
+const navRowTone = (active: boolean) =>
+	active
+		? "bg-primary/10 text-primary font-medium"
+		: "text-base-content/70 hover:bg-base-300/50 hover:text-base-content";
+
+/**
  * A sidebar row. `dense` is for the one row that carries two lines — the creator's profile,
  * whose name and handle share a single tab's height — so its padding is the two-line one
  * rather than a class appended over `py-2`, which Tailwind's cascade would decide arbitrarily.
@@ -38,11 +55,17 @@ import { ViewFilterProvider } from "./search/filter-context";
 const navItemClass = (active: boolean, rail: boolean, dense = false) =>
 	`flex items-center ${rail ? "justify-center px-2" : "gap-3 px-3"} ${
 		dense && !rail ? "py-1.5" : "py-2"
-	} rounded-lg text-sm transition-colors ${
-		active
-			? "bg-primary/10 text-primary font-medium"
-			: "text-base-content/70 hover:bg-base-300/50 hover:text-base-content"
-	}`;
+	} rounded-lg text-sm transition-colors ${navRowTone(active)}`;
+
+/**
+ * A row one level down the creator tree. The indent is the whole signal that the row belongs
+ * to the place above it — there is no accordion to open, so every destination in the tree
+ * stays one click away — which puts the icon under the parent's *label* rather than under its
+ * icon. The rail has no room for an indent, so a collapsed sidebar centres the glyph like
+ * every other row on that column.
+ */
+const navChildClass = (active: boolean, rail: boolean) =>
+	`flex items-center ${rail ? "justify-center px-2" : "gap-3 pl-9 pr-3"} py-2 rounded-lg text-sm transition-colors ${navRowTone(active)}`;
 
 /**
  * The switch between the two modes, in the header beside the logo, shown only to an account
@@ -152,6 +175,40 @@ function ProfileRow({ rail, active }: { rail: boolean; active: boolean }) {
 					</span>
 				</span>
 			)}
+		</Link>
+	);
+}
+
+/**
+ * One place in the creator tree: its glyph, its label, and `aria-current` when the page on
+ * screen is the place or lives beneath it (a Work's Edit page belongs to Works). `nested`
+ * draws the row a level in, which is how a group's children read as belonging to its heading.
+ *
+ * ⚠️ **The rail still carries every placeholder**, because the collapsed sidebar is a
+ * navigation column rather than a set of decorative glyphs: the label moves into an `sr-only`
+ * span, the hover title keeps the pointer's name, and the glyph stays centred.
+ */
+function StudioPlaceRow({
+	place,
+	active,
+	rail,
+	nested = false,
+}: {
+	place: StudioNavPlace;
+	active: boolean;
+	rail: boolean;
+	nested?: boolean;
+}) {
+	const Icon = place.icon;
+	return (
+		<Link
+			to={place.to}
+			aria-current={active ? "page" : undefined}
+			title={rail ? place.label : undefined}
+			className={nested ? navChildClass(active, rail) : navItemClass(active, rail)}
+		>
+			<Icon className="w-5 h-5 shrink-0" />
+			{rail ? <span className="sr-only">{place.label}</span> : place.label}
 		</Link>
 	);
 }
@@ -287,6 +344,13 @@ export default function LoggedInLayout() {
 	 * only the desktop width is restored by the `md:` class rather than the base one.
 	 */
 	const rail = !sidebarOpen;
+
+	/**
+	 * Whether any place in the creator tree owns the current path. The tree itself does not
+	 * need it (each row tests its own `owns`), but the page-content fallback below does: when
+	 * no place is on screen there is no row to hang a page's registered rows from.
+	 */
+	const studioPlaceActive = STUDIO_NAV_PLACES.some((place) => isStudioNavActive(place, pathname));
 
 	const navLinkClass = ({ isActive }: { isActive: boolean }) => navItemClass(isActive, rail);
 
@@ -477,26 +541,72 @@ export default function LoggedInLayout() {
 							{/* Each mode's own nav, and never both: the Studio's places used to be tabs
 						    under a second header inside this layout, beside a sidebar still offering
 						    Library and Discovery. Each nav is named, so a user (and a spec) can
-						    tell which one is on screen. */}
+						    tell which one is on screen.
+
+						    ⭐ **The Studio's nav is a TREE, and its second level is the page's.** Projects,
+						    Works, Posts and Settings each register their own rows through the sidebar's
+						    `pageContent` slot, and each set is drawn under the place that registered it —
+						    the listing filters under their listing, the creator-settings sections under
+						    Settings. Admin is a static heading over three places that share no route. */}
 							{studio ? (
 								<nav aria-label="Creator" className="p-3 flex flex-col gap-0.5">
 									{/* The creator's own profile, where the Dashboard lives now. It leads the nav
 									    because it is the creator's home, and it carries their face rather than an
 									    icon — the one row here that names a person instead of a place in the app. */}
 									<ProfileRow rail={rail} active={pathname === profileUrl(user?.handle ?? "")} />
-									{STUDIO_NAV.map((item) => {
-										const active = isStudioNavActive(item, pathname);
+									{STUDIO_NAV.map((entry) => {
+										/**
+										 * A heading over related places with no route of their own: a named list
+										 * rather than a link, because there is nowhere for "Admin" itself to go.
+										 * The rail keeps the label for a screen reader while dropping it from the
+										 * column, and the children keep their own labels and hover titles there.
+										 */
+										if (isStudioNavGroup(entry)) {
+											return (
+												<div key={entry.id} className="mt-2 mb-2 border-t border-base-300/50 pt-2">
+													<span
+														id={`studio-nav-${entry.id}`}
+														className={
+															rail
+																? "sr-only"
+																: "block px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-base-content/50"
+														}
+													>
+														{entry.label}
+													</span>
+													<ul
+														aria-labelledby={`studio-nav-${entry.id}`}
+														className="m-0 flex list-none flex-col gap-0.5 p-0"
+													>
+														{entry.places.map((place) => (
+															<li key={place.to}>
+																<StudioPlaceRow
+																	place={place}
+																	active={isStudioNavActive(place, pathname)}
+																	rail={rail}
+																	nested
+																/>
+															</li>
+														))}
+													</ul>
+												</div>
+											);
+										}
+										const active = isStudioNavActive(entry, pathname);
 										return (
-											<Link
-												key={item.to}
-												to={item.to}
-												aria-current={active ? "page" : undefined}
-												title={rail ? item.label : undefined}
-												className={navItemClass(active, rail)}
-											>
-												<item.icon className="w-5 h-5 shrink-0" />
-												{rail ? <span className="sr-only">{item.label}</span> : item.label}
-											</Link>
+											<div key={entry.to}>
+												<StudioPlaceRow place={entry} active={active} rail={rail} />
+												{/* The page's own rows, under the place that registered them. The
+												    guide line is what makes the sublevel read as belonging to the row
+												    above rather than as the next place in the list; there is no
+												    accordion, so a place's sections are visible exactly while its
+												    page is the one on screen. */}
+												{active && !rail && pageContent && (
+													<div className="mt-1 mb-2 ml-3 border-l border-base-300/60 pl-2">
+														{pageContent}
+													</div>
+												)}
+											</div>
 										);
 									})}
 								</nav>
@@ -551,9 +661,11 @@ export default function LoggedInLayout() {
 									</div>
 								</>
 							)}
-							{/* Studio keeps the old shape — divider only when a page registers
-						    content; none does today. This is the seam if that ever changes. */}
-							{studio && !rail && pageContent && (
+							{/* The fallback for a Studio page that belongs to no place in the tree: every
+							page that registers sidebar rows is one of those places today, so this
+							normally renders nothing, and a page added later must not lose its
+							sections silently. */}
+							{studio && !rail && pageContent && !studioPlaceActive && (
 								<>
 									<div className="divider my-0 mx-3" />
 									<div className="flex-1 p-3 overflow-y-auto">{pageContent}</div>

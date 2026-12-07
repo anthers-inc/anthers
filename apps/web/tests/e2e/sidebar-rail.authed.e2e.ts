@@ -29,7 +29,7 @@ async function railState(page: Page) {
 	return page.evaluate(() => {
 		const aside = document.querySelector("aside")?.getBoundingClientRect();
 		const main = document.querySelector("main")?.getBoundingClientRect();
-		const nav = document.querySelector("nav[aria-label='Anthers'], nav[aria-label='Studio']");
+		const nav = document.querySelector("nav[aria-label='Anthers'], nav[aria-label='Creator']");
 		const rows = [...(nav?.querySelectorAll("a") ?? [])].map((a) => {
 			// The row's leading glyph — an `svg` for a place, the creator's thumbnail for the
 			// profile tab. It is the first child in either case.
