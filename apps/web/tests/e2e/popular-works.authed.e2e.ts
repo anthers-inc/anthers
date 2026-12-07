@@ -40,7 +40,7 @@ const WORKS: WorkFigures[] = [
 		publicId: 987654321,
 		title: "The Last Orchard",
 		workType: "game",
-		thumbnail: "works/41/thumbnail.webp",
+		thumbnail: "works/41/thumbnails/41/7f3a92c4b1d84e6f9a2c5d8e3b6f1a4c.jpg",
 		imageAlt: "An orchard at dusk",
 		views: 4212,
 		totalDuration: 7200,
@@ -51,7 +51,7 @@ const WORKS: WorkFigures[] = [
 		publicId: 987654322,
 		title: "Tidewater Letters",
 		workType: "text",
-		thumbnail: "works/42/thumbnail.webp",
+		thumbnail: "works/42/thumbnails/42/2c8e5b1f7a3d4c9e8b6f2a5d1c7e4b9f.jpg",
 		imageAlt: "",
 		views: 1180,
 		totalDuration: 3600,
@@ -62,7 +62,7 @@ const WORKS: WorkFigures[] = [
 		publicId: 987654323,
 		title: "Signal Drift",
 		workType: "music",
-		thumbnail: "works/43/thumbnail.webp",
+		thumbnail: "works/43/thumbnails/43/9d4b6f2a8c1e5b7f3a9d6c4e2b8f1a5d.jpg",
 		imageAlt: "An album cover of a radio tower",
 		views: 640,
 		totalDuration: 2400,
@@ -73,7 +73,7 @@ const WORKS: WorkFigures[] = [
 		publicId: 987654324,
 		title: "A Field Guide to Moths",
 		workType: "ebook",
-		thumbnail: "works/44/thumbnail.webp",
+		thumbnail: "works/44/thumbnails/44/4a7f1c9e3b8d2f6a5c1e9b7d4f2a8c6e.jpg",
 		imageAlt: "",
 		views: 305,
 		totalDuration: 1500,
@@ -84,7 +84,7 @@ const WORKS: WorkFigures[] = [
 		publicId: 987654325,
 		title: "Harborlight",
 		workType: "video",
-		thumbnail: "works/45/thumbnail.webp",
+		thumbnail: "works/45/thumbnails/45/b3e6a9c2f5d8b1e4a7c3f6d9b2e5a8c1.jpg",
 		imageAlt: "A lighthouse beam over the water",
 		views: 88,
 		totalDuration: 600,
@@ -97,7 +97,7 @@ const WORKS: WorkFigures[] = [
 		publicId: 987654326,
 		title: "Practice Loops",
 		workType: "audio",
-		thumbnail: "works/46/thumbnail.webp",
+		thumbnail: "works/46/thumbnails/46/6f2d9b4a7c1e8f3b5a2d6c9e4b7f1a3d.jpg",
 		imageAlt: "",
 		views: 12,
 		totalDuration: 120,
@@ -304,10 +304,11 @@ test("Popular Works ranks the server's rows and names what its columns count", a
 	]);
 
 	const first = rows.first();
+	const firstWork = WORKS[0];
 	// The stored key resolves through the app's own preview helper, and the medium is named.
-	await expect(first.getByRole("img", { name: "An orchard at dusk" })).toHaveAttribute(
+	await expect(first.getByRole("img", { name: firstWork.imageAlt })).toHaveAttribute(
 		"src",
-		`${API_URL}/content/works/41/thumbnail.webp`,
+		`${API_URL}/content/${firstWork.thumbnail}`,
 	);
 	await expect(first).toContainText("Game");
 	// The durable address is the Work's public id, never its row id.
