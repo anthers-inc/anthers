@@ -19,16 +19,23 @@
  * divided across Works they never named. Its Total row is the server's own sums, so a reader
  * can see the two columns are the same money the summary already totals.
  *
+ * ⭐ **The two cuts are one control's two views, not two stacked tables.** By Source opens by
+ * default and the shared `BreakdownControl` switches to By Work, so every figure, link and
+ * footnote belongs to the view that names it. Sharing the control keeps the later cycle view's
+ * By Work cut using the same words and shape.
+ *
  * 🚨 **Digital and service sales are a separate statement, never folded into the first.** Their
  * money lives on the purchase and its frozen shares rather than in `creator_credits`, and a
  * successful transfer reversal is not persisted — so there is no honest unified lifetime total
  * to draw. The four figures say what is provable: what ever completed, which shares carried a
  * transfer when they did, what is still on its way, and what is refunded or disputed.
  */
+import { useState } from "react";
 import { useAuth } from "../../lib/auth";
 import { creatorWorkUrl } from "../../lib/profile";
 import { Link } from "../../lib/router";
 import type { CreatorEarnings, CreatorEarningsSource } from "../../lib/types";
+import { BreakdownControl } from "./BreakdownControl";
 import { isZeroMoney } from "./earnings-format";
 
 /** A ledger kind as a creator reads it. ⚠️ "Sales" includes a won dispute's handed-back money. */
@@ -52,6 +59,12 @@ function Figure({ label, value }: { label: string; value: string }) {
 export function LifetimeEarnings({ earnings }: { earnings: CreatorEarnings }) {
 	const { user } = useAuth();
 	const canLink = Boolean(user?.handle);
+	/**
+	 * Which cut of the credit ledger is on screen. By Source is the default because it is
+	 * the statement every row of the ledger can make; By Work divides the two sources that
+	 * name a Work and deliberately leaves the rest out.
+	 */
+	const [breakdown, setBreakdown] = useState<"source" | "work">("source");
 
 	return (
 		<div className="flex flex-col gap-6">
@@ -76,121 +89,130 @@ export function LifetimeEarnings({ earnings }: { earnings: CreatorEarnings }) {
 						Credit ledger details
 					</summary>
 					<div className="flex flex-col gap-5 px-4 pb-4">
-						<div>
-							<h4 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
-								By Source
-							</h4>
-							<div className="mt-2 overflow-x-auto">
-								<table className="table table-sm">
-									<thead>
-										<tr>
-											<th>Source</th>
-											<th className="text-right">Earned</th>
-											<th className="text-right">Recovered</th>
-											<th className="text-right">Held</th>
-											<th className="text-right">Transferred</th>
-										</tr>
-									</thead>
-									<tbody>
-										{earnings.sources.map((line) => (
-											<tr key={line.source}>
-												<td>{SOURCE_LABELS[line.source]}</td>
-												<td className="text-right tabular-nums">${line.earned}</td>
-												<td className="text-right tabular-nums">${line.recovered}</td>
-												<td className="text-right tabular-nums">${line.held}</td>
-												<td className="text-right tabular-nums">${line.transferred}</td>
-											</tr>
-										))}
-										{/* The server's own lifetime figures, so the rows are checked against the
-										    totals they divide rather than against a browser-side sum. */}
-										<tr className="font-semibold">
-											<td>Total</td>
-											<td className="text-right tabular-nums">${earnings.earnedTotal}</td>
-											<td className="text-right tabular-nums">${earnings.nettedTotal}</td>
-											<td className="text-right tabular-nums">${earnings.heldTotal}</td>
-											<td className="text-right tabular-nums">${earnings.transferredTotal}</td>
-										</tr>
-									</tbody>
-								</table>
-							</div>
-							<p className="mt-2 text-xs text-base-content/60">
-								These rows are your credit ledger, so they cover support and physical goods only.
-								Held is money you have earned and not yet released: support waits out its 14-day
-								hold, and a physical sale waits until its parcel is delivered and the buyer's
-								problem window closes. Transferred has already moved into your Stripe balance.
-								Recovered is money taken back from earnings for a sale that came back.
-							</p>
-						</div>
+						<BreakdownControl
+							label="Credit ledger breakdown"
+							options={
+								[
+									{ value: "source", label: "By Source" },
+									{ value: "work", label: "By Work" },
+								] as const
+							}
+							value={breakdown}
+							onChange={setBreakdown}
+						/>
 
-						<div>
-							<h4 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
-								By Work
-							</h4>
-							{earnings.works.length === 0 ? (
-								<p className="mt-2 text-sm text-base-content/60">
-									No Work has earned anything yet.
-								</p>
-							) : (
-								<div className="overflow-x-auto mt-2">
+						{breakdown === "source" ? (
+							<section aria-label="By Source">
+								<div className="overflow-x-auto">
 									<table className="table table-sm">
 										<thead>
 											<tr>
-												<th>Work</th>
-												<th className="text-right">Time Pool</th>
-												<th className="text-right">Sales</th>
-												<th className="text-right">Total</th>
+												<th>Source</th>
+												<th className="text-right">Earned</th>
+												<th className="text-right">Recovered</th>
+												<th className="text-right">Held</th>
+												<th className="text-right">Transferred</th>
 											</tr>
 										</thead>
 										<tbody>
-											{earnings.works.map((work) => {
-												const linkable = Boolean(
-													canLink && work.slug != null && work.publicId != null && user?.handle,
-												);
-												const label = <span className="text-sm font-medium">{work.title}</span>;
-												return (
-													<tr
-														key={`${work.workId ?? "none"}:${work.publicId ?? "none"}:${work.title}`}
-													>
-														<td>
-															{linkable ? (
-																<Link
-																	to={creatorWorkUrl(user!.handle, `${work.slug}-${work.publicId}`)}
-																	className="link link-hover text-sm font-medium"
-																>
-																	{work.title}
-																</Link>
-															) : (
-																label
-															)}
-															{work.type && (
-																<div className="text-xs text-base-content/40">{work.type}</div>
-															)}
-														</td>
-														<td className="text-right tabular-nums">${work.timePool}</td>
-														<td className="text-right tabular-nums">${work.sales}</td>
-														<td className="text-right tabular-nums">${work.total}</td>
-													</tr>
-												);
-											})}
-											{/* The server's own column totals, for the same reason the Lifetime
-											    table uses its own: the rows divide money the card already holds. */}
+											{earnings.sources.map((line) => (
+												<tr key={line.source}>
+													<td>{SOURCE_LABELS[line.source]}</td>
+													<td className="text-right tabular-nums">${line.earned}</td>
+													<td className="text-right tabular-nums">${line.recovered}</td>
+													<td className="text-right tabular-nums">${line.held}</td>
+													<td className="text-right tabular-nums">${line.transferred}</td>
+												</tr>
+											))}
+											{/* The server's own lifetime figures, so the rows are checked against the
+											    totals they divide rather than against a browser-side sum. */}
 											<tr className="font-semibold">
 												<td>Total</td>
-												<td className="text-right tabular-nums">
-													${earnings.worksTotals.timePool}
-												</td>
-												<td className="text-right tabular-nums">${earnings.worksTotals.sales}</td>
-												<td className="text-right tabular-nums">${earnings.worksTotals.total}</td>
+												<td className="text-right tabular-nums">${earnings.earnedTotal}</td>
+												<td className="text-right tabular-nums">${earnings.nettedTotal}</td>
+												<td className="text-right tabular-nums">${earnings.heldTotal}</td>
+												<td className="text-right tabular-nums">${earnings.transferredTotal}</td>
 											</tr>
 										</tbody>
 									</table>
 								</div>
-							)}
-							<p className="mt-2 text-xs text-base-content/60">
-								Badges and Stickers support you rather than a single Work, so they have no row here.
-								Digital and service sales are reported separately, not divided by Work.
-							</p>
-						</div>
+								<p className="mt-2 text-xs text-base-content/60">
+									These rows are your credit ledger, so they cover support and physical goods only.
+									Held is money you have earned and not yet released: support waits out its 14-day
+									hold, and a physical sale waits until its parcel is delivered and the buyer's
+									problem window closes. Transferred has already moved into your Stripe balance.
+									Recovered is money taken back from earnings for a sale that came back.
+								</p>
+							</section>
+						) : (
+							<section aria-label="By Work">
+								{earnings.works.length === 0 ? (
+									<p className="text-sm text-base-content/60">No Work has earned anything yet.</p>
+								) : (
+									<div className="overflow-x-auto">
+										<table className="table table-sm">
+											<thead>
+												<tr>
+													<th>Work</th>
+													<th className="text-right">Time Pool</th>
+													<th className="text-right">Sales</th>
+													<th className="text-right">Total</th>
+												</tr>
+											</thead>
+											<tbody>
+												{earnings.works.map((work) => {
+													const linkable = Boolean(
+														canLink && work.slug != null && work.publicId != null && user?.handle,
+													);
+													const label = <span className="text-sm font-medium">{work.title}</span>;
+													return (
+														<tr
+															key={`${work.workId ?? "none"}:${work.publicId ?? "none"}:${work.title}`}
+														>
+															<td>
+																{linkable ? (
+																	<Link
+																		to={creatorWorkUrl(
+																			user!.handle,
+																			`${work.slug}-${work.publicId}`,
+																		)}
+																		className="link link-hover text-sm font-medium"
+																	>
+																		{work.title}
+																	</Link>
+																) : (
+																	label
+																)}
+																{work.type && (
+																	<div className="text-xs text-base-content/40">{work.type}</div>
+																)}
+															</td>
+															<td className="text-right tabular-nums">${work.timePool}</td>
+															<td className="text-right tabular-nums">${work.sales}</td>
+															<td className="text-right tabular-nums">${work.total}</td>
+														</tr>
+													);
+												})}
+												{/* The server's own column totals, for the same reason the Lifetime
+												    table uses its own: the rows divide money the card already holds. */}
+												<tr className="font-semibold">
+													<td>Total</td>
+													<td className="text-right tabular-nums">
+														${earnings.worksTotals.timePool}
+													</td>
+													<td className="text-right tabular-nums">${earnings.worksTotals.sales}</td>
+													<td className="text-right tabular-nums">${earnings.worksTotals.total}</td>
+												</tr>
+											</tbody>
+										</table>
+									</div>
+								)}
+								<p className="mt-2 text-xs text-base-content/60">
+									Badges and Stickers support you rather than a single Work, so they have no row
+									here. Digital and service sales are reported separately, not divided by Work.
+								</p>
+							</section>
+						)}
 					</div>
 				</details>
 			</section>

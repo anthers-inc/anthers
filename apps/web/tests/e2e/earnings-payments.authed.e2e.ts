@@ -283,7 +283,7 @@ const stripeStatus = (overrides: Record<string, unknown> = {}) => ({
 			{ amount: 12345, currency: "usd" },
 			{ amount: 500, currency: "eur" },
 		],
-		pending: [{ amount: 999, currency: "usd" }],
+		pending: [{ amount: 999, currency: "usd", availableOn: "2026-12-12T00:00:00.000Z" }],
 	},
 	...overrides,
 });
@@ -296,7 +296,7 @@ async function mockStripeStatus(page: Page, body: Record<string, unknown> = stri
 	await page.route("**/api/payments/stripe/onboard*", (route) => route.fulfill({ json: body }));
 }
 
-test("Payments leads with the balances in the order a creator can act on them", async ({
+test("Payments leads with the payout flow in the order a creator can act on it", async ({
 	page,
 	context,
 }) => {
@@ -306,38 +306,77 @@ test("Payments leads with the balances in the order a creator can act on them", 
 
 	await page.goto("/studio/payments");
 
-	// The connected page's section order: money first, cycle earnings, lifetime, and the
-	// Stripe account's own state demoted to the end.
+	// The connected page's section order: the payout flow first, then the cycle's earnings,
+	// then lifetime movement. The account's own Stripe state rides inside the flow.
 	await expect(page.getByRole("heading", { level: 2 })).toHaveText([
-		"Balances",
+		"Payout Flow",
 		"Earnings by Cycle",
 		"Lifetime Earnings",
+	]);
+
+	const flow = page.getByRole("region", { name: "Payout Flow" });
+	// Left to right: what is ready, what is still moving, what is held, and the account last.
+	await expect(flow.getByRole("heading", { level: 3 })).toHaveText([
+		"Available to Withdraw",
+		"Pending at Stripe",
+		"Awaiting Transfer",
+		"Held",
 		"Payout Account",
 	]);
 
-	const balances = page.getByRole("region", { name: "Balances" });
-	await expect(balances.getByRole("heading", { level: 3 })).toHaveText([
-		"Available to Withdraw",
-		"Held",
-		"Pending at Stripe",
-	]);
-
-	const available = balances
-		.getByRole("heading", { name: "Available to Withdraw" })
-		.locator("../..");
+	const available = flow.getByRole("heading", { name: "Available to Withdraw" }).locator("../..");
 	await expect(available.getByText("$123.45")).toBeVisible();
 	// Two currencies, kept apart: never added together or converted into one figure.
 	await expect(available.getByText("€5.00")).toBeVisible();
 	await expect(available.getByRole("button", { name: "Open Stripe Dashboard" })).toBeVisible();
 
+	const pending = flow.getByRole("heading", { name: "Pending at Stripe" }).locator("../..");
+	await expect(pending.getByText("$9.99")).toBeVisible();
+	await expect(pending.getByText(/Stripe is still processing this money/)).toBeVisible();
+	await expect(pending.getByText("Next expected availability: December 12, 2026.")).toBeVisible();
+	// The date belongs to Stripe's balance read, not to the payout schedule below it.
+	await expect(pending.getByText(/not a promise for the whole amount/)).toBeVisible();
+
+	// Digital money that completed and has not moved is its own card, with its own figure.
+	const awaiting = flow.getByRole("heading", { name: "Awaiting Transfer" }).locator("../..");
+	await expect(awaiting.getByText("$9.25")).toBeVisible();
+	await expect(awaiting.getByText(/Held counts only the credit ledger/)).toBeVisible();
+
 	// Held is the server's lifetime USD string, not a Stripe minor-unit balance.
-	await expect(balances.getByText("$10.00")).toBeVisible();
-	await expect(balances.getByText("$9.99")).toBeVisible();
-	// Digital money that completed and has not moved is its own line: the server's string,
-	// and never folded into the held total above it.
-	await expect(
-		balances.getByText(/Also awaiting transfer: \$9\.25 from digital and service sales/),
-	).toBeVisible();
+	const held = flow.getByRole("heading", { name: "Held" }).locator("../..");
+	await expect(held.getByText("$10.00")).toBeVisible();
+	await expect(held).not.toContainText("$9.25");
+	await expect(flow.getByText(/Also awaiting transfer/)).toHaveCount(0);
+
+	// The account itself closes the flow: ready, where the money lands, and when.
+	const payout = flow.getByRole("heading", { name: "Payout Account" }).locator("../..");
+	await expect(payout.getByText("Ready")).toBeVisible();
+	await expect(payout.getByText(/Test Bank ending 6789/)).toBeVisible();
+	await expect(payout.getByText(/Payout schedule: Weekly, paid out automatically/)).toBeVisible();
+});
+
+test("pending money without a date says Stripe has not provided one", async ({ page, context }) => {
+	await signInAsCreator(context);
+	await mockStripeStatus(
+		page,
+		stripeStatus({
+			balance: {
+				available: [{ amount: 0, currency: "usd" }],
+				pending: [{ amount: 999, currency: "usd", availableOn: null }],
+			},
+		}),
+	);
+	await mockEarnings(page, earnings());
+
+	await page.goto("/studio/payments");
+
+	const pending = page
+		.getByRole("region", { name: "Payout Flow" })
+		.getByRole("heading", { name: "Pending at Stripe" })
+		.locator("../..");
+	await expect(pending.getByText("$9.99")).toBeVisible();
+	await expect(pending.getByText("Stripe has not provided an availability date.")).toBeVisible();
+	await expect(pending.getByText(/Next expected availability/)).toHaveCount(0);
 });
 
 test("the selected cycle shows its total, its state, its change, and every source", async ({
@@ -397,9 +436,15 @@ test("the lifetime detail stays below the cycle and keeps every figure", async (
 
 	await lifetime.getByText("Credit ledger details").click();
 
-	const bySource = lifetime
-		.locator("table")
-		.filter({ has: page.getByRole("columnheader", { name: "Source" }) });
+	// One statement at a time, chosen by the shared control. By Source is what opens.
+	const sourceButton = lifetime.getByRole("button", { name: "By Source" });
+	const workButton = lifetime.getByRole("button", { name: "By Work" });
+	await expect(sourceButton).toHaveAttribute("aria-pressed", "true");
+	await expect(workButton).toHaveAttribute("aria-pressed", "false");
+	await expect(lifetime.getByRole("region", { name: "By Source" })).toBeVisible();
+	await expect(lifetime.getByRole("region", { name: "By Work" })).toHaveCount(0);
+
+	const bySource = lifetime.getByRole("region", { name: "By Source" }).locator("table");
 	const timePool = bySource.getByRole("row", { name: /Time Pool/ });
 	await expect(timePool).toContainText("$4.00");
 	await expect(timePool).toContainText("$3.00");
@@ -409,20 +454,33 @@ test("the lifetime detail stays below the cycle and keeps every figure", async (
 	const sourceTotal = bySource.getByRole("row", { name: /^Total/ });
 	await expect(sourceTotal).toContainText("$16.00");
 	await expect(sourceTotal).toContainText("$10.00");
+	await expect(lifetime.getByText(/These rows are your credit ledger/)).toBeVisible();
 
-	const byWork = lifetime
-		.locator("table")
-		.filter({ has: page.getByRole("columnheader", { name: "Time Pool" }) });
+	await workButton.click();
+	await expect(workButton).toHaveAttribute("aria-pressed", "true");
+	await expect(sourceButton).toHaveAttribute("aria-pressed", "false");
+	// The switch shows only the chosen table and its own footnote.
+	await expect(lifetime.getByRole("region", { name: "By Work" })).toBeVisible();
+	await expect(lifetime.getByRole("region", { name: "By Source" })).toHaveCount(0);
+
+	const byWork = lifetime.getByRole("region", { name: "By Work" }).locator("table");
 	const workRow = byWork.getByRole("row", { name: /A Work/ });
 	await expect(workRow).toContainText("$3.00");
 	await expect(workRow).toContainText("$2.00");
 	await expect(workRow).toContainText("$5.00");
 	await expect(byWork.getByRole("row", { name: /^Total/ })).toContainText("$6.00");
+	// The Work's own link survives the switch, as does the Work view's footnote.
+	await expect(lifetime.getByRole("link", { name: "A Work" })).toBeVisible();
 	await expect(
 		lifetime.getByText(
 			"Badges and Stickers support you rather than a single Work, so they have no row here.",
 		),
 	).toBeVisible();
+
+	// And back, so neither selection is a one-way door.
+	await sourceButton.click();
+	await expect(lifetime.getByRole("region", { name: "By Source" })).toBeVisible();
+	await expect(bySource.getByRole("row", { name: /^Total/ })).toContainText("$16.00");
 });
 
 test("lifetime separates the credit ledger from digital sales, which it never adds in", async ({

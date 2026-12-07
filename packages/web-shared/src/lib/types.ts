@@ -1304,7 +1304,17 @@ export interface StripeAccountStatus {
 	/** The connected account's own balance, in minor units; null when unreadable. */
 	balance?: {
 		available: { amount: number; currency: string }[];
-		pending: { amount: number; currency: string }[];
+		pending: {
+			amount: number;
+			currency: string;
+			/**
+			 * Stripe's next expected availability for this currency's pending money, as an ISO
+			 * timestamp read from recent balance transactions. It is the earliest future date
+			 * among pending transactions with a positive net, not a promise for the whole
+			 * pending amount, and null when Stripe provided no date or the optional read failed.
+			 */
+			availableOn?: string | null;
+		}[];
 	} | null;
 }
 

@@ -72,6 +72,23 @@ export async function retrieveConnectBalance(
 	);
 }
 
+/**
+ * Mirrors `stripe.balanceTransactions.list` reading the connected account's recent balance
+ * transactions — the only place Stripe exposes when pending money becomes available, since a
+ * Balance's `pending` entries carry amounts and currencies but no date. The account rides the
+ * request options' `stripeAccount`, exactly as the balance read above does.
+ *
+ * ⚠️ **The list has no `available_on` filter and the date is not a query.** A caller reads one
+ * page of recent transactions and picks the date it needs; asking Stripe for "pending money
+ * available after now" is not an operation this API offers.
+ */
+export function listBalanceTransactions(
+	params: Stripe.BalanceTransactionListParams,
+	accountId: string,
+): Stripe.ApiListPromise<Stripe.BalanceTransaction> | null {
+	return getStripe()?.balanceTransactions.list(params, { stripeAccount: accountId }) ?? null;
+}
+
 /** Mirrors `stripe.accountLinks.create` — the hosted onboarding flow for an account. */
 export async function createAccountOnboardingLink(
 	params: Stripe.AccountLinkCreateParams,
