@@ -16,21 +16,28 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import {
+	attentionDaily,
+	attentionEvents,
 	creatorCredits,
 	creatorNettingApplications,
 	creatorNettings,
 	creatorTransferCredits,
 	creatorTransfers,
+	invoiceLines,
+	invoices,
 	poolDistributions,
 	poolDistributionWorks,
 	purchaseReceipts,
 	purchaseSplits,
 	purchases,
 	settlementMonths,
+	stickers,
 } from "@anthers/db/schema";
 import {
 	currentCycleKey,
+	cycleEnd,
 	cycleStart,
+	daysInCycle,
 	nextCycleKey,
 	previousCycleKey,
 } from "@anthers/shared/billing-cycle";
@@ -63,6 +70,12 @@ const workRowIds: number[] = [];
 const purchaseIds: number[] = [];
 const splitIds: number[] = [];
 const receiptIds: number[] = [];
+/** The dated fixture's own rows: Stickers date money, invoices date Badges, attention dates Minutes. */
+const stickerIds: number[] = [];
+const invoiceIds: number[] = [];
+const invoiceLineIds: number[] = [];
+const attentionDailyIds: number[] = [];
+const attentionEventIds: number[] = [];
 /** Only the month markers this suite wrote; another suite's marker is not ours to delete. */
 const settledCycleKeys: string[] = [];
 let liveWorkId = 0;
@@ -77,63 +90,103 @@ async function earningsRequest(account: FixtureAccount, query = "") {
 	);
 }
 
-async function earningsFor(account: FixtureAccount) {
-	const res = await earningsRequest(account, `?cycle=${CYCLE}`);
-	expect(res.status).toBe(200);
-	return (await res.json()) as {
+/** The whole earnings response, as these tests read it. */
+interface EarningsBody {
+	scope: "cycle" | "quarter" | "year" | "lifetime";
+	grain: "daily" | "weekly" | "monthly" | "yearly";
+	scopeStart: string;
+	scopeEnd: string;
+	includesEstimate: boolean;
+	poolTotal: string;
+	badgeTotal: string;
+	stickerTotal: string;
+	saleTotal: string;
+	total: string;
+	subscriberCount: number;
+	cycle: string;
+	settled: boolean;
+	history: CreatorCycleEarnings[];
+	previousCycle: CreatorCycleEarnings;
+	deltas: CreatorCycleDeltas;
+	previousScope: {
+		scope: "cycle" | "quarter" | "year" | "lifetime";
+		scopeStart: string;
+		scopeEnd: string;
 		poolTotal: string;
-		badgeTotal: string;
 		stickerTotal: string;
+		badgeTotal: string;
 		saleTotal: string;
 		total: string;
 		subscriberCount: number;
-		cycle: string;
 		settled: boolean;
-		history: CreatorCycleEarnings[];
-		previousCycle: CreatorCycleEarnings;
-		deltas: CreatorCycleDeltas;
-		heldTotal: string;
-		transferredTotal: string;
-		nettedTotal: string;
+		includesEstimate: boolean;
+	} | null;
+	series: Array<{
+		key: string;
+		label: string;
+		poolTotal: string;
+		stickerTotal: string;
+		badgeTotal: string;
+		saleTotal: string;
+		total: string;
+		minutes: number;
+		basis: "scoped" | "dated";
+		settled: boolean;
+	}>;
+	heldTotal: string;
+	transferredTotal: string;
+	nettedTotal: string;
+	earnedTotal: string;
+	sources: Array<{
+		source: string;
+		earned: string;
+		recovered: string;
+		held: string;
+		transferred: string;
+	}>;
+	works: Array<{
+		workId: number | null;
+		publicId: number | null;
+		slug: string | null;
+		title: string;
+		type: string | null;
+		timePool: string;
+		sales: string;
+		total: string;
+	}>;
+	worksTotals: { timePool: string; sales: string; total: string };
+	cycleWorks: Array<{
+		workId: number | null;
+		publicId: number | null;
+		slug: string | null;
+		title: string;
+		type: string | null;
+		thumbnail: string | null;
+		imageAlt: string | null;
+		timePool: string;
+		sales: string;
+		total: string;
+	}>;
+	cycleWorksTotals: { timePool: string; sales: string; total: string };
+	digitalSales: {
 		earnedTotal: string;
-		sources: Array<{
-			source: string;
-			earned: string;
-			recovered: string;
-			held: string;
-			transferred: string;
-		}>;
-		works: Array<{
-			workId: number | null;
-			publicId: number | null;
-			slug: string | null;
-			title: string;
-			type: string | null;
-			timePool: string;
-			sales: string;
-			total: string;
-		}>;
-		worksTotals: { timePool: string; sales: string; total: string };
-		cycleWorks: Array<{
-			workId: number | null;
-			publicId: number | null;
-			slug: string | null;
-			title: string;
-			type: string | null;
-			thumbnail: string | null;
-			imageAlt: string | null;
-			timePool: string;
-			sales: string;
-			total: string;
-		}>;
-		cycleWorksTotals: { timePool: string; sales: string; total: string };
-		digitalSales: {
-			earnedTotal: string;
-			transferRecordedTotal: string;
-			awaitingTransferTotal: string;
-			returnedTotal: string;
-		};
+		transferRecordedTotal: string;
+		awaitingTransferTotal: string;
+		returnedTotal: string;
 	};
+}
+
+async function earningsFor(account: FixtureAccount): Promise<EarningsBody> {
+	const res = await earningsRequest(account, `?cycle=${CYCLE}`);
+	expect(res.status).toBe(200);
+	return (await res.json()) as EarningsBody;
+}
+
+/** One call to the earnings read with a query string this suite controls. */
+async function earningsQuery(account: FixtureAccount, query: string): Promise<EarningsBody> {
+	const res = await earningsRequest(account, query);
+	expect(res.status).toBe(200);
+	return (await res.json()) as EarningsBody;
 }
 
 beforeAll(async () => {
@@ -1522,6 +1575,782 @@ describe("earnings cycle window", () => {
 	});
 });
 
+// ── Scope and grain ─────────────────────────────────────────────────────────
+//
+// ⭐ **The scope owns the summary and the grain owns the chart.** The fixtures below are built so
+// the two can move independently: one creator has a distinct amount in every one of twenty-five
+// cycles (so a quarter, a year and a previous window are each a different, hand-computable sum),
+// one has every kind of dated money in a single closed month (so a daily bar can be checked against
+// the day it happened), and one has nothing but a digital sale years back (so a lifetime starts
+// where the record starts, not where the credit ledger does).
+
+/** `count` cycles ending at `end`, oldest first. */
+function cyclesEndingAt(end: string, count: number): string[] {
+	const cycles = [end];
+	while (cycles.length < count) cycles.push(previousCycleKey(cycles[cycles.length - 1]));
+	return cycles.reverse();
+}
+
+const monthIndexOf = (cycle: string) => Number(cycle.slice(5, 7)) - 1;
+const yearOf = (cycle: string) => Number(cycle.slice(0, 4));
+const cycleIn = (year: number, monthIndex: number) =>
+	`${year}-${String(monthIndex + 1).padStart(2, "0")}-01`;
+const dayKeyIn = (cycle: string, day: number) =>
+	`${cycle.slice(0, 7)}-${String(day).padStart(2, "0")}`;
+
+/** The anchor's quarter through the anchor, the way a calendar reads it. */
+function quarterCyclesOf(anchor: string): string[] {
+	const month = monthIndexOf(anchor);
+	const first = Math.floor(month / 3) * 3;
+	const cycles: string[] = [];
+	for (let m = first; m <= month; m++) cycles.push(cycleIn(yearOf(anchor), m));
+	return cycles;
+}
+
+/** The anchor's year through the anchor — a YTD, not twelve months. */
+function yearCyclesOf(anchor: string): string[] {
+	const cycles: string[] = [];
+	for (let m = 0; m <= monthIndexOf(anchor); m++) cycles.push(cycleIn(yearOf(anchor), m));
+	return cycles;
+}
+
+/** The same number of months that ended the quarter before the anchor's. */
+function previousQuarterCyclesOf(anchor: string): string[] {
+	const month = monthIndexOf(anchor);
+	const first = Math.floor(month / 3) * 3;
+	const count = month - first + 1;
+	return cyclesEndingAt(previousCycleKey(cycleIn(yearOf(anchor), first)), count);
+}
+
+/** The same months one year earlier. */
+function previousYearCyclesOf(anchor: string): string[] {
+	const cycles: string[] = [];
+	for (let m = 0; m <= monthIndexOf(anchor); m++) cycles.push(cycleIn(yearOf(anchor) - 1, m));
+	return cycles;
+}
+
+const SCOPED_CYCLES = cyclesEndingAt(CYCLE, 25);
+/** Cycle key -> the pool dollars the supporter gave in it, so every window sum is hand-computable. */
+const SCOPED_POOL = new Map(SCOPED_CYCLES.map((cycle, index) => [cycle, index + 1]));
+
+let scoped: FixtureAccount;
+let scopedSupporterA: FixtureAccount;
+let scopedSupporterB: FixtureAccount;
+
+beforeAll(async () => {
+	scoped = await createAccount(`ern_scope_${RUN}`);
+	scopedSupporterA = await createAccount(`ern_scope_a_${RUN}`);
+	scopedSupporterB = await createAccount(`ern_scope_b_${RUN}`);
+
+	const rows = await db
+		.insert(poolDistributions)
+		.values(
+			SCOPED_CYCLES.flatMap((cycle, index) => [
+				{
+					subscriberId: scopedSupporterA.userId,
+					creatorId: scoped.userId,
+					billingCycle: cycle,
+					// $1.00 in the oldest cycle, $2.00 in the next, … $25.00 in the running one.
+					poolAmount: `${index + 1}.00`,
+					badgeAmount: "0.00",
+					stickerAmount: "0.00",
+				},
+				{
+					subscriberId: scopedSupporterB.userId,
+					creatorId: scoped.userId,
+					billingCycle: cycle,
+					poolAmount: "0.00",
+					// The same supporter gives in every month, so a summed monthly count would
+					// report them twice; the scope must count them once.
+					badgeAmount: "0.50",
+					stickerAmount: "0.00",
+				},
+			]),
+		)
+		.returning({ id: poolDistributions.id });
+	for (const row of rows) rowIds.push(row.id);
+}, DB_SETUP_TIMEOUT);
+
+/**
+ * One closed month holding every kind of dated money, each on a different day.
+ *
+ * ⚠️ **The month is the previous cycle, not the running one.** A fixture placed in the running
+ * month is only half a month old on most run dates, so a "day 11" bar could be a future bar.
+ */
+let dated: FixtureAccount;
+let datedSupporterA: FixtureAccount;
+let datedSupporterB: FixtureAccount;
+let datedSupporterC: FixtureAccount;
+let datedCoOwner: FixtureAccount;
+
+const datedDay = (day: number, hour = 12) =>
+	new Date(Date.UTC(yearOf(PREV), monthIndexOf(PREV), day, hour));
+
+beforeAll(async () => {
+	dated = await createAccount(`ern_dated_${RUN}`);
+	datedSupporterA = await createAccount(`ern_dated_a_${RUN}`);
+	datedSupporterB = await createAccount(`ern_dated_b_${RUN}`);
+	datedSupporterC = await createAccount(`ern_dated_c_${RUN}`);
+	datedCoOwner = await createAccount(`ern_dated_co_${RUN}`);
+
+	const poolRows = await db
+		.insert(poolDistributions)
+		.values([
+			{
+				subscriberId: datedSupporterA.userId,
+				creatorId: dated.userId,
+				billingCycle: PREV,
+				poolAmount: "5.00",
+				badgeAmount: "3.00",
+				stickerAmount: "2.00",
+			},
+			// A current Badge estimate with no paid invoice: money in the summary, no day.
+			{
+				subscriberId: datedSupporterB.userId,
+				creatorId: dated.userId,
+				billingCycle: PREV,
+				poolAmount: "1.00",
+				badgeAmount: "4.00",
+				// The row still names the Sticker that has since been voided; the direction
+				// reverted, so the money is in the scope and has no day of its own.
+				stickerAmount: "0.75",
+			},
+			// A charge that was refunded: it has a paidAt, and it is not paid support.
+			{
+				subscriberId: datedSupporterC.userId,
+				creatorId: dated.userId,
+				billingCycle: PREV,
+				poolAmount: "0.00",
+				badgeAmount: "2.00",
+				stickerAmount: "0.00",
+			},
+		])
+		.returning({ id: poolDistributions.id });
+	for (const row of poolRows) rowIds.push(row.id);
+
+	const stickerRows = await db
+		.insert(stickers)
+		.values([
+			{
+				giverId: datedSupporterA.userId,
+				creatorId: dated.userId,
+				subjectType: "post",
+				subjectId: 1,
+				billingCycle: PREV,
+				amount: "1.00",
+				createdAt: datedDay(7),
+			},
+			{
+				giverId: datedSupporterA.userId,
+				creatorId: dated.userId,
+				subjectType: "work",
+				subjectId: 2,
+				billingCycle: PREV,
+				amount: "1.00",
+				createdAt: datedDay(15),
+			},
+			// A voided Sticker's direction reverted to the pool; it must not date any money.
+			{
+				giverId: datedSupporterB.userId,
+				creatorId: dated.userId,
+				subjectType: "work",
+				subjectId: 3,
+				billingCycle: PREV,
+				amount: "0.75",
+				createdAt: datedDay(17),
+				voidedAt: datedDay(18),
+			},
+		])
+		.returning({ id: stickers.id });
+	for (const row of stickerRows) stickerIds.push(row.id);
+
+	const invoiceRows = await db
+		.insert(invoices)
+		.values([
+			{
+				userId: datedSupporterA.userId,
+				stripeInvoiceId: `in_FAKE_${RUN}_dated_a`,
+				billingCycle: PREV,
+				status: "paid",
+				subtotal: "5.00",
+				total: "5.00",
+				paidAt: datedDay(9),
+			},
+			{
+				userId: datedSupporterA.userId,
+				stripeInvoiceId: `in_FAKE_${RUN}_dated_b`,
+				billingCycle: PREV,
+				status: "paid",
+				subtotal: "1.00",
+				total: "1.00",
+				paidAt: datedDay(11),
+			},
+			{
+				// The money came back, so it is not paid support and dates no Badge bar.
+				userId: datedSupporterC.userId,
+				stripeInvoiceId: `in_FAKE_${RUN}_dated_c`,
+				billingCycle: PREV,
+				status: "refunded",
+				subtotal: "2.00",
+				total: "2.00",
+				paidAt: datedDay(13),
+			},
+		])
+		.returning({ id: invoices.id });
+	for (const row of invoiceRows) invoiceIds.push(row.id);
+
+	const lineRows = await db
+		.insert(invoiceLines)
+		.values([
+			// Two charges for one cycle: the $3.00 Badge amount follows the gross proportions
+			// across them, so it lands as $2.00 on day 9 and $1.00 on day 11.
+			{ invoiceId: invoiceRows[0].id, creatorId: dated.userId, amount: "2.00" },
+			{ invoiceId: invoiceRows[1].id, creatorId: dated.userId, amount: "1.00" },
+			// Another destination's line on the same invoice is that owner's money, not this one's.
+			{ invoiceId: invoiceRows[0].id, creatorId: datedCoOwner.userId, amount: "3.00" },
+			{ invoiceId: invoiceRows[2].id, creatorId: dated.userId, amount: "2.00" },
+		])
+		.returning({ id: invoiceLines.id });
+	for (const row of lineRows) invoiceLineIds.push(row.id);
+
+	// The physical sale's credit: `settled_at` is completion for this kind.
+	const [physicalCredit] = await db
+		.insert(creatorCredits)
+		.values({
+			creatorId: dated.userId,
+			subscriberId: datedSupporterA.userId,
+			billingCycle: PREV,
+			kind: "sale",
+			fundedBy: "buyer",
+			amount: "6.00",
+			settledAt: datedDay(3, 10),
+		})
+		.returning({ id: creatorCredits.id });
+	creditIds.push(physicalCredit.id);
+
+	const [soloDigital, collabDigital] = await db
+		.insert(purchases)
+		.values([
+			{
+				creatorId: dated.userId,
+				workTitle: "A solo sale dated by its receipt",
+				workType: "game",
+				type: "digital",
+				amount: "3.00",
+				processingFee: "0.20",
+				creatorEarnings: "2.50",
+				stripePaymentIntentId: `pi_FAKE_${RUN}_dated_solo`,
+				status: "completed",
+			},
+			{
+				creatorId: dated.userId,
+				workTitle: "A co-owned sale dated by its receipt",
+				workType: "game",
+				type: "digital",
+				amount: "4.00",
+				processingFee: "0.25",
+				creatorEarnings: "3.75",
+				stripePaymentIntentId: `pi_FAKE_${RUN}_dated_collab`,
+				status: "completed",
+			},
+		])
+		.returning({ id: purchases.id });
+	for (const purchase of [soloDigital, collabDigital]) purchaseIds.push(purchase.id);
+
+	const receiptRows = await db
+		.insert(purchaseReceipts)
+		.values([
+			{
+				purchaseId: soloDigital.id,
+				kind: "purchase",
+				receiptId: `not_a_real_${RUN}_dated_solo`,
+				createdAt: datedDay(5, 10),
+			},
+			{
+				purchaseId: collabDigital.id,
+				kind: "purchase",
+				receiptId: `not_a_real_${RUN}_dated_collab`,
+				createdAt: datedDay(20, 10),
+			},
+		])
+		.returning({ id: purchaseReceipts.id });
+	for (const row of receiptRows) receiptIds.push(row.id);
+
+	const splitRows = await db
+		.insert(purchaseSplits)
+		.values([
+			{ purchaseId: collabDigital.id, creatorId: dated.userId, amount: "1.25" },
+			{ purchaseId: collabDigital.id, creatorId: datedCoOwner.userId, amount: "2.50" },
+		])
+		.returning({ id: purchaseSplits.id });
+	for (const row of splitRows) splitIds.push(row.id);
+
+	// Attention: 600 raw seconds on day 3 beside 120 rolled-up seconds on the same day, 300
+	// rolled-up on day 4, and 120 raw on day 15. The raw and rolled halves must add.
+	const dailyRows = await db
+		.insert(attentionDaily)
+		.values([
+			{
+				creatorId: dated.userId,
+				day: dayKeyIn(PREV, 3),
+				eventType: "watch",
+				eventCount: 1,
+				totalSeconds: 120,
+				uniqueUsers: 1,
+			},
+			{
+				creatorId: dated.userId,
+				day: dayKeyIn(PREV, 4),
+				eventType: "watch",
+				eventCount: 1,
+				totalSeconds: 300,
+				uniqueUsers: 1,
+			},
+		])
+		.returning({ id: attentionDaily.id });
+	for (const row of dailyRows) attentionDailyIds.push(row.id);
+
+	const eventRows = await db
+		.insert(attentionEvents)
+		.values([
+			{
+				userId: datedSupporterA.userId,
+				creatorId: dated.userId,
+				eventType: "watch",
+				durationSeconds: 600,
+				startedAt: datedDay(3, 10),
+				endedAt: new Date(datedDay(3, 10).getTime() + 600_000),
+				createdAt: datedDay(3, 10),
+			},
+			{
+				userId: datedSupporterB.userId,
+				creatorId: dated.userId,
+				eventType: "read",
+				durationSeconds: 120,
+				startedAt: datedDay(15, 9),
+				endedAt: new Date(datedDay(15, 9).getTime() + 120_000),
+				createdAt: datedDay(15, 9),
+			},
+		])
+		.returning({ id: attentionEvents.id });
+	for (const row of eventRows) attentionEventIds.push(row.id);
+
+	const marked = await db
+		.insert(settlementMonths)
+		.values({ billingCycle: PREV })
+		.onConflictDoNothing({ target: settlementMonths.billingCycle })
+		.returning({ cycle: settlementMonths.billingCycle });
+	for (const row of marked) settledCycleKeys.push(row.cycle);
+}, DB_SETUP_TIMEOUT);
+
+/** A creator whose only record is a digital sale twenty months back. */
+let digitalOnly: FixtureAccount;
+const EARLIEST_SALE_CYCLE = cyclesEndingAt(CYCLE, 21)[0];
+
+beforeAll(async () => {
+	digitalOnly = await createAccount(`ern_digital_${RUN}`);
+	const [purchase] = await db
+		.insert(purchases)
+		.values({
+			creatorId: digitalOnly.userId,
+			workTitle: "The first sale",
+			workType: "game",
+			type: "digital",
+			amount: "5.00",
+			processingFee: "0.35",
+			creatorEarnings: "4.00",
+			stripePaymentIntentId: `pi_FAKE_${RUN}_digital_start`,
+			status: "completed",
+		})
+		.returning({ id: purchases.id });
+	purchaseIds.push(purchase.id);
+
+	const [receipt] = await db
+		.insert(purchaseReceipts)
+		.values({
+			purchaseId: purchase.id,
+			kind: "purchase",
+			receiptId: `not_a_real_${RUN}_digital_start`,
+			createdAt: cycleStart(EARLIEST_SALE_CYCLE),
+		})
+		.returning({ id: purchaseReceipts.id });
+	receiptIds.push(receipt.id);
+}, DB_SETUP_TIMEOUT);
+
+/** A creator with nothing at all. */
+let empty: FixtureAccount;
+
+beforeAll(async () => {
+	empty = await createAccount(`ern_empty_${RUN}`);
+}, DB_SETUP_TIMEOUT);
+
+describe("earnings scope and grain", () => {
+	const labelOfCycle = (cycle: string) =>
+		new Date(`${cycle}T00:00:00.000Z`).toLocaleDateString("en-US", {
+			month: "short",
+			year: "numeric",
+			timeZone: "UTC",
+		});
+	const labelOfDay = (day: string) =>
+		new Date(`${day}T00:00:00.000Z`).toLocaleDateString("en-US", {
+			month: "short",
+			day: "numeric",
+			timeZone: "UTC",
+		});
+	const poolCentsIn = (cycles: string[]) =>
+		cycles.reduce((sum, cycle) => sum + (SCOPED_POOL.get(cycle) ?? 0) * 100, 0);
+	const badgeCentsIn = (cycles: string[]) => cycles.length * 50;
+
+	it("defaults to the running cycle at a daily grain", async () => {
+		const earnings = await earningsQuery(windowed, "");
+		expect(earnings.scope).toBe("cycle");
+		expect(earnings.grain).toBe("daily");
+		expect(earnings.cycle).toBe(CYCLE);
+
+		const today = new Date().toISOString().slice(0, 10);
+		expect(earnings.series.length).toBe(Number(today.slice(8, 10)));
+		expect(earnings.series[earnings.series.length - 1].key).toBe(today);
+		expect(earnings.series.every((bucket) => bucket.key <= today)).toBe(true);
+	});
+
+	it("ends a current scope now and leaves a past one at its cycle's end", async () => {
+		const before = Date.now();
+		const current = await earningsQuery(windowed, "?scope=quarter");
+		const end = new Date(current.scopeEnd).getTime();
+		expect(end).toBeGreaterThanOrEqual(before - 5_000);
+		expect(end).toBeLessThanOrEqual(Date.now() + 5_000);
+
+		const past = await earningsQuery(windowed, `?cycle=${PREV}`);
+		expect(new Date(past.scopeEnd).toISOString()).toBe(cycleEnd(PREV).toISOString());
+		expect(new Date(past.scopeStart).toISOString()).toBe(cycleStart(PREV).toISOString());
+	});
+
+	it("🚨 refuses a scope or a grain that is not one", async () => {
+		for (const query of [
+			"?scope=week",
+			"?scope=",
+			"?grain=hourly",
+			"?scope=quarter&grain=fortnightly",
+		]) {
+			const res = await earningsRequest(windowed, query);
+			expect(res.status).toBe(400);
+		}
+		// The omitted defaults and every accepted pair still answer.
+		for (const query of [
+			"",
+			"?scope=cycle",
+			"?scope=quarter",
+			"?scope=year&grain=weekly",
+			"?scope=lifetime&grain=yearly",
+		]) {
+			const res = await earningsRequest(windowed, query);
+			expect(res.status).toBe(200);
+		}
+	});
+
+	it("🚨 sums a quarter over its months and counts each supporter once", async () => {
+		const quarter = quarterCyclesOf(CYCLE);
+		const earnings = await earningsQuery(scoped, "?scope=quarter");
+
+		expect(earnings.scope).toBe("quarter");
+		expect(earnings.grain).toBe("monthly");
+		expect(earnings.series.map((bucket) => bucket.key)).toEqual(quarter);
+		expect(earnings.series.map((bucket) => bucket.label)).toEqual(quarter.map(labelOfCycle));
+		expect(earnings.series.map((bucket) => bucket.basis)).toEqual(quarter.map(() => "scoped"));
+
+		expect(cents(earnings.poolTotal)).toBe(poolCentsIn(quarter));
+		expect(cents(earnings.badgeTotal)).toBe(badgeCentsIn(quarter));
+		expect(cents(earnings.total)).toBe(poolCentsIn(quarter) + badgeCentsIn(quarter));
+
+		// $0.50 from the old supporter in each of the quarter's months; two distinct people.
+		expect(earnings.subscriberCount).toBe(2);
+		const perMonthCounts = earnings.history
+			.filter((row) => quarter.includes(row.cycle))
+			.reduce((sum, row) => sum + row.subscriberCount, 0);
+		expect(perMonthCounts).toBe(2 * quarter.length);
+
+		expect(earnings.settled).toBe(false);
+		expect(earnings.includesEstimate).toBe(true);
+	});
+
+	it("🚨 reads a year as January through the running cycle, not twelve months", async () => {
+		const year = yearCyclesOf(CYCLE);
+		const earnings = await earningsQuery(scoped, "?scope=year");
+		expect(earnings.series.map((bucket) => bucket.key)).toEqual(year);
+		expect(earnings.series.map((bucket) => bucket.label)).toEqual(year.map(labelOfCycle));
+		expect(cents(earnings.poolTotal)).toBe(poolCentsIn(year));
+		expect(cents(earnings.badgeTotal)).toBe(badgeCentsIn(year));
+		expect(earnings.subscriberCount).toBe(2);
+		expect(earnings.cycle).toBe(CYCLE);
+	});
+
+	it("🚨 states the previous equivalent quarter and subtracts it", async () => {
+		const quarter = quarterCyclesOf(CYCLE);
+		const previous = previousQuarterCyclesOf(CYCLE);
+		const earnings = await earningsQuery(scoped, "?scope=quarter");
+		const previousScope = earnings.previousScope;
+		if (!previousScope) throw new Error("a quarter always has a previous quarter");
+
+		expect(previousScope.scope).toBe("quarter");
+		expect(new Date(previousScope.scopeStart).toISOString()).toBe(
+			cycleStart(previous[0]).toISOString(),
+		);
+		expect(new Date(previousScope.scopeEnd).toISOString()).toBe(
+			cycleEnd(previous[previous.length - 1]).toISOString(),
+		);
+		expect(cents(previousScope.poolTotal)).toBe(poolCentsIn(previous));
+		expect(cents(previousScope.badgeTotal)).toBe(badgeCentsIn(previous));
+		expect(previousScope.subscriberCount).toBe(2);
+
+		expect(cents(earnings.deltas.poolTotal)).toBe(poolCentsIn(quarter) - poolCentsIn(previous));
+		expect(cents(earnings.deltas.badgeTotal)).toBe(badgeCentsIn(quarter) - badgeCentsIn(previous));
+		expect(earnings.deltas.subscriberDelta).toBe(0);
+	});
+
+	it("🚨 states last year's same months as the previous year", async () => {
+		const year = yearCyclesOf(CYCLE);
+		const lastYear = previousYearCyclesOf(CYCLE);
+		const earnings = await earningsQuery(scoped, "?scope=year");
+		const previousScope = earnings.previousScope;
+		if (!previousScope) throw new Error("a year always has a previous year");
+
+		expect(previousScope.scope).toBe("year");
+		expect(new Date(previousScope.scopeStart).toISOString()).toBe(
+			cycleStart(lastYear[0]).toISOString(),
+		);
+		expect(cents(previousScope.poolTotal)).toBe(poolCentsIn(lastYear));
+		expect(cents(earnings.deltas.poolTotal)).toBe(poolCentsIn(year) - poolCentsIn(lastYear));
+		expect(earnings.deltas.subscriberDelta).toBe(0);
+	});
+
+	it("🚨 draws a lifetime by year with the years it actually spans", async () => {
+		const earnings = await earningsQuery(scoped, "?scope=lifetime&grain=yearly");
+		const byYear = new Map<string, string[]>();
+		for (const cycle of SCOPED_CYCLES) {
+			const year = cycle.slice(0, 4);
+			const held = byYear.get(year);
+			if (held) held.push(cycle);
+			else byYear.set(year, [cycle]);
+		}
+
+		expect(earnings.series.map((bucket) => bucket.key)).toEqual([...byYear.keys()]);
+		expect(earnings.series.map((bucket) => bucket.label)).toEqual([...byYear.keys()]);
+		expect(earnings.series.every((bucket) => bucket.basis === "scoped")).toBe(true);
+		for (const [year, cycles] of byYear) {
+			const bucket = earnings.series.find((row) => row.key === year);
+			expect(cents(bucket?.poolTotal ?? "0.00")).toBe(poolCentsIn(cycles));
+			expect(cents(bucket?.badgeTotal ?? "0.00")).toBe(badgeCentsIn(cycles));
+		}
+		expect(earnings.series[earnings.series.length - 1].key).toBe(CYCLE.slice(0, 4));
+	});
+
+	it("🚨 places dated money on its own day and never the Time Pool", async () => {
+		const earnings = await earningsQuery(dated, `?scope=cycle&cycle=${PREV}`);
+		expect(earnings.grain).toBe("daily");
+		expect(earnings.series).toHaveLength(daysInCycle(PREV));
+		expect(earnings.series.every((bucket) => bucket.basis === "dated")).toBe(true);
+		expect(earnings.series.every((bucket) => bucket.poolTotal === "0.00")).toBe(true);
+
+		const bucket = (day: number) => {
+			const found = earnings.series.find((row) => row.key === dayKeyIn(PREV, day));
+			if (!found) throw new Error(`no bucket for day ${day}`);
+			return found;
+		};
+		const emptyDay = bucket(1);
+		expect(emptyDay).toMatchObject({
+			stickerTotal: "0.00",
+			badgeTotal: "0.00",
+			saleTotal: "0.00",
+			total: "0.00",
+			minutes: 0,
+		});
+		expect(emptyDay.label).toBe(labelOfDay(dayKeyIn(PREV, 1)));
+
+		// The physical sale's credit is dated by `settled_at`; the receipt dates the digital
+		// solo sale and the co-owned share.
+		expect(bucket(3)).toMatchObject({ saleTotal: "6.00", total: "6.00" });
+		expect(bucket(5)).toMatchObject({ saleTotal: "2.50", total: "2.50" });
+		expect(bucket(20)).toMatchObject({ saleTotal: "1.25", total: "1.25" });
+
+		// Stickers: the cycle's $2.00 follows the two live Sticker rows, one day each. The
+		// voided Sticker's $0.75 stays in the scope total and dates nothing.
+		expect(bucket(7)).toMatchObject({ stickerTotal: "1.00", total: "1.00" });
+		expect(bucket(15)).toMatchObject({ stickerTotal: "1.00", total: "1.00" });
+		const totalStickers = earnings.series.reduce((sum, row) => sum + cents(row.stickerTotal), 0);
+		expect(totalStickers).toBe(200);
+		expect(earnings.stickerTotal).toBe("2.75");
+		expect(earnings.series.find((row) => row.key === dayKeyIn(PREV, 17))?.stickerTotal).toBe(
+			"0.00",
+		);
+	});
+
+	it("🚨 charges a Badge on the invoice's day and keeps the estimate out of the bars", async () => {
+		const earnings = await earningsQuery(dated, `?scope=cycle&cycle=${PREV}`);
+		const bucket = (day: number) => earnings.series.find((row) => row.key === dayKeyIn(PREV, day));
+
+		// $3.00 across two paid charges, in proportion to their gross lines.
+		expect(bucket(9)?.badgeTotal).toBe("2.00");
+		expect(bucket(11)?.badgeTotal).toBe("1.00");
+		// A refunded charge has a paidAt and is still not paid support.
+		expect(bucket(13)?.badgeTotal).toBe("0.00");
+
+		// The scope carries $3.00 charged, $4.00 with no paid invoice, and $2.00 refunded.
+		expect(earnings.badgeTotal).toBe("9.00");
+		const datedBadge = earnings.series.reduce((sum, row) => sum + cents(row.badgeTotal), 0);
+		expect(datedBadge).toBe(300);
+	});
+
+	it("🚨 counts Minutes as attention, not as Time Pool money", async () => {
+		const earnings = await earningsQuery(dated, `?scope=cycle&cycle=${PREV}`);
+		const bucket = (day: number) => earnings.series.find((row) => row.key === dayKeyIn(PREV, day));
+
+		// 600 raw seconds + 120 rolled-up on day 3, 300 rolled-up on day 4, 120 raw on day 15.
+		expect(bucket(3)?.minutes).toBe(12);
+		expect(bucket(4)?.minutes).toBe(5);
+		expect(bucket(15)?.minutes).toBe(2);
+		// $6.00 of Time Pool sits in the summary with no day on the chart.
+		expect(earnings.poolTotal).toBe("6.00");
+		expect(earnings.series.every((row) => row.poolTotal === "0.00")).toBe(true);
+	});
+
+	it("🚨 reads the whole closed month's summary without prorating it", async () => {
+		const earnings = await earningsQuery(dated, `?scope=cycle&cycle=${PREV}`);
+		expect(earnings.poolTotal).toBe("6.00");
+		// $2.00 of live Stickers plus the $0.75 whose direction a takedown reverted.
+		expect(earnings.stickerTotal).toBe("2.75");
+		expect(earnings.badgeTotal).toBe("9.00");
+		expect(earnings.saleTotal).toBe("9.75");
+		expect(earnings.total).toBe("27.50");
+		expect(earnings.subscriberCount).toBe(3);
+		expect(earnings.settled).toBe(true);
+		expect(earnings.includesEstimate).toBe(false);
+	});
+
+	it("🚨 rolls dated days into whole weeks without changing a total", async () => {
+		const daily = await earningsQuery(dated, `?scope=cycle&cycle=${PREV}&grain=daily`);
+		const weekly = await earningsQuery(dated, `?scope=cycle&cycle=${PREV}&grain=weekly`);
+		expect(weekly.series.length).toBeLessThan(daily.series.length);
+		expect(weekly.series.every((bucket) => bucket.basis === "dated")).toBe(true);
+
+		for (const field of ["stickerTotal", "badgeTotal", "saleTotal"] as const) {
+			const dayTotal = daily.series.reduce((sum, row) => sum + cents(row[field]), 0);
+			const weekTotal = weekly.series.reduce((sum, row) => sum + cents(row[field]), 0);
+			expect(weekTotal).toBe(dayTotal);
+		}
+		expect(weekly.series.reduce((sum, row) => sum + row.minutes, 0)).toBe(
+			daily.series.reduce((sum, row) => sum + row.minutes, 0),
+		);
+
+		// Every key is a Monday inside the month, or the month's own first day when its opening
+		// week began in the previous one.
+		const lastDay = dayKeyIn(PREV, daysInCycle(PREV));
+		for (const bucket of weekly.series) {
+			expect(bucket.key === PREV || bucket.key === weekStartOf(bucket.key)).toBe(true);
+			expect(bucket.key <= lastDay).toBe(true);
+			expect(bucket.poolTotal).toBe("0.00");
+		}
+
+		// The week carrying the physical sale carries its $6.00.
+		const saleDay = dayKeyIn(PREV, 3);
+		const monday = weekStartOf(saleDay);
+		const weekKey = monday < PREV ? PREV : monday;
+		const weekOfSale = weekly.series.find((bucket) => bucket.key === weekKey);
+		expect(cents(weekOfSale?.saleTotal ?? "0.00")).toBeGreaterThanOrEqual(600);
+	});
+
+	it("🚨 reads monthly buckets from all four sources, not the dated ones", async () => {
+		const earnings = await earningsQuery(dated, `?scope=cycle&cycle=${PREV}&grain=monthly`);
+		expect(earnings.series).toHaveLength(1);
+		expect(earnings.series[0]).toMatchObject({
+			key: PREV,
+			label: labelOfCycle(PREV),
+			basis: "scoped",
+			poolTotal: "6.00",
+			stickerTotal: "2.75",
+			badgeTotal: "9.00",
+			saleTotal: "9.75",
+			total: "27.50",
+			minutes: 19,
+			settled: true,
+		});
+	});
+
+	it("🚨 starts a lifetime at the earliest digital-only record", async () => {
+		const earnings = await earningsQuery(digitalOnly, "?scope=lifetime&grain=monthly");
+		expect(new Date(earnings.scopeStart).toISOString()).toBe(
+			cycleStart(EARLIEST_SALE_CYCLE).toISOString(),
+		);
+		expect(earnings.series[0].key).toBe(EARLIEST_SALE_CYCLE);
+		expect(earnings.series[earnings.series.length - 1].key).toBe(CYCLE);
+		expect(earnings.series).toHaveLength(21);
+		expect(earnings.series[0].saleTotal).toBe("4.00");
+		expect(earnings.saleTotal).toBe("4.00");
+		expect(earnings.poolTotal).toBe("0.00");
+		expect(earnings.subscriberCount).toBe(0);
+		expect(earnings.settled).toBe(false);
+		expect(earnings.includesEstimate).toBe(true);
+		expect(earnings.previousScope).toBeNull();
+		expect(earnings.deltas).toEqual({
+			poolTotal: "0.00",
+			stickerTotal: "0.00",
+			badgeTotal: "0.00",
+			saleTotal: "0.00",
+			total: "0.00",
+			subscriberDelta: 0,
+		});
+	});
+
+	it("reports an empty lifetime as one zero bucket that is not settled", async () => {
+		const earnings = await earningsQuery(empty, "?scope=lifetime");
+		expect(earnings.grain).toBe("monthly");
+		expect(earnings.series.map((bucket) => bucket.key)).toEqual([CYCLE]);
+		expect(earnings.total).toBe("0.00");
+		expect(earnings.subscriberCount).toBe(0);
+		expect(earnings.settled).toBe(false);
+		expect(earnings.includesEstimate).toBe(true);
+		expect(earnings.previousScope).toBeNull();
+	});
+
+	it("🚨 divides the whole scope's money by Work, not the anchor cycle's", async () => {
+		const lifetime = await earningsQuery(perWork, "?scope=lifetime");
+		// The running cycle's $4.50 of pool rows plus the previous cycle's $9.00; the running
+		// $21.00 of sales plus the $2.00 sale credit before it.
+		expect(lifetime.cycleWorksTotals).toEqual({
+			timePool: "13.50",
+			sales: "23.00",
+			total: "36.50",
+		});
+		const cycle = await earningsQuery(perWork, `?cycle=${CYCLE}`);
+		expect(cycle.cycleWorksTotals).toEqual({
+			timePool: "4.50",
+			sales: "21.00",
+			total: "25.50",
+		});
+	});
+
+	it("🚨 keeps `settled` false while the running cycle is in the scope", async () => {
+		const earnings = await earningsQuery(windowed, "?scope=cycle");
+		expect(earnings.settled).toBe(false);
+		expect(earnings.includesEstimate).toBe(true);
+		const past = await earningsQuery(windowed, `?cycle=${PREV}`);
+		expect(past.settled).toBe(true);
+		expect(past.includesEstimate).toBe(false);
+	});
+});
+
+/**
+ * A Monday-first week start, for checking the weekly buckets the server grouped.
+ *
+ * ⚠️ The server clips the first week to the scope's first day; the test applies the same rule
+ * here only to find which bucket a day belongs to, never to compute a total.
+ */
+function weekStartOf(day: string): string {
+	const date = new Date(`${day}T00:00:00.000Z`);
+	const back = (date.getUTCDay() + 6) % 7;
+	date.setUTCDate(date.getUTCDate() - back);
+	return date.toISOString().slice(0, 10);
+}
+
 /**
  * Digital and service sales: the half of a creator's sales the credit ledger cannot state.
  *
@@ -1640,6 +2469,23 @@ afterAll(async () => {
 	}
 	if (creditIds.length > 0) {
 		await db.delete(creatorCredits).where(inArray(creatorCredits.id, creditIds));
+	}
+	// The dated fixture: a Sticker dates money, an invoice dates a Badge, and the attention rows
+	// date Minutes. Lines go before the invoices they hang off.
+	if (attentionEventIds.length > 0) {
+		await db.delete(attentionEvents).where(inArray(attentionEvents.id, attentionEventIds));
+	}
+	if (attentionDailyIds.length > 0) {
+		await db.delete(attentionDaily).where(inArray(attentionDaily.id, attentionDailyIds));
+	}
+	if (stickerIds.length > 0) {
+		await db.delete(stickers).where(inArray(stickers.id, stickerIds));
+	}
+	if (invoiceLineIds.length > 0) {
+		await db.delete(invoiceLines).where(inArray(invoiceLines.id, invoiceLineIds));
+	}
+	if (invoiceIds.length > 0) {
+		await db.delete(invoices).where(inArray(invoices.id, invoiceIds));
 	}
 	// The markers this suite wrote. Another suite's marker for the same month is not deleted.
 	if (settledCycleKeys.length > 0) {

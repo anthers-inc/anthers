@@ -27,7 +27,6 @@ import {
 	poolDistributions,
 	posts,
 	reviews,
-	settlementMonths,
 	stickers,
 	stripeCustomers,
 	userBadges,
@@ -56,7 +55,6 @@ import {
 	cycleKeyFor,
 	cycleStart,
 	isCycleKey,
-	previousCycleKey,
 } from "@anthers/shared/billing-cycle";
 import {
 	amountMeets,
@@ -136,6 +134,12 @@ import {
 import { notBlockedBy } from "../services/blocks.js";
 import { commentAncestry, rootOfAncestry } from "../services/comment-thread.js";
 import { isCreator } from "../services/creator-standing.js";
+import {
+	creatorEarningsReport,
+	defaultGrainFor,
+	isEarningsGrain,
+	isEarningsScope,
+} from "../services/earnings.js";
 import { notify } from "../services/notifications.js";
 import { budgetRefusal } from "../services/noun-budget.js";
 import { canBePaid } from "../services/payouts.js";
@@ -146,8 +150,9 @@ import { resolveShareToken } from "../services/share-links.js";
 import { storage } from "../services/storage/index.js";
 import { recordReductions } from "../services/support-reductions.js";
 import { publishedFundLedger } from "../services/time-pool-fund.js";
-import { cycleWorkEarnings } from "../services/work-earnings.js";
 import { workOwnedBy } from "../services/work-owners.js";
+
+export type { CreatorCycleDeltas, CreatorCycleEarnings } from "../services/earnings.js";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -1126,253 +1131,6 @@ async function lifetimeDigitalSales(creatorId: number): Promise<CreatorDigitalSa
 		transferRecordedTotal: new Decimal(row?.paid ?? 0).toFixed(2),
 		awaitingTransferTotal: new Decimal(row?.awaiting ?? 0).toFixed(2),
 		returnedTotal: new Decimal(row?.returned ?? 0).toFixed(2),
-	};
-}
-
-// ── Cycle earnings, as a window ──────────────────────────────────────────────
-
-/** How many cycles the earnings history carries, the selected one included. */
-const EARNINGS_HISTORY_CYCLES = 12;
-
-/**
- * One cycle's earnings — the shape the selected figures, the history and the deltas are all
- * built from.
- *
- * ⚠️ **The selected fields of the response are this object's last history row**, not a second
- * read of the same tables: a chart, a cycle selector and a "before this" figure that each ran
- * their own query could disagree about a month while looking equally authoritative.
- */
-export interface CreatorCycleEarnings {
-	/** `YYYY-MM-01`, the key every per-cycle table uses. */
-	cycle: string;
-	/** The Time Pool split by attention — Public Access time, not directed money. */
-	poolTotal: string;
-	/** What supporters directed by hand as Stickers, part of the pool's own money. */
-	stickerTotal: string;
-	/** Directed support: what supporters' held Badges pointed at this creator. */
-	badgeTotal: string;
-	/**
-	 * Sales earned in the cycle, gross: a physical sale's credit plus every digital or service
-	 * sale that completed in it. Returned money is recovered later and does not subtract here.
-	 */
-	saleTotal: string;
-	/** The four lines added, server-side. */
-	total: string;
-	/** Distinct supporters whose money reached this creator in the cycle. */
-	subscriberCount: number;
-	/** Whether settlement closed the month — read from `settlement_months`, never derived. */
-	settled: boolean;
-}
-
-/** What the selected cycle earned over the one before it, already subtracted. */
-export interface CreatorCycleDeltas {
-	poolTotal: string;
-	stickerTotal: string;
-	badgeTotal: string;
-	saleTotal: string;
-	total: string;
-	/** Selected minus previous. An integer, and its own field because it is not money. */
-	subscriberDelta: number;
-}
-
-/** A cycle's money while it is still exact, before the response formats it. */
-interface CycleEarningsTotals {
-	cycle: string;
-	pool: Decimal;
-	sticker: Decimal;
-	badge: Decimal;
-	sale: Decimal;
-	subscriberCount: number;
-	settled: boolean;
-}
-
-/** The cycles a window ends at `selected`, oldest first. */
-function earningsWindow(selected: string, count: number): string[] {
-	const cycles = [selected];
-	while (cycles.length < count) cycles.push(previousCycleKey(cycles[cycles.length - 1]));
-	return cycles.reverse();
-}
-
-/** A cycle's four lines added. The only place `total` is ever built. */
-function totalOf(line: CycleEarningsTotals): Decimal {
-	return line.pool.plus(line.sticker).plus(line.badge).plus(line.sale);
-}
-
-/**
- * The money each cycle in a window earned, oldest first, zero months included.
- *
- * 🚨 **Four sources, and each is read from the table that owns it rather than one grand sum.**
- * `pool_distributions` states the support half; `creator_credits` states a physical sale;
- * `purchases`/`purchase_splits` state a digital or service sale; `settlement_months` states
- * whether the month closed. A month with nothing in any of them is a zero row, never a gap —
- * a chart whose axis skips an empty month draws a different shape from the one that happened.
- */
-async function cycleEarningsTotals(
-	creatorId: number,
-	cycles: readonly string[],
-): Promise<CycleEarningsTotals[]> {
-	const first = cycleStart(cycles[0]);
-	const last = cycleEnd(cycles[cycles.length - 1]);
-	const window = [...cycles];
-
-	/**
-	 * ⚠️ **`creator_credits` also carries `support`, `time_pool` and `sticker` rows** — the same
-	 * money `pool_distributions` states, written when the month settled — so summing the table
-	 * would double every supported dollar. `sale` is the only kind here that is new money, and
-	 * `netting_reversal` is deliberately left out: it is money handed back for a returned sale
-	 * under the month the reversal landed in, not a sale earned in it.
-	 *
-	 * A physical purchase's creator share arrives here, one credit per owner per purchase.
-	 */
-	const creditSales = db
-		.select({
-			cycle: creatorCredits.billingCycle,
-			total: sql<string>`COALESCE(SUM(CAST(${creatorCredits.amount} AS numeric)), 0)`,
-		})
-		.from(creatorCredits)
-		.where(
-			and(
-				eq(creatorCredits.creatorId, creatorId),
-				eq(creatorCredits.kind, "sale"),
-				inArray(creatorCredits.billingCycle, window),
-			),
-		)
-		.groupBy(creatorCredits.billingCycle);
-
-	const distributions = db
-		.select({
-			cycle: poolDistributions.billingCycle,
-			poolTotal: sql<string>`COALESCE(SUM(CAST(${poolDistributions.poolAmount} AS numeric)), 0)`,
-			badgeTotal: sql<string>`COALESCE(SUM(CAST(${poolDistributions.badgeAmount} AS numeric)), 0)`,
-			stickerTotal: sql<string>`COALESCE(SUM(CAST(${poolDistributions.stickerAmount} AS numeric)), 0)`,
-			subscriberCount: sql<number>`COUNT(DISTINCT ${poolDistributions.subscriberId})::int`,
-		})
-		.from(poolDistributions)
-		.where(
-			and(
-				eq(poolDistributions.creatorId, creatorId),
-				inArray(poolDistributions.billingCycle, window),
-			),
-		)
-		.groupBy(poolDistributions.billingCycle);
-
-	/**
-	 * 🚨 **A digital or service sale is attributed by when it completed, and completion is the
-	 * purchase receipt's own `created_at`.** `purchases.created_at` is when checkout opened and
-	 * `purchases.updated_at` is rewritten by a later refund, so neither can say which month the
-	 * money arrived in; the receipt row is written once, at completion, and never touched again.
-	 *
-	 * ⚠️ **A purchase that has since been refunded or disputed still counts.** Cycle earnings
-	 * are what was earned before recovery — the same treatment a physical sale's credit gets,
-	 * whose row also survives the refund and is netted against later earnings instead.
-	 *
-	 * ⚠️ **Two branches, because a sale is recorded in one of two places and never both.** A
-	 * co-owned Work froze its owners' shares into `purchase_splits` at completion, and the
-	 * purchase row's `creator_earnings` is the whole group's money — reading both would pay the
-	 * primary owner twice. A solo Work has no split rows, so the purchase row is its record.
-	 * A physical purchase is absent on purpose: its money is the `sale` credit read above.
-	 */
-	const digitalSales = db.execute(sql`
-		SELECT sales.cycle, SUM(sales.amount) AS total
-		FROM (
-			SELECT
-				to_char(date_trunc('month', receipt.created_at AT TIME ZONE 'UTC'), 'YYYY-MM-01') AS cycle,
-				split.amount AS amount
-			FROM purchase_splits split
-			JOIN purchases purchase ON purchase.id = split.purchase_id
-			JOIN purchase_receipts receipt
-				ON receipt.purchase_id = purchase.id AND receipt.kind = 'purchase'
-			WHERE split.creator_id = ${creatorId}
-				AND purchase.type IN ('digital', 'service')
-				AND receipt.created_at >= ${first.toISOString()}::timestamptz
-				AND receipt.created_at < ${last.toISOString()}::timestamptz
-			UNION ALL
-			SELECT
-				to_char(date_trunc('month', receipt.created_at AT TIME ZONE 'UTC'), 'YYYY-MM-01') AS cycle,
-				purchase.creator_earnings AS amount
-			FROM purchases purchase
-			JOIN purchase_receipts receipt
-				ON receipt.purchase_id = purchase.id AND receipt.kind = 'purchase'
-			WHERE purchase.creator_id = ${creatorId}
-				AND purchase.type IN ('digital', 'service')
-				AND receipt.created_at >= ${first.toISOString()}::timestamptz
-				AND receipt.created_at < ${last.toISOString()}::timestamptz
-				AND NOT EXISTS (
-					SELECT 1 FROM purchase_splits split
-					WHERE split.purchase_id = purchase.id
-				)
-		) AS sales
-		GROUP BY sales.cycle
-	`);
-
-	/**
-	 * 🚨 **The month marker, not the distribution rows.** A row is the nightly estimate and
-	 * exists from a month's first night, so a month that has not settled still has rows; the
-	 * marker is the only record that settlement ran. A settled month with no income is settled.
-	 */
-	const settledMonths = db
-		.select({ cycle: settlementMonths.billingCycle })
-		.from(settlementMonths)
-		.where(inArray(settlementMonths.billingCycle, window));
-
-	const [distributionRows, creditRows, digitalRows, settledRows] = await Promise.all([
-		distributions,
-		creditSales,
-		digitalSales,
-		settledMonths,
-	]);
-
-	const lines: CycleEarningsTotals[] = window.map((cycle) => ({
-		cycle,
-		pool: new Decimal(0),
-		sticker: new Decimal(0),
-		badge: new Decimal(0),
-		sale: new Decimal(0),
-		subscriberCount: 0,
-		settled: false,
-	}));
-	const byCycle = new Map(lines.map((line) => [line.cycle, line]));
-
-	for (const row of distributionRows) {
-		const line = byCycle.get(row.cycle);
-		if (!line) continue;
-		line.pool = line.pool.plus(row.poolTotal ?? 0);
-		line.badge = line.badge.plus(row.badgeTotal ?? 0);
-		line.sticker = line.sticker.plus(row.stickerTotal ?? 0);
-		line.subscriberCount = Number(row.subscriberCount);
-	}
-
-	for (const row of creditRows) {
-		const line = byCycle.get(row.cycle);
-		if (!line) continue;
-		line.sale = line.sale.plus(row.total ?? 0);
-	}
-
-	for (const row of rowsOf<{ cycle: string; total: string | null }>(digitalRows)) {
-		const line = byCycle.get(row.cycle);
-		if (!line) continue;
-		line.sale = line.sale.plus(row.total ?? 0);
-	}
-
-	for (const row of settledRows) {
-		const line = byCycle.get(row.cycle);
-		if (line) line.settled = true;
-	}
-
-	return lines;
-}
-
-/** A cycle's exact totals, formatted for the response. */
-function cycleEarningsOf(line: CycleEarningsTotals): CreatorCycleEarnings {
-	return {
-		cycle: line.cycle,
-		poolTotal: line.pool.toFixed(2),
-		stickerTotal: line.sticker.toFixed(2),
-		badgeTotal: line.badge.toFixed(2),
-		saleTotal: line.sale.toFixed(2),
-		total: totalOf(line).toFixed(2),
-		subscriberCount: line.subscriberCount,
-		settled: line.settled,
 	};
 }
 
@@ -2528,30 +2286,34 @@ const subscriptionRoutes = new Hono()
 			return c.json({ error: "Bad cycle" }, 400);
 		}
 
-		// 🚨 **One window, and the selected figures are its last row.** The chart, the cycle
-		// selector and the deltas all read the same twelve months; a second read for the
-		// selected cycle could disagree with the chart drawn beside it.
-		const totals = await cycleEarningsTotals(
-			user.id,
-			earningsWindow(asked, EARNINGS_HISTORY_CYCLES),
-		);
-		const history = totals.map(cycleEarningsOf);
-		const selectedTotals = totals[totals.length - 1];
-		const previousTotals = totals[totals.length - 2];
-		const selected = history[history.length - 1];
-		const previousCycle = history[history.length - 2];
+		/**
+		 * ⚠️ **A named scope or grain that is not one is a 400, not a silent default.** The
+		 * omitted parameter takes its default — `cycle`, and `daily` within a cycle — while a
+		 * caller that asked for `week` or `hourly` gets a refusal rather than a chart of
+		 * something else.
+		 */
+		const scopeParam = c.req.query("scope");
+		if (scopeParam !== undefined && !isEarningsScope(scopeParam)) {
+			return c.json({ error: "Bad scope" }, 400);
+		}
+		const scope = scopeParam ?? "cycle";
+		const grainParam = c.req.query("grain");
+		if (grainParam !== undefined && !isEarningsGrain(grainParam)) {
+			return c.json({ error: "Bad grain" }, 400);
+		}
+		const grain = grainParam ?? defaultGrainFor(scope);
 
 		/**
-		 * 🚨 **The selected cycle's By Work division, and only that cycle.** It is a
-		 * different question from the lifetime `works` field below: this one includes the
-		 * running cycle's unsettled Time Pool estimate and every digital or service sale
-		 * that completed in the month, while the lifetime table stays a division of settled
-		 * credit-ledger rows. Reading it for the selected cycle alone also keeps the
-		 * `history` chart and this table on the same month.
+		 * 🚨 **One read owns the summary, the previous scope, the deltas and the chart.** The
+		 * scope's figures are summed from its own cycles, so a quarter and a year are the same
+		 * arithmetic over more months; a second read for the previous window could disagree
+		 * with the one beside it about a month while looking equally authoritative.
 		 */
-		const cycleWorks = await cycleWorkEarnings({
+		const report = await creatorEarningsReport({
 			creatorId: user.id,
-			cycles: [selected.cycle],
+			scope,
+			grain,
+			anchorCycle: asked,
 		});
 
 		// The transfer split, beside the month's figures: what settlement has credited
@@ -2610,54 +2372,14 @@ const subscriptionRoutes = new Hono()
 		const digitalSales = await lifetimeDigitalSales(user.id);
 
 		return c.json({
-			poolTotal: selected.poolTotal,
-			badgeTotal: selected.badgeTotal,
 			/**
-			 * What supporters directed at this creator by hand, from the same row's
-			 * `sticker_amount`. Part of the pool's money rather than a fourth source — the pool
-			 * distributes by time only what was not directed — and counted into `total` with the
-			 * other lines, which it was not until 2026-10-25.
+			 * ⭐ **The scope owns these totals.** `scope` names the window — the current cycle,
+			 * the current quarter, the current year or every recorded cycle through it — and
+			 * each figure below is the whole window's, never the anchor cycle's alone. A
+			 * multi-cycle `subscriberCount` is `COUNT(DISTINCT subscriber_id)` across the scope,
+			 * so a supporter who gave in three months is one supporter rather than three.
 			 */
-			stickerTotal: selected.stickerTotal,
-			/**
-			 * What sales earned this cycle, gross: a physical sale's credit plus every digital
-			 * or service sale that completed in the month. A month's `total` was support alone
-			 * until this field existed, which made a month of sales read as no income.
-			 */
-			saleTotal: selected.saleTotal,
-			/** The four lines added, server-side — never a browser-side sum. */
-			total: selected.total,
-			subscriberCount: selected.subscriberCount,
-			cycle: selected.cycle,
-			/**
-			 * 🚨 **Whether settlement has closed this month**, read from `settlement_months` and
-			 * from nothing else. A distribution row is the nightly estimate and exists from a
-			 * month's first night, so deriving settlement from the rows made a running month look
-			 * settled; the marker is the record that the run happened. A settled month with no
-			 * income is settled, and the running month never is.
-			 */
-			settled: selected.settled,
-			/**
-			 * The selected cycle and the eleven before it, oldest first, zero months included —
-			 * the chart's twelve bars and the cycle selector's twelve choices. Every row carries
-			 * the same fields as the selected figures above, so the last row always equals them.
-			 */
-			history,
-			/** The immediately preceding calendar cycle, even when it earned nothing. */
-			previousCycle,
-			/**
-			 * Selected cycle minus the one before it, already subtracted here: the UI never does
-			 * money arithmetic. Monetary values are signed and fixed to two decimals; the
-			 * supporter figure is an integer count.
-			 */
-			deltas: {
-				poolTotal: selectedTotals.pool.minus(previousTotals.pool).toFixed(2),
-				stickerTotal: selectedTotals.sticker.minus(previousTotals.sticker).toFixed(2),
-				badgeTotal: selectedTotals.badge.minus(previousTotals.badge).toFixed(2),
-				saleTotal: selectedTotals.sale.minus(previousTotals.sale).toFixed(2),
-				total: totalOf(selectedTotals).minus(totalOf(previousTotals)).toFixed(2),
-				subscriberDelta: selectedTotals.subscriberCount - previousTotals.subscriberCount,
-			},
+			...report,
 			/**
 			 * Settled money that has not yet been transferred into the connected account —
 			 * held behind its own 14-day hold or the account's readiness, and still owed.
@@ -2700,15 +2422,6 @@ const subscriptionRoutes = new Hono()
 			works: byWork.works,
 			/** The two Work columns' own totals, computed server-side so the table reconciles. */
 			worksTotals: byWork.totals,
-			/**
-			 * The selected cycle's money divided by the Work behind it — including the
-			 * running cycle's Time Pool estimate and digital or service sales, which the
-			 * lifetime table below deliberately leaves to their own records. The rows sum to
-			 * the selected cycle's `poolTotal` and `saleTotal` beside them.
-			 */
-			cycleWorks: cycleWorks.works,
-			/** The selected cycle's Work columns' totals, computed server-side. */
-			cycleWorksTotals: cycleWorks.totals,
 			/**
 			 * 🚨 **Digital and service sales, lifetime — reported separately from the credit
 			 * ledger above, and never added to it.** `earnedTotal`, `heldTotal` and

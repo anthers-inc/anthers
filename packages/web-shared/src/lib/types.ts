@@ -1543,11 +1543,11 @@ export interface CreatorCycleWorkEarningsReport {
 }
 
 /**
- * One cycle's earnings — a row of the history the Payments page charts and selects from.
+ * One cycle's earnings — a row of the history the Payments page's selector draws from.
  *
- * ⚠️ **The selected figures on {@link CreatorEarnings} are always the last history row**, built
- * server-side from one read, so the chart, the cycle selector and the figures beside them cannot
- * disagree about a month.
+ * ⚠️ **A single-cycle scope's summary equals the anchor's history row**, but a quarter or year
+ * is these rows summed by the server; the chart itself is `CreatorEarnings.series`, which may be
+ * daily, weekly, monthly or yearly independently of the scope.
  */
 export interface CreatorCycleEarnings {
 	/** `YYYY-MM-01`, the key every per-cycle table uses. */
@@ -1571,7 +1571,7 @@ export interface CreatorCycleEarnings {
 	settled: boolean;
 }
 
-/** What the selected cycle earned over the one before it, already subtracted server-side. */
+/** What the selected scope earned over the equivalent scope before it, already subtracted. */
 export interface CreatorCycleDeltas {
 	/** Signed, fixed to two decimals: negative when the selected cycle earned less. */
 	poolTotal: string;
@@ -1607,7 +1607,76 @@ export interface CreatorDigitalSales {
 	returnedTotal: string;
 }
 
+/** What a creator's earnings summary is read over. */
+export type CreatorEarningsScope = "cycle" | "quarter" | "year" | "lifetime";
+
+/** The shape of the chart under the summary. */
+export type CreatorEarningsGrain = "daily" | "weekly" | "monthly" | "yearly";
+
+/**
+ * One point on the earnings chart.
+ *
+ * 🚨 **`basis` says what the bar is.** A `scoped` bucket is a whole cycle or year with all four
+ * money sources; a `dated` bucket is money that landed on its own day — sales completed, Stickers
+ * given, Badges whose invoice was paid — plus Minutes, and its `poolTotal` is always `"0.00"`
+ * because Time Pool dollars have no day. A dated bar and the scope total are different questions
+ * and are not expected to add up to one another.
+ */
+export interface CreatorEarningsSeriesBucket {
+	/** Stable key: `YYYY-MM-DD` for a day or week, `YYYY-MM-01` for a month, `YYYY` for a year. */
+	key: string;
+	/** How the axis prints it, already formatted server-side. */
+	label: string;
+	/** Time Pool money; always `"0.00"` on a dated bucket. */
+	poolTotal: string;
+	stickerTotal: string;
+	badgeTotal: string;
+	saleTotal: string;
+	/** The bucket's money columns added server-side — never a browser-side sum. */
+	total: string;
+	/** Whole Minutes of attention. A duration, not money, and not watch time. */
+	minutes: number;
+	basis: "scoped" | "dated";
+	/** True only when settlement closed every cycle the bucket draws from. */
+	settled: boolean;
+}
+
+/**
+ * A scope's summary totals.
+ *
+ * ⚠️ **`previousScope` carries this same shape**, so the card can render the two beside each
+ * other without a second set of field names; only `scope` is repeated from the request.
+ */
+export interface CreatorEarningsScopeSummary {
+	scope: CreatorEarningsScope;
+	/** ISO instant the scope opens. */
+	scopeStart: string;
+	/** ISO instant the scope closes: now for a current scope, the last cycle's end otherwise. */
+	scopeEnd: string;
+	poolTotal: string;
+	stickerTotal: string;
+	badgeTotal: string;
+	saleTotal: string;
+	total: string;
+	/** Distinct supporters over the whole scope — never the sum of monthly counts. */
+	subscriberCount: number;
+	/** True only when settlement closed every included cycle. */
+	settled: boolean;
+	/** Money in view that settlement has not made final — the running cycle's estimates. */
+	includesEstimate: boolean;
+}
+
 export interface CreatorEarnings {
+	/** The window these totals are read over. */
+	scope: CreatorEarningsScope;
+	/** The chart's grain. Independent of the scope: a year can be drawn by month. */
+	grain: CreatorEarningsGrain;
+	/** ISO instant the scope opens. */
+	scopeStart: string;
+	/** ISO instant the scope closes. */
+	scopeEnd: string;
+	/** True while any included cycle is unsettled: the totals carry estimates. */
+	includesEstimate: boolean;
 	/** The Time Pool split by attention — Public Access time, not directed money. */
 	poolTotal: string;
 	/** Directed support: what supporters' held Badges pointed at this creator. */
@@ -1622,25 +1691,31 @@ export interface CreatorEarnings {
 	 */
 	stickerTotal: string;
 	/**
-	 * Sales earned this cycle, gross: a physical sale's credit plus every digital or service
-	 * sale that completed in the month.
+	 * Sales earned over the scope, gross: physical sale credits plus every digital or service
+	 * sale that completed in an included cycle.
 	 */
 	saleTotal: string;
 	/** Pool, Stickers, Badges and sales added — the server's figure, never a browser sum. */
 	total: string;
+	/** Distinct supporters over the scope. Never the sum of the monthly counts. */
 	subscriberCount: number;
+	/** The anchor cycle the scope ends at. */
 	cycle: string;
-	/** False while the month is running; true once settlement has recorded the month. */
+	/** True only when settlement closed every included cycle. */
 	settled: boolean;
 	/**
-	 * The selected cycle and the eleven before it, oldest first, zero months included — the
-	 * chart's bars and the cycle selector's choices in one read.
+	 * The anchor cycle and the eleven before it, oldest first, zero months included — the cycle
+	 * selector's choices. This is not the chart; the chart is `series`.
 	 */
 	history: CreatorCycleEarnings[];
 	/** The immediately preceding calendar cycle, even when it earned nothing. */
 	previousCycle: CreatorCycleEarnings;
-	/** Selected cycle minus the one before it, already subtracted so the UI never does. */
+	/** The previous equivalent scope, or null for lifetime, which has none. */
+	previousScope: CreatorEarningsScopeSummary | null;
+	/** The scope minus `previousScope`, already subtracted so the UI never does. */
 	deltas: CreatorCycleDeltas;
+	/** The chart at `grain` over `scope`. Zero buckets included; no future buckets. */
+	series: CreatorEarningsSeriesBucket[];
 	/**
 	 * Settled money not yet transferred into the connected account — behind its 14-day
 	 * hold or the account's readiness, and still owed. Lifetime, not per-cycle: a hold is
@@ -1674,13 +1749,12 @@ export interface CreatorEarnings {
 	/** The two Work columns' own totals, computed server-side so the table reconciles. */
 	worksTotals: { timePool: string; sales: string; total: string };
 	/**
-	 * The selected cycle's money divided by the Work behind it — the running cycle's Time
-	 * Pool estimate plus physical, digital and service sales, which the lifetime table
-	 * above deliberately leaves to its own records. These rows sum to the selected cycle's
-	 * `poolTotal` and `saleTotal` beside them.
+	 * The scope's money divided by the Work behind it — the running cycle's Time Pool
+	 * estimate plus physical, digital and service sales, for every cycle in the scope. The
+	 * lifetime `works` table above deliberately stays a division of settled credit-ledger rows.
 	 */
 	cycleWorks: CreatorCycleWorkEarnings[];
-	/** The selected cycle's Work columns' totals, computed server-side. */
+	/** The scope's Work columns' totals, computed server-side. */
 	cycleWorksTotals: { timePool: string; sales: string; total: string };
 	/**
 	 * Digital and service sales, lifetime — read from the purchases and shares that record
