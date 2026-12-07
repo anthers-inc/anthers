@@ -206,7 +206,7 @@ function zeroEarnings() {
 		worksTotals: { timePool: "0.00", sales: "0.00", total: "0.00" },
 		digitalSales: {
 			earnedTotal: "0.00",
-			paidAtCompletionTotal: "0.00",
+			transferRecordedTotal: "0.00",
 			awaitingTransferTotal: "0.00",
 			returnedTotal: "0.00",
 		},

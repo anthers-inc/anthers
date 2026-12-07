@@ -116,7 +116,7 @@ async function earningsFor(account: FixtureAccount) {
 		worksTotals: { timePool: string; sales: string; total: string };
 		digitalSales: {
 			earnedTotal: string;
-			paidAtCompletionTotal: string;
+			transferRecordedTotal: string;
 			awaitingTransferTotal: string;
 			returnedTotal: string;
 		};
@@ -453,7 +453,7 @@ beforeAll(async () => {
 	//
 	// The four figures are read from the purchase (solo) or its frozen splits (co-owned), so
 	// each case below is one share whose own record answers a different question:
-	//   • a solo sale that completed and carried a transfer — paid at completion;
+	//   • a solo sale with a transfer recorded;
 	//   • a service that completed with no transfer — money still awaiting;
 	//   • a sale refunded before any transfer — earned and returned, never paid;
 	//   • a physical good, solo and co-owned, whose money is a credit and never a share here;
@@ -1013,7 +1013,7 @@ describe("digital and service sales", () => {
 			earnedTotal: "19.75",
 			// Only the shares that carried their own transfer: the co-owned $4.00 and the paid
 			// solo $5.00. The co-owned purchase row's id is null, and reading it would lose the $4.
-			paidAtCompletionTotal: "9.00",
+			transferRecordedTotal: "9.00",
 			// Completed and not transferred: the $6.00 solo sale and the $3.25 service.
 			awaitingTransferTotal: "9.25",
 			// Refunded or disputed now: the co-owned $4.00 and the $1.50 refunded solo. This is
@@ -1029,7 +1029,7 @@ describe("digital and service sales", () => {
 			// not the purchase owner's $4.00.
 			earnedTotal: "6.00",
 			// Its share never carried a transfer, so it is no historical marker either.
-			paidAtCompletionTotal: "0.00",
+			transferRecordedTotal: "0.00",
 			// Refunded, so there is nothing awaiting: an unpaid returned share is neither.
 			awaitingTransferTotal: "0.00",
 			returnedTotal: "6.00",
@@ -1042,7 +1042,7 @@ describe("digital and service sales", () => {
 		expect(earnings.digitalSales).toEqual({
 			// The two completed digital purchases whose rows carry this creator's money.
 			earnedTotal: "8.00",
-			paidAtCompletionTotal: "0.00",
+			transferRecordedTotal: "0.00",
 			awaitingTransferTotal: "8.00",
 			returnedTotal: "0.00",
 		});
@@ -1052,7 +1052,7 @@ describe("digital and service sales", () => {
 		const earnings = await earningsFor(stickersOnly);
 		expect(earnings.digitalSales).toEqual({
 			earnedTotal: "0.00",
-			paidAtCompletionTotal: "0.00",
+			transferRecordedTotal: "0.00",
 			awaitingTransferTotal: "0.00",
 			returnedTotal: "0.00",
 		});

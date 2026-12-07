@@ -202,8 +202,8 @@ export function LifetimeEarnings({ earnings }: { earnings: CreatorEarnings }) {
 				<div className="grid grid-cols-2 gap-4 md:grid-cols-4">
 					<Figure label="Ever Completed" value={`$${earnings.digitalSales.earnedTotal}`} />
 					<Figure
-						label="Paid at Completion"
-						value={`$${earnings.digitalSales.paidAtCompletionTotal}`}
+						label="Transfer Recorded"
+						value={`$${earnings.digitalSales.transferRecordedTotal}`}
 					/>
 					<Figure
 						label="Awaiting Transfer"
@@ -212,8 +212,8 @@ export function LifetimeEarnings({ earnings }: { earnings: CreatorEarnings }) {
 					<Figure label="Refunded or Disputed" value={`$${earnings.digitalSales.returnedTotal}`} />
 				</div>
 				<p className="text-xs text-base-content/60">
-					Ever Completed is gross: what these sales earned before anything came back. Paid at
-					Completion marks the shares that carried a transfer when they completed, which is a
+					Ever Completed is gross: what these sales earned before anything came back. Transfer
+					Recorded marks shares with a transfer id, including a retry that completed later. It is a
 					historical record rather than a current balance. Refunded or Disputed is the state of the
 					sale itself, not proof that the money was recovered.
 				</p>

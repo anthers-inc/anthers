@@ -219,7 +219,7 @@ const LIFETIME = {
 	 */
 	digitalSales: {
 		earnedTotal: "42.00",
-		paidAtCompletionTotal: "28.00",
+		transferRecordedTotal: "28.00",
 		awaitingTransferTotal: "9.25",
 		returnedTotal: "15.00",
 	},
@@ -450,7 +450,7 @@ test("lifetime separates the credit ledger from digital sales, which it never ad
 	// The other half is its own statement, in its own four figures.
 	for (const label of [
 		"Ever Completed",
-		"Paid at Completion",
+		"Transfer Recorded",
 		"Awaiting Transfer",
 		"Refunded or Disputed",
 	]) {

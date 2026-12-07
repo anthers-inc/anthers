@@ -1557,10 +1557,10 @@ export interface CreatorDigitalSales {
 	/** Gross money of every share whose purchase completed at least once — not retained money. */
 	earnedTotal: string;
 	/**
-	 * Shares whose own record carried a transfer id at completion, across completed, refunded
-	 * and disputed purchases — a historical transfer marker, not a current balance.
+	 * Shares whose own record carries a transfer id from completion or a later retry, across
+	 * completed, refunded and disputed purchases — a historical marker, not a current balance.
 	 */
-	paidAtCompletionTotal: string;
+	transferRecordedTotal: string;
 	/** Completed shares with no transfer id: digital and service money still on its way. */
 	awaitingTransferTotal: string;
 	/** Shares whose purchase is refunded or disputed now — purchase state, not recovery. */

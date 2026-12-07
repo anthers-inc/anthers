@@ -1034,9 +1034,9 @@ async function earningsByWork(creatorId: number): Promise<{
  * side by side and never summed: a single "lifetime earned" across both is a figure no
  * ledger here can prove.
  *
- * ⚠️ **`paidAtCompletionTotal` is a historical transfer marker, not a balance.** It counts
- * every share whose own record carried a transfer id at completion, across completed,
- * refunded and disputed purchases alike. **A successful transfer reversal is not persisted
+ * ⚠️ **`transferRecordedTotal` is a historical transfer marker, not a balance.** It counts
+ * every share whose own record carries a transfer id, whether the completion path or its retry
+ * stamped it, across completed, refunded and disputed purchases alike. **A successful transfer reversal is not persisted
  * anywhere** — nothing clears the id — so a refunded purchase that once transferred cannot
  * say whether the money came back. Reading the presence of a transfer id as "still paid",
  * or building `earned − returned = held + transferred` for this half, would be exactly the
@@ -1049,8 +1049,8 @@ async function earningsByWork(creatorId: number): Promise<{
 export interface CreatorDigitalSales {
 	/** Gross money of every share whose purchase completed at least once. */
 	earnedTotal: string;
-	/** Shares whose own record carried a transfer id at completion, in any of the three states. */
-	paidAtCompletionTotal: string;
+	/** Shares whose own record carries a transfer id, from completion or a later retry. */
+	transferRecordedTotal: string;
 	/** Completed shares with no transfer id — the money still on its way to the creator. */
 	awaitingTransferTotal: string;
 	/** Shares whose purchase is refunded or disputed now. Purchase state, not recovery. */
@@ -1122,7 +1122,7 @@ async function lifetimeDigitalSales(creatorId: number): Promise<CreatorDigitalSa
 	}>(result);
 	return {
 		earnedTotal: new Decimal(row?.earned ?? 0).toFixed(2),
-		paidAtCompletionTotal: new Decimal(row?.paid ?? 0).toFixed(2),
+		transferRecordedTotal: new Decimal(row?.paid ?? 0).toFixed(2),
 		awaitingTransferTotal: new Decimal(row?.awaiting ?? 0).toFixed(2),
 		returnedTotal: new Decimal(row?.returned ?? 0).toFixed(2),
 	};
@@ -2694,7 +2694,7 @@ const subscriptionRoutes = new Hono()
 			 * instead. There is no unified lifetime gross here because a successful transfer
 			 * reversal is not persisted: a refunded purchase with a transfer id cannot say
 			 * whether that money came back, so such a total would be a claim the ledger cannot
-			 * support. `paidAtCompletionTotal` is a historical transfer marker and
+			 * support. `transferRecordedTotal` is a historical transfer marker and
 			 * `returnedTotal` is the purchase's own state, not proof of recovery.
 			 */
 			digitalSales,
