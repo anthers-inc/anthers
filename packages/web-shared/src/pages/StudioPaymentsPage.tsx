@@ -424,7 +424,7 @@ export default function PaymentsPage() {
 						{/* The account's own state leads, then the money in the order it moves:
 						    available, pending, and the deliberate hold. A digital transfer that did
 						    not complete is an exception inside Held, never a normal stage of its own. */}
-						<div className="mt-3 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+						<div className="mt-3 grid min-w-0 grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
 							<div className="card min-w-0 bg-base-200">
 								<div className="card-body gap-2">
 									<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
@@ -561,15 +561,16 @@ export default function PaymentsPage() {
 									    an exception, so it belongs inside the hold card as a warning rather than
 									    appearing as a normal stage every creator must pass through. */}
 									{digitalAwaiting !== null && !isZeroMoney(digitalAwaiting) && (
-										<div role="alert" className="alert alert-warning mt-1 items-start text-sm">
-											<div>
-												<p className="font-medium">${digitalAwaiting} has no completed transfer</p>
-												<p className="mt-1">
-													Digital and service sales normally move at completion. Stripe payouts may
-													not be enabled, or a retry may still be outstanding. This money is not in
-													the support or delivery hold.
-												</p>
-											</div>
+										<div
+											role="alert"
+											className="mt-1 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm"
+										>
+											<p className="font-medium">${digitalAwaiting} has no completed transfer</p>
+											<p className="mt-1 text-base-content/70">
+												Digital and service sales normally move at completion. Stripe payouts may
+												not be enabled, or a retry may still be outstanding. This money is not in
+												the support or delivery hold.
+											</p>
 										</div>
 									)}
 								</div>
