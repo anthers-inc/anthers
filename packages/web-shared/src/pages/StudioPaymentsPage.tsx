@@ -28,6 +28,7 @@ import { EarningsSummary } from "../components/economics/EarningsSummary";
 import {
 	defaultGrainFor,
 	grainName,
+	isZeroMoney,
 	scopeName,
 	scopeReadingLabel,
 } from "../components/economics/earnings-format";
@@ -421,19 +422,24 @@ export default function PaymentsPage() {
 							Payout Flow
 						</h2>
 						{/* The account's own state leads, then the money in the order it moves:
-						    available, pending, awaiting transfer, and the deliberate hold. Every card
-						    is one column wherever the row is whole, so no stage is given more width
-						    than another. On small screens the same order stacks. */}
-						<div className="mt-3 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+						    available, pending, and the deliberate hold. A digital transfer that did
+						    not complete is an exception inside Held, never a normal stage of its own. */}
+						<div className="mt-3 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
 							<div className="card min-w-0 bg-base-200">
 								<div className="card-body gap-2">
 									<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
 										Stripe Status
 									</h3>
 									<div className="flex flex-wrap items-center gap-2">
-										<div className="badge badge-success">Ready</div>
+										<div
+											className={`badge ${status?.payoutsEnabled ? "badge-success" : "badge-warning"}`}
+										>
+											{status?.payoutsEnabled ? "Ready" : "Payouts Not Ready"}
+										</div>
 										<span className="text-sm text-base-content/70">
-											Stripe can pay this account.
+											{status?.payoutsEnabled
+												? "Stripe can pay this account."
+												: "Stripe cannot send money to your bank yet."}
 										</span>
 									</div>
 									{status?.externalAccount && (
@@ -482,7 +488,11 @@ export default function PaymentsPage() {
 												))}
 										</div>
 									)}
-									<p className="text-sm text-base-content/70">Ready to pay out to your bank.</p>
+									<p className="text-sm text-base-content/70">
+										{status?.payoutsEnabled
+											? "Ready to pay out to your bank."
+											: "Once Stripe enables payouts, this money can move to your bank."}
+									</p>
 									<div className="card-actions">
 										<button
 											type="button"
@@ -537,22 +547,6 @@ export default function PaymentsPage() {
 							<div className="card min-w-0 bg-base-200">
 								<div className="card-body gap-2">
 									<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
-										Awaiting Transfer to Stripe
-									</h3>
-									<p className="text-2xl font-bold tabular-nums">
-										{digitalAwaiting === null ? "—" : `$${digitalAwaiting}`}
-									</p>
-									<p className="text-sm text-base-content/70">
-										Completed digital and service sales with no transfer recorded yet, including
-										transfers the retry path or account readiness has not completed. None of this
-										money is in the support and delivery hold.
-									</p>
-								</div>
-							</div>
-
-							<div className="card min-w-0 bg-base-200">
-								<div className="card-body gap-2">
-									<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
 										Held at Anthers
 									</h3>
 									<p className="text-2xl font-bold tabular-nums">
@@ -563,6 +557,21 @@ export default function PaymentsPage() {
 										its 14-day hold; a physical sale waits out its delivery and buyer-problem
 										window.
 									</p>
+									{/* A digital sale normally transfers at completion. A positive figure here is
+									    an exception, so it belongs inside the hold card as a warning rather than
+									    appearing as a normal stage every creator must pass through. */}
+									{digitalAwaiting !== null && !isZeroMoney(digitalAwaiting) && (
+										<div role="alert" className="alert alert-warning mt-1 items-start text-sm">
+											<div>
+												<p className="font-medium">${digitalAwaiting} has no completed transfer</p>
+												<p className="mt-1">
+													Digital and service sales normally move at completion. Stripe payouts may
+													not be enabled, or a retry may still be outstanding. This money is not in
+													the support or delivery hold.
+												</p>
+											</div>
+										</div>
+									)}
 								</div>
 							</div>
 						</div>

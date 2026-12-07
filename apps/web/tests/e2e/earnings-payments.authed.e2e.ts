@@ -779,12 +779,11 @@ test("Payments leads with the payout flow in the order a creator can act on it",
 	await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Payout Flow", "Earnings"]);
 
 	const flow = page.getByRole("region", { name: "Payout Flow" });
-	// The exact reading order: the account's state, then each stage money moves through.
+	// The exact reading order: the account's state, then each normal stage money moves through.
 	await expect(flow.getByRole("heading", { level: 3 })).toHaveText([
 		"Stripe Status",
 		"Available at Stripe",
 		"Pending at Stripe",
-		"Awaiting Transfer to Stripe",
 		"Held at Anthers",
 	]);
 
@@ -816,7 +815,6 @@ test("Payments leads with the payout flow in the order a creator can act on it",
 		"Stripe Status",
 		"Available at Stripe",
 		"Pending at Stripe",
-		"Awaiting Transfer to Stripe",
 		"Held at Anthers",
 	];
 	const boxes = [];
@@ -844,23 +842,6 @@ test("Payments leads with the payout flow in the order a creator can act on it",
 	// The date belongs to Stripe's balance read, not to the payout schedule above it.
 	await expect(pending.getByText(/not a promise for the whole amount/)).toBeVisible();
 
-	// Digital money that completed and has not moved is its own card, with its own figure, and
-	// it says why it is not in the hold.
-	const awaiting = flow
-		.getByRole("heading", { name: "Awaiting Transfer to Stripe", exact: true })
-		.locator("../..");
-	await expect(awaiting.getByText("$9.25")).toBeVisible();
-	await expect(
-		awaiting.getByText(/Completed digital and service sales with no transfer recorded yet/),
-	).toBeVisible();
-	await expect(
-		awaiting.getByText(/retry path or account readiness has not completed/),
-	).toBeVisible();
-	await expect(
-		awaiting.getByText(/None of this money is in the support and delivery hold/),
-	).toBeVisible();
-	await expect(awaiting.getByText(/14-day hold/)).toHaveCount(0);
-
 	// Held is the server's lifetime USD string, not a Stripe minor-unit balance, and it names
 	// the deliberate release hold that keeps support and physical goods out of Stripe.
 	const held = flow.getByRole("heading", { name: "Held at Anthers", exact: true }).locator("../..");
@@ -868,9 +849,36 @@ test("Payments leads with the payout flow in the order a creator can act on it",
 	await expect(held.getByText(/deliberate release hold/)).toBeVisible();
 	await expect(held.getByText(/14-day hold/)).toBeVisible();
 	await expect(held.getByText(/delivery and buyer-problem window/)).toBeVisible();
-	await expect(held).not.toContainText("$9.25");
-	await expect(held).not.toContainText("digital and service");
+
+	// A digital transfer that did not complete is an exception inside Held, not a normal stage.
+	const warning = held.getByRole("alert");
+	await expect(warning.getByText("$9.25 has no completed transfer")).toBeVisible();
+	await expect(warning.getByText(/normally move at completion/)).toBeVisible();
+	await expect(warning.getByText(/Stripe payouts may not be enabled/)).toBeVisible();
+	await expect(warning.getByText(/retry may still be outstanding/)).toBeVisible();
+	await expect(warning.getByText(/not in the support or delivery hold/)).toBeVisible();
+	await expect(
+		flow.getByRole("heading", { name: "Awaiting Transfer to Stripe", exact: true }),
+	).toHaveCount(0);
 	await expect(flow.getByText(/Also awaiting transfer/)).toHaveCount(0);
+});
+
+test("Stripe Status does not say Ready when payouts cannot reach the bank", async ({
+	page,
+	context,
+}) => {
+	await signInAsCreator(context);
+	await mockStripeStatus(page, stripeStatus({ payoutsEnabled: false }));
+	await mockEarnings(page);
+
+	await page.goto("/studio/payments");
+	const status = page.getByRole("region", { name: "Payout Flow" });
+	await expect(status.getByText("Payouts Not Ready", { exact: true })).toBeVisible();
+	await expect(status.getByText("Stripe cannot send money to your bank yet.")).toBeVisible();
+	await expect(status.getByText("Ready", { exact: true })).toHaveCount(0);
+	await expect(
+		status.getByText("Once Stripe enables payouts, this money can move to your bank."),
+	).toBeVisible();
 });
 
 test("pending money without a date says Stripe has not provided one", async ({ page, context }) => {
