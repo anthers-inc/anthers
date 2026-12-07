@@ -411,10 +411,12 @@ test("Payments leads with the payout flow in the order a creator can act on it",
 	await mockStripeStatus(page);
 	await mockEarnings(page, earnings());
 
+	// A wide screen puts all five stages in one row, where equal widths are measurable.
+	await page.setViewportSize({ width: 1600, height: 1000 });
 	await page.goto("/studio/payments");
 
 	// The connected page's section order: the payout flow first, then the cycle's earnings,
-	// then lifetime movement. The account's own Stripe state rides inside the flow.
+	// then lifetime movement. The account's own Stripe state leads the flow.
 	await expect(page.getByRole("heading", { level: 2 })).toHaveText([
 		"Payout Flow",
 		"Earnings by Cycle",
@@ -422,44 +424,98 @@ test("Payments leads with the payout flow in the order a creator can act on it",
 	]);
 
 	const flow = page.getByRole("region", { name: "Payout Flow" });
-	// Left to right: what is ready, what is still moving, what is held, and the account last.
+	// The exact reading order: the account's state, then each stage money moves through.
 	await expect(flow.getByRole("heading", { level: 3 })).toHaveText([
-		"Available to Withdraw",
+		"Stripe Status",
+		"Available at Stripe",
 		"Pending at Stripe",
-		"Awaiting Transfer",
-		"Held",
-		"Payout Account",
+		"Awaiting Transfer to Stripe",
+		"Held at Anthers",
 	]);
 
-	const available = flow.getByRole("heading", { name: "Available to Withdraw" }).locator("../..");
+	// The account's own state: ready, where the money lands, and when.
+	const stripeStatus = flow
+		.getByRole("heading", { name: "Stripe Status", exact: true })
+		.locator("../..");
+	await expect(stripeStatus.getByText("Ready", { exact: true })).toBeVisible();
+	await expect(stripeStatus.getByText(/Test Bank ending 6789/)).toBeVisible();
+	await expect(
+		stripeStatus.getByText(/Payout schedule: Weekly, paid out automatically/),
+	).toBeVisible();
+
+	const available = flow
+		.getByRole("heading", { name: "Available at Stripe", exact: true })
+		.locator("../..");
 	await expect(available.getByText("$123.45")).toBeVisible();
-	// Two currencies, kept apart: never added together or converted into one figure.
+	// Two currencies, kept apart: each amount names its own currency, never added together or
+	// converted into one figure. Two rows are two balances, not two stages of one.
 	await expect(available.getByText("€5.00")).toBeVisible();
+	await expect(available.getByText("USD", { exact: true })).toBeVisible();
+	await expect(available.getByText("EUR", { exact: true })).toBeVisible();
+	await expect(available).not.toContainText("$128.45");
 	await expect(available.getByRole("button", { name: "Open Stripe Dashboard" })).toBeVisible();
 
-	const pending = flow.getByRole("heading", { name: "Pending at Stripe" }).locator("../..");
+	// Every stage is one equal column on a wide screen: no double-width Available card, and no
+	// card left with empty space beside its figures. All five share one row and one width.
+	const cardNames = [
+		"Stripe Status",
+		"Available at Stripe",
+		"Pending at Stripe",
+		"Awaiting Transfer to Stripe",
+		"Held at Anthers",
+	];
+	const boxes = [];
+	for (const name of cardNames) {
+		const box = await flow
+			.getByRole("heading", { name, exact: true })
+			.locator("../..")
+			.boundingBox();
+		expect(box, `${name} rendered no card`).not.toBeNull();
+		boxes.push(box!);
+	}
+	const widths = boxes.map((box) => Math.round(box.width));
+	expect(new Set(widths).size, `card widths differ: ${widths.join(", ")}`).toBe(1);
+	expect(
+		new Set(boxes.map((box) => Math.round(box.y))).size,
+		"the five cards are not on one row",
+	).toBe(1);
+
+	const pending = flow
+		.getByRole("heading", { name: "Pending at Stripe", exact: true })
+		.locator("../..");
 	await expect(pending.getByText("$9.99")).toBeVisible();
 	await expect(pending.getByText(/Stripe is still processing this money/)).toBeVisible();
 	await expect(pending.getByText("Next expected availability: December 12, 2026.")).toBeVisible();
-	// The date belongs to Stripe's balance read, not to the payout schedule below it.
+	// The date belongs to Stripe's balance read, not to the payout schedule above it.
 	await expect(pending.getByText(/not a promise for the whole amount/)).toBeVisible();
 
-	// Digital money that completed and has not moved is its own card, with its own figure.
-	const awaiting = flow.getByRole("heading", { name: "Awaiting Transfer" }).locator("../..");
+	// Digital money that completed and has not moved is its own card, with its own figure, and
+	// it says why it is not in the hold.
+	const awaiting = flow
+		.getByRole("heading", { name: "Awaiting Transfer to Stripe", exact: true })
+		.locator("../..");
 	await expect(awaiting.getByText("$9.25")).toBeVisible();
-	await expect(awaiting.getByText(/Held counts only the credit ledger/)).toBeVisible();
+	await expect(
+		awaiting.getByText(/Completed digital and service sales with no transfer recorded yet/),
+	).toBeVisible();
+	await expect(
+		awaiting.getByText(/retry path or account readiness has not completed/),
+	).toBeVisible();
+	await expect(
+		awaiting.getByText(/None of this money is in the support and delivery hold/),
+	).toBeVisible();
+	await expect(awaiting.getByText(/14-day hold/)).toHaveCount(0);
 
-	// Held is the server's lifetime USD string, not a Stripe minor-unit balance.
-	const held = flow.getByRole("heading", { name: "Held" }).locator("../..");
+	// Held is the server's lifetime USD string, not a Stripe minor-unit balance, and it names
+	// the deliberate release hold that keeps support and physical goods out of Stripe.
+	const held = flow.getByRole("heading", { name: "Held at Anthers", exact: true }).locator("../..");
 	await expect(held.getByText("$10.00")).toBeVisible();
+	await expect(held.getByText(/deliberate release hold/)).toBeVisible();
+	await expect(held.getByText(/14-day hold/)).toBeVisible();
+	await expect(held.getByText(/delivery and buyer-problem window/)).toBeVisible();
 	await expect(held).not.toContainText("$9.25");
+	await expect(held).not.toContainText("digital and service");
 	await expect(flow.getByText(/Also awaiting transfer/)).toHaveCount(0);
-
-	// The account itself closes the flow: ready, where the money lands, and when.
-	const payout = flow.getByRole("heading", { name: "Payout Account" }).locator("../..");
-	await expect(payout.getByText("Ready")).toBeVisible();
-	await expect(payout.getByText(/Test Bank ending 6789/)).toBeVisible();
-	await expect(payout.getByText(/Payout schedule: Weekly, paid out automatically/)).toBeVisible();
 });
 
 test("pending money without a date says Stripe has not provided one", async ({ page, context }) => {

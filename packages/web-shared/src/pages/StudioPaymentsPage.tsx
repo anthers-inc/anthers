@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Studio Payments — the money surface: the payout flow from what is ready to withdraw through
- * Stripe's pending balance and the credit ledger to the bank account, what each cycle earned,
- * and lifetime movement, in one tab.
+ * Studio Payments — the money surface: the payout flow from the account's own Stripe state
+ * through the money available, pending and awaiting transfer to the deliberate hold, what each
+ * cycle earned, and lifetime movement, in one tab.
  *
  * 🚨 **This page is the destination of `STRIPE_RETURN_PATHS.connectReturn` and
  * `connectRefresh`, so the `stripe` parameter it reads is a contract with the API rather
@@ -372,16 +372,40 @@ export default function PaymentsPage() {
 						<h2 id="payments-payout-flow" className="text-lg font-semibold">
 							Payout Flow
 						</h2>
-						{/* Left to right: money a creator can move now, then each later stage, and the
-						    account itself last. On small screens the same order stacks; the wide layout
-						    is the only one that changes shape, never the reading order. */}
-						<div className="mt-3 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-12">
-							{/* Available leads, and takes the widest column wherever the row is whole:
-							    it is the money a creator can move. */}
-							<div className="card min-w-0 border border-base-content/10 bg-base-200 sm:col-span-2 lg:col-span-2 2xl:col-span-4">
+						{/* The account's own state leads, then the money in the order it moves:
+						    available, pending, awaiting transfer, and the deliberate hold. Every card
+						    is one column wherever the row is whole, so no stage is given more width
+						    than another. On small screens the same order stacks. */}
+						<div className="mt-3 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+							<div className="card min-w-0 bg-base-200">
+								<div className="card-body gap-2">
+									<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
+										Stripe Status
+									</h3>
+									<div className="flex flex-wrap items-center gap-2">
+										<div className="badge badge-success">Ready</div>
+										<span className="text-sm text-base-content/70">
+											Stripe can pay this account.
+										</span>
+									</div>
+									{status?.externalAccount && (
+										<p className="text-sm text-base-content/70">
+											Paid out to {status.externalAccount.bankName || "your bank"} ending{" "}
+											{status.externalAccount.last4}.
+										</p>
+									)}
+									{status?.schedule && (
+										<p className="text-sm text-base-content/70">
+											Payout schedule: {scheduleSentence(status.schedule)}.
+										</p>
+									)}
+								</div>
+							</div>
+
+							<div className="card min-w-0 bg-base-200">
 								<div className="card-body gap-3">
 									<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
-										Available to Withdraw
+										Available at Stripe
 									</h3>
 									{balance === null ? (
 										<p className="text-lg font-semibold text-base-content/70">
@@ -392,15 +416,21 @@ export default function PaymentsPage() {
 											Nothing available yet.
 										</p>
 									) : (
-										<div className="flex flex-col gap-1">
-											{/* One currency at a time: Stripe reports several, and they are never
-											    summed or converted into one figure. */}
+										<div className="flex flex-col gap-2">
+											{/* One amount per currency, each naming its own code: Stripe reports a
+											    separate balance per currency, and they are never summed or converted
+											    into one figure. */}
 											{balance.available
 												.filter((b) => b.currency)
 												.map((b) => (
-													<p key={b.currency} className="text-4xl font-bold tabular-nums">
-														{money(b.amount / 100, b.currency)}
-													</p>
+													<div key={b.currency} className="flex flex-wrap items-baseline gap-x-2">
+														<p className="text-4xl font-bold tabular-nums">
+															{money(b.amount / 100, b.currency)}
+														</p>
+														<span className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
+															{b.currency.toUpperCase()}
+														</span>
+													</div>
 												))}
 										</div>
 									)}
@@ -418,7 +448,7 @@ export default function PaymentsPage() {
 								</div>
 							</div>
 
-							<div className="card min-w-0 bg-base-200 2xl:col-span-2">
+							<div className="card min-w-0 bg-base-200">
 								<div className="card-body gap-2">
 									<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
 										Pending at Stripe
@@ -456,58 +486,35 @@ export default function PaymentsPage() {
 								</div>
 							</div>
 
-							<div className="card min-w-0 bg-base-200 2xl:col-span-2">
+							<div className="card min-w-0 bg-base-200">
 								<div className="card-body gap-2">
 									<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
-										Awaiting Transfer
+										Awaiting Transfer to Stripe
 									</h3>
 									<p className="text-2xl font-bold tabular-nums">
 										{digitalAwaiting === null ? "—" : `$${digitalAwaiting}`}
 									</p>
 									<p className="text-sm text-base-content/70">
-										Digital and service sales that completed and have not transferred yet. Held
-										counts only the credit ledger, so this money is separate.
+										Completed digital and service sales with no transfer recorded yet, including
+										transfers the retry path or account readiness has not completed. None of this
+										money is in the support and delivery hold.
 									</p>
 								</div>
 							</div>
 
-							<div className="card min-w-0 bg-base-200 2xl:col-span-2">
+							<div className="card min-w-0 bg-base-200">
 								<div className="card-body gap-2">
 									<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
-										Held
+										Held at Anthers
 									</h3>
 									<p className="text-2xl font-bold tabular-nums">
 										{held === null ? "—" : `$${held}`}
 									</p>
 									<p className="text-sm text-base-content/70">
-										Earned across all cycles and not yet in Stripe: support waits out its hold, and
-										a physical sale waits for delivery.
+										Support and physical goods sit in a deliberate release hold. Support waits out
+										its 14-day hold; a physical sale waits out its delivery and buyer-problem
+										window.
 									</p>
-								</div>
-							</div>
-
-							<div className="card min-w-0 bg-base-200 2xl:col-span-2">
-								<div className="card-body gap-2">
-									<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
-										Payout Account
-									</h3>
-									<div className="flex flex-wrap items-center gap-2">
-										<div className="badge badge-success">Ready</div>
-										<span className="text-sm text-base-content/70">
-											Stripe can pay this account.
-										</span>
-									</div>
-									{status?.externalAccount && (
-										<p className="text-sm text-base-content/70">
-											Paid out to {status.externalAccount.bankName || "your bank"} ending{" "}
-											{status.externalAccount.last4}.
-										</p>
-									)}
-									{status?.schedule && (
-										<p className="text-sm text-base-content/70">
-											Payout schedule: {scheduleSentence(status.schedule)}.
-										</p>
-									)}
 								</div>
 							</div>
 						</div>
