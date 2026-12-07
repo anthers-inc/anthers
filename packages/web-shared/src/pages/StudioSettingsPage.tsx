@@ -637,7 +637,7 @@ export default function StudioSettingsPage() {
 	if (tabParam === "general") return <Navigate to="/studio/settings?tab=communications" replace />;
 
 	return (
-		<div className="max-w-3xl mx-auto px-4 py-8">
+		<div className="mx-auto w-full min-w-0 max-w-7xl px-4 py-8 sm:px-6">
 			<h1 className="text-2xl font-bold mb-2">Creator Settings</h1>
 
 			{/* The section selector where the sidebar list is a drawer or a label-less rail. */}
