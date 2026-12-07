@@ -1512,6 +1512,36 @@ export interface CreatorWorkEarnings {
 	total: string;
 }
 
+/** One Work's money over the selected cycle in the Payments By Work table. */
+export interface CreatorCycleWorkEarnings {
+	/** The live Work's row id; null when the Work is gone or the money names none. */
+	workId: number | null;
+	/** The durable public id, from the live Work or the receipt snapshot. */
+	publicId: number | null;
+	/** The live Work's URL slug; null for a deleted Work and the remainder row. */
+	slug: string | null;
+	title: string;
+	/** The Work's kind, from the live row or the receipt snapshot. */
+	type: string | null;
+	/** The live Work's cover image; null for a deleted Work and the remainder row. */
+	thumbnail: string | null;
+	/** The live Work's alt text; null for a deleted Work and the remainder row. */
+	imageAlt: string | null;
+	/** Time Pool money this Work's Public Access seconds earned, running estimate included. */
+	timePool: string;
+	/** Physical sale credits plus this Work's digital and service shares, gross. */
+	sales: string;
+	/** The two columns added server-side; never a browser-side sum. */
+	total: string;
+}
+
+/** A cycle's per-Work division — the selected cycle's table. */
+export interface CreatorCycleWorkEarningsReport {
+	works: CreatorCycleWorkEarnings[];
+	/** The two columns' own totals, computed server-side so the table reconciles. */
+	totals: { timePool: string; sales: string; total: string };
+}
+
 /**
  * One cycle's earnings — a row of the history the Payments page charts and selects from.
  *
@@ -1643,6 +1673,15 @@ export interface CreatorEarnings {
 	works: CreatorWorkEarnings[];
 	/** The two Work columns' own totals, computed server-side so the table reconciles. */
 	worksTotals: { timePool: string; sales: string; total: string };
+	/**
+	 * The selected cycle's money divided by the Work behind it — the running cycle's Time
+	 * Pool estimate plus physical, digital and service sales, which the lifetime table
+	 * above deliberately leaves to its own records. These rows sum to the selected cycle's
+	 * `poolTotal` and `saleTotal` beside them.
+	 */
+	cycleWorks: CreatorCycleWorkEarnings[];
+	/** The selected cycle's Work columns' totals, computed server-side. */
+	cycleWorksTotals: { timePool: string; sales: string; total: string };
 	/**
 	 * Digital and service sales, lifetime — read from the purchases and shares that record
 	 * them, and deliberately not added to the lifetime figures above, which are the
@@ -1933,8 +1972,51 @@ export interface ContentAnalyticsItem {
 	publicId?: number | null;
 	title: string | null;
 	slug?: string;
+	/** The Work's kind (`video`, `game`, `audio`, …), from the live row. */
+	workType?: string | null;
+	/** The live Work's cover image and its alt text, for a Popular Works thumbnail. */
+	thumbnail?: string | null;
+	imageAlt?: string | null;
 	eventCount: number;
+	/** Page opens only — repeat opens counted, never unique people. */
+	views?: number;
 	totalDuration: number;
+	/** The period's Time Pool money, running estimate included. */
+	timePool?: string;
+	/** The period's gross physical, digital and service sales. */
+	sales?: string;
+	/** `timePool + sales`, server-side. */
+	earnings?: string;
+}
+
+/**
+ * One row of the Popular Works list — the union of Works with attention and Works with
+ * earnings over the same analytics period.
+ *
+ * ⚠️ **Views are page opens, not people**, and `totalDuration` is attention seconds from
+ * the raw and rolled-up tables merged; neither is the Time Pool's `attentionSeconds`.
+ */
+export interface PopularWorkAnalyticsItem {
+	type: "work";
+	/** The live Work's row id; null once the Work is gone and only its receipt remains. */
+	id: number | null;
+	/** The durable public id, from the live Work or the receipt snapshot. */
+	publicId: number | null;
+	title: string;
+	slug: string;
+	workType: string | null;
+	thumbnail: string | null;
+	imageAlt: string | null;
+	/** Every attention event, page opens included. */
+	eventCount: number;
+	views: number;
+	totalDuration: number;
+	/** The period's Time Pool money, running estimate included. */
+	timePool: string;
+	/** The period's gross physical, digital and service sales. */
+	sales: string;
+	/** `timePool + sales`, server-side. */
+	earnings: string;
 }
 
 export interface TimeseriesEntry {
@@ -1944,6 +2026,8 @@ export interface TimeseriesEntry {
 	watches: number;
 	reads: number;
 	listens: number;
+	/** All attention seconds that day, raw and rolled up merged — what Engagement Trends charts. */
+	totalDuration: number;
 }
 
 // ─── Traffic Types ───

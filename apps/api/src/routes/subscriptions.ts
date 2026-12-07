@@ -146,6 +146,7 @@ import { resolveShareToken } from "../services/share-links.js";
 import { storage } from "../services/storage/index.js";
 import { recordReductions } from "../services/support-reductions.js";
 import { publishedFundLedger } from "../services/time-pool-fund.js";
+import { cycleWorkEarnings } from "../services/work-earnings.js";
 import { workOwnedBy } from "../services/work-owners.js";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -2540,6 +2541,19 @@ const subscriptionRoutes = new Hono()
 		const selected = history[history.length - 1];
 		const previousCycle = history[history.length - 2];
 
+		/**
+		 * 🚨 **The selected cycle's By Work division, and only that cycle.** It is a
+		 * different question from the lifetime `works` field below: this one includes the
+		 * running cycle's unsettled Time Pool estimate and every digital or service sale
+		 * that completed in the month, while the lifetime table stays a division of settled
+		 * credit-ledger rows. Reading it for the selected cycle alone also keeps the
+		 * `history` chart and this table on the same month.
+		 */
+		const cycleWorks = await cycleWorkEarnings({
+			creatorId: user.id,
+			cycles: [selected.cycle],
+		});
+
 		// The transfer split, beside the month's figures: what settlement has credited
 		// that is still held (no coverage row names it) and what has already moved into
 		// the connected account. Both are lifetime totals, not per-cycle — a credit's
@@ -2686,6 +2700,15 @@ const subscriptionRoutes = new Hono()
 			works: byWork.works,
 			/** The two Work columns' own totals, computed server-side so the table reconciles. */
 			worksTotals: byWork.totals,
+			/**
+			 * The selected cycle's money divided by the Work behind it — including the
+			 * running cycle's Time Pool estimate and digital or service sales, which the
+			 * lifetime table below deliberately leaves to their own records. The rows sum to
+			 * the selected cycle's `poolTotal` and `saleTotal` beside them.
+			 */
+			cycleWorks: cycleWorks.works,
+			/** The selected cycle's Work columns' totals, computed server-side. */
+			cycleWorksTotals: cycleWorks.totals,
 			/**
 			 * 🚨 **Digital and service sales, lifetime — reported separately from the credit
 			 * ledger above, and never added to it.** `earnedTotal`, `heldTotal` and

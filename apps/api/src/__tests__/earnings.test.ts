@@ -114,6 +114,19 @@ async function earningsFor(account: FixtureAccount) {
 			total: string;
 		}>;
 		worksTotals: { timePool: string; sales: string; total: string };
+		cycleWorks: Array<{
+			workId: number | null;
+			publicId: number | null;
+			slug: string | null;
+			title: string;
+			type: string | null;
+			thumbnail: string | null;
+			imageAlt: string | null;
+			timePool: string;
+			sales: string;
+			total: string;
+		}>;
+		cycleWorksTotals: { timePool: string; sales: string; total: string };
 		digitalSales: {
 			earnedTotal: string;
 			transferRecordedTotal: string;
@@ -641,6 +654,375 @@ beforeAll(async () => {
 	for (const row of marked) settledCycleKeys.push(row.cycle);
 }, DB_SETUP_TIMEOUT);
 
+/**
+ * The selected-cycle By Work fixture: one creator whose current month has money in every
+ * place a per-Work read has to find it — a running pool estimate, a settled pool share, a
+ * physical sale credit, a solo digital sale, a co-owned digital sale, a deleted Work's
+ * receipt snapshot, and a sale that names no Work at all.
+ *
+ * ⚠️ **The pool rows and the pool distribution are written so the columns reconcile to the
+ * cycle totals beside them.** `cycleWorks.timePool` must equal `poolTotal`, so the two
+ * subscriber rows per cycle sum to that cycle's `pool_distributions.pool_amount`; the
+ * previous cycle's row is deliberately larger, which is how a read that ignores the selected
+ * cycle shows itself.
+ */
+let perWork: FixtureAccount;
+/** The other owner of the co-owned Work — its share must never be read as this creator's. */
+let perWorkCoOwner: FixtureAccount;
+let perWorkSoloWorkId = 0;
+let perWorkSoloPublicId = 0;
+let perWorkSoloSlug = "";
+
+beforeAll(async () => {
+	perWork = await createAccount(`ern_cycle_${RUN}`);
+	perWorkCoOwner = await createAccount(`ern_cycle_co_${RUN}`);
+
+	const soloWork = await insertWork({
+		creatorId: perWork.userId,
+		type: "game",
+		title: "A game that sold",
+		thumbnail: "creators/ern-cycle/solo-cover.png",
+		imageAlt: "Box art for the game",
+	});
+	const collabWork = await insertWork({
+		creatorId: perWork.userId,
+		type: "audio",
+		title: "A song shared",
+		thumbnail: "creators/ern-cycle/collab-cover.png",
+		imageAlt: "Cover art for the song",
+	});
+	const attentionWork = await insertWork({
+		creatorId: perWork.userId,
+		type: "video",
+		title: "A Work that was only watched",
+	});
+	const physicalWork = await insertWork({
+		creatorId: perWork.userId,
+		type: "physical",
+		title: "A physical edition",
+	});
+	perWorkSoloWorkId = soloWork.id;
+	perWorkSoloPublicId = soloWork.publicId;
+	perWorkSoloSlug = soloWork.slug;
+
+	const poolWorkRows = await db
+		.insert(poolDistributionWorks)
+		.values([
+			// The running month's settled share for the solo Work, and a second subscriber's
+			// still-unsettled estimate for it — the two rows the cycle read must add.
+			{
+				subscriberId: perWork.userId,
+				creatorId: perWork.userId,
+				workId: soloWork.id,
+				billingCycle: CYCLE,
+				poolAmount: "1.25",
+				attentionSeconds: 125,
+				settledAt: cycleStart(CYCLE),
+			},
+			{
+				subscriberId: perWorkCoOwner.userId,
+				creatorId: perWork.userId,
+				workId: soloWork.id,
+				billingCycle: CYCLE,
+				poolAmount: "0.75",
+				attentionSeconds: 75,
+				settledAt: null,
+			},
+			{
+				subscriberId: perWork.userId,
+				creatorId: perWork.userId,
+				workId: collabWork.id,
+				billingCycle: CYCLE,
+				poolAmount: "1.50",
+				attentionSeconds: 150,
+				settledAt: cycleStart(CYCLE),
+			},
+			{
+				subscriberId: perWork.userId,
+				creatorId: perWork.userId,
+				workId: attentionWork.id,
+				billingCycle: CYCLE,
+				poolAmount: "0.50",
+				attentionSeconds: 50,
+				settledAt: null,
+			},
+			// Seconds that named no Work: the `work_id = 0` sentinel's line.
+			{
+				subscriberId: perWork.userId,
+				creatorId: perWork.userId,
+				workId: 0,
+				billingCycle: CYCLE,
+				poolAmount: "0.50",
+				attentionSeconds: 50,
+				settledAt: cycleStart(CYCLE),
+			},
+			// The month before, large enough that reading it would be unmistakable.
+			{
+				subscriberId: perWork.userId,
+				creatorId: perWork.userId,
+				workId: attentionWork.id,
+				billingCycle: PREV,
+				poolAmount: "9.00",
+				attentionSeconds: 900,
+				settledAt: cycleStart(PREV),
+			},
+		])
+		.returning({ id: poolDistributionWorks.id });
+	for (const row of poolWorkRows) workRowIds.push(row.id);
+
+	const poolRows = await db
+		.insert(poolDistributions)
+		.values([
+			{
+				subscriberId: perWork.userId,
+				creatorId: perWork.userId,
+				billingCycle: CYCLE,
+				poolAmount: "3.75",
+				badgeAmount: "0.00",
+				stickerAmount: "0.00",
+			},
+			{
+				subscriberId: perWorkCoOwner.userId,
+				creatorId: perWork.userId,
+				billingCycle: CYCLE,
+				poolAmount: "0.75",
+				badgeAmount: "0.00",
+				stickerAmount: "0.00",
+			},
+			{
+				subscriberId: perWork.userId,
+				creatorId: perWork.userId,
+				billingCycle: PREV,
+				poolAmount: "9.00",
+				badgeAmount: "0.00",
+				stickerAmount: "0.00",
+			},
+		])
+		.returning({ id: poolDistributions.id });
+	for (const row of poolRows) rowIds.push(row.id);
+
+	const [
+		soloPurchase,
+		collabPurchase,
+		deletedPurchase,
+		untiedDigital,
+		physicalPurchase,
+		goodsCollab,
+	] = await db
+		.insert(purchases)
+		.values([
+			{
+				workId: soloWork.id,
+				creatorId: perWork.userId,
+				// The live Work's title wins over this snapshot; the receipt is still what
+				// dates the money.
+				workTitle: "The receipt's older solo title",
+				workType: "game",
+				workPublicId: soloWork.publicId,
+				type: "digital",
+				amount: "8.00",
+				processingFee: "0.53",
+				creatorEarnings: "6.00",
+				stripePaymentIntentId: `pi_FAKE_${RUN}_cycle_solo`,
+				status: "completed",
+			},
+			{
+				workId: collabWork.id,
+				creatorId: perWork.userId,
+				workTitle: "The receipt's older collab title",
+				workType: "audio",
+				workPublicId: collabWork.publicId,
+				type: "digital",
+				amount: "9.00",
+				processingFee: "0.60",
+				creatorEarnings: "7.00",
+				stripePaymentIntentId: `pi_FAKE_${RUN}_cycle_collab`,
+				status: "completed",
+			},
+			{
+				// The Work was deleted after the sale; only the snapshot survives.
+				workId: null,
+				creatorId: perWork.userId,
+				workTitle: "A Work since deleted",
+				workType: "comic",
+				workPublicId: 876_543_210,
+				type: "digital",
+				amount: "2.50",
+				processingFee: "0.30",
+				creatorEarnings: "2.00",
+				stripePaymentIntentId: `pi_FAKE_${RUN}_cycle_gone`,
+				status: "completed",
+			},
+			{
+				// A digital sale with no Work identity at all.
+				workId: null,
+				creatorId: perWork.userId,
+				type: "digital",
+				amount: "4.00",
+				processingFee: "0.30",
+				creatorEarnings: "3.00",
+				stripePaymentIntentId: `pi_FAKE_${RUN}_cycle_untied`,
+				status: "completed",
+			},
+			{
+				// A physical sale: its money is the `sale` credit below, never this row.
+				workId: physicalWork.id,
+				creatorId: perWork.userId,
+				workTitle: "A physical edition",
+				workType: "physical",
+				workPublicId: physicalWork.publicId,
+				type: "physical",
+				amount: "6.50",
+				processingFee: "0.45",
+				creatorEarnings: "5.00",
+				stripePaymentIntentId: `pi_FAKE_${RUN}_cycle_goods`,
+				status: "completed",
+			},
+			{
+				// A co-owned physical good: its split rows must never become digital sales.
+				workId: physicalWork.id,
+				creatorId: perWork.userId,
+				workTitle: "A physical edition",
+				workType: "physical",
+				workPublicId: physicalWork.publicId,
+				type: "physical",
+				amount: "11.00",
+				processingFee: "0.70",
+				creatorEarnings: "9.00",
+				stripePaymentIntentId: `pi_FAKE_${RUN}_cycle_goods_collab`,
+				status: "completed",
+			},
+		])
+		.returning({ id: purchases.id });
+	for (const purchase of [
+		soloPurchase,
+		collabPurchase,
+		deletedPurchase,
+		untiedDigital,
+		physicalPurchase,
+		goodsCollab,
+	]) {
+		purchaseIds.push(purchase.id);
+	}
+
+	const perWorkReceipts = await db
+		.insert(purchaseReceipts)
+		.values([
+			{
+				purchaseId: soloPurchase.id,
+				kind: "purchase",
+				receiptId: `not_a_real_${RUN}_cycle_solo`,
+				createdAt: cycleStart(CYCLE),
+			},
+			{
+				purchaseId: collabPurchase.id,
+				kind: "purchase",
+				receiptId: `not_a_real_${RUN}_cycle_collab`,
+				createdAt: cycleStart(CYCLE),
+			},
+			{
+				purchaseId: deletedPurchase.id,
+				kind: "purchase",
+				receiptId: `not_a_real_${RUN}_cycle_gone`,
+				createdAt: cycleStart(CYCLE),
+			},
+			{
+				purchaseId: untiedDigital.id,
+				kind: "purchase",
+				receiptId: `not_a_real_${RUN}_cycle_untied`,
+				createdAt: cycleStart(CYCLE),
+			},
+			// Physical receipts exist and prove the type filter, not the money path.
+			{
+				purchaseId: physicalPurchase.id,
+				kind: "purchase",
+				receiptId: `not_a_real_${RUN}_cycle_goods`,
+				createdAt: cycleStart(CYCLE),
+			},
+			{
+				purchaseId: goodsCollab.id,
+				kind: "purchase",
+				receiptId: `not_a_real_${RUN}_cycle_goods_collab`,
+				createdAt: cycleStart(CYCLE),
+			},
+		])
+		.returning({ id: purchaseReceipts.id });
+	for (const row of perWorkReceipts) receiptIds.push(row.id);
+
+	const perWorkSplits = await db
+		.insert(purchaseSplits)
+		.values([
+			// The co-owned digital sale: this creator's $4.00 share, not the row's $7.00.
+			{ purchaseId: collabPurchase.id, creatorId: perWork.userId, amount: "4.00" },
+			{ purchaseId: collabPurchase.id, creatorId: perWorkCoOwner.userId, amount: "3.00" },
+			// A physical good's splits, which no digital read may pick up.
+			{ purchaseId: goodsCollab.id, creatorId: perWork.userId, amount: "5.00" },
+			{ purchaseId: goodsCollab.id, creatorId: perWorkCoOwner.userId, amount: "4.00" },
+		])
+		.returning({ id: purchaseSplits.id });
+	for (const row of perWorkSplits) splitIds.push(row.id);
+
+	const perWorkCredits = await db
+		.insert(creatorCredits)
+		.values([
+			{
+				creatorId: perWork.userId,
+				billingCycle: CYCLE,
+				kind: "sale",
+				fundedBy: "buyer",
+				amount: "5.00",
+				settledAt: cycleStart(CYCLE),
+				purchaseId: physicalPurchase.id,
+			},
+			// A sale credit with no purchase — the remainder line's money.
+			{
+				creatorId: perWork.userId,
+				billingCycle: CYCLE,
+				kind: "sale",
+				fundedBy: "buyer",
+				amount: "1.00",
+				settledAt: cycleStart(CYCLE),
+			},
+			// The month before: a cycle-blind read would add this to the selected cycle.
+			{
+				creatorId: perWork.userId,
+				billingCycle: PREV,
+				kind: "sale",
+				fundedBy: "buyer",
+				amount: "2.00",
+				settledAt: cycleStart(PREV),
+			},
+			// Support and pool credits restate money the pool rows already state, and a
+			// Sticker is directed: none of them may reach either cycleWorks column.
+			{
+				creatorId: perWork.userId,
+				billingCycle: CYCLE,
+				kind: "support",
+				fundedBy: "supporter",
+				amount: "4.00",
+				settledAt: cycleStart(CYCLE),
+			},
+			{
+				creatorId: perWork.userId,
+				billingCycle: CYCLE,
+				kind: "time_pool",
+				fundedBy: "supporter",
+				amount: "3.00",
+				settledAt: cycleStart(CYCLE),
+			},
+			{
+				creatorId: perWork.userId,
+				billingCycle: CYCLE,
+				kind: "sticker",
+				fundedBy: "supporter",
+				amount: "1.00",
+				settledAt: cycleStart(CYCLE),
+			},
+		])
+		.returning({ id: creatorCredits.id });
+	for (const row of perWorkCredits) creditIds.push(row.id);
+}, DB_SETUP_TIMEOUT);
+
 describe("creator earnings", () => {
 	it("🚨 counts Sticker income into the total, not only pool and badge", async () => {
 		const earnings = await earningsFor(all);
@@ -823,6 +1205,152 @@ describe("earnings by Work", () => {
 			"A Work that earned less",
 			"A Work since deleted",
 			"Not tied to a Work",
+		]);
+	});
+});
+
+/**
+ * The selected cycle's By Work table.
+ *
+ * ⚠️ **The values below are hand-computed from the fixture, not copied from a run.** The
+ * pool rows sum to the cycle's `pool_distributions` total, the credits and receipts carry
+ * the $21.00 the cycle's `saleTotal` already publishes, and every row's `total` is its own
+ * two columns added server-side.
+ */
+describe("selected cycle by Work", () => {
+	const byTitle = (earnings: Awaited<ReturnType<typeof earningsFor>>, title: string) =>
+		earnings.cycleWorks.find((line) => line.title === title);
+	const sumCents = (
+		lines: Awaited<ReturnType<typeof earningsFor>>["cycleWorks"],
+		field: "timePool" | "sales" | "total",
+	) => lines.reduce((total, line) => total + cents(line[field]), 0);
+
+	it("🚨 divides the selected cycle and reconciles to the totals beside it", async () => {
+		const earnings = await earningsFor(perWork);
+		expect(earnings.poolTotal).toBe("4.50");
+		expect(earnings.saleTotal).toBe("21.00");
+		expect(earnings.cycleWorksTotals).toEqual({
+			timePool: "4.50",
+			sales: "21.00",
+			total: "25.50",
+		});
+		// The no-Work remainder row is included, which is what lets the columns reconcile.
+		expect(sumCents(earnings.cycleWorks, "timePool")).toBe(cents(earnings.poolTotal));
+		expect(sumCents(earnings.cycleWorks, "sales")).toBe(cents(earnings.saleTotal));
+		expect(sumCents(earnings.cycleWorks, "total")).toBe(cents(earnings.cycleWorksTotals.total));
+		for (const row of earnings.cycleWorks) {
+			expect(cents(row.total)).toBe(cents(row.timePool) + cents(row.sales));
+		}
+	});
+
+	it("names each Work with the catalog metadata a thumbnail needs", async () => {
+		const earnings = await earningsFor(perWork);
+		expect(byTitle(earnings, "A game that sold")).toMatchObject({
+			workId: perWorkSoloWorkId,
+			publicId: perWorkSoloPublicId,
+			slug: perWorkSoloSlug,
+			title: "A game that sold",
+			type: "game",
+			thumbnail: "creators/ern-cycle/solo-cover.png",
+			imageAlt: "Box art for the game",
+			timePool: "2.00",
+			sales: "6.00",
+			total: "8.00",
+		});
+	});
+
+	it("🚨 includes the running cycle's unsettled estimate", async () => {
+		const earnings = await earningsFor(perWork);
+		// $1.25 settled + $0.75 still-unsettled estimate; a read that waited for `settled_at`
+		// would show this Work's pool column as $1.25 and disagree with `poolTotal`.
+		expect(byTitle(earnings, "A game that sold")?.timePool).toBe("2.00");
+		expect(byTitle(earnings, "A Work that was only watched")?.timePool).toBe("0.50");
+	});
+
+	it("keeps a deleted Work's receipt snapshot and drops the live-only fields", async () => {
+		const earnings = await earningsFor(perWork);
+		expect(byTitle(earnings, "A Work since deleted")).toMatchObject({
+			workId: null,
+			publicId: 876_543_210,
+			slug: null,
+			title: "A Work since deleted",
+			type: "comic",
+			thumbnail: null,
+			imageAlt: null,
+			timePool: "0.00",
+			sales: "2.00",
+			total: "2.00",
+		});
+	});
+
+	it("puts untied money in one remainder row rather than dropping it", async () => {
+		const earnings = await earningsFor(perWork);
+		// A $1.00 sale credit with no purchase, $3.00 of a digital sale that names no Work,
+		// and the pool's `work_id = 0` estimate seconds share the row.
+		expect(byTitle(earnings, "Not tied to a Work")).toMatchObject({
+			workId: null,
+			publicId: null,
+			slug: null,
+			type: null,
+			timePool: "0.50",
+			sales: "4.00",
+			total: "4.50",
+		});
+	});
+
+	it("🚨 counts a co-owned sale once and never a physical good's split", async () => {
+		const earnings = await earningsFor(perWork);
+		// The co-owned purchase row carries $7.00 and its splits carry this creator's $4.00:
+		// reading both would book $11.00 here.
+		expect(byTitle(earnings, "A song shared")).toMatchObject({
+			timePool: "1.50",
+			sales: "4.00",
+			total: "5.50",
+		});
+		// The physical good's money is its $5.00 sale credit; its $5.00 split and the $9.00
+		// purchase row are not digital sales and must not be added.
+		expect(byTitle(earnings, "A physical edition")).toMatchObject({
+			timePool: "0.00",
+			sales: "5.00",
+			total: "5.00",
+		});
+	});
+
+	it("🚨 reads only the selected cycle, not the rest of the chart window", async () => {
+		const earnings = await earningsFor(perWork);
+		// The Work earned $9.00 in the previous cycle and $0.50 in this one; a window-wide
+		// read would show $9.50 and the reconciliation would fail.
+		expect(byTitle(earnings, "A Work that was only watched")?.timePool).toBe("0.50");
+		// The previous cycle's $2.00 sale credit is outside the selected cycle.
+		expect(earnings.cycleWorksTotals.sales).toBe("21.00");
+	});
+
+	it("moves with the selected cycle", async () => {
+		const res = await earningsRequest(perWork, `?cycle=${PREV}`);
+		expect(res.status).toBe(200);
+		const earnings = (await res.json()) as Awaited<ReturnType<typeof earningsFor>>;
+		expect(earnings.cycle).toBe(PREV);
+		expect(earnings.cycleWorksTotals).toEqual({
+			timePool: "9.00",
+			sales: "2.00",
+			total: "11.00",
+		});
+		expect(byTitle(earnings, "A Work that was only watched")).toMatchObject({
+			timePool: "9.00",
+			sales: "0.00",
+			total: "9.00",
+		});
+	});
+
+	it("reads largest total first", async () => {
+		const earnings = await earningsFor(perWork);
+		expect(earnings.cycleWorks.map((line) => line.title)).toEqual([
+			"A game that sold",
+			"A song shared",
+			"A physical edition",
+			"Not tied to a Work",
+			"A Work since deleted",
+			"A Work that was only watched",
 		]);
 	});
 });
