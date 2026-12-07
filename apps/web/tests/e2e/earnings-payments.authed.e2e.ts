@@ -3,13 +3,16 @@
  * Payments is the money surface, and Analytics is not.
  *
  * The tests below hold the dashboard's shape to its job: balances lead in the order a creator
- * can act on them, every cycle figure is the server's own string with the server's own delta,
- * switching months asks for that month and nothing else, a twelve-cycle picture exists beside
- * the figures rather than inside them, and lifetime money sits below the cycle without moving
- * with it. Analytics is the audience surface and carries no Revenue card or earnings request.
+ * can act on them, one Earnings section owns the window its figures describe, the chart is
+ * drawn from the response's own series at the chosen grain, and lifetime money movement sits
+ * inside that section without ever joining the scope's gross figures. Analytics is the audience
+ * surface and carries no Revenue card or earnings request.
  */
 import type { Page } from "@playwright/test";
 import { API_URL, expect, signInAsCreator, test } from "./fixtures";
+
+type Scope = "cycle" | "quarter" | "year" | "lifetime";
+type Grain = "daily" | "weekly" | "monthly" | "yearly";
 
 interface CycleFigures {
 	pool: string;
@@ -35,8 +38,8 @@ function line(cycle: string, figures: CycleFigures) {
 }
 
 /**
- * Twelve cycles, oldest first, all figures written as the API formats them. The selected
- * cycle is November and the one before it is October; the deltas below belong to those two.
+ * Twelve cycles ending at November 2026, oldest first, all figures written as the API
+ * formats them. The anchor cycle is November and the one before it is October.
  */
 const NOVEMBER_HISTORY = [
 	line("2025-12-01", {
@@ -137,43 +140,131 @@ const NOVEMBER_HISTORY = [
 	}),
 ];
 
-/** The same window one month back: October is selected, September is the comparison. */
-const OCTOBER_HISTORY = [
-	line("2025-11-01", {
-		pool: "0.00",
-		sticker: "0.00",
-		badge: "0.00",
-		sale: "0.00",
-		total: "0.00",
-		supporters: 0,
-	}),
-	...NOVEMBER_HISTORY.slice(0, 11),
+const HISTORY_BY_CYCLE = new Map(NOVEMBER_HISTORY.map((row) => [row.cycle, row]));
+
+const YEAR_MONTHS = [
+	"2026-01-01",
+	"2026-02-01",
+	"2026-03-01",
+	"2026-04-01",
+	"2026-05-01",
+	"2026-06-01",
+	"2026-07-01",
+	"2026-08-01",
+	"2026-09-01",
+	"2026-10-01",
+	"2026-11-01",
 ];
 
-const ZERO_HISTORY = NOVEMBER_HISTORY.map((row) =>
-	line(row.cycle, {
+const QUARTER_MONTHS = ["2026-10-01", "2026-11-01"];
+const LIFETIME_MONTHS = ["2025-12-01", ...YEAR_MONTHS];
+
+const MONTHS_BY_SCOPE: Record<Scope, string[]> = {
+	cycle: ["2026-11-01"],
+	quarter: QUARTER_MONTHS,
+	year: YEAR_MONTHS,
+	lifetime: LIFETIME_MONTHS,
+};
+
+function monthShort(cycle: string): string {
+	const [year, month] = cycle.split("-").map(Number);
+	return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString("en-US", {
+		month: "short",
+		year: "numeric",
+		timeZone: "UTC",
+	});
+}
+
+function endOfMonthInstant(cycle: string): string {
+	const [year, month] = cycle.split("-").map(Number);
+	return new Date(Date.UTC(year, month, 1)).toISOString();
+}
+
+function zeroRow(cycle: string, settled: boolean) {
+	return line(cycle, {
 		pool: "0.00",
 		sticker: "0.00",
 		badge: "0.00",
 		sale: "0.00",
 		total: "0.00",
 		supporters: 0,
-		settled: false,
-	}),
-);
-
-function deltas(
-	poolTotal: string,
-	stickerTotal: string,
-	badgeTotal: string,
-	saleTotal: string,
-	total: string,
-	subscriberDelta: number,
-) {
-	return { poolTotal, stickerTotal, badgeTotal, saleTotal, total, subscriberDelta };
+		settled,
+	});
 }
 
-/** Lifetime money, which does not move with the selected cycle. */
+/** Add a set of cycle rows the way the server does, with the supporter count passed in. */
+function summarize(scope: Scope, rows: ReturnType<typeof line>[], subscriberCount: number) {
+	const total = (key: "poolTotal" | "stickerTotal" | "badgeTotal" | "saleTotal" | "total") =>
+		rows.reduce((sum, row) => sum + Number(row[key]), 0).toFixed(2);
+	return {
+		scope,
+		scopeStart: `${rows[0].cycle}T00:00:00.000Z`,
+		scopeEnd: endOfMonthInstant(rows[rows.length - 1].cycle),
+		poolTotal: total("poolTotal"),
+		stickerTotal: total("stickerTotal"),
+		badgeTotal: total("badgeTotal"),
+		saleTotal: total("saleTotal"),
+		total: total("total"),
+		subscriberCount,
+		settled: rows.every((row) => row.settled),
+		includesEstimate: rows.some((row) => !row.settled),
+	};
+}
+
+function monthRows(cycles: string[]) {
+	return cycles.map((cycle) => HISTORY_BY_CYCLE.get(cycle) ?? zeroRow(cycle, true));
+}
+
+const CYCLE_SUMMARY = summarize("cycle", monthRows(["2026-11-01"]), 4);
+const PREVIOUS_CYCLE_SUMMARY = summarize("cycle", monthRows(["2026-10-01"]), 3);
+const QUARTER_SUMMARY = summarize("quarter", monthRows(QUARTER_MONTHS), 5);
+// A quarter viewed in its second month compares with the two months that ended Q3, not a
+// full three, exactly as the server's own window does.
+const PREVIOUS_QUARTER_SUMMARY = summarize("quarter", monthRows(["2026-08-01", "2026-09-01"]), 4);
+const YEAR_SUMMARY = summarize("year", monthRows(YEAR_MONTHS), 6);
+const PREVIOUS_YEAR_SUMMARY = summarize(
+	"year",
+	[
+		"2025-01-01",
+		"2025-02-01",
+		"2025-03-01",
+		"2025-04-01",
+		"2025-05-01",
+		"2025-06-01",
+		"2025-07-01",
+		"2025-08-01",
+		"2025-09-01",
+		"2025-10-01",
+		"2025-11-01",
+	].map((cycle) => zeroRow(cycle, true)),
+	0,
+);
+const LIFETIME_SUMMARY = summarize("lifetime", monthRows(LIFETIME_MONTHS), 6);
+
+function deltasBetween(
+	current: ReturnType<typeof summarize>,
+	previous: ReturnType<typeof summarize>,
+) {
+	return {
+		poolTotal: (Number(current.poolTotal) - Number(previous.poolTotal)).toFixed(2),
+		stickerTotal: (Number(current.stickerTotal) - Number(previous.stickerTotal)).toFixed(2),
+		badgeTotal: (Number(current.badgeTotal) - Number(previous.badgeTotal)).toFixed(2),
+		saleTotal: (Number(current.saleTotal) - Number(previous.saleTotal)).toFixed(2),
+		total: (Number(current.total) - Number(previous.total)).toFixed(2),
+		subscriberDelta: current.subscriberCount - previous.subscriberCount,
+	};
+}
+
+const ZERO_DELTAS = {
+	poolTotal: "0.00",
+	stickerTotal: "0.00",
+	badgeTotal: "0.00",
+	saleTotal: "0.00",
+	total: "0.00",
+	subscriberDelta: 0,
+};
+
+/** Lifetime money, which does not move with the selected scope or grain. */
 const LIFETIME = {
 	heldTotal: "10.00",
 	transferredTotal: "5.00",
@@ -231,7 +322,7 @@ const LIFETIME = {
  * server's sum of the unrounded lines, so the rounded rows can miss them by a cent; the view
  * prints both figures as sent and never adds the rows to invent either.
  */
-const NOVEMBER_CYCLE_WORKS = [
+const CYCLE_WORKS = [
 	{
 		workId: 41,
 		publicId: 987654323,
@@ -282,10 +373,10 @@ const NOVEMBER_CYCLE_WORKS = [
 	},
 ];
 
-const NOVEMBER_CYCLE_WORK_TOTALS = { timePool: "3.00", sales: "1.25", total: "4.25" };
+const CYCLE_WORK_TOTALS = { timePool: "3.00", sales: "1.25", total: "4.25" };
 
-/** October's division, deliberately carrying different Works so a stale response is visible. */
-const OCTOBER_CYCLE_WORKS = [
+/** The quarter's division, carrying October Works the cycle view never shows. */
+const QUARTER_WORKS = [
 	{
 		workId: 51,
 		publicId: 987654321,
@@ -297,6 +388,30 @@ const OCTOBER_CYCLE_WORKS = [
 		timePool: "2.00",
 		sales: "0.30",
 		total: "2.30",
+	},
+	{
+		workId: 41,
+		publicId: 987654323,
+		slug: "signal-drift",
+		title: "Signal Drift",
+		type: "music",
+		thumbnail: "works/41/thumbnail.webp",
+		imageAlt: "An album cover of a radio tower",
+		timePool: "1.24",
+		sales: "0.70",
+		total: "1.94",
+	},
+	{
+		workId: 42,
+		publicId: 987654325,
+		slug: "harborlight",
+		title: "Harborlight",
+		type: "video",
+		thumbnail: "works/42/thumbnail.webp",
+		imageAlt: "A lighthouse beam over the water",
+		timePool: "1.24",
+		sales: "0.40",
+		total: "1.64",
 	},
 	{
 		workId: 52,
@@ -312,69 +427,318 @@ const OCTOBER_CYCLE_WORKS = [
 	},
 	{
 		workId: null,
+		publicId: 987654399,
+		slug: null,
+		title: "A Work since deleted",
+		type: "text",
+		thumbnail: null,
+		imageAlt: null,
+		timePool: "0.53",
+		sales: "0.10",
+		total: "0.63",
+	},
+	{
+		workId: null,
 		publicId: null,
 		slug: null,
 		title: "Not tied to a Work",
 		type: null,
 		thumbnail: null,
 		imageAlt: null,
-		timePool: "0.30",
-		sales: "0.00",
-		total: "0.30",
+		timePool: "0.00",
+		sales: "0.05",
+		total: "0.05",
 	},
 ];
 
-const OCTOBER_CYCLE_WORK_TOTALS = { timePool: "2.80", sales: "0.50", total: "3.30" };
+const QUARTER_WORK_TOTALS = { timePool: "5.51", sales: "1.75", total: "7.26" };
 
-const earnings = (overrides: Record<string, unknown> = {}) => {
-	const selected = NOVEMBER_HISTORY[NOVEMBER_HISTORY.length - 1];
-	const previous = NOVEMBER_HISTORY[NOVEMBER_HISTORY.length - 2];
-	return {
-		...LIFETIME,
-		poolTotal: selected.poolTotal,
-		stickerTotal: selected.stickerTotal,
-		badgeTotal: selected.badgeTotal,
-		saleTotal: selected.saleTotal,
-		total: selected.total,
-		subscriberCount: selected.subscriberCount,
-		cycle: selected.cycle,
-		settled: selected.settled,
-		history: NOVEMBER_HISTORY,
-		previousCycle: previous,
-		deltas: deltas("0.20", "0.50", "0.50", "0.75", "1.95", 1),
-		cycleWorks: NOVEMBER_CYCLE_WORKS,
-		cycleWorksTotals: NOVEMBER_CYCLE_WORK_TOTALS,
-		...overrides,
-	};
+/** Distinct per-scope Work titles, so a scope change is visible in the table itself. */
+const YEAR_WORKS = [
+	{
+		workId: 61,
+		publicId: 987654401,
+		slug: "the-year-work",
+		title: "The Year Work",
+		type: "game",
+		thumbnail: "works/61/thumbnail.webp",
+		imageAlt: "A year of work",
+		timePool: "22.00",
+		sales: "2.30",
+		total: "24.30",
+	},
+];
+
+const YEAR_WORK_TOTALS = { timePool: "22.00", sales: "2.30", total: "24.30" };
+
+const LIFETIME_SCOPE_WORKS = [
+	{
+		workId: 62,
+		publicId: 987654402,
+		slug: "a-lifetime-work",
+		title: "A Lifetime Work",
+		type: "video",
+		thumbnail: "works/62/thumbnail.webp",
+		imageAlt: "A lifetime of work",
+		timePool: "22.00",
+		sales: "2.30",
+		total: "24.30",
+	},
+];
+
+const LIFETIME_WORK_TOTALS = { timePool: "22.00", sales: "2.30", total: "24.30" };
+
+const WORKS_BY_SCOPE = {
+	cycle: CYCLE_WORKS,
+	quarter: QUARTER_WORKS,
+	year: YEAR_WORKS,
+	lifetime: LIFETIME_SCOPE_WORKS,
 };
 
-const octoberEarnings = () => {
-	const selected = OCTOBER_HISTORY[OCTOBER_HISTORY.length - 1];
-	const previous = OCTOBER_HISTORY[OCTOBER_HISTORY.length - 2];
-	return {
-		...LIFETIME,
-		...selected,
-		history: OCTOBER_HISTORY,
-		previousCycle: previous,
-		deltas: deltas("0.20", "0.20", "0.20", "0.50", "1.10", -1),
-		cycleWorks: OCTOBER_CYCLE_WORKS,
-		cycleWorksTotals: OCTOBER_CYCLE_WORK_TOTALS,
-	};
+const WORK_TOTALS_BY_SCOPE = {
+	cycle: CYCLE_WORK_TOTALS,
+	quarter: QUARTER_WORK_TOTALS,
+	year: YEAR_WORK_TOTALS,
+	lifetime: LIFETIME_WORK_TOTALS,
 };
 
-const zeroEarnings = () => {
-	const selected = ZERO_HISTORY[ZERO_HISTORY.length - 1];
-	const previous = ZERO_HISTORY[ZERO_HISTORY.length - 2];
+/**
+ * One chart bucket.
+ *
+ * A scoped bucket carries all four money sources from whole cycles; a dated bucket can only
+ * place money that has a day, so its Time Pool is `0.00` and its Minutes carry the attention.
+ */
+function scopedBucket(
+	key: string,
+	label: string,
+	pool: number,
+	sticker: number,
+	badge: number,
+	sale: number,
+	minutes: number,
+	settled = true,
+) {
 	return {
+		key,
+		label,
+		poolTotal: pool.toFixed(2),
+		stickerTotal: sticker.toFixed(2),
+		badgeTotal: badge.toFixed(2),
+		saleTotal: sale.toFixed(2),
+		total: (pool + sticker + badge + sale).toFixed(2),
+		minutes,
+		basis: "scoped" as const,
+		settled,
+	};
+}
+
+function datedBucket(
+	key: string,
+	label: string,
+	sticker: number,
+	badge: number,
+	sale: number,
+	minutes: number,
+	settled = true,
+) {
+	return {
+		key,
+		label,
+		poolTotal: "0.00",
+		stickerTotal: sticker.toFixed(2),
+		badgeTotal: badge.toFixed(2),
+		saleTotal: sale.toFixed(2),
+		total: (sticker + badge + sale).toFixed(2),
+		minutes,
+		basis: "dated" as const,
+		settled,
+	};
+}
+
+/** November 1 to 5, the cycle's own days: money on the days it landed, attention on each. */
+const DAILY_SERIES = [
+	datedBucket("2026-11-01", "Nov 1", 0, 0.5, 0, 40),
+	datedBucket("2026-11-02", "Nov 2", 0.4, 0, 0, 65),
+	datedBucket("2026-11-03", "Nov 3", 0, 0.5, 0.25, 0),
+	datedBucket("2026-11-04", "Nov 4", 0, 0, 0, 120),
+	datedBucket("2026-11-05", "Nov 5", 1.1, 1.0, 1.0, 30),
+];
+
+/** Three in-scope weeks of the quarter. */
+const WEEKLY_SERIES = [
+	datedBucket("2026-10-26", "Oct 26", 0.4, 0.5, 0, 180),
+	datedBucket("2026-11-02", "Nov 2", 0, 0.5, 0.25, 240),
+	datedBucket("2026-11-09", "Nov 9", 1.1, 1.0, 1.0, 90),
+];
+
+function monthBucket(cycle: string) {
+	const row = HISTORY_BY_CYCLE.get(cycle) ?? zeroRow(cycle, true);
+	return scopedBucket(
+		cycle,
+		monthShort(cycle),
+		Number(row.poolTotal),
+		Number(row.stickerTotal),
+		Number(row.badgeTotal),
+		Number(row.saleTotal),
+		600,
+		row.settled,
+	);
+}
+
+function yearBuckets(months: string[]) {
+	const groups = new Map<string, string[]>();
+	for (const cycle of months) {
+		const year = cycle.slice(0, 4);
+		const held = groups.get(year);
+		if (held) held.push(cycle);
+		else groups.set(year, [cycle]);
+	}
+	return [...groups.entries()].map(([year, cycles]) => {
+		const rows = monthRows(cycles);
+		const total = (key: "poolTotal" | "stickerTotal" | "badgeTotal" | "saleTotal") =>
+			rows.reduce((sum, row) => sum + Number(row[key]), 0);
+		return scopedBucket(
+			year,
+			year,
+			total("poolTotal"),
+			total("stickerTotal"),
+			total("badgeTotal"),
+			total("saleTotal"),
+			cycles.length * 600,
+			rows.every((row) => row.settled),
+		);
+	});
+}
+
+function seriesFor(scope: Scope, grain: Grain) {
+	if (grain === "daily") return DAILY_SERIES;
+	if (grain === "weekly") return WEEKLY_SERIES;
+	if (grain === "monthly") return MONTHS_BY_SCOPE[scope].map(monthBucket);
+	return yearBuckets(MONTHS_BY_SCOPE[scope]);
+}
+
+const OCTOBER_SUMMARY = summarize("cycle", monthRows(["2026-10-01"]), 3);
+const PREVIOUS_OCTOBER_SUMMARY = summarize("cycle", monthRows(["2026-09-01"]), 4);
+
+/** One whole earnings answer, in the full shape the endpoint sends. */
+function earningsFor(scope: Scope, grain: Grain, cycle: string | null = null) {
+	const anchoredOctober = scope === "cycle" && cycle === "2026-10-01";
+	const summary = anchoredOctober
+		? OCTOBER_SUMMARY
+		: {
+				cycle: CYCLE_SUMMARY,
+				quarter: QUARTER_SUMMARY,
+				year: YEAR_SUMMARY,
+				lifetime: LIFETIME_SUMMARY,
+			}[scope];
+	const previousScope = anchoredOctober
+		? PREVIOUS_OCTOBER_SUMMARY
+		: scope === "lifetime"
+			? null
+			: {
+					cycle: PREVIOUS_CYCLE_SUMMARY,
+					quarter: PREVIOUS_QUARTER_SUMMARY,
+					year: PREVIOUS_YEAR_SUMMARY,
+				}[scope];
+	const deltas = previousScope ? deltasBetween(summary, previousScope) : ZERO_DELTAS;
+	const history = anchoredOctober
+		? [
+				line("2025-11-01", {
+					pool: "0.00",
+					sticker: "0.00",
+					badge: "0.00",
+					sale: "0.00",
+					total: "0.00",
+					supporters: 0,
+				}),
+				...NOVEMBER_HISTORY.slice(0, 11),
+			]
+		: NOVEMBER_HISTORY;
+	return {
+		...summary,
+		scope,
+		grain,
 		...LIFETIME,
-		...selected,
-		history: ZERO_HISTORY,
-		previousCycle: previous,
-		deltas: deltas("0.00", "0.00", "0.00", "0.00", "0.00", 0),
+		cycle: cycle ?? "2026-11-01",
+		history,
+		previousCycle: history[history.length - 2],
+		previousScope,
+		deltas,
+		series: seriesFor(scope, grain),
+		cycleWorks: WORKS_BY_SCOPE[scope],
+		cycleWorksTotals: WORK_TOTALS_BY_SCOPE[scope],
+	};
+}
+
+const ZERO_SUMMARY = summarize("cycle", [zeroRow("2026-11-01", false)], 0);
+const ZERO_PREVIOUS_SUMMARY = summarize("cycle", [zeroRow("2026-10-01", false)], 0);
+
+/** A scope with nothing recorded, so every empty state is a real answer rather than a failure. */
+function zeroEarnings(minutes = 0) {
+	return {
+		...ZERO_SUMMARY,
+		scope: "cycle" as const,
+		grain: "daily" as const,
+		settled: false,
+		includesEstimate: true,
+		...LIFETIME,
+		cycle: "2026-11-01",
+		history: NOVEMBER_HISTORY.map((row) => zeroRow(row.cycle, false)),
+		previousCycle: zeroRow("2026-10-01", false),
+		previousScope: ZERO_PREVIOUS_SUMMARY,
+		deltas: ZERO_DELTAS,
+		series: [
+			{
+				key: "2026-11-01",
+				label: "Nov 1",
+				poolTotal: "0.00",
+				stickerTotal: "0.00",
+				badgeTotal: "0.00",
+				saleTotal: "0.00",
+				total: "0.00",
+				minutes,
+				basis: "dated" as const,
+				settled: false,
+			},
+			{
+				key: "2026-11-02",
+				label: "Nov 2",
+				poolTotal: "0.00",
+				stickerTotal: "0.00",
+				badgeTotal: "0.00",
+				saleTotal: "0.00",
+				total: "0.00",
+				minutes,
+				basis: "dated" as const,
+				settled: false,
+			},
+		],
 		cycleWorks: [],
 		cycleWorksTotals: { timePool: "0.00", sales: "0.00", total: "0.00" },
 	};
-};
+}
+
+interface AskedPair {
+	scope: string | null;
+	grain: string | null;
+	cycle: string | null;
+}
+
+/** Answer every earnings read from the pair it names, recording what was asked. */
+async function mockEarnings(page: Page, asked?: AskedPair[]) {
+	await page.route("**/api/subscriptions/earnings*", (route) => {
+		const url = new URL(route.request().url());
+		const scope = (url.searchParams.get("scope") ?? "cycle") as Scope;
+		const grain = (url.searchParams.get("grain") ?? "daily") as Grain;
+		const cycle = url.searchParams.get("cycle");
+		asked?.push({
+			scope: url.searchParams.get("scope"),
+			grain: url.searchParams.get("grain"),
+			cycle,
+		});
+		return route.fulfill({ json: earningsFor(scope, grain, cycle) });
+	});
+}
 
 const stripeStatus = (overrides: Record<string, unknown> = {}) => ({
 	hasAccount: true,
@@ -395,10 +759,6 @@ const stripeStatus = (overrides: Record<string, unknown> = {}) => ({
 	...overrides,
 });
 
-async function mockEarnings(page: Page, body: Record<string, unknown>) {
-	await page.route("**/api/subscriptions/earnings*", (route) => route.fulfill({ json: body }));
-}
-
 async function mockStripeStatus(page: Page, body: Record<string, unknown> = stripeStatus()) {
 	await page.route("**/api/payments/stripe/onboard*", (route) => route.fulfill({ json: body }));
 }
@@ -409,19 +769,14 @@ test("Payments leads with the payout flow in the order a creator can act on it",
 }) => {
 	await signInAsCreator(context);
 	await mockStripeStatus(page);
-	await mockEarnings(page, earnings());
+	await mockEarnings(page);
 
 	// A wide screen puts all five stages in one row, where equal widths are measurable.
 	await page.setViewportSize({ width: 1600, height: 1000 });
 	await page.goto("/studio/payments");
 
-	// The connected page's section order: the payout flow first, then the cycle's earnings,
-	// then lifetime movement. The account's own Stripe state leads the flow.
-	await expect(page.getByRole("heading", { level: 2 })).toHaveText([
-		"Payout Flow",
-		"Earnings by Cycle",
-		"Lifetime Earnings",
-	]);
+	// One section for the window's earnings, never a separate cycle and lifetime section.
+	await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Payout Flow", "Earnings"]);
 
 	const flow = page.getByRole("region", { name: "Payout Flow" });
 	// The exact reading order: the account's state, then each stage money moves through.
@@ -434,13 +789,13 @@ test("Payments leads with the payout flow in the order a creator can act on it",
 	]);
 
 	// The account's own state: ready, where the money lands, and when.
-	const stripeStatus = flow
+	const stripeStatusCard = flow
 		.getByRole("heading", { name: "Stripe Status", exact: true })
 		.locator("../..");
-	await expect(stripeStatus.getByText("Ready", { exact: true })).toBeVisible();
-	await expect(stripeStatus.getByText(/Test Bank ending 6789/)).toBeVisible();
+	await expect(stripeStatusCard.getByText("Ready", { exact: true })).toBeVisible();
+	await expect(stripeStatusCard.getByText(/Test Bank ending 6789/)).toBeVisible();
 	await expect(
-		stripeStatus.getByText(/Payout schedule: Weekly, paid out automatically/),
+		stripeStatusCard.getByText(/Payout schedule: Weekly, paid out automatically/),
 	).toBeVisible();
 
 	const available = flow
@@ -529,7 +884,7 @@ test("pending money without a date says Stripe has not provided one", async ({ p
 			},
 		}),
 	);
-	await mockEarnings(page, earnings());
+	await mockEarnings(page);
 
 	await page.goto("/studio/payments");
 
@@ -542,22 +897,49 @@ test("pending money without a date says Stripe has not provided one", async ({ p
 	await expect(pending.getByText(/Next expected availability/)).toHaveCount(0);
 });
 
-test("the selected cycle shows its total, its state, its change, and every source", async ({
+test("This Cycle opens on Daily, requests the pair, and names its own month and days", async ({
 	page,
 	context,
 }) => {
 	await signInAsCreator(context);
 	await mockStripeStatus(page);
-	await mockEarnings(page, earnings());
+	const asked: AskedPair[] = [];
+	await mockEarnings(page, asked);
 
 	await page.goto("/studio/payments");
 
-	const section = page.getByRole("region", { name: "Earnings by Cycle" });
-	await expect(section.getByLabel("Month")).toHaveValue("2026-11-01");
+	const section = page.getByRole("region", { name: "Earnings" });
+	await expect(section.getByLabel("Scope", { exact: true })).toHaveValue("cycle");
+	await expect(section.getByLabel("Grain", { exact: true })).toHaveValue("daily");
+	// The removed month selector is gone, and no cycle anchor is invented for a fresh visit.
+	await expect(section.getByLabel("Month")).toHaveCount(0);
+	await expect(page).not.toHaveURL(/cycle=/);
 
-	const summary = page.locator(".card", {
-		has: page.getByRole("heading", { name: "November 2026" }),
+	await expect.poll(() => asked.length).toBeGreaterThan(0);
+	expect(asked[0]).toEqual({ scope: "cycle", grain: "daily", cycle: null });
+
+	// The chart names this cycle's month and its own days, not a trailing year.
+	await expect(section.getByText("November 2026, day by day")).toBeVisible();
+	await expect(section.getByText("Nov 1 to Nov 5")).toBeVisible();
+	await expect(
+		section.getByRole("img", {
+			name: /Earnings for November 2026, day by day, Nov 1 to Nov 5: Stickers, Badges, Sales as bars, and Minutes as a line/,
+		}),
+	).toBeVisible();
+
+	// A dated chart has no Time Pool bar; Time Pool's monthly money stays in the summary.
+	const chartCard = section.locator(".card", {
+		has: page.getByText("November 2026, day by day", { exact: true }),
 	});
+	await expect(chartCard.getByText("Minutes", { exact: true })).toBeVisible();
+	await expect(chartCard.getByText("Time Pool", { exact: true })).toHaveCount(0);
+	await expect(
+		chartCard.getByText(/Badges appear on the days their invoice was paid/),
+	).toBeVisible();
+	await expect(chartCard.getByText(/not expected to add up to the scope total/)).toBeVisible();
+
+	const summary = section.getByRole("region", { name: "Scope summary" });
+	await expect(summary.getByRole("heading", { name: "November 2026" })).toBeVisible();
 	await expect(summary.getByText("$7.75")).toBeVisible();
 	await expect(summary.getByText("Settled for November 2026.")).toBeVisible();
 	await expect(summary.getByText("Up $1.95 from October 2026.")).toBeVisible();
@@ -572,41 +954,122 @@ test("the selected cycle shows its total, its state, its change, and every sourc
 	// The server's signed deltas, formatted without re-subtracting them.
 	await expect(summary.getByText("+$0.75")).toBeVisible();
 	await expect(summary.getByText("+1 supporter")).toBeVisible();
+});
 
+test("This Quarter resets the grain to Monthly and asks for the new pair", async ({
+	page,
+	context,
+}) => {
+	await signInAsCreator(context);
+	await mockStripeStatus(page);
+	const asked: AskedPair[] = [];
+	await mockEarnings(page, asked);
+
+	await page.goto("/studio/payments");
+	const section = page.getByRole("region", { name: "Earnings" });
+	await expect(section.getByText("$7.75")).toBeVisible();
+
+	await section.getByLabel("Scope", { exact: true }).selectOption("quarter");
+
+	await expect
+		.poll(() => asked)
+		.toContainEqual({
+			scope: "quarter",
+			grain: "monthly",
+			cycle: null,
+		});
+	await expect(section.getByLabel("Grain", { exact: true })).toHaveValue("monthly");
+	await expect(page).toHaveURL(/scope=quarter/);
+	await expect(page).toHaveURL(/grain=monthly/);
+
+	// The whole quarter's figures, not one month's, and its own two in-quarter months.
+	const summary = section.getByRole("region", { name: "Scope summary" });
+	await expect(summary.getByRole("heading", { name: "Q4 2026" })).toBeVisible();
+	await expect(summary.getByText("$13.55")).toBeVisible();
+	await expect(summary.getByText("Settled: every cycle in Q4 2026 has closed.")).toBeVisible();
+	await expect(summary.getByText("Up $4.55 from Q3 2026.")).toBeVisible();
+	await expect(summary.getByText("$5.80", { exact: true })).toBeVisible();
+	await expect(summary.getByText("$2.50", { exact: true })).toBeVisible();
+	await expect(summary.getByText("$3.50", { exact: true })).toBeVisible();
+	await expect(summary.getByText("$1.75", { exact: true })).toBeVisible();
+	await expect(summary.getByText("+$0.80")).toBeVisible();
+
+	await expect(section.getByText("Q4 2026, month by month")).toBeVisible();
+	await expect(section.getByText("Oct 2026 to Nov 2026")).toBeVisible();
+	const chartCard = section.locator(".card", {
+		has: page.getByText("Q4 2026, month by month", { exact: true }),
+	});
+	// A scoped chart carries Time Pool money as well as Minutes.
+	await expect(chartCard.getByText("Time Pool", { exact: true })).toBeVisible();
+	await expect(chartCard.getByText("Minutes", { exact: true })).toBeVisible();
+	await expect(chartCard.getByText(/Each bar carries all four money sources/)).toBeVisible();
+});
+
+test("Weekly changes only the chart; the scope summary keeps the quarter's totals", async ({
+	page,
+	context,
+}) => {
+	await signInAsCreator(context);
+	await mockStripeStatus(page);
+	const asked: AskedPair[] = [];
+	await mockEarnings(page, asked);
+
+	await page.goto("/studio/payments");
+	const section = page.getByRole("region", { name: "Earnings" });
+	await section.getByLabel("Scope", { exact: true }).selectOption("quarter");
+	await expect(section.getByText("$13.55")).toBeVisible();
+
+	await section.getByLabel("Grain", { exact: true }).selectOption("weekly");
+
+	await expect
+		.poll(() => asked)
+		.toContainEqual({
+			scope: "quarter",
+			grain: "weekly",
+			cycle: null,
+		});
+	await expect(section.getByText("Q4 2026, week by week")).toBeVisible();
+	const summary = section.getByRole("region", { name: "Scope summary" });
+	await expect(summary.getByText("$13.55")).toBeVisible();
+	await expect(summary.getByText("$5.80", { exact: true })).toBeVisible();
+	// A weekly chart is dated: no Time Pool bars, but its Minutes line is there.
+	const chartCard = section.locator(".card", {
+		has: page.getByText("Q4 2026, week by week", { exact: true }),
+	});
+	await expect(chartCard.getByText("Time Pool", { exact: true })).toHaveCount(0);
+	await expect(chartCard.getByText("Minutes", { exact: true })).toBeVisible();
 	await expect(
-		page.getByRole("img", {
-			name: "Earnings per cycle, December 2025 to November 2026, split by Time Pool, Stickers, Badges and Sales",
-		}),
+		section.getByRole("img", { name: /Q4 2026, week by week.*Minutes as a line/ }),
 	).toBeVisible();
 });
 
-test("By Work divides the selected cycle by the Work that earned it", async ({ page, context }) => {
+test("By Work uses the scope summary and the scope's own Work rows", async ({ page, context }) => {
 	await signInAsCreator(context);
 	await mockStripeStatus(page);
-	await mockEarnings(page, earnings());
+	const asked: AskedPair[] = [];
+	await mockEarnings(page, asked);
 
 	await page.goto("/studio/payments");
-
-	const section = page.getByRole("region", { name: "Earnings by Cycle" });
+	const section = page.getByRole("region", { name: "Earnings" });
 	const sourceButton = section.getByRole("button", { name: "By Source" });
 	const workButton = section.getByRole("button", { name: "By Work" });
 
-	// The default cut is the chart and the summary, unchanged by the new control.
+	// The default cut is the chart and the summary, unchanged by the new controls.
 	await expect(sourceButton).toHaveAttribute("aria-pressed", "true");
 	await expect(workButton).toHaveAttribute("aria-pressed", "false");
-	await expect(section.getByRole("img", { name: /Earnings per cycle/ })).toBeVisible();
-	await expect(section.getByText("Settled for November 2026.")).toBeVisible();
+	await expect(section.getByRole("img", { name: /Earnings for November 2026/ })).toBeVisible();
 	await expect(section.getByRole("region", { name: "By Work" })).toHaveCount(0);
 
 	await workButton.click();
 
+	// The same scope summary, with the thumbnail-rich table full width under it.
 	await expect(workButton).toHaveAttribute("aria-pressed", "true");
 	await expect(sourceButton).toHaveAttribute("aria-pressed", "false");
+	const summary = section.getByRole("region", { name: "Scope summary" });
+	await expect(summary.getByText("$7.75")).toBeVisible();
 	const byWork = section.getByRole("region", { name: "By Work" });
 	await expect(byWork).toBeVisible();
-	// The other cut is replaced, never stacked underneath: no chart and no source summary.
-	await expect(section.getByRole("img", { name: /Earnings per cycle/ })).toHaveCount(0);
-	await expect(section.getByText("Settled for November 2026.")).toHaveCount(0);
+	await expect(section.getByRole("img", { name: /Earnings for November 2026/ })).toHaveCount(0);
 
 	const rows = byWork.getByRole("row");
 	// The header, four server rows, and the server's Total.
@@ -653,307 +1116,328 @@ test("By Work divides the selected cycle by the Work that earned it", async ({ p
 	const total = rows.nth(5);
 	await expect(total.locator("td")).toHaveText(["Total", "$3.00", "$1.25", "$4.25"]);
 
-	// The footnote says what this table is not: support, returned money, and lifetime.
+	// The footnote names the scope and what the table does not count.
 	await expect(
 		byWork.getByText(/Badges and Stickers support you rather than a single Work/),
 	).toBeVisible();
 	await expect(
 		byWork.getByText(/Sales is gross, before any returned money comes back\./),
 	).toBeVisible();
+	await expect(byWork.getByText(/This table covers the whole scope above/)).toBeVisible();
+
+	// A scope change replaces the summary and the rows together.
+	await section.getByLabel("Scope", { exact: true }).selectOption("quarter");
+	await expect
+		.poll(() => asked)
+		.toContainEqual({
+			scope: "quarter",
+			grain: "monthly",
+			cycle: null,
+		});
+	await expect(summary.getByText("$13.55")).toBeVisible();
+	await expect(section.getByRole("region", { name: "By Work" })).toContainText("The Last Orchard");
+	await expect(section.getByRole("region", { name: "By Work" })).toContainText("Signal Drift");
 	await expect(
-		byWork.getByText(/unlike Lifetime Earnings, it includes digital and service sales/),
+		section.getByRole("region", { name: "By Work" }).getByText("Tidewater Letters"),
 	).toBeVisible();
+	const quarterTotal = section
+		.getByRole("region", { name: "By Work" })
+		.getByRole("row", { name: /^Total/ });
+	await expect(quarterTotal.locator("td")).toHaveText(["Total", "$5.51", "$1.75", "$7.26"]);
+
+	// Grain never changes the table: the same quarter rows remain.
+	await section.getByLabel("Grain", { exact: true }).selectOption("weekly");
+	await expect
+		.poll(() => asked)
+		.toContainEqual({
+			scope: "quarter",
+			grain: "weekly",
+			cycle: null,
+		});
+	await expect(summary.getByText("$13.55")).toBeVisible();
+	await expect(section.getByRole("region", { name: "By Work" })).toContainText("The Last Orchard");
 
 	// And back, so neither cut is a one-way door.
 	await sourceButton.click();
 	await expect(section.getByRole("region", { name: "By Work" })).toHaveCount(0);
-	await expect(section.getByRole("img", { name: /Earnings per cycle/ })).toBeVisible();
-	await expect(section.getByText("Settled for November 2026.")).toBeVisible();
-	await expect(section.getByText("$7.75")).toBeVisible();
+	await expect(section.getByRole("img", { name: /Q4 2026, week by week/ })).toBeVisible();
+	await expect(summary.getByText("$13.55")).toBeVisible();
 });
 
-test("switching months in By Work asks for the new month and shows only its rows", async ({
+test("Lifetime has no comparison and keeps money movement inside the one Earnings section", async ({
 	page,
 	context,
 }) => {
 	await signInAsCreator(context);
-	const asked: (string | null)[] = [];
-	let releaseOctober: () => void = () => {};
-	const octoberGate = new Promise<void>((resolve) => {
-		releaseOctober = resolve;
-	});
-	await page.route("**/api/subscriptions/earnings*", async (route) => {
-		const cycle = new URL(route.request().url()).searchParams.get("cycle");
-		asked.push(cycle);
-		if (cycle === "2026-10-01") {
-			await octoberGate;
-			return route.fulfill({ json: octoberEarnings() });
-		}
-		return route.fulfill({ json: earnings() });
-	});
+	await mockStripeStatus(page);
+	const asked: AskedPair[] = [];
+	await mockEarnings(page, asked);
 
 	await page.goto("/studio/payments");
-	const section = page.getByRole("region", { name: "Earnings by Cycle" });
+	const section = page.getByRole("region", { name: "Earnings" });
+	await section.getByLabel("Scope", { exact: true }).selectOption("lifetime");
+
+	await expect
+		.poll(() => asked)
+		.toContainEqual({
+			scope: "lifetime",
+			grain: "monthly",
+			cycle: null,
+		});
+	const summary = section.getByRole("region", { name: "Scope summary" });
+	await expect(
+		summary.getByRole("heading", { name: "December 2025 to November 2026" }),
+	).toBeVisible();
+	await expect(summary.getByText("$42.00")).toBeVisible();
+	await expect(summary.getByText("$22.00")).toBeVisible();
+	await expect(summary.getByText("$6.10")).toBeVisible();
+	await expect(summary.getByText("$11.60")).toBeVisible();
+	await expect(summary.getByText("$2.30")).toBeVisible();
+	// No previous equivalent window: no delta lines at all, not a fabricated "No change".
+	await expect(summary.getByText(/Change from/)).toHaveCount(0);
+	await expect(summary.getByText(/Up \$|Down \$|No change from/)).toHaveCount(0);
+
+	await expect(section.getByText("December 2025 to November 2026, month by month")).toBeVisible();
+
+	// Lifetime movement is secondary and inside the same section, never a second h2.
+	await expect(
+		section.getByRole("heading", { level: 3, name: "Lifetime Money Movement" }),
+	).toBeVisible();
+	await expect(page.getByRole("heading", { level: 2, name: "Lifetime Earnings" })).toHaveCount(0);
+	await expect(page.getByRole("heading", { level: 2, name: "Earnings by Cycle" })).toHaveCount(0);
+
+	// The scope's Work table is the gross per-Work division, not the lifetime credit ledger.
 	await section.getByRole("button", { name: "By Work" }).click();
-	await expect(section.getByRole("region", { name: "By Work" })).toContainText("Signal Drift");
-
-	await section.getByLabel("Month").selectOption("2026-10-01");
-
-	// The request names the chosen month, and the old month's rows leave with the selector,
-	// before the answer arrives rather than when it does.
-	await expect.poll(() => asked).toContain("2026-10-01");
-	await expect(section.getByText("Reading October 2026…")).toBeVisible();
-	await expect(section.getByText("Signal Drift")).toHaveCount(0);
-	await expect(section.getByRole("table")).toHaveCount(0);
-
-	releaseOctober();
-
-	// The chosen breakdown survives the month change, and the new month's rows arrive.
-	await expect(section.getByRole("button", { name: "By Work" })).toHaveAttribute(
-		"aria-pressed",
-		"true",
-	);
 	const byWork = section.getByRole("region", { name: "By Work" });
-	await expect(byWork.getByRole("table")).toBeVisible();
-	await expect(byWork.getByRole("link", { name: "The Last Orchard" })).toHaveAttribute(
-		"href",
-		/\/works\/the-last-orchard-987654321$/,
-	);
-	await expect(byWork.getByRole("row", { name: /Tidewater Letters/ })).toContainText("$0.70");
-	await expect(byWork.getByText("Signal Drift")).toHaveCount(0);
-	await expect(byWork.getByText("Harborlight")).toHaveCount(0);
+	await expect(byWork).toContainText("A Lifetime Work");
+	await expect(byWork.getByRole("row", { name: /^Total/ }).locator("td")).toHaveText([
+		"Total",
+		"$22.00",
+		"$2.30",
+		"$24.30",
+	]);
+	await expect(summary.getByText("$42.00")).toBeVisible();
 });
 
-test("a late answer for a month the creator left cannot replace the By Work rows", async ({
+test("a late answer for an abandoned scope cannot replace the current pair", async ({
 	page,
 	context,
 }) => {
 	await signInAsCreator(context);
-	let releaseOctober: () => void = () => {};
-	const octoberGate = new Promise<void>((resolve) => {
-		releaseOctober = resolve;
+	let releaseQuarter: () => void = () => {};
+	const quarterGate = new Promise<void>((resolve) => {
+		releaseQuarter = resolve;
 	});
-	let octoberServed = false;
+	let quarterServed = false;
 	await page.route("**/api/subscriptions/earnings*", async (route) => {
-		const cycle = new URL(route.request().url()).searchParams.get("cycle");
-		if (cycle === "2026-10-01") {
-			await octoberGate;
-			await route.fulfill({ json: octoberEarnings() });
-			octoberServed = true;
+		const url = new URL(route.request().url());
+		const scope = url.searchParams.get("scope");
+		if (scope === "quarter") {
+			await quarterGate;
+			await route.fulfill({
+				json: earningsFor("quarter", (url.searchParams.get("grain") as Grain) ?? "monthly"),
+			});
+			quarterServed = true;
 			return;
 		}
-		await route.fulfill({ json: earnings() });
+		await route.fulfill({
+			json: earningsFor(
+				(scope as Scope) ?? "cycle",
+				(url.searchParams.get("grain") as Grain) ?? "daily",
+			),
+		});
 	});
 
 	await page.goto("/studio/payments");
-	const section = page.getByRole("region", { name: "Earnings by Cycle" });
-	await section.getByRole("button", { name: "By Work" }).click();
-	await expect(section.getByRole("region", { name: "By Work" })).toContainText("Signal Drift");
+	const section = page.getByRole("region", { name: "Earnings" });
+	await expect(section.getByText("$7.75")).toBeVisible();
 
-	// Ask for October, whose answer is held, and come straight back to November.
-	await section.getByLabel("Month").selectOption("2026-10-01");
-	await expect(section.getByText("Reading October 2026…")).toBeVisible();
-	await section.getByLabel("Month").selectOption("2026-11-01");
-	await expect(section.getByRole("region", { name: "By Work" })).toContainText("Signal Drift");
+	// Ask for the quarter, whose answer is held, and come straight to Lifetime.
+	await section.getByLabel("Scope", { exact: true }).selectOption("quarter");
+	await expect(section.getByText("Reading this quarter…").first()).toBeVisible();
+	await section.getByLabel("Scope", { exact: true }).selectOption("lifetime");
+	await expect(
+		section.getByRole("region", { name: "Scope summary" }).getByText("$42.00"),
+	).toBeVisible();
+	await expect(section.getByText("December 2025 to November 2026, month by month")).toBeVisible();
 
-	releaseOctober();
-	await expect.poll(() => octoberServed, { timeout: 5000 }).toBe(true);
+	releaseQuarter();
+	await expect.poll(() => quarterServed, { timeout: 5000 }).toBe(true);
 	// Give the late response time to be applied, so a missing ordering guard cannot pass
 	// merely by answering after the assertions below have already looked.
 	await page.waitForTimeout(250);
 
-	// The late October rows belong to a month the page has left, so they stay gone.
-	await expect(section.getByText("The Last Orchard")).toHaveCount(0);
-	await expect(section.getByText("Tidewater Letters")).toHaveCount(0);
-	await expect(section.getByRole("region", { name: "By Work" })).toContainText("Signal Drift");
-	await expect(section.getByRole("button", { name: "By Work" })).toHaveAttribute(
-		"aria-pressed",
-		"true",
-	);
+	await expect(section.getByText("Q4 2026", { exact: true })).toHaveCount(0);
+	await expect(section.getByText("$13.55")).toHaveCount(0);
+	await expect(
+		section.getByRole("region", { name: "Scope summary" }).getByText("$42.00"),
+	).toBeVisible();
+	await expect(section.getByLabel("Scope", { exact: true })).toHaveValue("lifetime");
+	await expect(section.getByLabel("Grain", { exact: true })).toHaveValue("monthly");
 });
 
-test("the lifetime detail stays below the cycle and keeps every figure", async ({
+test("a late weekly answer cannot replace the monthly chart the creator chose", async ({
 	page,
 	context,
 }) => {
 	await signInAsCreator(context);
-	await mockStripeStatus(page);
-	await mockEarnings(page, earnings());
-
-	await page.goto("/studio/payments");
-
-	const lifetime = page.getByRole("region", { name: "Lifetime Earnings" });
-	await expect(
-		lifetime.getByText(
-			"Support and physical goods reconcile against the credit ledger. Digital and service sales are reported separately, by completion and transfer state.",
-		),
-	).toBeVisible();
-
-	await lifetime.getByText("Credit ledger details").click();
-
-	// One statement at a time, chosen by the shared control. By Source is what opens.
-	const sourceButton = lifetime.getByRole("button", { name: "By Source" });
-	const workButton = lifetime.getByRole("button", { name: "By Work" });
-	await expect(sourceButton).toHaveAttribute("aria-pressed", "true");
-	await expect(workButton).toHaveAttribute("aria-pressed", "false");
-	await expect(lifetime.getByRole("region", { name: "By Source" })).toBeVisible();
-	await expect(lifetime.getByRole("region", { name: "By Work" })).toHaveCount(0);
-
-	const bySource = lifetime.getByRole("region", { name: "By Source" }).locator("table");
-	const timePool = bySource.getByRole("row", { name: /Time Pool/ });
-	await expect(timePool).toContainText("$4.00");
-	await expect(timePool).toContainText("$3.00");
-	await expect(
-		lifetime.getByText("Still recovering $0.50, which later earnings will cover."),
-	).toBeVisible();
-	const sourceTotal = bySource.getByRole("row", { name: /^Total/ });
-	await expect(sourceTotal).toContainText("$16.00");
-	await expect(sourceTotal).toContainText("$10.00");
-	await expect(lifetime.getByText(/These rows are your credit ledger/)).toBeVisible();
-
-	await workButton.click();
-	await expect(workButton).toHaveAttribute("aria-pressed", "true");
-	await expect(sourceButton).toHaveAttribute("aria-pressed", "false");
-	// The switch shows only the chosen table and its own footnote.
-	await expect(lifetime.getByRole("region", { name: "By Work" })).toBeVisible();
-	await expect(lifetime.getByRole("region", { name: "By Source" })).toHaveCount(0);
-
-	const byWork = lifetime.getByRole("region", { name: "By Work" }).locator("table");
-	const workRow = byWork.getByRole("row", { name: /A Work/ });
-	await expect(workRow).toContainText("$3.00");
-	await expect(workRow).toContainText("$2.00");
-	await expect(workRow).toContainText("$5.00");
-	await expect(byWork.getByRole("row", { name: /^Total/ })).toContainText("$6.00");
-	// The Work's own link survives the switch, as does the Work view's footnote.
-	await expect(lifetime.getByRole("link", { name: "A Work" })).toBeVisible();
-	await expect(
-		lifetime.getByText(
-			"Badges and Stickers support you rather than a single Work, so they have no row here.",
-		),
-	).toBeVisible();
-
-	// And back, so neither selection is a one-way door.
-	await sourceButton.click();
-	await expect(lifetime.getByRole("region", { name: "By Source" })).toBeVisible();
-	await expect(bySource.getByRole("row", { name: /^Total/ })).toContainText("$16.00");
-});
-
-test("lifetime separates the credit ledger from digital sales, which it never adds in", async ({
-	page,
-	context,
-}) => {
-	await signInAsCreator(context);
-	await mockStripeStatus(page);
-	await mockEarnings(page, earnings());
-
-	await page.goto("/studio/payments");
-
-	const lifetime = page.getByRole("region", { name: "Lifetime Earnings" });
-	const support = lifetime.getByRole("region", { name: "Support and Physical Goods" });
-	const digital = lifetime.getByRole("region", { name: "Digital and Service Sales" });
-
-	// The ledger's own four figures, unchanged by anything digital. The strip is the region's
-	// one grid, so its figures are read without matching the tables' Total rows below it.
-	const supportStrip = support.locator("div.grid").first();
-	await expect(supportStrip).toContainText("$16.00");
-	await expect(supportStrip).toContainText("$10.00");
-	await expect(supportStrip).toContainText("$5.00");
-	await expect(supportStrip).toContainText("$1.00");
-
-	// The other half is its own statement, in its own four figures.
-	for (const label of [
-		"Ever Completed",
-		"Transfer Recorded",
-		"Awaiting Transfer",
-		"Refunded or Disputed",
-	]) {
-		await expect(digital.getByText(label, { exact: true })).toBeVisible();
-	}
-	const digitalStrip = digital.locator("div.grid").first();
-	await expect(digitalStrip).toContainText("$42.00");
-	await expect(digitalStrip).toContainText("$28.00");
-	await expect(digitalStrip).toContainText("$9.25");
-	await expect(digitalStrip).toContainText("$15.00");
-
-	// The copy says what each figure is, so none reads as a balance or as recovered money.
-	await expect(digital.getByText(/Ever Completed is gross/)).toBeVisible();
-	await expect(digital.getByText(/historical record rather than a current balance/)).toBeVisible();
-	await expect(digital.getByText(/not proof that the money was recovered/)).toBeVisible();
-
-	// Nothing digital leaks into the ledger's Earned: its strip is the credits' own total.
-	await expect(supportStrip).not.toContainText("$58.00");
-});
-
-test("choosing an earlier month asks for it and replaces the figures", async ({
-	page,
-	context,
-}) => {
-	await signInAsCreator(context);
-	const asked: (string | null)[] = [];
-	await page.route("**/api/subscriptions/earnings*", (route) => {
-		const cycle = new URL(route.request().url()).searchParams.get("cycle");
-		asked.push(cycle);
-		return route.fulfill({ json: cycle === "2026-10-01" ? octoberEarnings() : earnings() });
+	let releaseWeekly: () => void = () => {};
+	const weeklyGate = new Promise<void>((resolve) => {
+		releaseWeekly = resolve;
+	});
+	let weeklyServed = false;
+	await page.route("**/api/subscriptions/earnings*", async (route) => {
+		const url = new URL(route.request().url());
+		const grain = (url.searchParams.get("grain") as Grain) ?? "monthly";
+		if (grain === "weekly") {
+			await weeklyGate;
+			await route.fulfill({ json: earningsFor("quarter", "weekly") });
+			weeklyServed = true;
+			return;
+		}
+		await route.fulfill({ json: earningsFor("quarter", grain) });
 	});
 
-	await page.goto("/studio/payments?stripe=refresh");
+	await page.goto("/studio/payments");
+	const section = page.getByRole("region", { name: "Earnings" });
+	await section.getByLabel("Scope", { exact: true }).selectOption("quarter");
+	await expect(section.getByText("Q4 2026, month by month")).toBeVisible();
 
-	const section = page.getByRole("region", { name: "Earnings by Cycle" });
-	await expect(section.getByText("$7.75")).toBeVisible();
-	await expect(page.getByText(/onboarding link expired/i)).toBeVisible();
+	// Ask for weeks, whose answer is held, and come straight back to months.
+	await section.getByLabel("Grain", { exact: true }).selectOption("weekly");
+	await section.getByLabel("Grain", { exact: true }).selectOption("monthly");
+	await expect(section.getByText("Q4 2026, month by month")).toBeVisible();
 
-	await section.getByLabel("Month").selectOption("2026-10-01");
+	releaseWeekly();
+	await expect.poll(() => weeklyServed, { timeout: 5000 }).toBe(true);
+	await page.waitForTimeout(250);
 
-	// The request names the month the creator chose, rather than repeating the response cycle.
-	await expect.poll(() => asked).toContain("2026-10-01");
-	await expect(section.getByText("$5.80")).toBeVisible();
-	await expect(section.getByText("Settled for October 2026.")).toBeVisible();
-	await expect(page).toHaveURL(/cycle=2026-10-01/);
-	// The cycle lives beside the Stripe return parameter, never in place of it.
-	await expect(page).toHaveURL(/stripe=refresh/);
-	await expect(page.getByText(/onboarding link expired/i)).toBeVisible();
+	// The weekly answer belongs to a chart the page has left, so the monthly one stays.
+	await expect(section.getByText("Q4 2026, month by month")).toBeVisible();
+	await expect(section.getByText("Q4 2026, week by week")).toHaveCount(0);
+	await expect(
+		section.getByRole("region", { name: "Scope summary" }).getByText("$13.55"),
+	).toBeVisible();
+	await expect(section.getByLabel("Grain", { exact: true })).toHaveValue("monthly");
 });
 
-test("a cycle with no earnings keeps its zero state, an empty chart and the lifetime figures", async ({
+test("a failed earnings read is not a scope that earned nothing, and Retry re-asks", async ({
 	page,
 	context,
 }) => {
 	await signInAsCreator(context);
-	await mockStripeStatus(page);
-	await mockEarnings(page, zeroEarnings());
+	let failures = 1;
+	await page.route("**/api/subscriptions/earnings*", (route) => {
+		if (failures > 0) {
+			failures -= 1;
+			return route.fulfill({ status: 500, json: { error: "The read failed." } });
+		}
+		return route.fulfill({ json: earningsFor("cycle", "daily") });
+	});
 
 	await page.goto("/studio/payments");
+	const section = page.getByRole("region", { name: "Earnings" });
 
-	const section = page.getByRole("region", { name: "Earnings by Cycle" });
-	await expect(section.getByText("No earnings are recorded for this cycle.")).toBeVisible();
+	await expect(section.getByText(/could not load your earnings/i)).toBeVisible();
+	await expect(section.getByRole("button", { name: "Retry" })).toBeVisible();
+	await expect(section.getByText(/No earnings are recorded/)).toHaveCount(0);
+	await expect(section.getByRole("region", { name: "Scope summary" })).toHaveCount(0);
+
+	await section.getByRole("button", { name: "Retry" }).click();
+
+	await expect(section.getByText("$7.75")).toBeVisible();
+	await expect(section.getByText(/could not load your earnings/i)).toHaveCount(0);
+});
+
+test("a scope with nothing recorded says so without fake bars", async ({ page, context }) => {
+	await signInAsCreator(context);
+	await mockStripeStatus(page);
+	await page.route("**/api/subscriptions/earnings*", (route) =>
+		route.fulfill({ json: zeroEarnings() }),
+	);
+
+	await page.goto("/studio/payments");
+	const section = page.getByRole("region", { name: "Earnings" });
+
+	await expect(section.getByText("No earnings are recorded for November 2026.")).toBeVisible();
 	await expect(section.getByText(/Estimated for November 2026\./)).toBeVisible();
 	await expect(section.getByText("No change from October 2026.")).toBeVisible();
 
-	// No fake bars: a stretch that earned nothing says so in words.
+	// No fake bars: a span with no money and no attention says so in words.
 	await expect(
-		section.getByText("No earnings were recorded between December 2025 and November 2026."),
+		section.getByText("No earnings or attention were recorded for November 2026."),
 	).toBeVisible();
-	await expect(page.getByRole("img", { name: /Earnings per cycle/ })).toHaveCount(0);
+	await expect(section.getByRole("img")).toHaveCount(0);
 
-	// By Work answers a cycle with no Work earnings honestly rather than with an empty table.
 	await section.getByRole("button", { name: "By Work" }).click();
 	await expect(section.getByRole("region", { name: "By Work" })).toContainText(
 		"No Work earned Time Pool money or sales in November 2026.",
 	);
 	await expect(section.getByRole("table")).toHaveCount(0);
+});
 
-	const lifetime = page.getByRole("region", { name: "Lifetime Earnings" });
-	await expect(lifetime).toBeVisible();
-	await lifetime.getByText("Credit ledger details").click();
-	const bySource = lifetime
-		.locator("table")
-		.filter({ has: page.getByRole("columnheader", { name: "Source" }) });
-	await expect(bySource.getByRole("row", { name: /^Total/ })).toContainText("$10.00");
+test("all-zero money with attention keeps the Minutes line", async ({ page, context }) => {
+	await signInAsCreator(context);
+	await mockStripeStatus(page);
+	await page.route("**/api/subscriptions/earnings*", (route) =>
+		route.fulfill({ json: zeroEarnings(45) }),
+	);
+
+	await page.goto("/studio/payments");
+	const section = page.getByRole("region", { name: "Earnings" });
+
+	// Money is zero, but the days were watched: the line is drawn and the copy says what it is.
+	await expect(
+		section.getByRole("img", {
+			name: /Earnings for November 2026, day by day, Nov 1 to Nov 2: Stickers, Badges, Sales as bars, and Minutes as a line/,
+		}),
+	).toBeVisible();
+	await expect(
+		section.getByText(/No money landed in this span; the line is the attention you received\./),
+	).toBeVisible();
+	await expect(section.getByText("No earnings or attention were recorded")).toHaveCount(0);
+});
+
+test("scope and grain changes keep the Stripe return parameter and an existing cycle anchor", async ({
+	page,
+	context,
+}) => {
+	await signInAsCreator(context);
+	const asked: AskedPair[] = [];
+	await mockEarnings(page, asked);
+
+	await page.goto("/studio/payments?stripe=refresh&cycle=2026-10-01");
+
+	const section = page.getByRole("region", { name: "Earnings" });
+	await expect.poll(() => asked.length).toBeGreaterThan(0);
+	expect(asked[0]).toEqual({
+		scope: "cycle",
+		grain: "daily",
+		cycle: "2026-10-01",
+	});
+	await expect(section.getByText("$5.80")).toBeVisible();
+	await expect(page.getByText(/onboarding link expired/i)).toBeVisible();
+
+	await section.getByLabel("Scope", { exact: true }).selectOption("quarter");
+	await expect
+		.poll(() => asked)
+		.toContainEqual({
+			scope: "quarter",
+			grain: "monthly",
+			cycle: "2026-10-01",
+		});
+
+	// Both the legacy anchor and the Stripe return parameter survive the scope change.
+	await expect(page).toHaveURL(/stripe=refresh/);
+	await expect(page).toHaveURL(/cycle=2026-10-01/);
+	await expect(page).toHaveURL(/scope=quarter/);
+	await expect(page).toHaveURL(/grain=monthly/);
+	await expect(page.getByText(/onboarding link expired/i)).toBeVisible();
 });
 
 test("the old Earnings address redirects to Payments", async ({ page, context }) => {
 	await signInAsCreator(context);
-	await mockEarnings(page, earnings());
+	await mockEarnings(page);
 
 	await page.goto("/studio/settings?tab=earnings");
 

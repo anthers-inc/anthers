@@ -2,9 +2,11 @@
 /**
  * Lifetime money movement, in the two statements the ledger can actually make.
  *
- * 🚨 **Lifetime figures never follow the cycle selector.** Held, Transferred, Recovered and
- * Still Recovering are counted from each credit's own settlement and hold, not from the month
- * it was earned in, so they sit below the cycle dashboard rather than inside it.
+ * 🚨 **Lifetime figures never follow the scope or grain selector.** Held, Transferred,
+ * Recovered and Still Recovering are counted from each credit's own settlement and hold, not
+ * from the month it was earned in. They sit inside the one Earnings section under the
+ * secondary Lifetime Money Movement label, below the scope's gross summary, and never replace
+ * or adjust that summary's figures.
  *
  * ⭐ **Support and physical goods are laid out by source, because a total cannot say where a
  * dollar came from.** Each row is a division of `creator_credits` by the kind it was credited
@@ -69,9 +71,9 @@ export function LifetimeEarnings({ earnings }: { earnings: CreatorEarnings }) {
 	return (
 		<div className="flex flex-col gap-6">
 			<section aria-labelledby="lifetime-support" className="flex flex-col gap-3">
-				<h3 id="lifetime-support" className="text-sm font-semibold">
+				<h4 id="lifetime-support" className="text-sm font-semibold">
 					Support and Physical Goods
-				</h3>
+				</h4>
 				<div className="grid grid-cols-2 gap-4 md:grid-cols-4">
 					<Figure label="Earned" value={`$${earnings.earnedTotal}`} />
 					<Figure label="Held" value={`$${earnings.heldTotal}`} />
@@ -218,9 +220,9 @@ export function LifetimeEarnings({ earnings }: { earnings: CreatorEarnings }) {
 			</section>
 
 			<section aria-labelledby="lifetime-digital" className="flex flex-col gap-3">
-				<h3 id="lifetime-digital" className="text-sm font-semibold">
+				<h4 id="lifetime-digital" className="text-sm font-semibold">
 					Digital and Service Sales
-				</h3>
+				</h4>
 				<div className="grid grid-cols-2 gap-4 md:grid-cols-4">
 					<Figure label="Ever Completed" value={`$${earnings.digitalSales.earnedTotal}`} />
 					<Figure

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The selected cycle's money divided by the Work that earned it.
+ * The selected scope's money divided by the Work that earned it.
  *
- * ⭐ **This is the cycle cut of the same question the Lifetime ledger answers, and the two
- * deliberately differ in what they count.** A cycle row divides the month that is selected
- * above it: its Time Pool money includes a running cycle's nightly estimate, and its Sales
- * column includes the digital and service sales that never reach `creator_credits`. The
+ * ⭐ **This is the scope cut of the same question the Lifetime Money Movement ledger answers,
+ * and the two deliberately differ in what they count.** A scope row divides the whole window
+ * selected above it: its Time Pool column includes a running cycle's nightly estimate, and its
+ * Sales column includes the digital and service sales that never reach `creator_credits`. The
  * lifetime table waits for settlement and leaves those sales to their own statement, so this
  * table never borrows its figures or its Total.
  *
@@ -16,7 +16,7 @@
  *
  * ⚠️ **A row with no live Work is still a row.** A deleted Work keeps its receipt snapshot and
  * its durable public id, and money that names no Work at all is the server's own 'Not tied to
- * a Work' remainder. Both are shown so the table reconciles to the cycle totals beside it; a
+ * a Work' remainder. Both are shown so the table reconciles to the scope totals beside it; a
  * link appears only when the Work still supplies a slug.
  */
 import { useAuth } from "../../lib/auth";
@@ -26,7 +26,7 @@ import type { CreatorCycleWorkEarnings, CreatorEarnings } from "../../lib/types"
 import WorkPoster from "../content/work-poster";
 import { typeLabel } from "../content/works";
 import { keyToPreview } from "../post/mediaUpload";
-import { cycleMonthLabel } from "./earnings-format";
+import { scopeWindowLabel } from "./earnings-format";
 
 /**
  * The Work's cover as its thumbnail, its kind's poster when the cover is gone, or a neutral
@@ -59,17 +59,17 @@ function WorkThumbnail({ work }: { work: CreatorCycleWorkEarnings }) {
 
 export function CycleWorkBreakdown({ earnings }: { earnings: CreatorEarnings }) {
 	const { user } = useAuth();
-	const month = cycleMonthLabel(earnings.cycle);
+	const window = scopeWindowLabel(earnings);
 	const works = earnings.cycleWorks;
 	const totals = earnings.cycleWorksTotals;
 
 	return (
 		<section aria-label="By Work" className="flex flex-col gap-3">
-			<h3 className="text-sm font-semibold">{month}</h3>
+			<h3 className="text-sm font-semibold">{window}</h3>
 			{works.length === 0 ? (
 				<div className="flex min-h-[220px] items-center justify-center rounded-lg border border-dashed border-base-content/20 px-6 text-center">
 					<p className="text-sm text-base-content/60">
-						No Work earned Time Pool money or sales in {month}.
+						No Work earned Time Pool money or sales in {window}.
 					</p>
 				</div>
 			) : (
@@ -130,9 +130,9 @@ export function CycleWorkBreakdown({ earnings }: { earnings: CreatorEarnings }) 
 			)}
 			<p className="text-xs text-base-content/60">
 				Badges and Stickers support you rather than a single Work, so they have no row here. Sales
-				is gross, before any returned money comes back. This table is the selected cycle only:
-				unlike Lifetime Earnings, it includes digital and service sales and, while the month runs,
-				its Time Pool estimate.
+				is gross, before any returned money comes back. This table covers the whole scope above,
+				including digital and service sales and, while a cycle in it runs, its Time Pool estimate;
+				Lifetime Money Movement counts settled credit-ledger money instead.
 			</p>
 		</section>
 	);

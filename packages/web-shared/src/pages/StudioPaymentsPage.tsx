@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * Studio Payments — the money surface: the payout flow from the account's own Stripe state
- * through the money available, pending and awaiting transfer to the deliberate hold, what each
- * cycle earned, and lifetime movement, in one tab.
+ * through the money available, pending and awaiting transfer to the deliberate hold, then one
+ * Earnings section whose scope and grain choose the window and the chart, in one tab.
  *
  * 🚨 **This page is the destination of `STRIPE_RETURN_PATHS.connectReturn` and
  * `connectRefresh`, so the `stripe` parameter it reads is a contract with the API rather
@@ -10,8 +10,9 @@
  * `stripe` it answers to, breaks the end of Connect onboarding in the one place no test of
  * ours makes a request: the return URL is navigated by the creator's browser, not by us.
  * `packages/shared/src/redirect-paths.ts` carries the values; the e2e walk
- * (`stripe-return-paths.authed.e2e.ts`) asserts this page answers them. The cycle selector
- * writes `cycle` beside whatever else the address already carries, so `stripe` survives it.
+ * (`stripe-return-paths.authed.e2e.ts`) asserts this page answers them. The scope and grain
+ * controls write `scope` and `grain` beside whatever else the address already carries, so
+ * `stripe` survives them.
  *
  * ⚠️ **Everything Stripe-shaped here is a read, never a verdict.** `payoutStanding` in the
  * API stays the only authority on whether a creator can be paid; what this page renders is
@@ -24,12 +25,22 @@ import { BreakdownControl } from "../components/economics/BreakdownControl";
 import { CycleEarningsChart } from "../components/economics/CycleEarningsChart";
 import { CycleWorkBreakdown } from "../components/economics/CycleWorkBreakdown";
 import { EarningsSummary } from "../components/economics/EarningsSummary";
-import { cycleMonthLabel } from "../components/economics/earnings-format";
+import {
+	defaultGrainFor,
+	grainName,
+	scopeName,
+	scopeReadingLabel,
+} from "../components/economics/earnings-format";
 import { LifetimeEarnings } from "../components/economics/LifetimeEarnings";
 import { RequestFailure, useResource } from "../lib/request-state";
 import { useSearchParams } from "../lib/router";
 import { client } from "../lib/rpc";
-import type { CreatorEarnings, StripeAccountStatus } from "../lib/types";
+import type {
+	CreatorEarnings,
+	CreatorEarningsGrain,
+	CreatorEarningsScope,
+	StripeAccountStatus,
+} from "../lib/types";
 
 /**
  * The three setup states, derived from Stripe's own truth rather than from a query
@@ -101,22 +112,42 @@ export function scheduleSentence(s: NonNullable<StripeAccountStatus["schedule"]>
 	}
 }
 
-/** A cycle key as `YYYY-MM-01` asks the earnings read for a month; anything else is ignored. */
+/**
+ * A cycle key as `YYYY-MM-01` is an optional anchor for an old link; anything else is ignored.
+ *
+ * ⚠️ **The page never writes this parameter itself.** The month selector is gone, and the
+ * address is only rewritten with `scope` and `grain`; a `cycle` that is already in the address
+ * is carried through untouched so a saved link keeps meaning what it meant when it was saved.
+ */
 const CYCLE_PARAM = /^\d{4}-(0[1-9]|1[0-2])-01$/;
 
+/** Every scope the selector offers, in the order it offers them. */
+const SCOPE_OPTIONS: readonly CreatorEarningsScope[] = ["cycle", "quarter", "year", "lifetime"];
+
+/** Every grain the selector offers, whatever the scope is. */
+const GRAIN_OPTIONS: readonly CreatorEarningsGrain[] = ["daily", "weekly", "monthly", "yearly"];
+
+function isScope(value: string | null): value is CreatorEarningsScope {
+	return value !== null && (SCOPE_OPTIONS as readonly string[]).includes(value);
+}
+
+function isGrain(value: string | null): value is CreatorEarningsGrain {
+	return value !== null && (GRAIN_OPTIONS as readonly string[]).includes(value);
+}
+
 /**
- * The two cuts of a cycle, in the same words the lifetime ledger uses.
+ * The two cuts of the scope, in the same words the lifetime ledger uses.
  *
- * ⚠️ **By Source is the default because it is the picture every cycle already has**: the
- * twelve-month chart and the selected month's four sources. By Work is the division the
- * server sends for the one selected cycle only.
+ * ⚠️ **By Source is the default because it is the picture every scope has**: the chart at the
+ * chosen grain and the whole scope's four sources. By Work is the division the server sends
+ * for the same scope, with only the presentation changing.
  */
 const BREAKDOWN_OPTIONS = [
 	{ value: "source", label: "By Source" },
 	{ value: "work", label: "By Work" },
 ] as const;
 
-type CycleBreakdown = (typeof BREAKDOWN_OPTIONS)[number]["value"];
+type EarningsBreakdown = (typeof BREAKDOWN_OPTIONS)[number]["value"];
 
 /** Stripe reports its balance in the currency's minor units; the formatter takes the major. */
 function money(amount: number, currency: string): string {
@@ -175,26 +206,37 @@ export default function PaymentsPage() {
 	}, []);
 
 	/**
-	 * The selected cycle rides the address, so a month is shareable and a reload keeps it.
-	 * Only a well-formed month key is honored; anything else is left to the read to answer
-	 * with the current cycle rather than asking for a month nobody has.
+	 * The scope and grain ride the address, so a window is shareable and a reload keeps it.
+	 * Only a known scope or grain is honored; anything else falls back to the defaults rather
+	 * than asking for a chart nobody has.
 	 */
 	const cycleParam = searchParams.get("cycle");
 	const requestedCycle = cycleParam && CYCLE_PARAM.test(cycleParam) ? cycleParam : null;
+	const scopeParam = searchParams.get("scope");
+	const scope: CreatorEarningsScope = isScope(scopeParam) ? scopeParam : "cycle";
+	const grainParam = searchParams.get("grain");
+	const grain: CreatorEarningsGrain = isGrain(grainParam) ? grainParam : defaultGrainFor(scope);
 
 	/**
 	 * 🚨 **The earnings read carries its own state and its own request.** A failure used to
 	 * swallow the ledger block entirely, which is indistinguishable from a creator who has
-	 * earned nothing; a month that answers empty is a real answer and has to be told apart.
-	 * The key is the month, so the shared resource's ordering guard drops a late answer for
-	 * a month the creator has already moved past.
+	 * earned nothing; a scope that answers empty is a real answer and has to be told apart.
+	 *
+	 * 🚨 **The key is the whole request — scope, grain and anchor together.** A late answer
+	 * for a window or chart the creator has already left is dropped by the shared resource's
+	 * ordering guard, so a quarter's figures can never land under a lifetime heading and a
+	 * weekly chart can never replace the daily one beside the pair that asked for it.
 	 */
 	const earnings = useResource<CreatorEarnings>(
-		`payments-earnings:${requestedCycle ?? "current"}`,
+		`payments-earnings:${scope}:${grain}:${requestedCycle ?? "current"}`,
 		async () => {
-			const res = requestedCycle
-				? await client.api.subscriptions.earnings.$get({ query: { cycle: requestedCycle } })
-				: await client.api.subscriptions.earnings.$get();
+			const res = await client.api.subscriptions.earnings.$get({
+				query: {
+					scope,
+					grain,
+					...(requestedCycle ? { cycle: requestedCycle } : {}),
+				},
+			});
 			if (!res.ok) throw new Error("Could not load your earnings.");
 			return (await res.json()) as CreatorEarnings;
 		},
@@ -202,22 +244,10 @@ export default function PaymentsPage() {
 	);
 
 	/**
-	 * The last answer that arrived, kept so the chart and the lifetime figures stay readable
-	 * while another month's figures are on their way. They describe their own span and their
-	 * own scope, so neither is ever mislabelled by a pending selection; the selected cycle's
-	 * figures are never taken from this copy.
+	 * Which cut of the selected scope is on screen. The choice is the page's, not the read's,
+	 * so switching scope or grain leaves it alone; By Source is what every scope opens on.
 	 */
-	const [lastEarnings, setLastEarnings] = useState<CreatorEarnings | null>(null);
-	useEffect(() => {
-		if (earnings.data) setLastEarnings(earnings.data);
-	}, [earnings.data]);
-	const shownEarnings = earnings.data ?? lastEarnings;
-
-	/**
-	 * Which cut of the selected cycle is on screen. The choice is the page's, not the read's,
-	 * so switching months leaves it alone; By Source is what every cycle has opened on.
-	 */
-	const [breakdown, setBreakdown] = useState<CycleBreakdown>("source");
+	const [breakdown, setBreakdown] = useState<EarningsBreakdown>("source");
 
 	const state = deriveSetupState(status);
 	const balance = status?.balance ?? null;
@@ -230,15 +260,33 @@ export default function PaymentsPage() {
 	 */
 	const digitalAwaiting = earnings.data ? earnings.data.digitalSales.awaitingTransferTotal : null;
 
-	const selectedCycle = requestedCycle ?? earnings.data?.cycle ?? lastEarnings?.cycle ?? "";
-	const cycleOptions = shownEarnings ? [...shownEarnings.history].reverse() : [];
+	const reading = `Reading ${scopeReadingLabel(scope)}…`;
 
-	const selectCycle = (cycle: string) => {
+	/**
+	 * Changing the scope also resets the grain to that scope's default, then requests the new
+	 * pair; the two parameters are written together so the address never names a scope and a
+	 * grain the chart below is not drawing. A `cycle` already in the address is preserved
+	 * untouched (and the Stripe return parameter with it), and none is ever added.
+	 */
+	const selectScope = (next: CreatorEarningsScope) => {
 		setSearchParams(
 			(prev) => {
-				const next = new URLSearchParams(prev);
-				next.set("cycle", cycle);
-				return next;
+				const params = new URLSearchParams(prev);
+				params.set("scope", next);
+				params.set("grain", defaultGrainFor(next));
+				return params;
+			},
+			{ replace: true },
+		);
+	};
+
+	/** The grain changes only the chart; the scope's summary and By Work totals stay whole. */
+	const selectGrain = (next: CreatorEarningsGrain) => {
+		setSearchParams(
+			(prev) => {
+				const params = new URLSearchParams(prev);
+				params.set("grain", next);
+				return params;
 			},
 			{ replace: true },
 		);
@@ -521,30 +569,57 @@ export default function PaymentsPage() {
 					</section>
 				)}
 
-				<section aria-labelledby="payments-cycle-earnings" className="min-w-0">
+				<section aria-labelledby="payments-earnings" className="min-w-0">
+					{/* One header for the three controls, so the scope, the grain and the cut read as
+					    one question about one window. The scope and grain are native labeled selects;
+					    the breakdown is the shared segmented control the lifetime ledger also uses. */}
 					<div className="flex flex-wrap items-end justify-between gap-3">
-						<h2 id="payments-cycle-earnings" className="text-lg font-semibold">
-							Earnings by Cycle
+						<h2 id="payments-earnings" className="text-lg font-semibold">
+							Earnings
 						</h2>
 						<div className="flex flex-wrap items-end gap-3">
-							{cycleOptions.length > 0 && (
-								<label className="flex items-center gap-2 text-sm text-base-content/70">
-									Month
-									<select
-										className="select select-sm select-bordered"
-										value={selectedCycle}
-										onChange={(e) => selectCycle(e.target.value)}
-									>
-										{cycleOptions.map((line) => (
-											<option key={line.cycle} value={line.cycle}>
-												{cycleMonthLabel(line.cycle)}
-											</option>
-										))}
-									</select>
+							<div className="flex flex-col gap-1">
+								<label
+									htmlFor="earnings-scope"
+									className="text-xs font-medium uppercase tracking-wide text-base-content/50"
+								>
+									Scope
 								</label>
-							)}
+								<select
+									id="earnings-scope"
+									className="select select-sm select-bordered"
+									value={scope}
+									onChange={(e) => selectScope(e.target.value as CreatorEarningsScope)}
+								>
+									{SCOPE_OPTIONS.map((option) => (
+										<option key={option} value={option}>
+											{scopeName(option)}
+										</option>
+									))}
+								</select>
+							</div>
+							<div className="flex flex-col gap-1">
+								<label
+									htmlFor="earnings-grain"
+									className="text-xs font-medium uppercase tracking-wide text-base-content/50"
+								>
+									Grain
+								</label>
+								<select
+									id="earnings-grain"
+									className="select select-sm select-bordered"
+									value={grain}
+									onChange={(e) => selectGrain(e.target.value as CreatorEarningsGrain)}
+								>
+									{GRAIN_OPTIONS.map((option) => (
+										<option key={option} value={option}>
+											{grainName(option)}
+										</option>
+									))}
+								</select>
+							</div>
 							<BreakdownControl
-								label="Earnings by cycle breakdown"
+								label="Earnings breakdown"
 								options={BREAKDOWN_OPTIONS}
 								value={breakdown}
 								onChange={setBreakdown}
@@ -553,13 +628,9 @@ export default function PaymentsPage() {
 					</div>
 
 					{breakdown === "work" ? (
-						<div className="mt-3">
+						<div className="mt-3 flex flex-col gap-4">
 							<div className="card min-w-0 bg-base-200">
-								<div className="card-body min-w-0 gap-3 p-4 sm:p-6">
-									{/* 🚨 The selected cycle's own answer only. `shownEarnings` keeps the
-									    previous month's chart and lifetime figures readable while the next
-									    month loads; By Work must never borrow that copy, because those rows
-									    name a month the selector has already left. */}
+								<div className="card-body gap-4 p-4 sm:p-6">
 									{earnings.error && (
 										<RequestFailure
 											message={earnings.error}
@@ -568,10 +639,24 @@ export default function PaymentsPage() {
 										/>
 									)}
 									{earnings.data ? (
+										<EarningsSummary earnings={earnings.data} layout="wide" />
+									) : earnings.error ? null : (
+										<p className="text-sm text-base-content/70" role="status">
+											{reading}
+										</p>
+									)}
+								</div>
+							</div>
+							<div className="card min-w-0 bg-base-200">
+								<div className="card-body min-w-0 gap-3 p-4 sm:p-6">
+									{/* 🚨 The current pair's own answer only. By Work must never borrow another
+									    scope's rows, because they are a division of a window the heading above
+									    no longer names. */}
+									{earnings.data ? (
 										<CycleWorkBreakdown earnings={earnings.data} />
 									) : earnings.error ? null : (
 										<p className="text-sm text-base-content/70" role="status">
-											Reading {requestedCycle ? cycleMonthLabel(requestedCycle) : "this cycle"}…
+											{reading}
 										</p>
 									)}
 								</div>
@@ -581,15 +666,15 @@ export default function PaymentsPage() {
 						<div className="mt-3 grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-5">
 							<div className="card min-w-0 bg-base-200 lg:col-span-3">
 								<div className="card-body min-w-0 gap-3 p-4 sm:p-6">
-									{shownEarnings ? (
-										<CycleEarningsChart history={shownEarnings.history} />
+									{earnings.data ? (
+										<CycleEarningsChart earnings={earnings.data} />
 									) : earnings.error ? (
 										<p className="text-sm text-base-content/70">
 											The chart could not load with your earnings.
 										</p>
 									) : (
 										<p className="text-sm text-base-content/70" role="status">
-											Reading your earnings…
+											{reading}
 										</p>
 									)}
 								</div>
@@ -608,29 +693,32 @@ export default function PaymentsPage() {
 										<EarningsSummary earnings={earnings.data} />
 									) : earnings.error ? null : (
 										<p className="text-sm text-base-content/70" role="status">
-											Reading {requestedCycle ? cycleMonthLabel(requestedCycle) : "this cycle"}…
+											{reading}
 										</p>
 									)}
 								</div>
 							</div>
 						</div>
 					)}
-				</section>
 
-				{shownEarnings && (
-					<section aria-labelledby="payments-lifetime" className="min-w-0">
-						<h2 id="payments-lifetime" className="text-lg font-semibold">
-							Lifetime Earnings
-						</h2>
-						<p className="mt-1 text-sm text-base-content/60">
-							Support and physical goods reconcile against the credit ledger. Digital and service
-							sales are reported separately, by completion and transfer state.
-						</p>
-						<div className="mt-3">
-							<LifetimeEarnings earnings={shownEarnings} />
+					{/* ⭐ Lifetime money movement is deliberately secondary and deliberately inside this
+					    one Earnings section. It answers a different question from the scope summary above:
+					    held, transferred and recovered are counted from each credit's own settlement, so
+					    they stay off the scope's gross figures and never follow its selector. */}
+					{scope === "lifetime" && earnings.data && (
+						<div className="mt-6 border-t border-base-content/10 pt-4">
+							<h3 className="text-sm font-semibold">Lifetime Money Movement</h3>
+							<p className="mt-1 text-sm text-base-content/60">
+								Support and physical goods reconcile against the credit ledger. Digital and service
+								sales are reported separately, by completion and transfer state. These figures do
+								not follow the scope or grain above.
+							</p>
+							<div className="mt-3">
+								<LifetimeEarnings earnings={earnings.data} />
+							</div>
 						</div>
-					</section>
-				)}
+					)}
+				</section>
 			</div>
 		</div>
 	);
