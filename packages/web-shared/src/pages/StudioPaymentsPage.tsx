@@ -20,7 +20,9 @@
  */
 
 import { useEffect, useState } from "react";
+import { BreakdownControl } from "../components/economics/BreakdownControl";
 import { CycleEarningsChart } from "../components/economics/CycleEarningsChart";
+import { CycleWorkBreakdown } from "../components/economics/CycleWorkBreakdown";
 import { EarningsSummary } from "../components/economics/EarningsSummary";
 import { cycleMonthLabel } from "../components/economics/earnings-format";
 import { LifetimeEarnings } from "../components/economics/LifetimeEarnings";
@@ -101,6 +103,20 @@ export function scheduleSentence(s: NonNullable<StripeAccountStatus["schedule"]>
 
 /** A cycle key as `YYYY-MM-01` asks the earnings read for a month; anything else is ignored. */
 const CYCLE_PARAM = /^\d{4}-(0[1-9]|1[0-2])-01$/;
+
+/**
+ * The two cuts of a cycle, in the same words the lifetime ledger uses.
+ *
+ * ⚠️ **By Source is the default because it is the picture every cycle already has**: the
+ * twelve-month chart and the selected month's four sources. By Work is the division the
+ * server sends for the one selected cycle only.
+ */
+const BREAKDOWN_OPTIONS = [
+	{ value: "source", label: "By Source" },
+	{ value: "work", label: "By Work" },
+] as const;
+
+type CycleBreakdown = (typeof BREAKDOWN_OPTIONS)[number]["value"];
 
 /** Stripe reports its balance in the currency's minor units; the formatter takes the major. */
 function money(amount: number, currency: string): string {
@@ -196,6 +212,12 @@ export default function PaymentsPage() {
 		if (earnings.data) setLastEarnings(earnings.data);
 	}, [earnings.data]);
 	const shownEarnings = earnings.data ?? lastEarnings;
+
+	/**
+	 * Which cut of the selected cycle is on screen. The choice is the page's, not the read's,
+	 * so switching months leaves it alone; By Source is what every cycle has opened on.
+	 */
+	const [breakdown, setBreakdown] = useState<CycleBreakdown>("source");
 
 	const state = deriveSetupState(status);
 	const balance = status?.balance ?? null;
@@ -497,56 +519,95 @@ export default function PaymentsPage() {
 						<h2 id="payments-cycle-earnings" className="text-lg font-semibold">
 							Earnings by Cycle
 						</h2>
-						{cycleOptions.length > 0 && (
-							<label className="flex items-center gap-2 text-sm text-base-content/70">
-								Month
-								<select
-									className="select select-sm select-bordered"
-									value={selectedCycle}
-									onChange={(e) => selectCycle(e.target.value)}
-								>
-									{cycleOptions.map((line) => (
-										<option key={line.cycle} value={line.cycle}>
-											{cycleMonthLabel(line.cycle)}
-										</option>
-									))}
-								</select>
-							</label>
-						)}
-					</div>
-
-					<div className="mt-3 grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-5">
-						<div className="card min-w-0 bg-base-200 lg:col-span-3">
-							<div className="card-body min-w-0 gap-3 p-4 sm:p-6">
-								{shownEarnings ? (
-									<CycleEarningsChart history={shownEarnings.history} />
-								) : earnings.error ? (
-									<p className="text-sm text-base-content/70">
-										The chart could not load with your earnings.
-									</p>
-								) : (
-									<p className="text-sm text-base-content/70" role="status">
-										Reading your earnings…
-									</p>
-								)}
-							</div>
-						</div>
-
-						<div className="card min-w-0 bg-base-200 lg:col-span-2">
-							<div className="card-body gap-4 p-4 sm:p-6">
-								{earnings.error && (
-									<RequestFailure message={earnings.error} onRetry={earnings.reload} className="" />
-								)}
-								{earnings.data ? (
-									<EarningsSummary earnings={earnings.data} />
-								) : earnings.error ? null : (
-									<p className="text-sm text-base-content/70" role="status">
-										Reading {requestedCycle ? cycleMonthLabel(requestedCycle) : "this cycle"}…
-									</p>
-								)}
-							</div>
+						<div className="flex flex-wrap items-end gap-3">
+							{cycleOptions.length > 0 && (
+								<label className="flex items-center gap-2 text-sm text-base-content/70">
+									Month
+									<select
+										className="select select-sm select-bordered"
+										value={selectedCycle}
+										onChange={(e) => selectCycle(e.target.value)}
+									>
+										{cycleOptions.map((line) => (
+											<option key={line.cycle} value={line.cycle}>
+												{cycleMonthLabel(line.cycle)}
+											</option>
+										))}
+									</select>
+								</label>
+							)}
+							<BreakdownControl
+								label="Earnings by cycle breakdown"
+								options={BREAKDOWN_OPTIONS}
+								value={breakdown}
+								onChange={setBreakdown}
+							/>
 						</div>
 					</div>
+
+					{breakdown === "work" ? (
+						<div className="mt-3">
+							<div className="card min-w-0 bg-base-200">
+								<div className="card-body min-w-0 gap-3 p-4 sm:p-6">
+									{/* 🚨 The selected cycle's own answer only. `shownEarnings` keeps the
+									    previous month's chart and lifetime figures readable while the next
+									    month loads; By Work must never borrow that copy, because those rows
+									    name a month the selector has already left. */}
+									{earnings.error && (
+										<RequestFailure
+											message={earnings.error}
+											onRetry={earnings.reload}
+											className=""
+										/>
+									)}
+									{earnings.data ? (
+										<CycleWorkBreakdown earnings={earnings.data} />
+									) : earnings.error ? null : (
+										<p className="text-sm text-base-content/70" role="status">
+											Reading {requestedCycle ? cycleMonthLabel(requestedCycle) : "this cycle"}…
+										</p>
+									)}
+								</div>
+							</div>
+						</div>
+					) : (
+						<div className="mt-3 grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-5">
+							<div className="card min-w-0 bg-base-200 lg:col-span-3">
+								<div className="card-body min-w-0 gap-3 p-4 sm:p-6">
+									{shownEarnings ? (
+										<CycleEarningsChart history={shownEarnings.history} />
+									) : earnings.error ? (
+										<p className="text-sm text-base-content/70">
+											The chart could not load with your earnings.
+										</p>
+									) : (
+										<p className="text-sm text-base-content/70" role="status">
+											Reading your earnings…
+										</p>
+									)}
+								</div>
+							</div>
+
+							<div className="card min-w-0 bg-base-200 lg:col-span-2">
+								<div className="card-body gap-4 p-4 sm:p-6">
+									{earnings.error && (
+										<RequestFailure
+											message={earnings.error}
+											onRetry={earnings.reload}
+											className=""
+										/>
+									)}
+									{earnings.data ? (
+										<EarningsSummary earnings={earnings.data} />
+									) : earnings.error ? null : (
+										<p className="text-sm text-base-content/70" role="status">
+											Reading {requestedCycle ? cycleMonthLabel(requestedCycle) : "this cycle"}…
+										</p>
+									)}
+								</div>
+							</div>
+						</div>
+					)}
 				</section>
 
 				{shownEarnings && (

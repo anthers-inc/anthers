@@ -48,6 +48,7 @@
 		"./economics/EarningsBasis": "./src/components/economics/EarningsBasis.tsx",
 		"./economics/EarningsSummary": "./src/components/economics/EarningsSummary.tsx",
 		"./economics/CycleEarningsChart": "./src/components/economics/CycleEarningsChart.tsx",
+		"./economics/CycleWorkBreakdown": "./src/components/economics/CycleWorkBreakdown.tsx",
 		"./economics/LifetimeEarnings": "./src/components/economics/LifetimeEarnings.tsx",
 		"./economics/BreakdownControl": "./src/components/economics/BreakdownControl.tsx",
 		"./economics/CreatorBadgeMark": "./src/components/economics/CreatorBadgeMark.tsx",

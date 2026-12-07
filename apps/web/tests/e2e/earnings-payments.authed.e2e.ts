@@ -9,7 +9,7 @@
  * with it. Analytics is the audience surface and carries no Revenue card or earnings request.
  */
 import type { Page } from "@playwright/test";
-import { expect, signInAsCreator, test } from "./fixtures";
+import { API_URL, expect, signInAsCreator, test } from "./fixtures";
 
 interface CycleFigures {
 	pool: string;
@@ -225,6 +225,107 @@ const LIFETIME = {
 	},
 };
 
+/**
+ * November's Work division, in the shape the API sends: largest total first, a deleted Work
+ * kept alive by its receipt snapshot, and the no-Work remainder. The totals come from the
+ * server's sum of the unrounded lines, so the rounded rows can miss them by a cent; the view
+ * prints both figures as sent and never adds the rows to invent either.
+ */
+const NOVEMBER_CYCLE_WORKS = [
+	{
+		workId: 41,
+		publicId: 987654323,
+		slug: "signal-drift",
+		title: "Signal Drift",
+		type: "music",
+		thumbnail: "works/41/thumbnail.webp",
+		imageAlt: "An album cover of a radio tower",
+		timePool: "1.24",
+		sales: "0.70",
+		total: "1.94",
+	},
+	{
+		workId: 42,
+		publicId: 987654325,
+		slug: "harborlight",
+		title: "Harborlight",
+		type: "video",
+		thumbnail: "works/42/thumbnail.webp",
+		imageAlt: "A lighthouse beam over the water",
+		timePool: "1.24",
+		sales: "0.40",
+		total: "1.64",
+	},
+	{
+		workId: null,
+		publicId: 987654399,
+		slug: null,
+		title: "A Work since deleted",
+		type: "text",
+		thumbnail: null,
+		imageAlt: null,
+		timePool: "0.53",
+		sales: "0.10",
+		total: "0.63",
+	},
+	{
+		workId: null,
+		publicId: null,
+		slug: null,
+		title: "Not tied to a Work",
+		type: null,
+		thumbnail: null,
+		imageAlt: null,
+		timePool: "0.00",
+		sales: "0.05",
+		total: "0.05",
+	},
+];
+
+const NOVEMBER_CYCLE_WORK_TOTALS = { timePool: "3.00", sales: "1.25", total: "4.25" };
+
+/** October's division, deliberately carrying different Works so a stale response is visible. */
+const OCTOBER_CYCLE_WORKS = [
+	{
+		workId: 51,
+		publicId: 987654321,
+		slug: "the-last-orchard",
+		title: "The Last Orchard",
+		type: "game",
+		thumbnail: "works/51/thumbnail.webp",
+		imageAlt: "An orchard at dusk",
+		timePool: "2.00",
+		sales: "0.30",
+		total: "2.30",
+	},
+	{
+		workId: 52,
+		publicId: 987654322,
+		slug: "tidewater-letters",
+		title: "Tidewater Letters",
+		type: "text",
+		thumbnail: "works/52/thumbnail.webp",
+		imageAlt: "",
+		timePool: "0.50",
+		sales: "0.20",
+		total: "0.70",
+	},
+	{
+		workId: null,
+		publicId: null,
+		slug: null,
+		title: "Not tied to a Work",
+		type: null,
+		thumbnail: null,
+		imageAlt: null,
+		timePool: "0.30",
+		sales: "0.00",
+		total: "0.30",
+	},
+];
+
+const OCTOBER_CYCLE_WORK_TOTALS = { timePool: "2.80", sales: "0.50", total: "3.30" };
+
 const earnings = (overrides: Record<string, unknown> = {}) => {
 	const selected = NOVEMBER_HISTORY[NOVEMBER_HISTORY.length - 1];
 	const previous = NOVEMBER_HISTORY[NOVEMBER_HISTORY.length - 2];
@@ -241,6 +342,8 @@ const earnings = (overrides: Record<string, unknown> = {}) => {
 		history: NOVEMBER_HISTORY,
 		previousCycle: previous,
 		deltas: deltas("0.20", "0.50", "0.50", "0.75", "1.95", 1),
+		cycleWorks: NOVEMBER_CYCLE_WORKS,
+		cycleWorksTotals: NOVEMBER_CYCLE_WORK_TOTALS,
 		...overrides,
 	};
 };
@@ -254,6 +357,8 @@ const octoberEarnings = () => {
 		history: OCTOBER_HISTORY,
 		previousCycle: previous,
 		deltas: deltas("0.20", "0.20", "0.20", "0.50", "1.10", -1),
+		cycleWorks: OCTOBER_CYCLE_WORKS,
+		cycleWorksTotals: OCTOBER_CYCLE_WORK_TOTALS,
 	};
 };
 
@@ -266,6 +371,8 @@ const zeroEarnings = () => {
 		history: ZERO_HISTORY,
 		previousCycle: previous,
 		deltas: deltas("0.00", "0.00", "0.00", "0.00", "0.00", 0),
+		cycleWorks: [],
+		cycleWorksTotals: { timePool: "0.00", sales: "0.00", total: "0.00" },
 	};
 };
 
@@ -415,6 +522,198 @@ test("the selected cycle shows its total, its state, its change, and every sourc
 			name: "Earnings per cycle, December 2025 to November 2026, split by Time Pool, Stickers, Badges and Sales",
 		}),
 	).toBeVisible();
+});
+
+test("By Work divides the selected cycle by the Work that earned it", async ({ page, context }) => {
+	await signInAsCreator(context);
+	await mockStripeStatus(page);
+	await mockEarnings(page, earnings());
+
+	await page.goto("/studio/payments");
+
+	const section = page.getByRole("region", { name: "Earnings by Cycle" });
+	const sourceButton = section.getByRole("button", { name: "By Source" });
+	const workButton = section.getByRole("button", { name: "By Work" });
+
+	// The default cut is the chart and the summary, unchanged by the new control.
+	await expect(sourceButton).toHaveAttribute("aria-pressed", "true");
+	await expect(workButton).toHaveAttribute("aria-pressed", "false");
+	await expect(section.getByRole("img", { name: /Earnings per cycle/ })).toBeVisible();
+	await expect(section.getByText("Settled for November 2026.")).toBeVisible();
+	await expect(section.getByRole("region", { name: "By Work" })).toHaveCount(0);
+
+	await workButton.click();
+
+	await expect(workButton).toHaveAttribute("aria-pressed", "true");
+	await expect(sourceButton).toHaveAttribute("aria-pressed", "false");
+	const byWork = section.getByRole("region", { name: "By Work" });
+	await expect(byWork).toBeVisible();
+	// The other cut is replaced, never stacked underneath: no chart and no source summary.
+	await expect(section.getByRole("img", { name: /Earnings per cycle/ })).toHaveCount(0);
+	await expect(section.getByText("Settled for November 2026.")).toHaveCount(0);
+
+	const rows = byWork.getByRole("row");
+	// The header, four server rows, and the server's Total.
+	await expect(rows).toHaveCount(6);
+
+	// The largest total leads, with its cover, its kind and its durable public address.
+	const first = rows.nth(1);
+	await expect(first).toContainText("Signal Drift");
+	await expect(first).toContainText("Music");
+	await expect(first.getByRole("img", { name: "An album cover of a radio tower" })).toHaveAttribute(
+		"src",
+		`${API_URL}/content/works/41/thumbnail.webp`,
+	);
+	await expect(first.getByRole("link", { name: "Signal Drift" })).toHaveAttribute(
+		"href",
+		/\/works\/signal-drift-987654323$/,
+	);
+	await expect(first.locator("td").nth(1)).toHaveText("$1.24");
+	await expect(first.locator("td").nth(2)).toHaveText("$0.70");
+	await expect(first.locator("td").nth(3)).toHaveText("$1.94");
+
+	const second = rows.nth(2);
+	await expect(second.getByRole("link", { name: "Harborlight" })).toHaveAttribute(
+		"href",
+		/\/works\/harborlight-987654325$/,
+	);
+	await expect(
+		second.getByRole("img", { name: "A lighthouse beam over the water" }),
+	).toHaveAttribute("src", `${API_URL}/content/works/42/thumbnail.webp`);
+
+	// A deleted Work's snapshot still renders; without a slug there is nowhere to link.
+	const deleted = rows.nth(3);
+	await expect(deleted).toContainText("A Work since deleted");
+	await expect(deleted.getByRole("link")).toHaveCount(0);
+	await expect(deleted.locator('[data-testid="work-poster"]')).toBeVisible();
+
+	// The no-Work remainder is the server's own row, not a figure the browser invented.
+	const remainder = rows.nth(4);
+	await expect(remainder).toContainText("Not tied to a Work");
+	await expect(remainder.getByRole("link")).toHaveCount(0);
+	await expect(remainder.locator("img")).toHaveCount(0);
+
+	// The Total row is the server's strings, including the cent the rounded rows cannot make.
+	const total = rows.nth(5);
+	await expect(total.locator("td")).toHaveText(["Total", "$3.00", "$1.25", "$4.25"]);
+
+	// The footnote says what this table is not: support, returned money, and lifetime.
+	await expect(
+		byWork.getByText(/Badges and Stickers support you rather than a single Work/),
+	).toBeVisible();
+	await expect(
+		byWork.getByText(/Sales is gross, before any returned money comes back\./),
+	).toBeVisible();
+	await expect(
+		byWork.getByText(/unlike Lifetime Earnings, it includes digital and service sales/),
+	).toBeVisible();
+
+	// And back, so neither cut is a one-way door.
+	await sourceButton.click();
+	await expect(section.getByRole("region", { name: "By Work" })).toHaveCount(0);
+	await expect(section.getByRole("img", { name: /Earnings per cycle/ })).toBeVisible();
+	await expect(section.getByText("Settled for November 2026.")).toBeVisible();
+	await expect(section.getByText("$7.75")).toBeVisible();
+});
+
+test("switching months in By Work asks for the new month and shows only its rows", async ({
+	page,
+	context,
+}) => {
+	await signInAsCreator(context);
+	const asked: (string | null)[] = [];
+	let releaseOctober: () => void = () => {};
+	const octoberGate = new Promise<void>((resolve) => {
+		releaseOctober = resolve;
+	});
+	await page.route("**/api/subscriptions/earnings*", async (route) => {
+		const cycle = new URL(route.request().url()).searchParams.get("cycle");
+		asked.push(cycle);
+		if (cycle === "2026-10-01") {
+			await octoberGate;
+			return route.fulfill({ json: octoberEarnings() });
+		}
+		return route.fulfill({ json: earnings() });
+	});
+
+	await page.goto("/studio/payments");
+	const section = page.getByRole("region", { name: "Earnings by Cycle" });
+	await section.getByRole("button", { name: "By Work" }).click();
+	await expect(section.getByRole("region", { name: "By Work" })).toContainText("Signal Drift");
+
+	await section.getByLabel("Month").selectOption("2026-10-01");
+
+	// The request names the chosen month, and the old month's rows leave with the selector,
+	// before the answer arrives rather than when it does.
+	await expect.poll(() => asked).toContain("2026-10-01");
+	await expect(section.getByText("Reading October 2026…")).toBeVisible();
+	await expect(section.getByText("Signal Drift")).toHaveCount(0);
+	await expect(section.getByRole("table")).toHaveCount(0);
+
+	releaseOctober();
+
+	// The chosen breakdown survives the month change, and the new month's rows arrive.
+	await expect(section.getByRole("button", { name: "By Work" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	const byWork = section.getByRole("region", { name: "By Work" });
+	await expect(byWork.getByRole("table")).toBeVisible();
+	await expect(byWork.getByRole("link", { name: "The Last Orchard" })).toHaveAttribute(
+		"href",
+		/\/works\/the-last-orchard-987654321$/,
+	);
+	await expect(byWork.getByRole("row", { name: /Tidewater Letters/ })).toContainText("$0.70");
+	await expect(byWork.getByText("Signal Drift")).toHaveCount(0);
+	await expect(byWork.getByText("Harborlight")).toHaveCount(0);
+});
+
+test("a late answer for a month the creator left cannot replace the By Work rows", async ({
+	page,
+	context,
+}) => {
+	await signInAsCreator(context);
+	let releaseOctober: () => void = () => {};
+	const octoberGate = new Promise<void>((resolve) => {
+		releaseOctober = resolve;
+	});
+	let octoberServed = false;
+	await page.route("**/api/subscriptions/earnings*", async (route) => {
+		const cycle = new URL(route.request().url()).searchParams.get("cycle");
+		if (cycle === "2026-10-01") {
+			await octoberGate;
+			await route.fulfill({ json: octoberEarnings() });
+			octoberServed = true;
+			return;
+		}
+		await route.fulfill({ json: earnings() });
+	});
+
+	await page.goto("/studio/payments");
+	const section = page.getByRole("region", { name: "Earnings by Cycle" });
+	await section.getByRole("button", { name: "By Work" }).click();
+	await expect(section.getByRole("region", { name: "By Work" })).toContainText("Signal Drift");
+
+	// Ask for October, whose answer is held, and come straight back to November.
+	await section.getByLabel("Month").selectOption("2026-10-01");
+	await expect(section.getByText("Reading October 2026…")).toBeVisible();
+	await section.getByLabel("Month").selectOption("2026-11-01");
+	await expect(section.getByRole("region", { name: "By Work" })).toContainText("Signal Drift");
+
+	releaseOctober();
+	await expect.poll(() => octoberServed, { timeout: 5000 }).toBe(true);
+	// Give the late response time to be applied, so a missing ordering guard cannot pass
+	// merely by answering after the assertions below have already looked.
+	await page.waitForTimeout(250);
+
+	// The late October rows belong to a month the page has left, so they stay gone.
+	await expect(section.getByText("The Last Orchard")).toHaveCount(0);
+	await expect(section.getByText("Tidewater Letters")).toHaveCount(0);
+	await expect(section.getByRole("region", { name: "By Work" })).toContainText("Signal Drift");
+	await expect(section.getByRole("button", { name: "By Work" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
 });
 
 test("the lifetime detail stays below the cycle and keeps every figure", async ({
@@ -579,6 +878,13 @@ test("a cycle with no earnings keeps its zero state, an empty chart and the life
 		section.getByText("No earnings were recorded between December 2025 and November 2026."),
 	).toBeVisible();
 	await expect(page.getByRole("img", { name: /Earnings per cycle/ })).toHaveCount(0);
+
+	// By Work answers a cycle with no Work earnings honestly rather than with an empty table.
+	await section.getByRole("button", { name: "By Work" }).click();
+	await expect(section.getByRole("region", { name: "By Work" })).toContainText(
+		"No Work earned Time Pool money or sales in November 2026.",
+	);
+	await expect(section.getByRole("table")).toHaveCount(0);
 
 	const lifetime = page.getByRole("region", { name: "Lifetime Earnings" });
 	await expect(lifetime).toBeVisible();

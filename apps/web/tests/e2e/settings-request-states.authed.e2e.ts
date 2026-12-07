@@ -204,6 +204,8 @@ function zeroEarnings() {
 		earnedTotal: "0.00",
 		works: [],
 		worksTotals: { timePool: "0.00", sales: "0.00", total: "0.00" },
+		cycleWorks: [],
+		cycleWorksTotals: { timePool: "0.00", sales: "0.00", total: "0.00" },
 		digitalSales: {
 			earnedTotal: "0.00",
 			transferRecordedTotal: "0.00",
@@ -237,4 +239,29 @@ test("a failed earnings read is not a cycle that earned nothing", async ({ page,
 	await expect(page.getByText(/could not load your earnings/i)).toHaveCount(0);
 	// A zero month is still a real answer, and lifetime stays below it.
 	await expect(page.getByRole("region", { name: "Lifetime Earnings" })).toBeVisible();
+});
+
+test("a failed By Work read is not a cycle with no Work earnings", async ({ page, context }) => {
+	await signInAsCreator(context);
+
+	const failures = { remaining: 1 };
+	await page.route("**/api/subscriptions/earnings*", async (route) => {
+		if (!(await failOnce(route, failures))) {
+			await route.fulfill({ json: zeroEarnings() });
+		}
+	});
+
+	await page.goto("/studio/payments");
+	const section = page.getByRole("region", { name: "Earnings by Cycle" });
+	await section.getByRole("button", { name: "By Work" }).click();
+
+	// The By Work cut reports the failure rather than dressing it as a month with no rows.
+	await expect(section.getByText(/could not load your earnings/i)).toBeVisible();
+	await expect(section.getByText(/No Work earned Time Pool money or sales/)).toHaveCount(0);
+	await expect(section.getByRole("button", { name: "Retry" })).toBeVisible();
+
+	await section.getByRole("button", { name: "Retry" }).click();
+
+	await expect(section.getByText(/No Work earned Time Pool money or sales in /)).toBeVisible();
+	await expect(section.getByText(/could not load your earnings/i)).toHaveCount(0);
 });
