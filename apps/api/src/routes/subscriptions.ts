@@ -1022,6 +1022,112 @@ async function earningsByWork(creatorId: number): Promise<{
 	};
 }
 
+// ── Digital and service sales, lifetime ─────────────────────────────────────
+
+/**
+ * What a creator's digital and service sales have earned, and where each share stands.
+ *
+ * 🚨 **A separate statement from the credit ledger, never an addition to it.**
+ * `creator_credits` holds support and physical goods — the money the lifetime card's
+ * Earned / Held / Transferred / Recovered strip divides — while a digital or service sale is
+ * recorded on its purchase and its frozen `purchase_splits`. So the two halves are read
+ * side by side and never summed: a single "lifetime earned" across both is a figure no
+ * ledger here can prove.
+ *
+ * ⚠️ **`paidAtCompletionTotal` is a historical transfer marker, not a balance.** It counts
+ * every share whose own record carried a transfer id at completion, across completed,
+ * refunded and disputed purchases alike. **A successful transfer reversal is not persisted
+ * anywhere** — nothing clears the id — so a refunded purchase that once transferred cannot
+ * say whether the money came back. Reading the presence of a transfer id as "still paid",
+ * or building `earned − returned = held + transferred` for this half, would be exactly the
+ * claim this read refuses to make.
+ *
+ * ⚠️ **`returnedTotal` reports the purchase's state, not proof of recovery.** It answers
+ * "this sale is refunded or disputed now", which is what a creator can act on; whether the
+ * money was clawed back lives in the refund path's reversal result and nowhere durable.
+ */
+export interface CreatorDigitalSales {
+	/** Gross money of every share whose purchase completed at least once. */
+	earnedTotal: string;
+	/** Shares whose own record carried a transfer id at completion, in any of the three states. */
+	paidAtCompletionTotal: string;
+	/** Completed shares with no transfer id — the money still on its way to the creator. */
+	awaitingTransferTotal: string;
+	/** Shares whose purchase is refunded or disputed now. Purchase state, not recovery. */
+	returnedTotal: string;
+}
+
+/**
+ * The lifetime digital and service money, from one derived share set.
+ *
+ * 🚨 **Two records, and one share comes from exactly one of them.** A co-owned Work froze its
+ * owners' shares into `purchase_splits` at completion, and the purchase row's
+ * `creator_earnings` is the whole group's money — reading both would pay the primary owner
+ * twice. A solo Work has no split rows, so the purchase row is its record, which is what the
+ * `NOT EXISTS` gates. A physical purchase is absent on purpose on both branches: its money
+ * is a `creator_credits` row read by the lifetime card's own ledger, and counting the purchase
+ * as well would state it twice.
+ *
+ * ⚠️ **The three completion states are the whole share set.** `completed`, `refunded` and
+ * `disputed` each prove the sale completed at least once — a won dispute flips its purchase
+ * back to `completed` — while `pending` and `failed` earned nothing to report. Every figure
+ * below is a subset of that set, so no figure can disagree with another about which sales
+ * count. Four aggregates and one round trip: a second query could drift.
+ */
+async function lifetimeDigitalSales(creatorId: number): Promise<CreatorDigitalSales> {
+	const result = await db.execute(sql`
+		SELECT
+			COALESCE(SUM(shares.amount), 0) AS earned,
+			COALESCE(SUM(shares.amount) FILTER (WHERE shares.transfer_id IS NOT NULL), 0) AS paid,
+			COALESCE(
+				SUM(shares.amount) FILTER (
+					WHERE shares.status = 'completed' AND shares.transfer_id IS NULL
+				),
+				0
+			) AS awaiting,
+			COALESCE(
+				SUM(shares.amount) FILTER (WHERE shares.status IN ('refunded', 'disputed')),
+				0
+			) AS returned
+		FROM (
+			SELECT
+				split.amount AS amount,
+				split.stripe_transfer_id AS transfer_id,
+				purchase.status AS status
+			FROM purchase_splits split
+			JOIN purchases purchase ON purchase.id = split.purchase_id
+			WHERE split.creator_id = ${creatorId}
+				AND purchase.type IN ('digital', 'service')
+				AND purchase.status IN ('completed', 'refunded', 'disputed')
+			UNION ALL
+			SELECT
+				purchase.creator_earnings AS amount,
+				purchase.stripe_transfer_id AS transfer_id,
+				purchase.status AS status
+			FROM purchases purchase
+			WHERE purchase.creator_id = ${creatorId}
+				AND purchase.type IN ('digital', 'service')
+				AND purchase.status IN ('completed', 'refunded', 'disputed')
+				AND NOT EXISTS (
+					SELECT 1 FROM purchase_splits split
+					WHERE split.purchase_id = purchase.id
+				)
+		) AS shares
+	`);
+	const [row] = rowsOf<{
+		earned: string | null;
+		paid: string | null;
+		awaiting: string | null;
+		returned: string | null;
+	}>(result);
+	return {
+		earnedTotal: new Decimal(row?.earned ?? 0).toFixed(2),
+		paidAtCompletionTotal: new Decimal(row?.paid ?? 0).toFixed(2),
+		awaitingTransferTotal: new Decimal(row?.awaiting ?? 0).toFixed(2),
+		returnedTotal: new Decimal(row?.returned ?? 0).toFixed(2),
+	};
+}
+
 // ── Cycle earnings, as a window ──────────────────────────────────────────────
 
 /** How many cycles the earnings history carries, the selected one included. */
@@ -2483,6 +2589,11 @@ const subscriptionRoutes = new Hono()
 		// rather than to a second arithmetic that could disagree with it.
 		const bySource = await earningsBySource(user.id);
 		const byWork = await earningsByWork(user.id);
+		// The other half of a creator's sales, read from the purchases that record it rather
+		// than from the credit ledger the figures above divide. Reported beside them, never
+		// added: see `lifetimeDigitalSales` for why one unified lifetime gross is not a
+		// figure this system can prove.
+		const digitalSales = await lifetimeDigitalSales(user.id);
 
 		return c.json({
 			poolTotal: selected.poolTotal,
@@ -2575,6 +2686,18 @@ const subscriptionRoutes = new Hono()
 			works: byWork.works,
 			/** The two Work columns' own totals, computed server-side so the table reconciles. */
 			worksTotals: byWork.totals,
+			/**
+			 * 🚨 **Digital and service sales, lifetime — reported separately from the credit
+			 * ledger above, and never added to it.** `earnedTotal`, `heldTotal` and
+			 * `transferredTotal` are a partition of `creator_credits` (support and physical
+			 * goods); a digital or service sale is recorded on its purchase and its shares
+			 * instead. There is no unified lifetime gross here because a successful transfer
+			 * reversal is not persisted: a refunded purchase with a transfer id cannot say
+			 * whether that money came back, so such a total would be a claim the ledger cannot
+			 * support. `paidAtCompletionTotal` is a historical transfer marker and
+			 * `returnedTotal` is the purchase's own state, not proof of recovery.
+			 */
+			digitalSales,
 		});
 	})
 

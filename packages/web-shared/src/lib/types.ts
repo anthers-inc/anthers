@@ -1543,6 +1543,30 @@ export interface CreatorCycleDeltas {
 	subscriberDelta: number;
 }
 
+/**
+ * A creator's digital and service sales, lifetime — the other half of their sales, reported
+ * beside the credit ledger rather than inside it.
+ *
+ * 🚨 **Never added to `earnedTotal`, `heldTotal` or `transferredTotal`.** Those are a partition
+ * of `creator_credits` (support and physical goods); a digital or service sale is recorded on
+ * its purchase and its frozen `purchase_splits`. A successful transfer reversal is not
+ * persisted anywhere, so no total across both halves can be proved — the four figures here are
+ * each an honest answer about one state, and the UI must not derive a fifth from them.
+ */
+export interface CreatorDigitalSales {
+	/** Gross money of every share whose purchase completed at least once — not retained money. */
+	earnedTotal: string;
+	/**
+	 * Shares whose own record carried a transfer id at completion, across completed, refunded
+	 * and disputed purchases — a historical transfer marker, not a current balance.
+	 */
+	paidAtCompletionTotal: string;
+	/** Completed shares with no transfer id: digital and service money still on its way. */
+	awaitingTransferTotal: string;
+	/** Shares whose purchase is refunded or disputed now — purchase state, not recovery. */
+	returnedTotal: string;
+}
+
 export interface CreatorEarnings {
 	/** The Time Pool split by attention — Public Access time, not directed money. */
 	poolTotal: string;
@@ -1609,6 +1633,12 @@ export interface CreatorEarnings {
 	works: CreatorWorkEarnings[];
 	/** The two Work columns' own totals, computed server-side so the table reconciles. */
 	worksTotals: { timePool: string; sales: string; total: string };
+	/**
+	 * Digital and service sales, lifetime — read from the purchases and shares that record
+	 * them, and deliberately not added to the lifetime figures above, which are the
+	 * `creator_credits` ledger of support and physical goods.
+	 */
+	digitalSales: CreatorDigitalSales;
 }
 
 /**

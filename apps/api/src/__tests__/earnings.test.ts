@@ -114,6 +114,12 @@ async function earningsFor(account: FixtureAccount) {
 			total: string;
 		}>;
 		worksTotals: { timePool: string; sales: string; total: string };
+		digitalSales: {
+			earnedTotal: string;
+			paidAtCompletionTotal: string;
+			awaitingTransferTotal: string;
+			returnedTotal: string;
+		};
 	};
 }
 
@@ -443,6 +449,90 @@ beforeAll(async () => {
 		.returning({ id: purchases.id });
 	for (const purchase of [soloSale, collabSale, goodsSale]) purchaseIds.push(purchase.id);
 
+	// ── Digital and service shares, in every state the summary reports ───────
+	//
+	// The four figures are read from the purchase (solo) or its frozen splits (co-owned), so
+	// each case below is one share whose own record answers a different question:
+	//   • a solo sale that completed and carried a transfer — paid at completion;
+	//   • a service that completed with no transfer — money still awaiting;
+	//   • a sale refunded before any transfer — earned and returned, never paid;
+	//   • a physical good, solo and co-owned, whose money is a credit and never a share here;
+	//   • a checkout that never completed — nothing to report.
+	// The co-owned digital sale above is refunded with its purchase owner's share paid and the
+	// other owner's unpaid, which is the case that proves a per-owner transfer id is read off
+	// the split rather than the purchase row (always null for a collab).
+	const [paidSolo, serviceUnpaid, refundedSolo, pendingSale, goodsCollab] = await db
+		.insert(purchases)
+		.values([
+			{
+				creatorId: windowed.userId,
+				workTitle: "A solo sale that paid",
+				workType: "game",
+				type: "digital",
+				amount: "6.70",
+				processingFee: "0.45",
+				creatorEarnings: "5.00",
+				stripePaymentIntentId: `pi_FAKE_${RUN}_paid_solo`,
+				stripeTransferId: `tr_FAKE_${RUN}_paid_solo`,
+				status: "completed",
+			},
+			{
+				creatorId: windowed.userId,
+				workTitle: "A service that completed",
+				workType: "service",
+				type: "service",
+				amount: "4.35",
+				processingFee: "0.29",
+				creatorEarnings: "3.25",
+				stripePaymentIntentId: `pi_FAKE_${RUN}_service`,
+				status: "completed",
+			},
+			{
+				// Refunded before any transfer reached the creator: nothing to reverse, and the
+				// money was never paid — so it is earned and returned, and neither paid nor awaiting.
+				creatorId: windowed.userId,
+				workTitle: "A sale refunded before transfer",
+				workType: "audio",
+				type: "digital",
+				amount: "2.00",
+				processingFee: "0.14",
+				creatorEarnings: "1.50",
+				stripePaymentIntentId: `pi_FAKE_${RUN}_refunded_solo`,
+				status: "refunded",
+			},
+			{
+				// Checkout opened and never completed. It earned nothing, so it is in none of the
+				// four figures.
+				creatorId: windowed.userId,
+				workTitle: "A checkout nobody finished",
+				workType: "game",
+				type: "digital",
+				amount: "9.00",
+				processingFee: "0.60",
+				creatorEarnings: "7.00",
+				stripePaymentIntentId: `pi_FAKE_${RUN}_pending`,
+				status: "pending",
+			},
+			{
+				// A co-owned physical good: its owners' money is credited to `creator_credits`
+				// when each parcel lands, so the shares here must reach none of the four figures.
+				creatorId: windowed.userId,
+				workTitle: "A co-owned good",
+				workType: "physical",
+				type: "physical",
+				amount: "5.20",
+				processingFee: "0.35",
+				creatorEarnings: "4.00",
+				stripePaymentIntentId: `pi_FAKE_${RUN}_goods_collab`,
+				stripeTransferId: `tr_FAKE_${RUN}_goods_collab`,
+				status: "completed",
+			},
+		])
+		.returning({ id: purchases.id });
+	for (const purchase of [paidSolo, serviceUnpaid, refundedSolo, pendingSale, goodsCollab]) {
+		purchaseIds.push(purchase.id);
+	}
+
 	const receiptRows = await db
 		.insert(purchaseReceipts)
 		.values([
@@ -471,8 +561,28 @@ beforeAll(async () => {
 	const splitRows = await db
 		.insert(purchaseSplits)
 		.values([
-			{ purchaseId: collabSale.id, creatorId: windowed.userId, amount: "4.00" },
+			// The digital sale's purchase owner was paid its own $4.00 share at completion and
+			// the co-owner's $6.00 was not: the transfer id is per share, never per purchase.
+			{
+				purchaseId: collabSale.id,
+				creatorId: windowed.userId,
+				amount: "4.00",
+				stripeTransferId: `tr_FAKE_${RUN}_collab_owner`,
+			},
 			{ purchaseId: collabSale.id, creatorId: coOwner.userId, amount: "6.00" },
+			// A physical good's shares exist too, and are deliberately never a digital share.
+			{
+				purchaseId: goodsCollab.id,
+				creatorId: windowed.userId,
+				amount: "2.50",
+				stripeTransferId: `tr_FAKE_${RUN}_goods_owner`,
+			},
+			{
+				purchaseId: goodsCollab.id,
+				creatorId: coOwner.userId,
+				amount: "1.50",
+				stripeTransferId: `tr_FAKE_${RUN}_goods_coowner`,
+			},
 		])
 		.returning({ id: purchaseSplits.id });
 	for (const row of splitRows) splitIds.push(row.id);
@@ -881,6 +991,95 @@ describe("earnings cycle window", () => {
 		expect(res.status).toBe(200);
 		const earnings = (await res.json()) as Awaited<ReturnType<typeof earningsFor>>;
 		expect(earnings.cycle).toBe(CYCLE);
+	});
+});
+
+/**
+ * Digital and service sales: the half of a creator's sales the credit ledger cannot state.
+ *
+ * ⚠️ **None of these four figures is a lifetime total, and none is added to the ledger's.**
+ * They are one share set read four ways — what ever completed, which shares carried a transfer
+ * when they did, what is still on its way, and what is refunded or disputed — because a
+ * successful transfer reversal is not persisted and no arithmetic across the two halves can be
+ * proved. A test here that summed them would be asserting the claim the surface refuses to make.
+ */
+describe("digital and service sales", () => {
+	it("🚨 reports each state of a share separately", async () => {
+		const earnings = await earningsFor(windowed);
+		expect(earnings.digitalSales).toEqual({
+			// $6.00 solo completed + $4.00 co-owned share + $5.00 paid solo + $3.25 service
+			// + $1.50 refunded. The $2.50 physical share, the $2.00 physical credit, the $7.00
+			// checkout that never completed and the co-owned purchase row's whole $10.00 are out.
+			earnedTotal: "19.75",
+			// Only the shares that carried their own transfer: the co-owned $4.00 and the paid
+			// solo $5.00. The co-owned purchase row's id is null, and reading it would lose the $4.
+			paidAtCompletionTotal: "9.00",
+			// Completed and not transferred: the $6.00 solo sale and the $3.25 service.
+			awaitingTransferTotal: "9.25",
+			// Refunded or disputed now: the co-owned $4.00 and the $1.50 refunded solo. This is
+			// purchase state — the paid $4.00 share is in `paid` and here both, deliberately.
+			returnedTotal: "5.50",
+		});
+	});
+
+	it("🚨 reads a co-owned share off the split, never the purchase row's group money", async () => {
+		const other = await earningsFor(coOwner);
+		expect(other.digitalSales).toEqual({
+			// The co-owner's own $6.00 of the refunded co-owned sale, not the row's $10.00 and
+			// not the purchase owner's $4.00.
+			earnedTotal: "6.00",
+			// Its share never carried a transfer, so it is no historical marker either.
+			paidAtCompletionTotal: "0.00",
+			// Refunded, so there is nothing awaiting: an unpaid returned share is neither.
+			awaitingTransferTotal: "0.00",
+			returnedTotal: "6.00",
+		});
+		// A co-owned physical good's $1.50 share is the credit ledger's money, not this summary's.
+	});
+
+	it("counts a creator's own shares and nobody else's", async () => {
+		const earnings = await earningsFor(byWork);
+		expect(earnings.digitalSales).toEqual({
+			// The two completed digital purchases whose rows carry this creator's money.
+			earnedTotal: "8.00",
+			paidAtCompletionTotal: "0.00",
+			awaitingTransferTotal: "8.00",
+			returnedTotal: "0.00",
+		});
+	});
+
+	it("gives a creator with no digital or service sales four zeros", async () => {
+		const earnings = await earningsFor(stickersOnly);
+		expect(earnings.digitalSales).toEqual({
+			earnedTotal: "0.00",
+			paidAtCompletionTotal: "0.00",
+			awaitingTransferTotal: "0.00",
+			returnedTotal: "0.00",
+		});
+	});
+
+	it("🚨 leaves the credit-ledger figures and the cycle sales exactly where they were", async () => {
+		const earnings = await earningsFor(windowed);
+		// The by-source partition is `creator_credits` alone: $3.00 and $2.00 of physical sale
+		// credits, the $0.75 handed-back reversal and $9.99 of support. No purchase row or split
+		// reaches it, so a digital sale cannot move these however many are added.
+		expect(earnings.earnedTotal).toBe("15.74");
+		expect(earnings.heldTotal).toBe("15.74");
+		expect(earnings.transferredTotal).toBe("0.00");
+		expect(earnings.nettedTotal).toBe("0.00");
+		expect(earnings.sources.find((line) => line.source === "sale")).toEqual({
+			source: "sale",
+			earned: "5.75",
+			recovered: "0.00",
+			held: "5.75",
+			transferred: "0.00",
+		});
+		// The by-Work table divides those same credits to the cent, digital shares excluded.
+		expect(earnings.worksTotals).toEqual({ timePool: "0.00", sales: "5.75", total: "5.75" });
+		// And the selected cycle is unchanged: $2.00 physical credit, $6.00 solo digital sale
+		// and the $4.00 co-owned share make the $12.00 the cycle read already published.
+		expect(earnings.saleTotal).toBe("12.00");
+		expect(earnings.total).toBe("13.75");
 	});
 });
 

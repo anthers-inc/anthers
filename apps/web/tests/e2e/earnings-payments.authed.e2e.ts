@@ -209,6 +209,20 @@ const LIFETIME = {
 		},
 	],
 	worksTotals: { timePool: "4.00", sales: "2.00", total: "6.00" },
+	/**
+	 * Digital and service sales, reported beside the credit ledger and never into it.
+	 *
+	 * ⚠️ The four deliberately do not add up to anything: `earned − returned` is $27.00 while
+	 * `paid + awaiting` is $37.25, because a refunded share may or may not have been paid out
+	 * and a reversal's success is not recorded. A fixture that reconciled would invite a reader
+	 * (or a later test) to derive a total this surface refuses to state.
+	 */
+	digitalSales: {
+		earnedTotal: "42.00",
+		paidAtCompletionTotal: "28.00",
+		awaitingTransferTotal: "9.25",
+		returnedTotal: "15.00",
+	},
 };
 
 const earnings = (overrides: Record<string, unknown> = {}) => {
@@ -319,6 +333,11 @@ test("Payments leads with the balances in the order a creator can act on them", 
 	// Held is the server's lifetime USD string, not a Stripe minor-unit balance.
 	await expect(balances.getByText("$10.00")).toBeVisible();
 	await expect(balances.getByText("$9.99")).toBeVisible();
+	// Digital money that completed and has not moved is its own line: the server's string,
+	// and never folded into the held total above it.
+	await expect(
+		balances.getByText(/Also awaiting transfer: \$9\.25 from digital and service sales/),
+	).toBeVisible();
 });
 
 test("the selected cycle shows its total, its state, its change, and every source", async ({
@@ -372,11 +391,11 @@ test("the lifetime detail stays below the cycle and keeps every figure", async (
 	const lifetime = page.getByRole("region", { name: "Lifetime Earnings" });
 	await expect(
 		lifetime.getByText(
-			"Every cycle to date, including money still held and money already transferred.",
+			"Support and physical goods reconcile against the credit ledger. Digital and service sales are reported separately, by completion and transfer state.",
 		),
 	).toBeVisible();
 
-	await lifetime.getByText("Lifetime details").click();
+	await lifetime.getByText("Credit ledger details").click();
 
 	const bySource = lifetime
 		.locator("table")
@@ -404,6 +423,52 @@ test("the lifetime detail stays below the cycle and keeps every figure", async (
 			"Badges and Stickers support you rather than a single Work, so they have no row here.",
 		),
 	).toBeVisible();
+});
+
+test("lifetime separates the credit ledger from digital sales, which it never adds in", async ({
+	page,
+	context,
+}) => {
+	await signInAsCreator(context);
+	await mockStripeStatus(page);
+	await mockEarnings(page, earnings());
+
+	await page.goto("/studio/payments");
+
+	const lifetime = page.getByRole("region", { name: "Lifetime Earnings" });
+	const support = lifetime.getByRole("region", { name: "Support and Physical Goods" });
+	const digital = lifetime.getByRole("region", { name: "Digital and Service Sales" });
+
+	// The ledger's own four figures, unchanged by anything digital. The strip is the region's
+	// one grid, so its figures are read without matching the tables' Total rows below it.
+	const supportStrip = support.locator("div.grid").first();
+	await expect(supportStrip).toContainText("$16.00");
+	await expect(supportStrip).toContainText("$10.00");
+	await expect(supportStrip).toContainText("$5.00");
+	await expect(supportStrip).toContainText("$1.00");
+
+	// The other half is its own statement, in its own four figures.
+	for (const label of [
+		"Ever Completed",
+		"Paid at Completion",
+		"Awaiting Transfer",
+		"Refunded or Disputed",
+	]) {
+		await expect(digital.getByText(label, { exact: true })).toBeVisible();
+	}
+	const digitalStrip = digital.locator("div.grid").first();
+	await expect(digitalStrip).toContainText("$42.00");
+	await expect(digitalStrip).toContainText("$28.00");
+	await expect(digitalStrip).toContainText("$9.25");
+	await expect(digitalStrip).toContainText("$15.00");
+
+	// The copy says what each figure is, so none reads as a balance or as recovered money.
+	await expect(digital.getByText(/Ever Completed is gross/)).toBeVisible();
+	await expect(digital.getByText(/historical record rather than a current balance/)).toBeVisible();
+	await expect(digital.getByText(/not proof that the money was recovered/)).toBeVisible();
+
+	// Nothing digital leaks into the ledger's Earned: its strip is the credits' own total.
+	await expect(supportStrip).not.toContainText("$58.00");
 });
 
 test("choosing an earlier month asks for it and replaces the figures", async ({
@@ -459,7 +524,7 @@ test("a cycle with no earnings keeps its zero state, an empty chart and the life
 
 	const lifetime = page.getByRole("region", { name: "Lifetime Earnings" });
 	await expect(lifetime).toBeVisible();
-	await lifetime.getByText("Lifetime details").click();
+	await lifetime.getByText("Credit ledger details").click();
 	const bySource = lifetime
 		.locator("table")
 		.filter({ has: page.getByRole("columnheader", { name: "Source" }) });

@@ -21,7 +21,7 @@
 import { useEffect, useState } from "react";
 import { CycleEarningsChart } from "../components/economics/CycleEarningsChart";
 import { EarningsSummary } from "../components/economics/EarningsSummary";
-import { cycleMonthLabel } from "../components/economics/earnings-format";
+import { cycleMonthLabel, isZeroMoney } from "../components/economics/earnings-format";
 import { LifetimeEarnings } from "../components/economics/LifetimeEarnings";
 import { RequestFailure, useResource } from "../lib/request-state";
 import { useSearchParams } from "../lib/router";
@@ -177,6 +177,12 @@ export default function PaymentsPage() {
 	const state = deriveSetupState(status);
 	const balance = status?.balance ?? null;
 	const held = earnings.data ? earnings.data.heldTotal : null;
+	/**
+	 * Digital and service money that completed and has not transferred. It is read beside Held
+	 * and never into it: the two figures come from different records — the credit ledger and
+	 * the purchase shares — and adding them would state a total neither one can prove.
+	 */
+	const digitalAwaiting = earnings.data ? earnings.data.digitalSales.awaitingTransferTotal : null;
 
 	const selectedCycle = requestedCycle ?? earnings.data?.cycle ?? lastEarnings?.cycle ?? "";
 	const cycleOptions = shownEarnings ? [...shownEarnings.history].reverse() : [];
@@ -374,6 +380,12 @@ export default function PaymentsPage() {
 										Earned across all cycles and not yet in Stripe: support waits out its hold, and
 										a physical sale waits for delivery.
 									</p>
+									{digitalAwaiting !== null && !isZeroMoney(digitalAwaiting) && (
+										<p className="text-sm text-base-content/70">
+											Also awaiting transfer: ${digitalAwaiting} from digital and service sales,
+											which the Held figure does not include.
+										</p>
+									)}
 								</div>
 							</div>
 
@@ -469,7 +481,8 @@ export default function PaymentsPage() {
 							Lifetime Earnings
 						</h2>
 						<p className="mt-1 text-sm text-base-content/60">
-							Every cycle to date, including money still held and money already transferred.
+							Support and physical goods reconcile against the credit ledger. Digital and service
+							sales are reported separately, by completion and transfer state.
 						</p>
 						<div className="mt-3">
 							<LifetimeEarnings earnings={shownEarnings} />
