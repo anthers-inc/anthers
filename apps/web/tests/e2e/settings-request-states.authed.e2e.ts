@@ -168,6 +168,45 @@ test("a failed activity read keeps the failure instead of claiming nothing was r
 	await expect(activity.getByText(/could not load your activity/i)).toHaveCount(0);
 });
 
+/**
+ * An earnings answer with nothing earned, in the full shape the Payments dashboard reads:
+ * the selected cycle, twelve cycles of history and the lifetime figures. A failed read must
+ * never be rendered as this.
+ */
+function zeroEarnings() {
+	const zero = (cycle: string) => ({
+		cycle,
+		poolTotal: "0.00",
+		stickerTotal: "0.00",
+		badgeTotal: "0.00",
+		saleTotal: "0.00",
+		total: "0.00",
+		subscriberCount: 0,
+		settled: false,
+	});
+	return {
+		...zero(`${monthKey(0)}-01`),
+		history: Array.from({ length: 12 }, (_, i) => zero(`${monthKey(i - 11)}-01`)),
+		previousCycle: zero(`${monthKey(-1)}-01`),
+		deltas: {
+			poolTotal: "0.00",
+			stickerTotal: "0.00",
+			badgeTotal: "0.00",
+			saleTotal: "0.00",
+			total: "0.00",
+			subscriberDelta: 0,
+		},
+		heldTotal: "0.00",
+		transferredTotal: "0.00",
+		nettedTotal: "0.00",
+		nettingOpenTotal: "0.00",
+		sources: [],
+		earnedTotal: "0.00",
+		works: [],
+		worksTotals: { timePool: "0.00", sales: "0.00", total: "0.00" },
+	};
+}
+
 test("a failed earnings read is not a cycle that earned nothing", async ({ page, context }) => {
 	// The Studio gate needs a creator; the authed project's user is not one.
 	await signInAsCreator(context);
@@ -175,35 +214,21 @@ test("a failed earnings read is not a cycle that earned nothing", async ({ page,
 	const failures = { remaining: 1 };
 	await page.route("**/api/subscriptions/earnings*", async (route) => {
 		if (!(await failOnce(route, failures))) {
-			await route.fulfill({
-				json: {
-					poolTotal: "0",
-					badgeTotal: "0",
-					stickerTotal: "0",
-					total: "0",
-					subscriberCount: 0,
-					settled: false,
-					heldTotal: "0",
-					transferredTotal: "0",
-					nettedTotal: "0",
-					nettingOpenTotal: "0",
-					sources: [],
-					earnedTotal: "0",
-					works: [],
-					worksTotals: { timePool: "0", sales: "0", total: "0" },
-					cycle: null,
-				},
-			});
+			await route.fulfill({ json: zeroEarnings() });
 		}
 	});
 
 	await page.goto("/studio/payments");
 
 	await expect(page.getByText(/could not load your earnings/i)).toBeVisible();
-	await expect(page.getByText(/no support income is recorded/i)).toHaveCount(0);
+	await expect(page.getByText(/no earnings are recorded/i)).toHaveCount(0);
+	// The failure did not take the lifetime figures with it into a fabricated zero.
+	await expect(page.getByRole("region", { name: "Lifetime Earnings" })).toHaveCount(0);
 
 	await page.getByRole("button", { name: "Retry" }).click();
 
-	await expect(page.getByText(/no support income is recorded/i)).toBeVisible();
+	await expect(page.getByText(/no earnings are recorded/i)).toBeVisible();
 	await expect(page.getByText(/could not load your earnings/i)).toHaveCount(0);
+	// A zero month is still a real answer, and lifetime stays below it.
+	await expect(page.getByRole("region", { name: "Lifetime Earnings" })).toBeVisible();
 });

@@ -1,22 +1,180 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Payments is the detailed money surface, and Analytics shows the same figures in the same words.
+ * Payments is the money surface, and Analytics is not.
  *
- * The creator earnings card omitted Stickers beside a Total that included them, put lifetime
- * money movement under a monthly qualifier, and disappeared whenever the cycle was zero. The two
- * pages also carried overlapping figures that could drift apart.
+ * The tests below hold the dashboard's shape to its job: balances lead in the order a creator
+ * can act on them, every cycle figure is the server's own string with the server's own delta,
+ * switching months asks for that month and nothing else, a twelve-cycle picture exists beside
+ * the figures rather than inside them, and lifetime money sits below the cycle without moving
+ * with it. Analytics is the audience surface and carries no Revenue card or earnings request.
  */
 import type { Page } from "@playwright/test";
 import { expect, signInAsCreator, test } from "./fixtures";
 
-const earnings = (overrides: Record<string, unknown> = {}) => ({
-	poolTotal: "3.00",
-	stickerTotal: "1.50",
-	badgeTotal: "2.00",
-	total: "6.50",
-	subscriberCount: 4,
-	cycle: "2026-11-01",
-	settled: true,
+interface CycleFigures {
+	pool: string;
+	sticker: string;
+	badge: string;
+	sale: string;
+	total: string;
+	supporters: number;
+	settled?: boolean;
+}
+
+function line(cycle: string, figures: CycleFigures) {
+	return {
+		cycle,
+		poolTotal: figures.pool,
+		stickerTotal: figures.sticker,
+		badgeTotal: figures.badge,
+		saleTotal: figures.sale,
+		total: figures.total,
+		subscriberCount: figures.supporters,
+		settled: figures.settled ?? true,
+	};
+}
+
+/**
+ * Twelve cycles, oldest first, all figures written as the API formats them. The selected
+ * cycle is November and the one before it is October; the deltas below belong to those two.
+ */
+const NOVEMBER_HISTORY = [
+	line("2025-12-01", {
+		pool: "0.00",
+		sticker: "0.00",
+		badge: "0.00",
+		sale: "0.00",
+		total: "0.00",
+		supporters: 0,
+	}),
+	line("2026-01-01", {
+		pool: "1.00",
+		sticker: "0.00",
+		badge: "0.50",
+		sale: "0.00",
+		total: "1.50",
+		supporters: 1,
+	}),
+	line("2026-02-01", {
+		pool: "1.20",
+		sticker: "0.10",
+		badge: "0.60",
+		sale: "0.00",
+		total: "1.90",
+		supporters: 2,
+	}),
+	line("2026-03-01", {
+		pool: "1.40",
+		sticker: "0.20",
+		badge: "0.70",
+		sale: "0.00",
+		total: "2.30",
+		supporters: 2,
+	}),
+	line("2026-04-01", {
+		pool: "1.60",
+		sticker: "0.30",
+		badge: "0.80",
+		sale: "0.25",
+		total: "2.95",
+		supporters: 3,
+	}),
+	line("2026-05-01", {
+		pool: "1.80",
+		sticker: "0.40",
+		badge: "0.90",
+		sale: "0.00",
+		total: "3.10",
+		supporters: 3,
+	}),
+	line("2026-06-01", {
+		pool: "2.00",
+		sticker: "0.50",
+		badge: "1.00",
+		sale: "0.00",
+		total: "3.50",
+		supporters: 3,
+	}),
+	line("2026-07-01", {
+		pool: "2.20",
+		sticker: "0.60",
+		badge: "1.10",
+		sale: "0.30",
+		total: "4.20",
+		supporters: 3,
+	}),
+	line("2026-08-01", {
+		pool: "2.40",
+		sticker: "0.70",
+		badge: "1.20",
+		sale: "0.00",
+		total: "4.30",
+		supporters: 4,
+	}),
+	line("2026-09-01", {
+		pool: "2.60",
+		sticker: "0.80",
+		badge: "1.30",
+		sale: "0.00",
+		total: "4.70",
+		supporters: 4,
+	}),
+	line("2026-10-01", {
+		pool: "2.80",
+		sticker: "1.00",
+		badge: "1.50",
+		sale: "0.50",
+		total: "5.80",
+		supporters: 3,
+	}),
+	line("2026-11-01", {
+		pool: "3.00",
+		sticker: "1.50",
+		badge: "2.00",
+		sale: "1.25",
+		total: "7.75",
+		supporters: 4,
+	}),
+];
+
+/** The same window one month back: October is selected, September is the comparison. */
+const OCTOBER_HISTORY = [
+	line("2025-11-01", {
+		pool: "0.00",
+		sticker: "0.00",
+		badge: "0.00",
+		sale: "0.00",
+		total: "0.00",
+		supporters: 0,
+	}),
+	...NOVEMBER_HISTORY.slice(0, 11),
+];
+
+const ZERO_HISTORY = NOVEMBER_HISTORY.map((row) =>
+	line(row.cycle, {
+		pool: "0.00",
+		sticker: "0.00",
+		badge: "0.00",
+		sale: "0.00",
+		total: "0.00",
+		supporters: 0,
+		settled: false,
+	}),
+);
+
+function deltas(
+	poolTotal: string,
+	stickerTotal: string,
+	badgeTotal: string,
+	saleTotal: string,
+	total: string,
+	subscriberDelta: number,
+) {
+	return { poolTotal, stickerTotal, badgeTotal, saleTotal, total, subscriberDelta };
+}
+
+/** Lifetime money, which does not move with the selected cycle. */
+const LIFETIME = {
 	heldTotal: "10.00",
 	transferredTotal: "5.00",
 	nettedTotal: "1.00",
@@ -51,6 +209,68 @@ const earnings = (overrides: Record<string, unknown> = {}) => ({
 		},
 	],
 	worksTotals: { timePool: "4.00", sales: "2.00", total: "6.00" },
+};
+
+const earnings = (overrides: Record<string, unknown> = {}) => {
+	const selected = NOVEMBER_HISTORY[NOVEMBER_HISTORY.length - 1];
+	const previous = NOVEMBER_HISTORY[NOVEMBER_HISTORY.length - 2];
+	return {
+		...LIFETIME,
+		poolTotal: selected.poolTotal,
+		stickerTotal: selected.stickerTotal,
+		badgeTotal: selected.badgeTotal,
+		saleTotal: selected.saleTotal,
+		total: selected.total,
+		subscriberCount: selected.subscriberCount,
+		cycle: selected.cycle,
+		settled: selected.settled,
+		history: NOVEMBER_HISTORY,
+		previousCycle: previous,
+		deltas: deltas("0.20", "0.50", "0.50", "0.75", "1.95", 1),
+		...overrides,
+	};
+};
+
+const octoberEarnings = () => {
+	const selected = OCTOBER_HISTORY[OCTOBER_HISTORY.length - 1];
+	const previous = OCTOBER_HISTORY[OCTOBER_HISTORY.length - 2];
+	return {
+		...LIFETIME,
+		...selected,
+		history: OCTOBER_HISTORY,
+		previousCycle: previous,
+		deltas: deltas("0.20", "0.20", "0.20", "0.50", "1.10", -1),
+	};
+};
+
+const zeroEarnings = () => {
+	const selected = ZERO_HISTORY[ZERO_HISTORY.length - 1];
+	const previous = ZERO_HISTORY[ZERO_HISTORY.length - 2];
+	return {
+		...LIFETIME,
+		...selected,
+		history: ZERO_HISTORY,
+		previousCycle: previous,
+		deltas: deltas("0.00", "0.00", "0.00", "0.00", "0.00", 0),
+	};
+};
+
+const stripeStatus = (overrides: Record<string, unknown> = {}) => ({
+	hasAccount: true,
+	chargesEnabled: true,
+	payoutsEnabled: true,
+	onboardingComplete: true,
+	detailsSubmitted: true,
+	requirements: { currentlyDue: [], pastDue: [], pendingVerification: [], disabledReason: null },
+	schedule: { interval: "weekly" },
+	externalAccount: { bankName: "Test Bank", last4: "6789" },
+	balance: {
+		available: [
+			{ amount: 12345, currency: "usd" },
+			{ amount: 500, currency: "eur" },
+		],
+		pending: [{ amount: 999, currency: "usd" }],
+	},
 	...overrides,
 });
 
@@ -58,77 +278,192 @@ async function mockEarnings(page: Page, body: Record<string, unknown>) {
 	await page.route("**/api/subscriptions/earnings*", (route) => route.fulfill({ json: body }));
 }
 
-test("Payments separates this cycle from lifetime and names every line", async ({
+async function mockStripeStatus(page: Page, body: Record<string, unknown> = stripeStatus()) {
+	await page.route("**/api/payments/stripe/onboard*", (route) => route.fulfill({ json: body }));
+}
+
+test("Payments leads with the balances in the order a creator can act on them", async ({
 	page,
 	context,
 }) => {
 	await signInAsCreator(context);
+	await mockStripeStatus(page);
 	await mockEarnings(page, earnings());
 
 	await page.goto("/studio/payments");
 
-	const card = page.locator(".card", { has: page.getByRole("heading", { name: "Earnings" }) });
-	await expect(card.getByText("This Cycle")).toBeVisible();
-	// "Stickers" is now two things on one card: the cycle's own line and the lifetime table's
-	// source row. Scope the cycle assertion to its block rather than accepting either.
-	const thisCycle = card.getByRole("heading", { name: "This Cycle" }).locator("..");
-	await expect(thisCycle.getByText("Stickers")).toBeVisible();
-	await expect(card.getByText("$1.50")).toBeVisible();
-	await expect(card.getByText("Supporters")).toBeVisible();
-	await expect(card.getByText("$6.50")).toBeVisible();
+	// The connected page's section order: money first, cycle earnings, lifetime, and the
+	// Stripe account's own state demoted to the end.
+	await expect(page.getByRole("heading", { level: 2 })).toHaveText([
+		"Balances",
+		"Earnings by Cycle",
+		"Lifetime Earnings",
+		"Payout Account",
+	]);
 
-	await expect(card.getByText("Lifetime")).toBeVisible();
-	const lifetimeTable = card
-		.locator("table")
-		.filter({ has: page.getByRole("columnheader", { name: "Source" }) });
-	// The held total is no longer a lone figure: it names the source it came from, and the
-	// row carries the same dollars as that source's earned and transferred figures.
-	const timePool = lifetimeTable.getByRole("row", { name: /Time Pool/ });
-	await expect(timePool).toContainText("$4.00");
-	await expect(timePool).toContainText("$3.00");
-	await expect(
-		card.getByText("Still recovering $0.50, which later earnings will cover."),
-	).toBeVisible();
-	const total = lifetimeTable.getByRole("row", { name: /^Total/ });
-	await expect(total).toContainText("$16.00");
-	await expect(total).toContainText("$10.00");
+	const balances = page.getByRole("region", { name: "Balances" });
+	await expect(balances.getByRole("heading", { level: 3 })).toHaveText([
+		"Available to Withdraw",
+		"Held",
+		"Pending at Stripe",
+	]);
 
-	await expect(card.getByRole("heading", { name: "By Work" })).toBeVisible();
-	const workTable = card
-		.locator("table")
-		.filter({ has: page.getByRole("columnheader", { name: "Time Pool" }) });
-	const workRow = workTable.getByRole("row", { name: /A Work/ });
-	await expect(workRow).toContainText("$3.00");
-	await expect(workRow).toContainText("$2.00");
-	await expect(workRow).toContainText("$5.00");
-	await expect(workTable.getByRole("row", { name: /^Total/ })).toContainText("$6.00");
+	const available = balances
+		.getByRole("heading", { name: "Available to Withdraw" })
+		.locator("../..");
+	await expect(available.getByText("$123.45")).toBeVisible();
+	// Two currencies, kept apart: never added together or converted into one figure.
+	await expect(available.getByText("€5.00")).toBeVisible();
+	await expect(available.getByRole("button", { name: "Open Stripe Dashboard" })).toBeVisible();
+
+	// Held is the server's lifetime USD string, not a Stripe minor-unit balance.
+	await expect(balances.getByText("$10.00")).toBeVisible();
+	await expect(balances.getByText("$9.99")).toBeVisible();
 });
 
-test("a cycle with no income keeps its zero state and the lifetime figures", async ({
+test("the selected cycle shows its total, its state, its change, and every source", async ({
 	page,
 	context,
 }) => {
 	await signInAsCreator(context);
-	await mockEarnings(
-		page,
-		earnings({
-			poolTotal: "0.00",
-			stickerTotal: "0.00",
-			badgeTotal: "0.00",
-			total: "0.00",
-			subscriberCount: 0,
-		}),
-	);
+	await mockStripeStatus(page);
+	await mockEarnings(page, earnings());
 
 	await page.goto("/studio/payments");
 
-	const card = page.locator(".card", { has: page.getByRole("heading", { name: "Earnings" }) });
-	await expect(card.getByText("No support income is recorded for this cycle yet.")).toBeVisible();
-	await expect(card.getByText("Lifetime")).toBeVisible();
-	const lifetimeTable = card
+	const section = page.getByRole("region", { name: "Earnings by Cycle" });
+	await expect(section.getByLabel("Month")).toHaveValue("2026-11-01");
+
+	const summary = page.locator(".card", {
+		has: page.getByRole("heading", { name: "November 2026" }),
+	});
+	await expect(summary.getByText("$7.75")).toBeVisible();
+	await expect(summary.getByText("Settled for November 2026.")).toBeVisible();
+	await expect(summary.getByText("Up $1.95 from October 2026.")).toBeVisible();
+
+	for (const label of ["Time Pool", "Stickers", "Badges", "Sales", "Supporters"]) {
+		await expect(summary.getByText(label, { exact: true })).toBeVisible();
+	}
+	await expect(summary.getByText("$3.00")).toBeVisible();
+	await expect(summary.getByText("$1.50")).toBeVisible();
+	await expect(summary.getByText("$2.00")).toBeVisible();
+	await expect(summary.getByText("$1.25")).toBeVisible();
+	// The server's signed deltas, formatted without re-subtracting them.
+	await expect(summary.getByText("+$0.75")).toBeVisible();
+	await expect(summary.getByText("+1 supporter")).toBeVisible();
+
+	await expect(
+		page.getByRole("img", {
+			name: "Earnings per cycle, December 2025 to November 2026, split by Time Pool, Stickers, Badges and Sales",
+		}),
+	).toBeVisible();
+});
+
+test("the lifetime detail stays below the cycle and keeps every figure", async ({
+	page,
+	context,
+}) => {
+	await signInAsCreator(context);
+	await mockStripeStatus(page);
+	await mockEarnings(page, earnings());
+
+	await page.goto("/studio/payments");
+
+	const lifetime = page.getByRole("region", { name: "Lifetime Earnings" });
+	await expect(
+		lifetime.getByText(
+			"Every cycle to date, including money still held and money already transferred.",
+		),
+	).toBeVisible();
+
+	await lifetime.getByText("Lifetime details").click();
+
+	const bySource = lifetime
 		.locator("table")
 		.filter({ has: page.getByRole("columnheader", { name: "Source" }) });
-	await expect(lifetimeTable.getByRole("row", { name: /^Total/ })).toContainText("$10.00");
+	const timePool = bySource.getByRole("row", { name: /Time Pool/ });
+	await expect(timePool).toContainText("$4.00");
+	await expect(timePool).toContainText("$3.00");
+	await expect(
+		lifetime.getByText("Still recovering $0.50, which later earnings will cover."),
+	).toBeVisible();
+	const sourceTotal = bySource.getByRole("row", { name: /^Total/ });
+	await expect(sourceTotal).toContainText("$16.00");
+	await expect(sourceTotal).toContainText("$10.00");
+
+	const byWork = lifetime
+		.locator("table")
+		.filter({ has: page.getByRole("columnheader", { name: "Time Pool" }) });
+	const workRow = byWork.getByRole("row", { name: /A Work/ });
+	await expect(workRow).toContainText("$3.00");
+	await expect(workRow).toContainText("$2.00");
+	await expect(workRow).toContainText("$5.00");
+	await expect(byWork.getByRole("row", { name: /^Total/ })).toContainText("$6.00");
+	await expect(
+		lifetime.getByText(
+			"Badges and Stickers support you rather than a single Work, so they have no row here.",
+		),
+	).toBeVisible();
+});
+
+test("choosing an earlier month asks for it and replaces the figures", async ({
+	page,
+	context,
+}) => {
+	await signInAsCreator(context);
+	const asked: (string | null)[] = [];
+	await page.route("**/api/subscriptions/earnings*", (route) => {
+		const cycle = new URL(route.request().url()).searchParams.get("cycle");
+		asked.push(cycle);
+		return route.fulfill({ json: cycle === "2026-10-01" ? octoberEarnings() : earnings() });
+	});
+
+	await page.goto("/studio/payments?stripe=refresh");
+
+	const section = page.getByRole("region", { name: "Earnings by Cycle" });
+	await expect(section.getByText("$7.75")).toBeVisible();
+	await expect(page.getByText(/onboarding link expired/i)).toBeVisible();
+
+	await section.getByLabel("Month").selectOption("2026-10-01");
+
+	// The request names the month the creator chose, rather than repeating the response cycle.
+	await expect.poll(() => asked).toContain("2026-10-01");
+	await expect(section.getByText("$5.80")).toBeVisible();
+	await expect(section.getByText("Settled for October 2026.")).toBeVisible();
+	await expect(page).toHaveURL(/cycle=2026-10-01/);
+	// The cycle lives beside the Stripe return parameter, never in place of it.
+	await expect(page).toHaveURL(/stripe=refresh/);
+	await expect(page.getByText(/onboarding link expired/i)).toBeVisible();
+});
+
+test("a cycle with no earnings keeps its zero state, an empty chart and the lifetime figures", async ({
+	page,
+	context,
+}) => {
+	await signInAsCreator(context);
+	await mockStripeStatus(page);
+	await mockEarnings(page, zeroEarnings());
+
+	await page.goto("/studio/payments");
+
+	const section = page.getByRole("region", { name: "Earnings by Cycle" });
+	await expect(section.getByText("No earnings are recorded for this cycle.")).toBeVisible();
+	await expect(section.getByText(/Estimated for November 2026\./)).toBeVisible();
+	await expect(section.getByText("No change from October 2026.")).toBeVisible();
+
+	// No fake bars: a stretch that earned nothing says so in words.
+	await expect(
+		section.getByText("No earnings were recorded between December 2025 and November 2026."),
+	).toBeVisible();
+	await expect(page.getByRole("img", { name: /Earnings per cycle/ })).toHaveCount(0);
+
+	const lifetime = page.getByRole("region", { name: "Lifetime Earnings" });
+	await expect(lifetime).toBeVisible();
+	await lifetime.getByText("Lifetime details").click();
+	const bySource = lifetime
+		.locator("table")
+		.filter({ has: page.getByRole("columnheader", { name: "Source" }) });
+	await expect(bySource.getByRole("row", { name: /^Total/ })).toContainText("$10.00");
 });
 
 test("the old Earnings address redirects to Payments", async ({ page, context }) => {
@@ -140,31 +475,37 @@ test("the old Earnings address redirects to Payments", async ({ page, context })
 	await expect(page).toHaveURL(/\/studio\/payments$/);
 });
 
-test("Analytics shows the same figures and terminology", async ({ page, context }) => {
+test("Analytics has no Revenue card and asks for no earnings", async ({ page, context }) => {
 	await signInAsCreator(context);
-	await mockEarnings(page, earnings());
+
+	let earningsRequests = 0;
+	page.on("request", (request) => {
+		if (request.url().includes("/api/subscriptions/earnings")) earningsRequests += 1;
+	});
+	await page.route("**/api/integrations/analytics/overview*", (route) =>
+		route.fulfill({
+			json: {
+				period: 30,
+				events: { total: 12, views: 10, plays: 1, watches: 1, reads: 0, listens: 0 },
+				totalDurationHours: 0.5,
+				uniqueUsers: 3,
+				contentCounts: { projects: 0, posts: 0 },
+			},
+		}),
+	);
+	await page.route("**/api/integrations/analytics/content*", (route) =>
+		route.fulfill({ json: { content: [] } }),
+	);
+	await page.route("**/api/integrations/analytics/timeseries*", (route) =>
+		route.fulfill({ json: { timeseries: [] } }),
+	);
 
 	await page.goto("/studio/analytics");
 
-	const card = page.locator(".card", { has: page.getByRole("heading", { name: "Revenue" }) });
-	const thisCycle = card.getByRole("heading", { name: "This Cycle" }).locator("..");
-	await expect(thisCycle.getByText("Stickers")).toBeVisible();
-	await expect(card.getByText("$1.50")).toBeVisible();
-	await expect(card.getByText("Supporters")).toBeVisible();
-	await expect(card.getByText("Subscribers")).toHaveCount(0);
-	// The same by-source table as Payments, in the same words: Analytics does not get a
-	// second telling of where the money came from.
-	await expect(card.getByRole("columnheader", { name: "Held" })).toBeVisible();
-	await expect(card.getByRole("columnheader", { name: "Time Pool" })).toBeVisible();
-	const lifetimeTable = card
-		.locator("table")
-		.filter({ has: page.getByRole("columnheader", { name: "Source" }) });
-	await expect(lifetimeTable.getByRole("row", { name: /Time Pool/ })).toContainText("$3.00");
-	// Analytics gets the same By Work table, not a second telling of which Work earned what.
-	await expect(card.getByRole("row", { name: /Another Work/ })).toContainText("$1.00");
-	await expect(
-		card.getByText("Still recovering $0.50, which later earnings will cover."),
-	).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Analytics" })).toBeVisible();
+	await expect(page.getByText("Total Views")).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Revenue" })).toHaveCount(0);
+	expect(earningsRequests).toBe(0);
 });
 
 test("Communications names the Stripe movement, not the later bank payout", async ({

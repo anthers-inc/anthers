@@ -13,17 +13,15 @@ import {
 	UsersIcon,
 } from "@heroicons/react/24/outline";
 import { useEffect, useState } from "react";
-import { EarningsSummary } from "../components/economics/EarningsSummary";
 import EmptyState from "../components/ui/EmptyState";
 import LoadingSpinner from "../components/ui/LoadingSpinner";
 import { useAuth } from "../lib/auth";
 import { creatorProjectUrl, creatorWorkUrl } from "../lib/profile";
 import { Link } from "../lib/router";
-import { apiFetch, client } from "../lib/rpc";
+import { apiFetch } from "../lib/rpc";
 import type {
 	AnalyticsOverview,
 	ContentAnalyticsItem,
-	CreatorEarnings,
 	CreatorTrafficResponse,
 	TimeseriesEntry,
 } from "../lib/types";
@@ -290,21 +288,6 @@ function ContentPerformanceTable({ content }: { content: ContentAnalyticsItem[] 
 	);
 }
 
-// ─── Revenue Analytics ───
-
-function RevenueSection({ earnings }: { earnings: CreatorEarnings | null }) {
-	if (!earnings) return null;
-
-	return (
-		<div className="card bg-base-200 mb-8">
-			<div className="card-body p-4">
-				<h3 className="font-semibold text-sm mb-3">Revenue</h3>
-				<EarningsSummary earnings={earnings} compact />
-			</div>
-		</div>
-	);
-}
-
 // ─── Traffic (first-party, identity-free) ───
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -424,7 +407,6 @@ export default function AnalyticsDashboardPage() {
 	const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
 	const [content, setContent] = useState<ContentAnalyticsItem[]>([]);
 	const [timeseries, setTimeseries] = useState<TimeseriesEntry[]>([]);
-	const [earnings, setEarnings] = useState<CreatorEarnings | null>(null);
 	const [loading, setLoading] = useState(true);
 
 	useEffect(() => {
@@ -443,13 +425,6 @@ export default function AnalyticsDashboardPage() {
 			})
 			.catch(() => {})
 			.finally(() => setLoading(false));
-
-		// Fetch earnings (non-blocking, independent of period)
-		client.api.subscriptions.earnings
-			.$get()
-			.then((res) => res.json())
-			.then((data) => setEarnings(data as CreatorEarnings))
-			.catch(() => {});
 	}, [period]);
 
 	return (
@@ -488,7 +463,6 @@ export default function AnalyticsDashboardPage() {
 					<TimeseriesCharts timeseries={timeseries} />
 					<ContentPerformanceTable content={content} />
 					<TrafficSection period={period} />
-					<RevenueSection earnings={earnings} />
 				</>
 			)}
 		</div>

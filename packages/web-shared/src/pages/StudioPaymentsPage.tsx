@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Studio Payments — the money surface: payout setup, the connected account's Stripe view,
- * the balance and the transfer record, in one tab.
+ * Studio Payments — the money surface: what is ready to withdraw, what each cycle earned,
+ * lifetime movement, and the payout account's own Stripe view, in one tab.
  *
  * 🚨 **This page is the destination of `STRIPE_RETURN_PATHS.connectReturn` and
  * `connectRefresh`, so the `stripe` parameter it reads is a contract with the API rather
@@ -9,7 +9,8 @@
  * `stripe` it answers to, breaks the end of Connect onboarding in the one place no test of
  * ours makes a request: the return URL is navigated by the creator's browser, not by us.
  * `packages/shared/src/redirect-paths.ts` carries the values; the e2e walk
- * (`stripe-return-paths.authed.e2e.ts`) asserts this page answers them.
+ * (`stripe-return-paths.authed.e2e.ts`) asserts this page answers them. The cycle selector
+ * writes `cycle` beside whatever else the address already carries, so `stripe` survives it.
  *
  * ⚠️ **Everything Stripe-shaped here is a read, never a verdict.** `payoutStanding` in the
  * API stays the only authority on whether a creator can be paid; what this page renders is
@@ -18,12 +19,13 @@
  */
 
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { CycleEarningsChart } from "../components/economics/CycleEarningsChart";
 import { EarningsSummary } from "../components/economics/EarningsSummary";
+import { cycleMonthLabel } from "../components/economics/earnings-format";
+import { LifetimeEarnings } from "../components/economics/LifetimeEarnings";
 import { RequestFailure, useResource } from "../lib/request-state";
-import { Link } from "../lib/router";
+import { useSearchParams } from "../lib/router";
 import { client } from "../lib/rpc";
-import { studioUrl } from "../lib/studio";
 import type { CreatorEarnings, StripeAccountStatus } from "../lib/types";
 
 /**
@@ -84,7 +86,7 @@ export function scheduleSentence(s: NonNullable<StripeAccountStatus["schedule"]>
 	if (!s) return "Not set";
 	switch (s.interval) {
 		case "manual":
-			return "Manual — money moves only when you choose to move it";
+			return "Manual. Money moves only when you choose to move it";
 		case "daily":
 			return `Daily, paid out automatically${s.delayDays ? ` ${s.delayDays} day${s.delayDays === 1 ? "" : "s"} after it arrives` : ""}`;
 		case "weekly":
@@ -96,12 +98,16 @@ export function scheduleSentence(s: NonNullable<StripeAccountStatus["schedule"]>
 	}
 }
 
+/** A cycle key as `YYYY-MM-01` asks the earnings read for a month; anything else is ignored. */
+const CYCLE_PARAM = /^\d{4}-(0[1-9]|1[0-2])-01$/;
+
+/** Stripe reports its balance in the currency's minor units; the formatter takes the major. */
 function money(amount: number, currency: string): string {
 	return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount);
 }
 
 export default function PaymentsPage() {
-	const [searchParams] = useSearchParams();
+	const [searchParams, setSearchParams] = useSearchParams();
 	const stripeResult = searchParams.get("stripe");
 
 	const [status, setStatus] = useState<StripeAccountStatus | null>(null);
@@ -130,22 +136,61 @@ export default function PaymentsPage() {
 	}, []);
 
 	/**
-	 * 🚨 **The earnings card carries its own state.** The old read swallowed a failure and the
-	 * ledger block vanished, which is indistinguishable from a creator who has earned nothing.
+	 * The selected cycle rides the address, so a month is shareable and a reload keeps it.
+	 * Only a well-formed month key is honoured; anything else is left to the read to answer
+	 * with the current cycle rather than asking for a month nobody has.
+	 */
+	const cycleParam = searchParams.get("cycle");
+	const requestedCycle = cycleParam && CYCLE_PARAM.test(cycleParam) ? cycleParam : null;
+
+	/**
+	 * 🚨 **The earnings read carries its own state and its own request.** A failure used to
+	 * swallow the ledger block entirely, which is indistinguishable from a creator who has
+	 * earned nothing; a month that answers empty is a real answer and has to be told apart.
+	 * The key is the month, so the shared resource's ordering guard drops a late answer for
+	 * a month the creator has already moved past.
 	 */
 	const earnings = useResource<CreatorEarnings>(
-		"payments-earnings",
+		`payments-earnings:${requestedCycle ?? "current"}`,
 		async () => {
-			const res = await client.api.subscriptions.earnings.$get();
+			const res = requestedCycle
+				? await client.api.subscriptions.earnings.$get({ query: { cycle: requestedCycle } })
+				: await client.api.subscriptions.earnings.$get();
 			if (!res.ok) throw new Error("Could not load your earnings.");
 			return (await res.json()) as CreatorEarnings;
 		},
 		"Could not load your earnings.",
 	);
 
+	/**
+	 * The last answer that arrived, kept so the chart and the lifetime figures stay readable
+	 * while another month's figures are on their way. They describe their own span and their
+	 * own scope, so neither is ever mislabelled by a pending selection; the selected cycle's
+	 * figures are never taken from this copy.
+	 */
+	const [lastEarnings, setLastEarnings] = useState<CreatorEarnings | null>(null);
+	useEffect(() => {
+		if (earnings.data) setLastEarnings(earnings.data);
+	}, [earnings.data]);
+	const shownEarnings = earnings.data ?? lastEarnings;
+
 	const state = deriveSetupState(status);
-	// The balance rows that render, narrowed once rather than in three JSX guards.
-	const balanceRows = status?.balance ?? null;
+	const balance = status?.balance ?? null;
+	const held = earnings.data ? earnings.data.heldTotal : null;
+
+	const selectedCycle = requestedCycle ?? earnings.data?.cycle ?? lastEarnings?.cycle ?? "";
+	const cycleOptions = shownEarnings ? [...shownEarnings.history].reverse() : [];
+
+	const selectCycle = (cycle: string) => {
+		setSearchParams(
+			(prev) => {
+				const next = new URLSearchParams(prev);
+				next.set("cycle", cycle);
+				return next;
+			},
+			{ replace: true },
+		);
+	};
 
 	const handleConnect = async () => {
 		setConnecting(true);
@@ -177,7 +222,8 @@ export default function PaymentsPage() {
 				return;
 			}
 			const data = (await res.json()) as { url: string };
-			setDashboardUrl(data.url);
+			// The server mints a one-time login link; opening it is the action the button names.
+			window.location.href = data.url;
 		} catch {
 			setDashboardUrl(null);
 		}
@@ -185,20 +231,17 @@ export default function PaymentsPage() {
 
 	if (loading) {
 		return (
-			<div className="max-w-2xl mx-auto px-4 py-8">
+			<div className="mx-auto w-full min-w-0 max-w-[1600px] px-4 py-8 sm:px-6 lg:px-8">
 				<p className="text-sm text-base-content/70">Loading…</p>
 			</div>
 		);
 	}
 
 	return (
-		<div className="max-w-2xl mx-auto px-4 py-8">
-			<h1 className="text-2xl font-bold mb-2">Payments</h1>
-			<p className="text-sm text-base-content/70 mb-6">
-				Getting paid, your Stripe account, and where your money is.
-			</p>
+		<div className="mx-auto w-full min-w-0 max-w-[1600px] px-4 py-8 sm:px-6 lg:px-8">
+			<h1 className="text-2xl font-bold">Payments</h1>
 
-			<div className="flex flex-col gap-6">
+			<div className="mt-6 flex flex-col gap-8">
 				{stripeResult === "complete" && state !== "connected" && (
 					<div className="alert alert-info text-sm">
 						<span>
@@ -220,17 +263,230 @@ export default function PaymentsPage() {
 					</div>
 				)}
 
-				<div className="card bg-base-200">
-					<div className="card-body gap-4">
-						<h2 className="card-title text-lg">Payout Setup</h2>
+				{/* Setup leads only while it is the thing standing between the creator and pay. */}
+				{state !== "connected" && (
+					<div className="card bg-base-200">
+						<div className="card-body gap-4">
+							<h2 className="card-title text-lg">Payout Setup</h2>
 
-						{state === "connected" && (
-							<>
+							{state === "pending" && (
+								<div className="flex items-center gap-2">
+									<div className="badge badge-warning">Waiting on Stripe</div>
+									<span className="text-sm text-base-content/70">
+										Your onboarding is submitted and Stripe is finishing its review. This clears on
+										its own; nothing more is needed from you right now.
+									</span>
+								</div>
+							)}
+
+							{(state === "incomplete" || state === "none") && (
+								<>
+									<p className="text-sm text-base-content/70">
+										{state === "incomplete"
+											? "Your Stripe account setup is not finished yet."
+											: "Connect a Stripe account to receive payments for your work. Anthers uses Stripe Connect and takes no cut; only the processor's real costs come off anything you earn, and they go to the processor, never to us."}
+									</p>
+									{status?.requirements && (
+										<ul className="list-disc list-inside text-sm text-base-content/70 ml-2">
+											{[
+												...status.requirements.pastDue,
+												...status.requirements.currentlyDue,
+												...status.requirements.pendingVerification,
+											].map((key) => (
+												<li key={key}>{requirementSentence(key)}</li>
+											))}
+										</ul>
+									)}
+									<button
+										type="button"
+										className={`btn btn-primary btn-sm w-fit ${connecting ? "btn-disabled" : ""}`}
+										onClick={handleConnect}
+										disabled={connecting}
+									>
+										{connecting
+											? "Redirecting..."
+											: state === "incomplete"
+												? "Continue Stripe Setup"
+												: "Connect Stripe"}
+									</button>
+								</>
+							)}
+						</div>
+					</div>
+				)}
+
+				{state === "connected" && (
+					<section aria-labelledby="payments-balances" className="min-w-0">
+						<h2 id="payments-balances" className="text-lg font-semibold">
+							Balances
+						</h2>
+						<div className="mt-3 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+							{/* Available first and twice as wide: it is the money a creator can move. */}
+							<div className="card min-w-0 border border-base-content/10 bg-base-200 sm:col-span-2">
+								<div className="card-body gap-3">
+									<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
+										Available to Withdraw
+									</h3>
+									{balance === null ? (
+										<p className="text-lg font-semibold text-base-content/70">
+											Stripe did not report a balance this load.
+										</p>
+									) : balance.available.length === 0 ? (
+										<p className="text-lg font-semibold text-base-content/70">
+											Nothing available yet.
+										</p>
+									) : (
+										<div className="flex flex-col gap-1">
+											{/* One currency at a time: Stripe reports several, and they are never
+											    summed or converted into one figure. */}
+											{balance.available
+												.filter((b) => b.currency)
+												.map((b) => (
+													<p key={b.currency} className="text-4xl font-bold tabular-nums">
+														{money(b.amount / 100, b.currency)}
+													</p>
+												))}
+										</div>
+									)}
+									<p className="text-sm text-base-content/70">Ready to pay out to your bank.</p>
+									<div className="card-actions">
+										<button
+											type="button"
+											className="btn btn-outline btn-sm"
+											onClick={openStripeDashboard}
+											disabled={dashboardUrl === "pending"}
+										>
+											{dashboardUrl === "pending" ? "Opening Stripe…" : "Open Stripe Dashboard"}
+										</button>
+									</div>
+								</div>
+							</div>
+
+							<div className="card min-w-0 bg-base-200">
+								<div className="card-body gap-2">
+									<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
+										Held
+									</h3>
+									<p className="text-2xl font-bold tabular-nums">
+										{held === null ? "—" : `$${held}`}
+									</p>
+									<p className="text-sm text-base-content/70">
+										Earned across all cycles and not yet in Stripe: support waits out its hold, and
+										a physical sale waits for delivery.
+									</p>
+								</div>
+							</div>
+
+							<div className="card min-w-0 bg-base-200">
+								<div className="card-body gap-2">
+									<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
+										Pending at Stripe
+									</h3>
+									{balance === null ? (
+										<p className="text-2xl font-bold tabular-nums">—</p>
+									) : balance.pending.length === 0 ? (
+										<p className="text-lg font-semibold text-base-content/70">Nothing pending.</p>
+									) : (
+										<div className="flex flex-col gap-1">
+											{balance.pending
+												.filter((b) => b.currency)
+												.map((b) => (
+													<p key={b.currency} className="text-2xl font-bold tabular-nums">
+														{money(b.amount / 100, b.currency)}
+													</p>
+												))}
+										</div>
+									)}
+									<p className="text-sm text-base-content/70">
+										Has reached Stripe and is not available yet.
+									</p>
+								</div>
+							</div>
+						</div>
+					</section>
+				)}
+
+				<section aria-labelledby="payments-cycle-earnings" className="min-w-0">
+					<div className="flex flex-wrap items-end justify-between gap-3">
+						<h2 id="payments-cycle-earnings" className="text-lg font-semibold">
+							Earnings by Cycle
+						</h2>
+						{cycleOptions.length > 0 && (
+							<label className="flex items-center gap-2 text-sm text-base-content/70">
+								Month
+								<select
+									className="select select-sm select-bordered"
+									value={selectedCycle}
+									onChange={(e) => selectCycle(e.target.value)}
+								>
+									{cycleOptions.map((line) => (
+										<option key={line.cycle} value={line.cycle}>
+											{cycleMonthLabel(line.cycle)}
+										</option>
+									))}
+								</select>
+							</label>
+						)}
+					</div>
+
+					<div className="mt-3 grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-5">
+						<div className="card min-w-0 bg-base-200 lg:col-span-3">
+							<div className="card-body min-w-0 gap-3 p-4 sm:p-6">
+								{shownEarnings ? (
+									<CycleEarningsChart history={shownEarnings.history} />
+								) : earnings.error ? (
+									<p className="text-sm text-base-content/70">
+										The chart could not load with your earnings.
+									</p>
+								) : (
+									<p className="text-sm text-base-content/70" role="status">
+										Reading your earnings…
+									</p>
+								)}
+							</div>
+						</div>
+
+						<div className="card min-w-0 bg-base-200 lg:col-span-2">
+							<div className="card-body gap-4 p-4 sm:p-6">
+								{earnings.error && (
+									<RequestFailure message={earnings.error} onRetry={earnings.reload} className="" />
+								)}
+								{earnings.data ? (
+									<EarningsSummary earnings={earnings.data} />
+								) : earnings.error ? null : (
+									<p className="text-sm text-base-content/70" role="status">
+										Reading {requestedCycle ? cycleMonthLabel(requestedCycle) : "this cycle"}…
+									</p>
+								)}
+							</div>
+						</div>
+					</div>
+				</section>
+
+				{shownEarnings && (
+					<section aria-labelledby="payments-lifetime" className="min-w-0">
+						<h2 id="payments-lifetime" className="text-lg font-semibold">
+							Lifetime Earnings
+						</h2>
+						<p className="mt-1 text-sm text-base-content/60">
+							Every cycle to date, including money still held and money already transferred.
+						</p>
+						<div className="mt-3">
+							<LifetimeEarnings earnings={shownEarnings} />
+						</div>
+					</section>
+				)}
+
+				{state === "connected" && (
+					<section aria-labelledby="payments-payout-account" className="min-w-0">
+						<h2 id="payments-payout-account" className="text-lg font-semibold">
+							Payout Account
+						</h2>
+						<div className="card mt-3 bg-base-200">
+							<div className="card-body gap-3">
 								<div className="flex items-center gap-2">
 									<div className="badge badge-success">Ready</div>
-									<span className="text-sm text-base-content/70">
-										Your Stripe account is set up and able to be paid.
-									</span>
+									<span className="text-sm text-base-content/70">Stripe can pay this account.</span>
 								</div>
 								{status?.externalAccount && (
 									<p className="text-sm text-base-content/70">
@@ -243,139 +499,10 @@ export default function PaymentsPage() {
 										Payout schedule: {scheduleSentence(status.schedule)}.
 									</p>
 								)}
-								<div className="card-actions justify-end">
-									<button
-										type="button"
-										className="btn btn-ghost btn-sm"
-										onClick={openStripeDashboard}
-										disabled={dashboardUrl === "pending"}
-									>
-										{dashboardUrl === "pending" ? "Opening Stripe…" : "Open Stripe Dashboard"}
-									</button>
-								</div>
-							</>
-						)}
-
-						{state === "pending" && (
-							<div className="flex items-center gap-2">
-								<div className="badge badge-warning">Waiting on Stripe</div>
-								<span className="text-sm text-base-content/70">
-									Your onboarding is submitted and Stripe is finishing its review. This clears on
-									its own; nothing more is needed from you right now.
-								</span>
 							</div>
-						)}
-
-						{(state === "incomplete" || state === "none") && (
-							<>
-								<p className="text-sm text-base-content/70">
-									{state === "incomplete"
-										? "Your Stripe account setup is not finished yet."
-										: "Connect a Stripe account to receive payments for your work. Anthers uses Stripe Connect and takes no cut; only the processor's real costs come off anything you earn, and they go to the processor, never to us."}
-								</p>
-								{status?.requirements && (
-									<ul className="list-disc list-inside text-sm text-base-content/70 ml-2">
-										{[
-											...status.requirements.pastDue,
-											...status.requirements.currentlyDue,
-											...status.requirements.pendingVerification,
-										].map((key) => (
-											<li key={key}>{requirementSentence(key)}</li>
-										))}
-									</ul>
-								)}
-								<button
-									type="button"
-									className={`btn btn-primary btn-sm w-fit ${connecting ? "btn-disabled" : ""}`}
-									onClick={handleConnect}
-									disabled={connecting}
-								>
-									{connecting
-										? "Redirecting..."
-										: state === "incomplete"
-											? "Continue Stripe Setup"
-											: "Connect Stripe"}
-								</button>
-							</>
-						)}
-					</div>
-				</div>
-
-				{balanceRows && (balanceRows.available.length > 0 || balanceRows.pending.length > 0) ? (
-					<div className="card bg-base-200">
-						<div className="card-body">
-							<h2 className="card-title text-lg">Stripe Balance</h2>
-							<div className="grid grid-cols-2 gap-4">
-								<div>
-									<div className="text-xs uppercase text-base-content/70">Available</div>
-									<div className="text-xl font-bold">
-										{balanceRows.available
-											.filter((b) => b.currency)
-											.map((b) => money(b.amount / 100, b.currency))
-											.join(", ")}
-									</div>
-								</div>
-								<div>
-									<div className="text-xs uppercase text-base-content/70">Pending</div>
-									<div className="text-xl font-bold">
-										{balanceRows.pending
-											.filter((b) => b.currency)
-											.map((b) => money(b.amount / 100, b.currency))
-											.join(", ") || "$0.00"}
-									</div>
-								</div>
-							</div>
-							<p className="text-xs text-base-content/70">
-								What has reached your Stripe balance. Money still inside its 14-day hold is not here
-								yet; it shows below as Held.
-							</p>
 						</div>
-					</div>
-				) : null}
-
-				{earnings.firstLoad ? (
-					<div className="card bg-base-200">
-						<div className="card-body">
-							<h2 className="card-title text-lg">Earnings</h2>
-							<p className="text-sm text-base-content/70">Reading your earnings…</p>
-						</div>
-					</div>
-				) : earnings.error || !earnings.data ? (
-					<div className="card bg-base-200">
-						<div className="card-body">
-							<h2 className="card-title text-lg">Earnings</h2>
-							<RequestFailure
-								message={earnings.error ?? "Could not load your earnings."}
-								onRetry={earnings.reload}
-								className=""
-							/>
-						</div>
-					</div>
-				) : (
-					<div className="card bg-base-200">
-						<div className="card-body">
-							<h2 className="card-title text-lg">Earnings</h2>
-							<EarningsSummary earnings={earnings.data} />
-							<p className="mt-3 text-xs text-base-content/70">
-								Held is money that has been earned and not yet released: support waits out its
-								14-day hold, and a good waits until its parcel is delivered and the buyer's problem
-								window closes. Transferred has already moved into your Stripe balance.
-							</p>
-						</div>
-					</div>
+					</section>
 				)}
-
-				<p className="text-sm text-base-content/70">
-					Nothing here changes how much you earn: your profile holds your Badge ladder,{" "}
-					<Link to={studioUrl("/settings")} className="link">
-						Creator Settings
-					</Link>{" "}
-					holds your ATProto connection, and your account's own settings live on{" "}
-					<Link to="/settings" className="link">
-						your Anthers account
-					</Link>
-					.
-				</p>
 			</div>
 		</div>
 	);
