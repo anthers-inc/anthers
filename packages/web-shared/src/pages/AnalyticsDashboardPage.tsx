@@ -278,7 +278,10 @@ function PopularWorks({
 					</h3>
 					{content.length > 0 && (
 						<div className="flex items-center gap-2">
-							<span id="analytics-popular-works-sort" className="text-xs text-base-content/50">
+							<span
+								id="analytics-popular-works-sort"
+								className="whitespace-nowrap text-xs text-base-content/50"
+							>
 								Sort By
 							</span>
 							<select
