@@ -923,7 +923,7 @@ test("This Cycle opens on Daily, requests the pair, and names its own month and 
 	await expect(section.getByText("Nov 1 to Nov 5")).toBeVisible();
 	await expect(
 		section.getByRole("img", {
-			name: /Earnings for November 2026, day by day, Nov 1 to Nov 5: Stickers, Badges, Sales as bars, and Minutes as a line/,
+			name: /Earnings for November 2026, day by day, Nov 1 to Nov 5: Stickers, Badges, Sales as bars, and Minutes as bars/,
 		}),
 	).toBeVisible();
 
@@ -1002,7 +1002,7 @@ test("This Quarter resets the grain to Monthly and asks for the new pair", async
 	// A scoped chart carries Time Pool money as well as Minutes.
 	await expect(chartCard.getByText("Time Pool", { exact: true })).toBeVisible();
 	await expect(chartCard.getByText("Minutes", { exact: true })).toBeVisible();
-	await expect(chartCard.getByText(/Each bar carries all four money sources/)).toBeVisible();
+	await expect(chartCard.getByText(/The money bar carries all four money sources/)).toBeVisible();
 });
 
 test("Weekly changes only the chart; the scope summary keeps the quarter's totals", async ({
@@ -1032,15 +1032,126 @@ test("Weekly changes only the chart; the scope summary keeps the quarter's total
 	const summary = section.getByRole("region", { name: "Scope summary" });
 	await expect(summary.getByText("$13.55")).toBeVisible();
 	await expect(summary.getByText("$5.80", { exact: true })).toBeVisible();
-	// A weekly chart is dated: no Time Pool bars, but its Minutes line is there.
+	// A weekly chart is dated: no Time Pool bars, but its Minutes bars are there.
 	const chartCard = section.locator(".card", {
 		has: page.getByText("Q4 2026, week by week", { exact: true }),
 	});
 	await expect(chartCard.getByText("Time Pool", { exact: true })).toHaveCount(0);
 	await expect(chartCard.getByText("Minutes", { exact: true })).toBeVisible();
 	await expect(
-		section.getByRole("img", { name: /Q4 2026, week by week.*Minutes as a line/ }),
+		section.getByRole("img", { name: /Q4 2026, week by week.*Minutes as bars/ }),
 	).toBeVisible();
+});
+
+test("the chart pairs a Minutes bar with each money stack and prints both values", async ({
+	page,
+	context,
+}) => {
+	await signInAsCreator(context);
+	await mockStripeStatus(page);
+	await mockEarnings(page);
+
+	await page.goto("/studio/payments");
+	const section = page.getByRole("region", { name: "Earnings" });
+
+	// A dated chart: Minutes are their own bar series beside the money stack, never a line.
+	const daily = section.getByRole("img", {
+		name: /Earnings for November 2026, day by day, Nov 1 to Nov 5: Stickers, Badges, Sales as bars, and Minutes as bars/,
+	});
+	await expect(daily).toBeVisible();
+	await expect(daily.locator(".recharts-line")).toHaveCount(0);
+
+	const dailyMinutes = daily.locator(".recharts-bar.minutes-bars");
+	await expect(dailyMinutes).toHaveCount(1);
+	// Nov 3 recorded no attention, so its zero-height bar is not drawn at all.
+	await expect(dailyMinutes.locator(".recharts-bar-rectangle path")).toHaveCount(4);
+	// Recharts portals value labels above every bar layer, so the series is named by the
+	// attribute its own label carries rather than by where the label sits in the SVG.
+	const dailyMinutesLabels = daily.locator('[data-bar-value="minutes"]');
+	await expect(dailyMinutesLabels).toHaveText(["40m", "65m", "120m", "30m"]);
+
+	// The money totals are the server's own strings, printed at the top of each stack. Nov 4
+	// earned nothing, so it has no money label even though its Minutes bar is the tallest.
+	const dailyMoneyLabels = daily.locator('[data-bar-value="money"]');
+	await expect(dailyMoneyLabels).toHaveText(["$0.50", "$0.40", "$0.75", "$3.10"]);
+
+	// The values sit above their bars: the tallest stack's total is above every money
+	// rectangle, and the tallest Minutes bar's label is just above that bar.
+	const moneyTop = Math.min(
+		...(await daily
+			.locator(".recharts-bar.money-bars .recharts-bar-rectangle path")
+			.evaluateAll((paths) => paths.map((path) => path.getBoundingClientRect().top))),
+	);
+	const tallestTotal = await dailyMoneyLabels.nth(3).boundingBox();
+	expect(tallestTotal, "the $3.10 label rendered no box").not.toBeNull();
+	expect(tallestTotal!.y + tallestTotal!.height).toBeLessThanOrEqual(moneyTop + 1);
+
+	const minutesRects = dailyMinutes.locator(".recharts-bar-rectangle path");
+	const tallestMinutesBar = await minutesRects.nth(2).boundingBox();
+	const tallestMinutesLabel = await dailyMinutesLabels.nth(2).boundingBox();
+	expect(tallestMinutesBar, "the 120m bar rendered no box").not.toBeNull();
+	expect(tallestMinutesLabel, "the 120m label rendered no box").not.toBeNull();
+	expect(tallestMinutesLabel!.y + tallestMinutesLabel!.height).toBeLessThanOrEqual(
+		tallestMinutesBar!.y + 1,
+	);
+
+	// A monthly/scoped chart: Time Pool joins the money stack, and Minutes keep their own bar.
+	await section.getByLabel("Scope", { exact: true }).selectOption("quarter");
+	const monthly = section.getByRole("img", {
+		name: /Earnings for Q4 2026, month by month, Oct 2026 to Nov 2026: Time Pool, Stickers, Badges, Sales as bars, and Minutes as bars/,
+	});
+	await expect(monthly).toBeVisible();
+	await expect(monthly.locator(".recharts-line")).toHaveCount(0);
+	const monthlyMinutes = monthly.locator(".recharts-bar.minutes-bars");
+	await expect(monthlyMinutes.locator(".recharts-bar-rectangle path")).toHaveCount(2);
+	await expect(monthly.locator('[data-bar-value="minutes"]')).toHaveText(["600m", "600m"]);
+	await expect(monthly.locator('[data-bar-value="money"]')).toHaveText(["$5.80", "$7.75"]);
+});
+
+test("a long monthly chart thins its value labels without hiding them", async ({
+	page,
+	context,
+}) => {
+	await signInAsCreator(context);
+	await mockStripeStatus(page);
+	await mockEarnings(page);
+
+	await page.goto("/studio/payments");
+	const section = page.getByRole("region", { name: "Earnings" });
+	await section.getByLabel("Scope", { exact: true }).selectOption("lifetime");
+
+	const chart = section.getByRole("img", {
+		name: /Earnings for December 2025 to November 2026, month by month, Dec 2025 to Nov 2026: Time Pool, Stickers, Badges, Sales as bars, and Minutes as bars/,
+	});
+	await expect(chart).toBeVisible();
+	await expect(
+		chart.locator(".recharts-bar.minutes-bars .recharts-bar-rectangle path"),
+	).toHaveCount(12);
+
+	// One value pair per month would collide at this width, so only a representative run is
+	// printed, and the first and last buckets keep their values.
+	const minutesLabels = chart.locator('[data-bar-value="minutes"]');
+	await expect.poll(() => minutesLabels.count()).toBeGreaterThan(2);
+	await expect(minutesLabels.first()).toHaveText("600m");
+	await expect(minutesLabels.last()).toHaveText("600m");
+	expect(await minutesLabels.count()).toBeLessThan(12);
+	expect(await chart.locator('[data-bar-value="money"]').count()).toBeLessThan(12);
+
+	// No two printed values touch each other, however many buckets the chart carries.
+	const boxes = await chart.locator("[data-bar-value]").evaluateAll((elements) =>
+		elements.map((element) => {
+			const box = element.getBoundingClientRect();
+			return { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
+		}),
+	);
+	for (let first = 0; first < boxes.length; first += 1) {
+		for (let second = first + 1; second < boxes.length; second += 1) {
+			const a = boxes[first];
+			const b = boxes[second];
+			const overlaps = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+			expect(overlaps, `labels ${first} and ${second} overlap`).toBe(false);
+		}
+	}
 });
 
 test("By Work uses the scope summary and the scope's own Work rows", async ({ page, context }) => {
@@ -1376,7 +1487,7 @@ test("a scope with nothing recorded says so without fake bars", async ({ page, c
 	await expect(section.getByRole("table")).toHaveCount(0);
 });
 
-test("all-zero money with attention keeps the Minutes line", async ({ page, context }) => {
+test("all-zero money with attention keeps the Minutes bars", async ({ page, context }) => {
 	await signInAsCreator(context);
 	await mockStripeStatus(page);
 	await page.route("**/api/subscriptions/earnings*", (route) =>
@@ -1386,14 +1497,25 @@ test("all-zero money with attention keeps the Minutes line", async ({ page, cont
 	await page.goto("/studio/payments");
 	const section = page.getByRole("region", { name: "Earnings" });
 
-	// Money is zero, but the days were watched: the line is drawn and the copy says what it is.
+	// Money is zero, but the days were watched: the Minutes bars are drawn and labeled, and
+	// the copy says what they are.
+	const chart = section.getByRole("img", {
+		name: /Earnings for November 2026, day by day, Nov 1 to Nov 2: Stickers, Badges, Sales as bars, and Minutes as bars/,
+	});
+	await expect(chart).toBeVisible();
+	await expect(chart.locator(".recharts-line")).toHaveCount(0);
+	const minutesBars = chart.locator(".recharts-bar.minutes-bars");
+	await expect(minutesBars.locator(".recharts-bar-rectangle path")).toHaveCount(2);
+	await expect(chart.locator('[data-bar-value="minutes"]')).toHaveText(["45m", "45m"]);
+	// With no money in either bucket there is nothing to print above a money bar.
+	await expect(chart.locator(".recharts-bar.money-bars .recharts-bar-rectangle path")).toHaveCount(
+		0,
+	);
+	await expect(chart.locator('[data-bar-value="money"]')).toHaveCount(0);
 	await expect(
-		section.getByRole("img", {
-			name: /Earnings for November 2026, day by day, Nov 1 to Nov 2: Stickers, Badges, Sales as bars, and Minutes as a line/,
-		}),
-	).toBeVisible();
-	await expect(
-		section.getByText(/No money landed in this span; the line is the attention you received\./),
+		section.getByText(
+			/No money landed in this span; the minutes bars are the attention you received\./,
+		),
 	).toBeVisible();
 	await expect(section.getByText("No earnings or attention were recorded")).toHaveCount(0);
 });
