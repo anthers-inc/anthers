@@ -1502,6 +1502,47 @@ export interface CreatorWorkEarnings {
 	total: string;
 }
 
+/**
+ * One cycle's earnings — a row of the history the Payments page charts and selects from.
+ *
+ * ⚠️ **The selected figures on {@link CreatorEarnings} are always the last history row**, built
+ * server-side from one read, so the chart, the cycle selector and the figures beside them cannot
+ * disagree about a month.
+ */
+export interface CreatorCycleEarnings {
+	/** `YYYY-MM-01`, the key every per-cycle table uses. */
+	cycle: string;
+	/** The Time Pool split by attention — Public Access time, not directed money. */
+	poolTotal: string;
+	/** What supporters directed by hand as Stickers, part of the pool's own money. */
+	stickerTotal: string;
+	/** Directed support: what supporters' held Badges pointed at this creator. */
+	badgeTotal: string;
+	/**
+	 * Sales earned in the cycle, gross: a physical sale's credit plus every digital or service
+	 * sale that completed in it. Returned money is recovered later and does not subtract here.
+	 */
+	saleTotal: string;
+	/** The four lines added, server-side — never a browser-side sum. */
+	total: string;
+	/** Distinct supporters whose money reached this creator in the cycle. */
+	subscriberCount: number;
+	/** Whether settlement closed the month — read from `settlement_months`, never derived. */
+	settled: boolean;
+}
+
+/** What the selected cycle earned over the one before it, already subtracted server-side. */
+export interface CreatorCycleDeltas {
+	/** Signed, fixed to two decimals: negative when the selected cycle earned less. */
+	poolTotal: string;
+	stickerTotal: string;
+	badgeTotal: string;
+	saleTotal: string;
+	total: string;
+	/** Selected minus previous. An integer, and its own field because it is not money. */
+	subscriberDelta: number;
+}
+
 export interface CreatorEarnings {
 	/** The Time Pool split by attention — Public Access time, not directed money. */
 	poolTotal: string;
@@ -1512,15 +1553,30 @@ export interface CreatorEarnings {
 	 *
 	 * ⚠️ **Part of the pool's own money, never a fourth source** — a Sticker overrides the
 	 * Time Pool, so the pool distributes by time only what was not directed. It is counted
-	 * into `total` beside the other two, which it was not until 2026-10-25: the read summed
+	 * into `total` beside the other lines, which it was not until 2026-10-25: the read summed
 	 * only pool and badge, so every Sticker a creator received was missing from the total.
 	 */
 	stickerTotal: string;
+	/**
+	 * Sales earned this cycle, gross: a physical sale's credit plus every digital or service
+	 * sale that completed in the month.
+	 */
+	saleTotal: string;
+	/** Pool, Stickers, Badges and sales added — the server's figure, never a browser sum. */
 	total: string;
 	subscriberCount: number;
 	cycle: string;
-	/** False while the month is the nightly estimate; true once settlement has credited it. */
+	/** False while the month is running; true once settlement has recorded the month. */
 	settled: boolean;
+	/**
+	 * The selected cycle and the eleven before it, oldest first, zero months included — the
+	 * chart's bars and the cycle selector's choices in one read.
+	 */
+	history: CreatorCycleEarnings[];
+	/** The immediately preceding calendar cycle, even when it earned nothing. */
+	previousCycle: CreatorCycleEarnings;
+	/** Selected cycle minus the one before it, already subtracted so the UI never does. */
+	deltas: CreatorCycleDeltas;
 	/**
 	 * Settled money not yet transferred into the connected account — behind its 14-day
 	 * hold or the account's readiness, and still owed. Lifetime, not per-cycle: a hold is

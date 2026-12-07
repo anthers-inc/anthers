@@ -23,11 +23,20 @@ import {
 	creatorTransfers,
 	poolDistributions,
 	poolDistributionWorks,
+	purchaseReceipts,
+	purchaseSplits,
 	purchases,
+	settlementMonths,
 } from "@anthers/db/schema";
-import { currentCycleKey } from "@anthers/shared/billing-cycle";
+import {
+	currentCycleKey,
+	cycleStart,
+	nextCycleKey,
+	previousCycleKey,
+} from "@anthers/shared/billing-cycle";
 import { inArray } from "drizzle-orm";
 import app from "../index";
+import type { CreatorCycleDeltas, CreatorCycleEarnings } from "../routes/subscriptions";
 import { createAccount, type FixtureAccount } from "./account-fixture";
 import { purgeAccountsCreatedHere } from "./cleanup";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
@@ -37,6 +46,10 @@ purgeAccountsCreatedHere();
 
 const RUN = crypto.randomUUID().slice(0, 8);
 const CYCLE = currentCycleKey();
+/** The month the selected one is compared against, and the deltas are measured from. */
+const PREV = previousCycleKey(CYCLE);
+/** A month settlement closed with no income at all — the case a derived flag gets wrong. */
+const ZERO_MONTH = previousCycleKey(PREV);
 
 let all: FixtureAccount;
 let stickersOnly: FixtureAccount;
@@ -48,21 +61,37 @@ const transferIds: number[] = [];
 const nettingIds: number[] = [];
 const workRowIds: number[] = [];
 const purchaseIds: number[] = [];
+const splitIds: number[] = [];
+const receiptIds: number[] = [];
+/** Only the month markers this suite wrote; another suite's marker is not ours to delete. */
+const settledCycleKeys: string[] = [];
 let liveWorkId = 0;
 let liveWorkPublicId = 0;
 
-async function earningsFor(account: FixtureAccount) {
-	const res = await app.fetch(
-		new Request(`http://localhost/api/subscriptions/earnings?cycle=${CYCLE}`, {
+/** One call to the earnings read, with a query string as given. */
+async function earningsRequest(account: FixtureAccount, query = "") {
+	return app.fetch(
+		new Request(`http://localhost/api/subscriptions/earnings${query}`, {
 			headers: { Cookie: account.cookie },
 		}),
 	);
+}
+
+async function earningsFor(account: FixtureAccount) {
+	const res = await earningsRequest(account, `?cycle=${CYCLE}`);
 	expect(res.status).toBe(200);
 	return (await res.json()) as {
 		poolTotal: string;
 		badgeTotal: string;
 		stickerTotal: string;
+		saleTotal: string;
 		total: string;
+		subscriberCount: number;
+		cycle: string;
+		settled: boolean;
+		history: CreatorCycleEarnings[];
+		previousCycle: CreatorCycleEarnings;
+		deltas: CreatorCycleDeltas;
 		heldTotal: string;
 		transferredTotal: string;
 		nettedTotal: string;
@@ -297,6 +326,211 @@ beforeAll(async () => {
 	for (const row of workRows) workRowIds.push(row.id);
 }, DB_SETUP_TIMEOUT);
 
+/**
+ * The cycle window: twelve months of the same creator, so the chart, the selector, the
+ * previous-cycle figures and every delta are asserted against hand-computed amounts.
+ *
+ * ⚠️ **The two months that matter are the selected one and its immediate predecessor.** The
+ * ten older months are there to prove a month nobody earned in is still a row, and one of
+ * them carries a settlement marker with no income at all.
+ */
+let windowed: FixtureAccount;
+/** The other owner of the co-owned Work — owed its own share, and never the primary's. */
+let coOwner: FixtureAccount;
+let supporterA: FixtureAccount;
+let supporterB: FixtureAccount;
+
+beforeAll(async () => {
+	windowed = await createAccount(`ern_window_${RUN}`);
+	coOwner = await createAccount(`ern_coowner_${RUN}`);
+	supporterA = await createAccount(`ern_sup_a_${RUN}`);
+	supporterB = await createAccount(`ern_sup_b_${RUN}`);
+
+	const windowRows = await db
+		.insert(poolDistributions)
+		.values([
+			// The month before: two supporters, one of them giving only a little time.
+			{
+				subscriberId: supporterA.userId,
+				creatorId: windowed.userId,
+				billingCycle: PREV,
+				poolAmount: "2.00",
+				badgeAmount: "0.50",
+				stickerAmount: "1.00",
+			},
+			{
+				subscriberId: supporterB.userId,
+				creatorId: windowed.userId,
+				billingCycle: PREV,
+				poolAmount: "0.10",
+				badgeAmount: "0.00",
+				stickerAmount: "0.00",
+			},
+			// The selected month: one supporter, so the supporter count falls by one.
+			{
+				subscriberId: supporterA.userId,
+				creatorId: windowed.userId,
+				billingCycle: CYCLE,
+				poolAmount: "1.00",
+				badgeAmount: "0.25",
+				stickerAmount: "0.50",
+			},
+		])
+		.returning({ id: poolDistributions.id });
+	for (const row of windowRows) rowIds.push(row.id);
+
+	// ── Sales, in the three records a sale can live in ──────────────────────
+	//
+	// Only the receipt and the split rows matter to this read: a sale has to keep its own
+	// record after the Work it names is gone, which is why the purchase rows here name no
+	// Work and carry the receipt's snapshot instead. The checkout row is deliberately dated
+	// in the PREVIOUS month while each receipt is dated in the selected one — a read keyed
+	// on `created_at` (or on `updated_at`, which a refund rewrites) books the money in the
+	// wrong cycle, and these figures catch that.
+	const [soloSale] = await db
+		.insert(purchases)
+		.values({
+			creatorId: windowed.userId,
+			workTitle: "A solo sale",
+			workType: "game",
+			type: "digital",
+			amount: "8.00",
+			processingFee: "0.53",
+			creatorEarnings: "6.00",
+			stripePaymentIntentId: `pi_FAKE_${RUN}_solo`,
+			status: "completed",
+			createdAt: cycleStart(PREV),
+			updatedAt: cycleStart(PREV),
+		})
+		.returning({ id: purchases.id });
+	const [collabSale] = await db
+		.insert(purchases)
+		.values({
+			// The purchase row names one creator and carries the whole group's earnings; the
+			// split rows are the money each owner is owed. Counting both pays this creator
+			// $10.00 for a $4.00 share.
+			creatorId: windowed.userId,
+			workTitle: "A co-owned sale",
+			workType: "game",
+			type: "digital",
+			amount: "14.00",
+			processingFee: "0.90",
+			creatorEarnings: "10.00",
+			stripePaymentIntentId: `pi_FAKE_${RUN}_collab`,
+			// Returned after it earned. Cycle earnings are gross, so it still counts.
+			status: "refunded",
+			createdAt: cycleStart(PREV),
+			updatedAt: cycleStart(PREV),
+		})
+		.returning({ id: purchases.id });
+	const [goodsSale] = await db
+		.insert(purchases)
+		.values({
+			// A physical sale's creator share is a credit, not this row; counting the row as
+			// well would double it.
+			creatorId: windowed.userId,
+			workTitle: "A good",
+			workType: "physical",
+			type: "physical",
+			amount: "2.50",
+			processingFee: "0.30",
+			creatorEarnings: "2.00",
+			stripePaymentIntentId: `pi_FAKE_${RUN}_good`,
+			status: "completed",
+			createdAt: cycleStart(CYCLE),
+			updatedAt: cycleStart(CYCLE),
+		})
+		.returning({ id: purchases.id });
+	for (const purchase of [soloSale, collabSale, goodsSale]) purchaseIds.push(purchase.id);
+
+	const receiptRows = await db
+		.insert(purchaseReceipts)
+		.values([
+			{
+				purchaseId: soloSale.id,
+				kind: "purchase",
+				receiptId: `not_a_real_${RUN}_solo`,
+				createdAt: cycleStart(CYCLE),
+			},
+			{
+				purchaseId: collabSale.id,
+				kind: "purchase",
+				receiptId: `not_a_real_${RUN}_collab`,
+				createdAt: cycleStart(CYCLE),
+			},
+			{
+				purchaseId: goodsSale.id,
+				kind: "purchase",
+				receiptId: `not_a_real_${RUN}_good`,
+				createdAt: cycleStart(CYCLE),
+			},
+		])
+		.returning({ id: purchaseReceipts.id });
+	for (const row of receiptRows) receiptIds.push(row.id);
+
+	const splitRows = await db
+		.insert(purchaseSplits)
+		.values([
+			{ purchaseId: collabSale.id, creatorId: windowed.userId, amount: "4.00" },
+			{ purchaseId: collabSale.id, creatorId: coOwner.userId, amount: "6.00" },
+		])
+		.returning({ id: purchaseSplits.id });
+	for (const row of splitRows) splitIds.push(row.id);
+
+	// The physical half of each month. A support credit is the same money the distribution
+	// row states and a `netting_reversal` is a recovery being handed back — neither is a
+	// sale, so neither may reach `saleTotal`.
+	const windowCredits = await db
+		.insert(creatorCredits)
+		.values([
+			{
+				creatorId: windowed.userId,
+				billingCycle: PREV,
+				kind: "sale",
+				fundedBy: "buyer",
+				amount: "3.00",
+				settledAt: cycleStart(PREV),
+			},
+			{
+				creatorId: windowed.userId,
+				billingCycle: CYCLE,
+				kind: "sale",
+				fundedBy: "buyer",
+				amount: "2.00",
+				settledAt: cycleStart(CYCLE),
+				purchaseId: goodsSale.id,
+			},
+			{
+				creatorId: windowed.userId,
+				billingCycle: CYCLE,
+				kind: "support",
+				fundedBy: "supporter",
+				amount: "9.99",
+				settledAt: cycleStart(CYCLE),
+			},
+			{
+				creatorId: windowed.userId,
+				billingCycle: CYCLE,
+				kind: "netting_reversal",
+				fundedBy: "anthers",
+				amount: "0.75",
+				settledAt: cycleStart(CYCLE),
+			},
+		])
+		.returning({ id: creatorCredits.id });
+	for (const row of windowCredits) creditIds.push(row.id);
+
+	// The month markers: the predecessor closed with income, one older month closed empty.
+	// ⚠️ `settlement_months` is one row per month for the whole database, so a marker another
+	// suite already wrote is left in place and only this suite's own rows are deleted after.
+	const marked = await db
+		.insert(settlementMonths)
+		.values([{ billingCycle: PREV }, { billingCycle: ZERO_MONTH }])
+		.onConflictDoNothing({ target: settlementMonths.billingCycle })
+		.returning({ cycle: settlementMonths.billingCycle });
+	for (const row of marked) settledCycleKeys.push(row.cycle);
+}, DB_SETUP_TIMEOUT);
+
 describe("creator earnings", () => {
 	it("🚨 counts Sticker income into the total, not only pool and badge", async () => {
 		const earnings = await earningsFor(all);
@@ -483,6 +717,173 @@ describe("earnings by Work", () => {
 	});
 });
 
+describe("earnings cycle window", () => {
+	/** The twelve cycles the response must carry, oldest first — stepped back by hand. */
+	const windowCycles = (selected: string) => {
+		const cycles = [selected];
+		while (cycles.length < 12) cycles.push(previousCycleKey(cycles[cycles.length - 1]));
+		return cycles.reverse();
+	};
+
+	it("🚨 carries the selected cycle and the eleven before it, oldest first", async () => {
+		const earnings = await earningsFor(windowed);
+		expect(earnings.history).toHaveLength(12);
+		expect(earnings.history.map((row) => row.cycle)).toEqual(windowCycles(CYCLE));
+
+		// The selected figures are the window's own last row rather than a second read, so a
+		// chart drawn beside them cannot state a different month.
+		expect(earnings.history[11]).toEqual({
+			cycle: CYCLE,
+			poolTotal: "1.00",
+			stickerTotal: "0.50",
+			badgeTotal: "0.25",
+			saleTotal: "12.00",
+			total: "13.75",
+			subscriberCount: 1,
+			settled: false,
+		});
+		expect(earnings.cycle).toBe(CYCLE);
+		expect(earnings.poolTotal).toBe("1.00");
+		expect(earnings.stickerTotal).toBe("0.50");
+		expect(earnings.badgeTotal).toBe("0.25");
+		expect(earnings.saleTotal).toBe("12.00");
+		expect(earnings.total).toBe("13.75");
+		expect(earnings.subscriberCount).toBe(1);
+	});
+
+	it("🚨 gives every empty month in the window a zero row rather than a gap", async () => {
+		// A chart whose axis skips a month draws a different shape from the one that happened,
+		// and a selector cannot offer a month the history does not carry.
+		const earnings = await earningsFor(windowed);
+		const empty = earnings.history.filter((row) => row.cycle !== PREV && row.cycle !== CYCLE);
+		expect(empty).toHaveLength(10);
+		expect(empty.every((row) => row.total === "0.00")).toBe(true);
+		expect(empty.every((row) => row.subscriberCount === 0)).toBe(true);
+		expect(empty.map((row) => row.cycle)).toEqual(windowCycles(CYCLE).slice(0, 10));
+	});
+
+	it("🚨 reads `settled` from the month marker, not from whether rows exist", async () => {
+		const earnings = await earningsFor(windowed);
+		// Settlement closed this month with no income at all: nothing in the rows says so, and
+		// the marker is the only thing that does.
+		expect(earnings.history.find((row) => row.cycle === ZERO_MONTH)?.settled).toBe(true);
+		// The month before has a marker too, and income.
+		expect(earnings.previousCycle.settled).toBe(true);
+		// The running month has rows — the nightly estimate — and no marker.
+		expect(earnings.settled).toBe(false);
+		expect(earnings.history[11].settled).toBe(false);
+		// Nothing else in the window claims to be settled.
+		expect(earnings.history.filter((row) => row.settled).map((row) => row.cycle)).toEqual([
+			ZERO_MONTH,
+			PREV,
+		]);
+	});
+
+	it("🚨 states the cycle before this one, and every delta already subtracted", async () => {
+		const earnings = await earningsFor(windowed);
+		expect(earnings.previousCycle).toEqual({
+			cycle: PREV,
+			poolTotal: "2.10",
+			stickerTotal: "1.00",
+			badgeTotal: "0.50",
+			saleTotal: "3.00",
+			total: "6.60",
+			subscriberCount: 2,
+			settled: true,
+		});
+		expect(earnings.previousCycle).toEqual(earnings.history[10]);
+
+		// Selected ($1.00 pool, $0.50 Stickers, $0.25 Badges, $12.00 sales, 1 supporter)
+		// against the month before ($2.10, $1.00, $0.50, $3.00, 2 supporters). The UI never
+		// subtracts money itself, so every one of these is the server's own answer.
+		expect(earnings.deltas).toEqual({
+			poolTotal: "-1.10",
+			stickerTotal: "-0.50",
+			badgeTotal: "-0.25",
+			saleTotal: "9.00",
+			total: "7.15",
+			subscriberDelta: -1,
+		});
+	});
+
+	it("🚨 counts a physical sale's credit and a solo digital sale into the month's total", async () => {
+		const earnings = await earningsFor(windowed);
+		// $2.00 of a physical sale's credit, $6.00 of a solo digital sale completed this month,
+		// and the $4.00 share of a co-owned one. The $9.99 support credit and the $0.75
+		// handed-back sale credit beside them are not sales and stay out.
+		expect(earnings.saleTotal).toBe("12.00");
+		// Pool + Stickers + Badges + Sales, added server-side.
+		expect(earnings.total).toBe("13.75");
+	});
+
+	it("🚨 counts a co-owned sale once, through the split rather than the purchase row", async () => {
+		const earnings = await earningsFor(windowed);
+		// The purchase row carries the group's whole $10.00 and names this creator; its split
+		// rows carry $4.00 and $6.00. Reading both would book $22.00 of sale here.
+		expect(earnings.saleTotal).toBe("12.00");
+
+		const other = await earningsFor(coOwner);
+		expect(other.history[11]).toEqual({
+			cycle: CYCLE,
+			poolTotal: "0.00",
+			stickerTotal: "0.00",
+			badgeTotal: "0.00",
+			saleTotal: "6.00",
+			total: "6.00",
+			subscriberCount: 0,
+			settled: false,
+		});
+	});
+
+	it("🚨 shifts the whole window and its deltas when an earlier cycle is selected", async () => {
+		const res = await earningsRequest(windowed, `?cycle=${PREV}`);
+		expect(res.status).toBe(200);
+		const earnings = (await res.json()) as Awaited<ReturnType<typeof earningsFor>>;
+
+		expect(earnings.cycle).toBe(PREV);
+		expect(earnings.history.map((row) => row.cycle)).toEqual(windowCycles(PREV));
+		expect(earnings.previousCycle).toEqual({
+			cycle: ZERO_MONTH,
+			poolTotal: "0.00",
+			stickerTotal: "0.00",
+			badgeTotal: "0.00",
+			saleTotal: "0.00",
+			total: "0.00",
+			subscriberCount: 0,
+			settled: true,
+		});
+		expect(earnings.deltas).toEqual({
+			poolTotal: "2.10",
+			stickerTotal: "1.00",
+			badgeTotal: "0.50",
+			saleTotal: "3.00",
+			total: "6.60",
+			subscriberDelta: 2,
+		});
+	});
+
+	it("🚨 refuses a malformed cycle instead of drawing a month of zeros", async () => {
+		// `2025-13-01` is the one a shape check alone lets through: the 13th month parses as a
+		// key and no table can hold it. `2026-11` is a month without its cycle day.
+		for (const cycle of ["not-a-month", "2026-11", "2026-11-02", "2025-13-01"]) {
+			const res = await earningsRequest(windowed, `?cycle=${encodeURIComponent(cycle)}`);
+			expect(res.status).toBe(400);
+		}
+	});
+
+	it("🚨 refuses a cycle that has not happened yet", async () => {
+		const res = await earningsRequest(windowed, `?cycle=${nextCycleKey(currentCycleKey())}`);
+		expect(res.status).toBe(400);
+	});
+
+	it("defaults to the running cycle", async () => {
+		const res = await earningsRequest(windowed);
+		expect(res.status).toBe(200);
+		const earnings = (await res.json()) as Awaited<ReturnType<typeof earningsFor>>;
+		expect(earnings.cycle).toBe(CYCLE);
+	});
+});
+
 // The distribution rows and the lifetime ledger are this file's own; the accounts go with
 // the shared purge.
 afterAll(async () => {
@@ -491,6 +892,13 @@ afterAll(async () => {
 	}
 	if (workRowIds.length > 0) {
 		await db.delete(poolDistributionWorks).where(inArray(poolDistributionWorks.id, workRowIds));
+	}
+	// Before the purchases they hang off, so the cleanup does not depend on a cascade firing.
+	if (receiptIds.length > 0) {
+		await db.delete(purchaseReceipts).where(inArray(purchaseReceipts.id, receiptIds));
+	}
+	if (splitIds.length > 0) {
+		await db.delete(purchaseSplits).where(inArray(purchaseSplits.id, splitIds));
 	}
 	if (purchaseIds.length > 0) {
 		await db.delete(purchases).where(inArray(purchases.id, purchaseIds));
@@ -505,5 +913,11 @@ afterAll(async () => {
 	}
 	if (creditIds.length > 0) {
 		await db.delete(creatorCredits).where(inArray(creatorCredits.id, creditIds));
+	}
+	// The markers this suite wrote. Another suite's marker for the same month is not deleted.
+	if (settledCycleKeys.length > 0) {
+		await db
+			.delete(settlementMonths)
+			.where(inArray(settlementMonths.billingCycle, settledCycleKeys));
 	}
 });
