@@ -1,10 +1,36 @@
 // SPDX-License-Identifier: Apache-2.0
-/** Which Studio tab a page belongs to, so the sidebar says where the creator is. */
+/** Which Studio tab a page belongs to, and the tree the sidebar draws, so the sidebar says where the creator is. */
 import { describe, expect, it } from "bun:test";
-import { isStudioNavActive, STUDIO_NAV } from "./studio-nav";
+import { isStudioNavActive, isStudioNavGroup, STUDIO_NAV, STUDIO_NAV_PLACES } from "./studio-nav";
 
 const active = (pathname: string) =>
-	STUDIO_NAV.filter((item) => isStudioNavActive(item, pathname)).map((item) => item.label);
+	STUDIO_NAV_PLACES.filter((item) => isStudioNavActive(item, pathname)).map((item) => item.label);
+
+describe("STUDIO_NAV", () => {
+	it("is the creator tree, in the sidebar's order", () => {
+		// The roots and the groups, read exactly as the sidebar draws them: three objects, the
+		// Admin heading over the operational places, then Settings last.
+		expect(
+			STUDIO_NAV.map((entry) =>
+				isStudioNavGroup(entry)
+					? `${entry.label}: ${entry.places.map((place) => place.label).join(", ")}`
+					: entry.label,
+			),
+		).toEqual(["Projects", "Works", "Posts", "Admin: Payments, Orders, Analytics", "Settings"]);
+	});
+
+	it("flattens to every place once, so an active-state test sees all of them", () => {
+		expect(STUDIO_NAV_PLACES.map((place) => place.label)).toEqual([
+			"Projects",
+			"Works",
+			"Posts",
+			"Payments",
+			"Orders",
+			"Analytics",
+			"Settings",
+		]);
+	});
+});
 
 describe("isStudioNavActive", () => {
 	it("marks exactly one tab on each Studio page", () => {

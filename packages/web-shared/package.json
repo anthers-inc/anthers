@@ -47,6 +47,10 @@
 		"./economics": "./src/components/economics/economics.tsx",
 		"./economics/EarningsBasis": "./src/components/economics/EarningsBasis.tsx",
 		"./economics/EarningsSummary": "./src/components/economics/EarningsSummary.tsx",
+		"./economics/CycleEarningsChart": "./src/components/economics/CycleEarningsChart.tsx",
+		"./economics/CycleWorkBreakdown": "./src/components/economics/CycleWorkBreakdown.tsx",
+		"./economics/LifetimeEarnings": "./src/components/economics/LifetimeEarnings.tsx",
+		"./economics/BreakdownControl": "./src/components/economics/BreakdownControl.tsx",
 		"./economics/CreatorBadgeMark": "./src/components/economics/CreatorBadgeMark.tsx",
 		"./economics/TakeHome": "./src/components/economics/TakeHome.tsx",
 		"./media/TranscodingStatus": "./src/components/media/TranscodingStatus.tsx",
@@ -129,7 +133,8 @@
 		"fflate": "0.8.3",
 		"hash-wasm": "4.12.0",
 		"hono": "^4.7.0",
-		"marked": "18.0.14"
+		"marked": "18.0.14",
+		"recharts": "^3.7.0"
 	},
 	"devDependencies": {
 		"@types/bun": "latest",

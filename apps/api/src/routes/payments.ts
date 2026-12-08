@@ -61,6 +61,7 @@ import {
 	createCheckoutSession,
 	createConnectAccount,
 	expireCheckoutSession,
+	listBalanceTransactions,
 	listCheckoutSessions,
 	listRefundsForCharge,
 	paymentsConfigured,
@@ -1679,6 +1680,51 @@ async function resumeCartSession(
 
 // ─── Routes ──────────────────────────────────────────────────────────────────
 
+/**
+ * When Stripe next expects each pending currency to become available.
+ *
+ * 🚨 **A Balance's `pending` entries carry no date, and the payout schedule's `delayDays` is
+ * not one.** The only availability date Stripe exposes is a balance transaction's
+ * `available_on`, so this reads one page of recent transactions on the connected account and
+ * keeps the EARLIEST future date per currency. That is a next-expected date for part of the
+ * pending money, never a guarantee for the whole pending amount.
+ *
+ * ⚠️ **Only a pending transaction's positive net counts as incoming money.** A future-dated
+ * refund, fee or adjustment also carries an `available_on`, but it is money leaving the
+ * account rather than money becoming available, so it must not become the date a creator
+ * reads as "when my pending funds arrive".
+ *
+ * The read is optional enrichment: any failure yields an empty map, so the account response
+ * still renders and each pending entry says Stripe provided no date. It runs only when a
+ * pending entry exists, and unconfigured payments never reach it because the balance read
+ * already answered null.
+ */
+async function pendingAvailabilityByCurrency(accountId: string): Promise<Map<string, string>> {
+	const dates = new Map<string, string>();
+	try {
+		const recent = listBalanceTransactions({ limit: 100 }, accountId);
+		if (!recent) return dates;
+		// One page, not an auto-paginated walk: `limit: 100` bounds what this tab load costs.
+		const page = await recent;
+		const nowSeconds = Math.floor(Date.now() / 1000);
+		for (const transaction of page.data) {
+			if (!transaction.currency) continue;
+			// A pending, money-coming-in transaction is the only kind whose date is an
+			// availability date for the pending balance.
+			if (transaction.status !== "pending" || transaction.net <= 0) continue;
+			if (transaction.available_on <= nowSeconds) continue;
+			const iso = new Date(transaction.available_on * 1000).toISOString();
+			const current = dates.get(transaction.currency);
+			if (!current || Date.parse(iso) < Date.parse(current)) {
+				dates.set(transaction.currency, iso);
+			}
+		}
+	} catch {
+		// A failed transaction read must not take the whole account response down with it.
+	}
+	return dates;
+}
+
 const paymentRoutes = new Hono()
 	// ── Public config ────────────────────────────────────────────────────────
 	// The publishable key is meant to be public (it ships in client JS); serving it
@@ -1763,6 +1809,14 @@ const paymentRoutes = new Hono()
 					? liveAcct.external_accounts.data.find((e) => e.object === "bank_account")
 					: undefined;
 				const balance = await retrieveConnectBalance(account.stripeAccountId);
+				/**
+				 * Read only when pending entries exist; a failed optional read leaves every
+				 * date null rather than failing the whole tab.
+				 */
+				const pendingAvailability =
+					balance && balance.pending.length > 0
+						? await pendingAvailabilityByCurrency(account.stripeAccountId)
+						: new Map<string, string>();
 				return c.json({
 					hasAccount: true,
 					stripeAccountId: account.stripeAccountId,
@@ -1793,7 +1847,11 @@ const paymentRoutes = new Hono()
 										amount: b.amount,
 										currency: b.currency,
 									})),
-									pending: balance.pending.map((b) => ({ amount: b.amount, currency: b.currency })),
+									pending: balance.pending.map((b) => ({
+										amount: b.amount,
+										currency: b.currency,
+										availableOn: pendingAvailability.get(b.currency) ?? null,
+									})),
 								},
 					detailsSubmitted: liveAcct.details_submitted,
 				});

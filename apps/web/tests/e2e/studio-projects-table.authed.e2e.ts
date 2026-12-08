@@ -2,8 +2,8 @@
 /**
  * The Studio's Projects table, walked in a browser: tall rows carrying the project block
  * (header image, title, description) and a grid of the works it holds, with the filters
- * registered below the Studio nav — the Works table's walk's twin
- * (`studio-works-table.authed.e2e.ts`).
+ * registered under the Projects row of the creator sidebar's tree — the Works table's walk's
+ * twin (`studio-works-table.authed.e2e.ts`).
  *
  * What only a browser can prove is the join the page depends on: the works grid reads
  * `worksSummary`, which rides the owner listing and only the owner listing — the server
@@ -71,7 +71,7 @@ test("the Projects table renders tall rows that carry the project block and its 
 	await expect(publishedRow).toContainText("No Works in this Project yet.");
 });
 
-test("the sidebar carries the Projects filters below the Studio nav, and they move the rows", async ({
+test("the Projects filters hang under the Projects row and move the rows", async ({
 	page,
 	context,
 }) => {
@@ -79,17 +79,25 @@ test("the sidebar carries the Projects filters below the Studio nav, and they mo
 	await page.goto("/studio/projects");
 
 	const aside = page.locator("aside");
-	// Below the nav, in the same aside — positioned, not merely present.
-	await expect(aside.getByRole("heading", { name: "Search" })).toBeVisible();
-	await expect(aside.getByRole("heading", { name: "Status" })).toBeVisible();
-	await expect(aside.getByRole("heading", { name: "Types" })).toBeVisible();
-	const navBottom = await aside
-		.getByRole("navigation", { name: "Creator", exact: true })
-		.evaluate((el) => el.getBoundingClientRect().bottom);
-	const filtersTop = await aside
-		.getByRole("heading", { name: "Search" })
-		.evaluate((el) => el.getBoundingClientRect().top);
-	expect(filtersTop).toBeGreaterThan(navBottom);
+	const nav = aside.getByRole("navigation", { name: "Creator", exact: true });
+	// In the tree, under the Projects row — positioned, not merely present. The filters are
+	// the page-provided second level of the place that registered them, so they render inside
+	// the Creator nav beneath the row rather than in a detached section after it.
+	await expect(nav.getByRole("heading", { name: "Search" })).toBeVisible();
+	await expect(nav.getByRole("heading", { name: "Status" })).toBeVisible();
+	await expect(nav.getByRole("heading", { name: "Types" })).toBeVisible();
+	const rowBox = await nav.getByRole("link", { name: "Projects", exact: true }).boundingBox();
+	const filtersBox = await nav.getByRole("heading", { name: "Search" }).boundingBox();
+	const worksBox = await nav.getByRole("link", { name: "Works", exact: true }).boundingBox();
+	expect(rowBox, "the Projects row is drawn").not.toBeNull();
+	expect(filtersBox, "the filter section is drawn").not.toBeNull();
+	expect(worksBox, "the Works row is drawn").not.toBeNull();
+	expect(filtersBox!.y, "the filters render under the Projects row").toBeGreaterThanOrEqual(
+		rowBox!.y + rowBox!.height,
+	);
+	expect(worksBox!.y, "the Works row follows the whole Projects sublevel").toBeGreaterThan(
+		filtersBox!.y,
+	);
 
 	// Status narrows to the published row; the draft's row disappears with it.
 	await aside.getByRole("button", { name: "Published", exact: true }).click();

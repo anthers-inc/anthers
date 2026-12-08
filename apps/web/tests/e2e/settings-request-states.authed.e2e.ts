@@ -168,42 +168,135 @@ test("a failed activity read keeps the failure instead of claiming nothing was r
 	await expect(activity.getByText(/could not load your activity/i)).toHaveCount(0);
 });
 
-test("a failed earnings read is not a cycle that earned nothing", async ({ page, context }) => {
+/**
+ * An earnings answer with nothing earned, in the full shape the Payments dashboard reads:
+ * a cycle scope, its daily series, the previous equivalent scope and the lifetime figures.
+ * A failed read must never be rendered as this.
+ */
+function zeroEarnings() {
+	const zeroRow = (cycle: string) => ({
+		cycle,
+		poolTotal: "0.00",
+		stickerTotal: "0.00",
+		badgeTotal: "0.00",
+		saleTotal: "0.00",
+		total: "0.00",
+		subscriberCount: 0,
+		settled: false,
+	});
+	const zeroSeries = (key: string, label: string) => ({
+		key,
+		label,
+		poolTotal: "0.00",
+		stickerTotal: "0.00",
+		badgeTotal: "0.00",
+		saleTotal: "0.00",
+		total: "0.00",
+		minutes: 0,
+		basis: "dated" as const,
+		settled: false,
+	});
+	return {
+		scope: "cycle" as const,
+		grain: "daily" as const,
+		scopeStart: "2026-11-01T00:00:00.000Z",
+		scopeEnd: "2026-12-01T00:00:00.000Z",
+		includesEstimate: true,
+		cycle: "2026-11-01",
+		...zeroRow("2026-11-01"),
+		history: Array.from({ length: 12 }, (_, i) => zeroRow(`${monthKey(i - 11)}-01`)),
+		previousCycle: zeroRow(`${monthKey(-1)}-01`),
+		previousScope: {
+			scope: "cycle" as const,
+			scopeStart: "2026-10-01T00:00:00.000Z",
+			scopeEnd: "2026-11-01T00:00:00.000Z",
+			poolTotal: "0.00",
+			stickerTotal: "0.00",
+			badgeTotal: "0.00",
+			saleTotal: "0.00",
+			total: "0.00",
+			subscriberCount: 0,
+			settled: false,
+			includesEstimate: true,
+		},
+		deltas: {
+			poolTotal: "0.00",
+			stickerTotal: "0.00",
+			badgeTotal: "0.00",
+			saleTotal: "0.00",
+			total: "0.00",
+			subscriberDelta: 0,
+		},
+		series: [zeroSeries("2026-11-01", "Nov 1"), zeroSeries("2026-11-02", "Nov 2")],
+		heldTotal: "0.00",
+		transferredTotal: "0.00",
+		nettedTotal: "0.00",
+		nettingOpenTotal: "0.00",
+		sources: [],
+		earnedTotal: "0.00",
+		works: [],
+		worksTotals: { timePool: "0.00", sales: "0.00", total: "0.00" },
+		cycleWorks: [],
+		cycleWorksTotals: { timePool: "0.00", sales: "0.00", total: "0.00" },
+		digitalSales: {
+			earnedTotal: "0.00",
+			transferRecordedTotal: "0.00",
+			awaitingTransferTotal: "0.00",
+			returnedTotal: "0.00",
+		},
+	};
+}
+
+test("a failed earnings read is not a scope that earned nothing", async ({ page, context }) => {
 	// The Studio gate needs a creator; the authed project's user is not one.
 	await signInAsCreator(context);
 
 	const failures = { remaining: 1 };
 	await page.route("**/api/subscriptions/earnings*", async (route) => {
 		if (!(await failOnce(route, failures))) {
-			await route.fulfill({
-				json: {
-					poolTotal: "0",
-					badgeTotal: "0",
-					stickerTotal: "0",
-					total: "0",
-					subscriberCount: 0,
-					settled: false,
-					heldTotal: "0",
-					transferredTotal: "0",
-					nettedTotal: "0",
-					nettingOpenTotal: "0",
-					sources: [],
-					earnedTotal: "0",
-					works: [],
-					worksTotals: { timePool: "0", sales: "0", total: "0" },
-					cycle: null,
-				},
-			});
+			await route.fulfill({ json: zeroEarnings() });
 		}
 	});
 
 	await page.goto("/studio/payments");
 
 	await expect(page.getByText(/could not load your earnings/i)).toBeVisible();
-	await expect(page.getByText(/no support income is recorded/i)).toHaveCount(0);
+	await expect(page.getByText(/No earnings are recorded/)).toHaveCount(0);
+	// The failure did not take the scope summary with it into a fabricated zero.
+	await expect(page.getByRole("region", { name: "Scope summary" })).toHaveCount(0);
+	await expect(page.getByText("Lifetime Money Movement")).toHaveCount(0);
 
 	await page.getByRole("button", { name: "Retry" }).click();
 
-	await expect(page.getByText(/no support income is recorded/i)).toBeVisible();
+	await expect(page.getByText("No earnings are recorded for November 2026.")).toBeVisible();
 	await expect(page.getByText(/could not load your earnings/i)).toHaveCount(0);
+	// A zero scope is still a real answer, and the summary is back.
+	await expect(page.getByRole("region", { name: "Scope summary" })).toBeVisible();
+});
+
+test("a failed By Work read is not a scope with no Work earnings", async ({ page, context }) => {
+	await signInAsCreator(context);
+
+	const failures = { remaining: 1 };
+	await page.route("**/api/subscriptions/earnings*", async (route) => {
+		if (!(await failOnce(route, failures))) {
+			await route.fulfill({ json: zeroEarnings() });
+		}
+	});
+
+	await page.goto("/studio/payments");
+	const section = page.getByRole("region", { name: "Earnings" });
+	await section.getByRole("button", { name: "By Work" }).click();
+
+	// The By Work cut reports the failure rather than dressing it as a scope with no rows.
+	await expect(section.getByText(/could not load your earnings/i)).toBeVisible();
+	await expect(section.getByText(/No Work earned Time Pool money or sales/)).toHaveCount(0);
+	await expect(section.getByRole("button", { name: "Retry" })).toBeVisible();
+
+	await section.getByRole("button", { name: "Retry" }).click();
+
+	await expect(
+		section.getByText(/No Work earned Time Pool money or sales in November 2026\./),
+	).toBeVisible();
+	await expect(section.getByText(/could not load your earnings/i)).toHaveCount(0);
 });
