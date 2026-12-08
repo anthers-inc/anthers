@@ -12,9 +12,9 @@
  *   GET    /me/feed                 — posts AND releases from the account's network (follows,
  *                                     Badge subscriptions, and the creators behind saved or
  *                                     purchased content), plus your own;
- *                                     `?network_source=following|subscribed|saved` narrows it,
- *                                     and `?scope=global` widens it to every creator for
- *                                     Discovery
+ *                                     `?network_source=following|subscribed|saved|subscriptions`
+ *                                     narrows it, and `?scope=global` widens it to every
+ *                                     creator for Discovery
  *   GET    /me/blocks               — who the current user has blocked
  *   GET    /me/hidden               — the Works and creators this account hides from Discovery
  *   POST   /me/hidden/works/:id     — hide one Work from the stream (a preference, not a block)
@@ -82,6 +82,7 @@ import {
 	SAVED_RECIPE_LABEL_MAX,
 	SAVED_RECIPE_LIMIT,
 	sameRecipe,
+	shuffleEntries,
 } from "@anthers/shared/discovery";
 import { imageCropSchema } from "@anthers/shared/image-frame";
 import { normalizeKeyboardShortcuts } from "@anthers/shared/keybindings";
@@ -1112,16 +1113,17 @@ const accountRoutes = new Hono()
 		// follows-only list carried. The global Ticker has no list at all, so the two
 		// queries below carry the row filters as well.
 		//
-		// `network_source` narrows the tab to one route in: `following`, `subscribed`, or
-		// `saved` (saved posts and Works, plus purchased Works). The default is `all`,
-		// which is the network the tab's subtitle describes. A creator's own content joins
-		// the default and follows-only streams, as it always has; a narrowed source is
-		// about other people.
+		// `network_source` narrows the stream to one route in: `following`, `subscribed`,
+		// `saved` (saved posts and Works, plus purchased Works), or `subscriptions`
+		// (following plus subscribed). The default is `all`, which is the network the
+		// tab's subtitle describes. A creator's own content joins the default and
+		// follows-only streams, as it always has; a narrowed source is about other people.
 		const networkSourceParam = c.req.query("network_source");
-		const networkSource: "all" | "following" | "subscribed" | "saved" =
+		const networkSource: "all" | "following" | "subscribed" | "saved" | "subscriptions" =
 			networkSourceParam === "following" ||
 			networkSourceParam === "subscribed" ||
-			networkSourceParam === "saved"
+			networkSourceParam === "saved" ||
+			networkSourceParam === "subscriptions"
 				? networkSourceParam
 				: "all";
 
@@ -1222,7 +1224,9 @@ const accountRoutes = new Hono()
 						? subscribedIds
 						: networkSource === "saved"
 							? savedIds
-							: [...new Set([...followedIds, ...subscribedIds, ...savedIds])];
+							: networkSource === "subscriptions"
+								? [...new Set([...followedIds, ...subscribedIds])]
+								: [...new Set([...followedIds, ...subscribedIds, ...savedIds])];
 
 			const includeOwn = networkSource === "all" || networkSource === "following";
 			creatorIds = includeOwn ? [...selected, sessionUser.id] : selected;
@@ -1602,9 +1606,14 @@ const accountRoutes = new Hono()
 		// next — and because the input was newest-first, it reads as "the newest of
 		// everyone, then the next of everyone" rather than as a re-ranking. `straight`
 		// is the recipe with no mixing pass, and the network feed's own default, because
-		// that feed is a record of what the people you chose did.
+		// that feed is a record of what the people you chose did. `shuffle` is True
+		// Shuffle: the whole candidate set in a random order, with no ranking claim.
 		const mixed =
-			mix === "spread" ? interleaveByAuthor(newestFirst, (e) => e.creatorId) : newestFirst;
+			mix === "spread"
+				? interleaveByAuthor(newestFirst, (e) => e.creatorId)
+				: mix === "shuffle"
+					? shuffleEntries(newestFirst)
+					: newestFirst;
 		const capped = mixed.slice(0, 50);
 
 		return c.json({

@@ -70,8 +70,14 @@ export interface DiscoveryRecipe {
 	stages: RecipeStage[];
 }
 
-/** The recipe's window, over the entries the route already returned. */
-export const RECIPE_WINDOWS = ["all", "day", "week"] as const;
+/**
+ * The recipe's window, over the entries the route already returned.
+ *
+ * The values name calendar boundaries in the viewer's local time: "day" is today,
+ * "week" is the current Monday-to-Sunday week, "month" is the first of the month and
+ * "year" is January 1. The page applies the cutoff; the route returns the newest page.
+ */
+export const RECIPE_WINDOWS = ["all", "year", "month", "week", "day"] as const;
 export type RecipeWindow = (typeof RECIPE_WINDOWS)[number];
 
 /**
@@ -92,6 +98,11 @@ export type RecipeWindow = (typeof RECIPE_WINDOWS)[number];
 export const RECIPE_CANDIDATES = [
 	"everyone",
 	"network",
+	"subscriptions",
+	// The three legacy values below are still valid URL and stored-recipe values. The
+	// Discovery page normalizes them onto the nearest visible option when it reads a
+	// recipe, and `recipeQuery` still knows how to send them, so an old link keeps
+	// working rather than falling back to the whole site.
 	"following",
 	"subscribed",
 	"saved",
@@ -100,18 +111,19 @@ export type RecipeCandidates = (typeof RECIPE_CANDIDATES)[number];
 
 /** What each candidate value is called, wherever a user sees it. */
 export const RECIPE_CANDIDATE_LABELS: Record<RecipeCandidates, string> = {
-	everyone: "Everyone",
-	network: "Everyone in your network",
-	following: "Creators you follow",
-	subscribed: "Creators you support",
-	saved: "Saved or purchased from",
+	everyone: "All Creators",
+	network: "My Network",
+	subscriptions: "My Subscriptions",
+	following: "People You Follow",
+	subscribed: "Creators You Support",
+	saved: "Saved or Purchased From",
 };
 
 /**
  * How the recipe orders the page it drew: interleaved one card per creator per round,
  * or left in the order the signals gave it.
  */
-export const RECIPE_MIXES = ["spread", "straight"] as const;
+export const RECIPE_MIXES = ["spread", "straight", "shuffle"] as const;
 export type RecipeMix = (typeof RECIPE_MIXES)[number];
 
 /**
@@ -160,11 +172,13 @@ export function recipeQuery(
 	mix: RecipeMix,
 ): {
 	scope: "global" | "network";
-	network_source?: "following" | "subscribed" | "saved";
+	network_source?: "following" | "subscribed" | "saved" | "subscriptions";
 	mix: RecipeMix;
 } {
 	if (candidates === "everyone") return { scope: "global", mix };
 	if (candidates === "network") return { scope: "network", mix };
+	if (candidates === "subscriptions")
+		return { scope: "network", network_source: "subscriptions", mix };
 	return { scope: "network", network_source: candidates, mix };
 }
 
@@ -265,11 +279,12 @@ export function nextRecipeColor(saved: readonly SavedRecipe[]): RecipeColor {
  */
 export function suggestedRecipeName(recipe: Recipe): string {
 	const names: Record<RecipeCandidates, string> = {
-		everyone: "Everyone on Anthers",
-		network: "My network",
-		following: "Creators I follow",
-		subscribed: "Creators I support",
-		saved: "Creators I saved",
+		everyone: "All Creators",
+		network: "My Network",
+		subscriptions: "My Subscriptions",
+		following: "Creators I Follow",
+		subscribed: "Creators I Support",
+		saved: "Creators I Saved",
 	};
 	return names[recipe.candidates];
 }
@@ -367,21 +382,20 @@ export function savedRecipesFrom(
 }
 
 /**
- * The presets a new account starts with, in the order the chips render.
+ * The presets a new account starts with. The Discovery page no longer renders them as
+ * chips; they remain the named starting points for the `/network` redirect, the
+ * onboarding link, and the account's opening recipe.
  *
  * ⭐ **My Network first, because it is where a new account opens.** The merged Discovery
  * was the Network tab's home as much as its own, and a user whose only interest is the
- * chronological feed should land on it without learning the recipe system first — the
- * preset is that page, named.
+ * chronological feed should land on it without learning the recipe system first.
  *
  * ⭐ **Across Anthers is the opening recipe Discovery always had.** It stays second
  * rather than first: the whole site's newest entries are what a user goes looking for,
  * and the feed is what they come back for.
  *
- * ⭐ **These are the site's own recipes, and they stay code.** A user's saved recipes are
- * rows on their account (`savedRecipes`), rendered after these; a built-in is not
- * renameable, deletable or reorderable because it is not the user's to change. Both
- * kinds reach the chips through `recipeChoices`, so the row does not care which is which.
+ * A user's saved recipes are still rows on the account (`savedRecipes`) and the helpers
+ * below still parse them for the API, but no page renders a chip row today.
  */
 export const RECIPE_PRESETS: readonly RecipePreset[] = [
 	{
@@ -538,6 +552,25 @@ export function interleaveByAuthor<T>(
 }
 
 /**
+ * Shuffle a copy of the entries with Fisher-Yates. True Shuffle is the recipe's third
+ * mix: a random order over the whole candidate set, never a re-ranking. The optional
+ * random source lets a test pin the output without replacing `Math.random`.
+ *
+ * The input is not mutated, and the result is always a permutation: a shuffle changes
+ * the order the page is drawn in, never which entries are on it.
+ */
+export function shuffleEntries<T>(entries: readonly T[], random: () => number = Math.random): T[] {
+	const out = [...entries];
+	for (let i = out.length - 1; i > 0; i -= 1) {
+		const j = Math.floor(random() * (i + 1));
+		const swap = out[i]!;
+		out[i] = out[j]!;
+		out[j] = swap;
+	}
+	return out;
+}
+
+/**
  * Discovery's recipe: the newest Works and Posts from the candidate set the user
  * chose, over the window they chose, ordered the way they chose. The window is applied
  * by the page over the page the route returned, so it is stated here rather than
@@ -550,16 +583,24 @@ export function streamRecipe(input: {
 }): DiscoveryRecipe {
 	const windowLabel =
 		input.window === "day"
-			? "Published in the last 24 hours, newest first"
+			? "Published today, newest first"
 			: input.window === "week"
-				? "Published in the last seven days, newest first"
-				: "Newest first";
+				? "Published this week, newest first"
+				: input.window === "month"
+					? "Published this month, newest first"
+					: input.window === "year"
+						? "Published this year, newest first"
+						: "Newest first";
 	const windowClause =
 		input.window === "day"
-			? ", from the last 24 hours"
+			? ", from today"
 			: input.window === "week"
-				? ", from the last seven days"
-				: "";
+				? ", from this week"
+				: input.window === "month"
+					? ", from this month"
+					: input.window === "year"
+						? ", from this year"
+						: "";
 	// Each candidate value says what it draws in the stage row, and how the sentence
 	// reads around it. Two records rather than one sentence per value: the stage row is a
 	// noun phrase and the sentence needs a preposition, and trying to share one string
@@ -567,6 +608,7 @@ export function streamRecipe(input: {
 	const candidateLabel: Record<RecipeCandidates, string> = {
 		everyone: "Every creator's newest Works and Posts",
 		network: "You and the creators you follow, support or have saved",
+		subscriptions: "The creators you follow or support",
 		following: "The creators you follow",
 		subscribed: "The creators you support",
 		saved: "Creators you saved work from or bought from",
@@ -574,16 +616,25 @@ export function streamRecipe(input: {
 	const candidateClause: Record<RecipeCandidates, string> = {
 		everyone: "across Anthers",
 		network: "by you and the creators you follow, support or have saved",
+		subscriptions: "by the creators you follow or support",
 		following: "by the creators you follow",
 		subscribed: "by the creators you support",
 		saved: "by creators you saved from or bought from",
 	};
 	const mixLabel =
-		input.mix === "spread" ? "One card per creator per round" : "Straight, no interleaving";
+		input.mix === "spread"
+			? "Creator Mix, one card per creator per round"
+			: input.mix === "shuffle"
+				? "True Shuffle"
+				: "Newest First";
 
 	return {
 		sentence: `The newest Works and Posts ${candidateClause[input.candidates]}${windowClause}, ${
-			input.mix === "spread" ? "mixed so one creator cannot take the page" : "with no mixing pass"
+			input.mix === "spread"
+				? "mixed so one creator cannot take the page"
+				: input.mix === "shuffle"
+					? "shuffled at random"
+					: "with no mixing pass"
 		}.`,
 		stages: [
 			{ stage: "candidates", label: candidateLabel[input.candidates] },
