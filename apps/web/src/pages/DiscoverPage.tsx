@@ -3,40 +3,25 @@
  * **Discovery** — one stream over Anthers, and the recipe that draws it.
  *
  * 🚨 **The recipe is the product.** The user can always see how the corpus is being
- * drawn and change it, so the stream renders its active recipe above the content and
- * exposes the three choices behind it: the candidate set, the window, and whether the
- * mix spreads creators. There is no hidden ranking, and nothing here is paid placement.
+ * drawn and change it, so the stream renders the three stages above the content: From
+ * (the candidate set), Window (the calendar range), and Order (the mix). Every menu
+ * option carries a short explanation, so the control teaches its own vocabulary. There
+ * is no hidden ranking, and nothing here is paid placement.
  *
- * ⭐ **Network retired into this page on 2026-10-24, as its first preset.** The two tabs
- * ran one route, one card, one set of filters and one set of lenses; the only thing
- * Network could do that a recipe could not was the membership narrowing, and that became
- * a candidate value. So the network feed is now **My Network** — a named recipe a user
- * selects in a click, and the one a new account opens on — rather than a second page
- * whose difference from this one the user had to infer from a subtitle.
+ * ⭐ **The three dropdowns are the whole recipe.** The named My Network / Across
+ * Anthers chips retired from this page: they duplicated values the From menu already
+ * offers. The account still remembers the whole triple, and the URL is still the
+ * override — a bare `/discovery` opens on the account's recipe, while a link carrying
+ * parameters answers that visit without rewriting the account.
  *
- * ⭐ **The account is the default layer and the URL is the override.** A bare
- * `/discovery` opens on the recipe the account last chose; a link carrying recipe
- * parameters answers that visit, and only a change the user makes here writes the
- * account. That is what keeps somebody else's shared recipe, or an onboarding link, from
- * silently rewriting what a user opens on — and it is why selecting a chip writes the
- * whole triple rather than leaning on the built-in defaults.
+ * ⭐ **A menu overlays the feed rather than growing the card.** The panels are
+ * absolutely positioned below their triggers, so opening one never changes the card's
+ * height or shifts the grid underneath.
  *
- * ⭐ **A user's own recipes live beside the site's two.** Saving the recipe on screen
- * names it, colors it and adds a chip; the pencil beside the controls renames, recolors,
- * reorders and removes it. The list is stored whole on the account (`savedRecipes`) for
- * the same reason the opening recipe is stored as values: a name is a preference, not a
- * pointer into a preset table, so a saved recipe survives any change to the built-ins.
- * `Ctrl+[` and `Ctrl+]` step through the whole row, saved chips included.
- *
- * The graph's shared-follow ranking is a route (`GET /api/accounts/me/graph`) and a
- * recipe builder with no page drawing them: a network of follows ranks nearly everyone a
- * user can already see until the platform holds enough content for the edges to say
- * something. Discovery carried it as a second mode until 2026-10-23; the mode machinery
- * is gone rather than left holding a single live row.
- *
- * Browse was removed on 2026-10-19, carrying none of its controls: search lives in the
- * top-level bar, and view-specific terms ride the `q` the Filter mode already writes.
- * Inbox was removed the same day for having no backend to stand on.
+ * The graph's shared-follow ranking is a route (`GET /api/accounts/me/graph`) with no
+ * page drawing it: a network of follows ranks nearly everyone a user can already see
+ * until the platform holds enough content for the edges to say something. Search lives
+ * in the top-level bar, and view-specific terms ride the `q` the Filter mode writes.
  */
 
 import { BOOKSHELF_WORK_TYPES } from "@anthers/shared/content";
@@ -44,32 +29,14 @@ import {
 	asRecipeCandidates,
 	asRecipeMix,
 	asRecipeWindow,
-	choiceForRecipe,
-	DISCOVERY_STAGE_LABELS,
 	type DiscoveryReason,
-	nextRecipeColor,
-	RECIPE_CANDIDATE_LABELS,
-	RECIPE_CANDIDATES,
-	RECIPE_COLOR_VALUES,
-	RECIPE_COLORS,
-	RECIPE_PRESETS,
 	type Recipe,
 	type RecipeCandidates,
-	type RecipeChoice,
-	type RecipeColor,
 	type RecipeMix,
 	type RecipeWindow,
-	recipeChoices,
 	recipeFrom,
 	recipeQuery,
-	SAVED_RECIPE_LABEL_MAX,
-	SAVED_RECIPE_LIMIT,
-	type SavedRecipe,
-	savedRecipesFrom,
-	streamRecipe,
-	suggestedRecipeName,
 } from "@anthers/shared/discovery";
-import { matchesChord } from "@anthers/shared/keybindings";
 import { useAuth } from "@anthers/web-shared/auth";
 import ReaderChecklist from "@anthers/web-shared/onboarding/ReaderChecklist";
 import { apiFetch, client } from "@anthers/web-shared/rpc";
@@ -78,14 +45,24 @@ import EmptyState from "@anthers/web-shared/ui/EmptyState";
 import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import {
 	ArrowPathIcon,
+	ArrowsRightLeftIcon,
 	CheckIcon,
+	ChevronDownIcon,
+	ClockIcon,
 	EyeSlashIcon,
+	GlobeAltIcon,
 	MagnifyingGlassIcon,
-	PencilSquareIcon,
-	PlusIcon,
 	UserMinusIcon,
 } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type ComponentType,
+	type KeyboardEvent as ReactKeyboardEvent,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { useSearchParams } from "react-router-dom";
 import FeedTile from "../components/cards/FeedTile";
 import TileMenu from "../components/cards/TileMenu";
@@ -102,10 +79,8 @@ import ChannelGuideLens, {
 import MusicLens from "../components/library/MusicLens";
 import SpokenWordLens from "../components/library/SpokenWordLens";
 import { feedLensItems } from "../lib/feed-lenses";
-import { useKeyboardShortcuts } from "../lib/keyboard-shortcuts";
 import { readIncludeSpoken } from "../lib/lens-preferences";
 import { useMediaPlayer } from "../lib/media-player";
-import { isApplePlatform } from "../lib/platform";
 import { USER_GUIDE_URL } from "../lib/wiki";
 
 /** One entry of the feed's stream, as `?scope=global` sends it. */
@@ -122,245 +97,325 @@ type FeedEntry = {
 } & Record<string, unknown>;
 
 /**
- * The three choices a recipe is made of. The route runs the candidate set and the mix as
- * query parameters over one corpus, and the window narrows what came back, so every
- * option offered here is a value something actually obeys — there is no control whose
- * only setting is the one already chosen.
- *
- * The labels come from the shared vocabulary rather than being retyped here, so the
- * control and the recipe's own stage row cannot describe the same value differently.
+ * One choice in a recipe dropdown. The description is the subtext the menu renders
+ * beneath the label; the trigger shows the label only.
  */
-const WINDOW_OPTIONS: ReadonlyArray<{ value: RecipeWindow; label: string }> = [
-	{ value: "all", label: "Everything" },
-	{ value: "day", label: "The last day" },
-	{ value: "week", label: "The last week" },
-];
+type RecipeOption<T extends string> = {
+	value: T;
+	label: string;
+	description?: string;
+};
 
-const CANDIDATE_OPTIONS: ReadonlyArray<{ value: RecipeCandidates; label: string }> =
-	RECIPE_CANDIDATES.map((value) => ({ value, label: RECIPE_CANDIDATE_LABELS[value] }));
+/** The three values the From menu offers; legacy stored values normalize onto one. */
+type VisibleCandidates = "everyone" | "network" | "subscriptions";
 
-const MIX_OPTIONS: ReadonlyArray<{ value: RecipeMix; label: string }> = [
-	{ value: "spread", label: "Spread creators" },
-	{ value: "straight", label: "Newest first" },
+/** A recipe as the three controls hold it. */
+type VisibleRecipe = {
+	window: RecipeWindow;
+	candidates: VisibleCandidates;
+	mix: RecipeMix;
+};
+
+const WINDOW_OPTIONS: ReadonlyArray<RecipeOption<RecipeWindow>> = [
+	{ value: "all", label: "Any Time" },
+	{ value: "year", label: "This Year" },
+	{ value: "month", label: "This Month" },
+	{ value: "week", label: "This Week" },
+	{ value: "day", label: "Today" },
 ];
 
 /**
- * The preset the empty state offers a user whose own network has nothing: the whole
- * site is one click away, and it is the one widening that always has more to show.
- * Looked up by id rather than by position, so a later preset inserted above it cannot
- * silently point the button at a different recipe.
+ * The three candidate choices the From menu offers.
+ *
+ * A stored recipe or a shared link may still carry one of the retired `following`,
+ * `subscribed` or `saved` values. `visibleCandidates` maps those onto the nearest choice
+ * here, so an old recipe opens on a visible option instead of a trigger whose value is
+ * not in its own menu.
  */
-const ACROSS_ANTHERS = RECIPE_PRESETS.find((preset) => preset.id === "across-anthers") ?? null;
+const CANDIDATE_OPTIONS: ReadonlyArray<RecipeOption<VisibleCandidates>> = [
+	{ value: "everyone", label: "All Creators", description: "Every creator across Anthers" },
+	{
+		value: "network",
+		label: "My Network",
+		description:
+			"Creators you follow, whose Badges you carry, or whose works you have saved or purchased",
+	},
+	{
+		value: "subscriptions",
+		label: "My Subscriptions",
+		description: "Creators you follow or whose Badges you carry",
+	},
+];
 
-/** Which recipe dialog is open: saving the recipe on screen, or editing a saved one. */
-type RecipeDialogState = { mode: "create" } | { mode: "edit"; id: string };
+const MIX_OPTIONS: ReadonlyArray<RecipeOption<RecipeMix>> = [
+	{ value: "spread", label: "Creator Mix", description: "One card per creator per round" },
+	{ value: "straight", label: "Newest First", description: "Strictly newest to oldest" },
+	{ value: "shuffle", label: "True Shuffle", description: "A random order across the whole set" },
+];
+
+function visibleCandidates(candidates: RecipeCandidates): VisibleCandidates {
+	if (candidates === "following" || candidates === "subscribed") return "subscriptions";
+	if (candidates === "saved") return "network";
+	return candidates;
+}
+
+function visibleRecipe(recipe: Recipe): VisibleRecipe {
+	return { ...recipe, candidates: visibleCandidates(recipe.candidates) };
+}
 
 /**
- * The chips: the site's presets, the user's saved recipes, and — when the recipe on
- * screen is neither — a way to save it.
- *
- * A chip sets the whole recipe, so it is a named starting point rather than a fourth
- * control; a user who then narrows one stage lands on no chip at all, and the row says
- * so by lighting nothing. That is the honest state: matching is exact, because a chip that
- * lit up for a recipe it would not reproduce would lie about what a click does.
- *
- * ⭐ **A line rather than a dropdown.** The set grows with the user's own recipes, and a
- * line is what makes switching one click instead of two — which is what makes the keyboard
- * cycle worth having.
- *
- * ⚠️ **The color is a dot, and the pressed state is the tint plus the weight.** A user
- * who cannot tell the colors apart still has the label, the bold name and `aria-pressed`;
- * color is an accent rather than the signal, per the task that added it.
+ * The start of a labeled window in the viewer's local time. "This Week" is the calendar
+ * week beginning Monday, the ISO convention; `null` is Any Time.
  */
-function PresetChips({
-	choices,
-	activeId,
-	onSelect,
-	onSave,
-	canSave,
+function windowStart(window: RecipeWindow): number | null {
+	if (window === "all") return null;
+	const now = new Date();
+	if (window === "day") {
+		return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+	}
+	if (window === "week") {
+		const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+		const daysSinceMonday = (start.getDay() + 6) % 7;
+		start.setDate(start.getDate() - daysSinceMonday);
+		return start.getTime();
+	}
+	if (window === "month") {
+		return new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+	}
+	return new Date(now.getFullYear(), 0, 1).getTime();
+}
+
+/**
+ * One recipe dropdown. The trigger is a pill showing the field's current value; the
+ * menu is an absolutely positioned listbox, so it overlays the stream instead of
+ * expanding the card.
+ *
+ * ⚠️ **Keyboard and pointer share one active row.** Focus stays on the listbox and
+ * `aria-activedescendant` follows the highlighted option, which is the pattern a listbox
+ * expects; the option buttons themselves are not in the tab order.
+ */
+function RecipeSelect<T extends string>({
+	id,
+	label,
+	icon: Icon,
+	value,
+	options,
+	onChange,
+	menuClassName,
 }: {
-	choices: readonly RecipeChoice[];
-	activeId: string | null;
-	onSelect: (choice: RecipeChoice) => void;
-	onSave: () => void;
-	canSave: boolean;
+	id: string;
+	label: string;
+	icon: ComponentType<{ className?: string }>;
+	value: T;
+	options: ReadonlyArray<RecipeOption<T>>;
+	onChange: (value: T) => void;
+	menuClassName: string;
 }) {
+	const [open, setOpen] = useState(false);
+	const selectedIndex = Math.max(
+		0,
+		options.findIndex((option) => option.value === value),
+	);
+	const [activeIndex, setActiveIndex] = useState(selectedIndex);
+	const containerRef = useRef<HTMLDivElement>(null);
+	const buttonRef = useRef<HTMLButtonElement>(null);
+	const menuRef = useRef<HTMLDivElement>(null);
+	const selected = options[selectedIndex];
+
+	useEffect(() => {
+		if (!open) return;
+		const onPointerDown = (event: globalThis.PointerEvent) => {
+			if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
+		};
+		const onKeyDown = (event: globalThis.KeyboardEvent) => {
+			if (event.key !== "Escape") return;
+			event.preventDefault();
+			setOpen(false);
+			buttonRef.current?.focus();
+		};
+		document.addEventListener("pointerdown", onPointerDown);
+		document.addEventListener("keydown", onKeyDown);
+		return () => {
+			document.removeEventListener("pointerdown", onPointerDown);
+			document.removeEventListener("keydown", onKeyDown);
+		};
+	}, [open]);
+
+	useEffect(() => {
+		if (!open) return;
+		setActiveIndex(selectedIndex);
+		menuRef.current?.focus();
+	}, [open, selectedIndex]);
+
+	const openMenu = () => {
+		setActiveIndex(selectedIndex);
+		setOpen(true);
+	};
+
+	const choose = (option: RecipeOption<T>) => {
+		onChange(option.value);
+		setOpen(false);
+		buttonRef.current?.focus();
+	};
+
+	const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+			event.preventDefault();
+			const delta = event.key === "ArrowDown" ? 1 : -1;
+			setActiveIndex((index) => (index + delta + options.length) % options.length);
+			return;
+		}
+		if (event.key === "Home" || event.key === "End") {
+			event.preventDefault();
+			setActiveIndex(event.key === "Home" ? 0 : options.length - 1);
+			return;
+		}
+		if (event.key === "Enter" || event.key === " ") {
+			event.preventDefault();
+			const option = options[activeIndex];
+			if (option) choose(option);
+			return;
+		}
+		if (event.key === "Tab") setOpen(false);
+	};
+
 	return (
-		<fieldset className="mb-3 min-w-0">
-			<legend className="sr-only">Recipes</legend>
-			<div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
-				{choices.map((choice) => {
-					const selected = activeId === choice.id;
-					const color = RECIPE_COLOR_VALUES[choice.color];
-					return (
-						<button
-							key={choice.id}
-							type="button"
-							aria-pressed={selected}
-							title={choice.blurb}
-							onClick={() => onSelect(choice)}
-							style={
-								selected ? { borderColor: color.hex, backgroundColor: `${color.hex}1f` } : undefined
-							}
-							className={`btn btn-ghost btn-sm shrink-0 gap-2 border ${
-								selected ? "font-semibold text-base-content" : "border-base-300"
-							}`}
-						>
-							<span
-								aria-hidden="true"
-								className="h-2 w-2 shrink-0 rounded-full"
-								style={{ background: color.hex }}
-							/>
-							{choice.label}
-						</button>
-					);
-				})}
-				{canSave && (
-					<button
-						type="button"
-						className="btn btn-ghost btn-sm shrink-0 gap-1.5 border border-dashed border-base-300 text-base-content/70"
-						onClick={onSave}
-					>
-						<PlusIcon className="h-4 w-4" aria-hidden="true" />
-						Save recipe
-					</button>
-				)}
-			</div>
-		</fieldset>
+		<div ref={containerRef} className="relative">
+			<span id={id} className="mb-1.5 block text-xs font-semibold text-base-content/55">
+				{label}
+			</span>
+			<button
+				ref={buttonRef}
+				type="button"
+				aria-haspopup="listbox"
+				aria-expanded={open}
+				aria-controls={open ? `${id}-menu` : undefined}
+				aria-label={`${label}: ${selected?.label ?? ""}`}
+				onClick={() => (open ? setOpen(false) : openMenu())}
+				onKeyDown={(event) => {
+					if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+					event.preventDefault();
+					openMenu();
+				}}
+				className={`inline-flex h-9 items-center gap-2 rounded-full border bg-base-100 px-3 text-sm text-base-content transition-colors hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+					open ? "border-primary/60" : "border-base-300"
+				}`}
+			>
+				<span aria-hidden="true">
+					<Icon className="h-4 w-4 text-base-content/50" />
+				</span>
+				<span>{selected?.label}</span>
+				<ChevronDownIcon className="h-3 w-3 text-base-content/45" aria-hidden="true" />
+			</button>
+			{open && (
+				<div
+					ref={menuRef}
+					id={`${id}-menu`}
+					role="listbox"
+					aria-labelledby={id}
+					aria-activedescendant={
+						options[activeIndex] ? `${id}-${options[activeIndex]!.value}` : undefined
+					}
+					tabIndex={-1}
+					onKeyDown={onMenuKeyDown}
+					className={`absolute left-0 top-full z-50 mt-2 max-w-[calc(100vw-3rem)] rounded-xl border border-base-300 bg-base-100 p-1 shadow-xl outline-none ${menuClassName}`}
+				>
+					{options.map((option, index) => {
+						const isSelected = option.value === value;
+						const isActive = index === activeIndex;
+						return (
+							<button
+								key={option.value}
+								id={`${id}-${option.value}`}
+								type="button"
+								role="option"
+								aria-selected={isSelected}
+								tabIndex={-1}
+								onMouseEnter={() => setActiveIndex(index)}
+								onClick={() => choose(option)}
+								className={`flex w-full items-start gap-2 rounded-md px-2.5 py-2 text-left ${
+									isActive ? "bg-base-200" : ""
+								}`}
+							>
+								<CheckIcon
+									className={`mt-0.5 h-4 w-4 shrink-0 text-primary ${
+										isSelected ? "" : "invisible"
+									}`}
+									aria-hidden="true"
+								/>
+								<span className="min-w-0">
+									<span className="block text-sm font-semibold">{option.label}</span>
+									{option.description && (
+										<span className="mt-0.5 block text-xs leading-relaxed text-base-content/55">
+											{option.description}
+										</span>
+									)}
+								</span>
+							</button>
+						);
+					})}
+				</div>
+			)}
+		</div>
 	);
 }
 
 /**
- * The active recipe, rendered above the content. It names what is being drawn and the
- * three stages that drew it, and the controls beside it change those stages, so the
- * user never has to guess why a card is on screen. The stages come from the same
- * module the route ranks with, so the bar cannot describe a pipeline the server did not
- * run.
- *
- * ⭐ **Edit belongs to a saved recipe only.** The two built-ins are the site's named
- * recipes; offering a rename there would promise a change the user cannot make. When a
- * saved recipe is active, the same row offers the pencil that renames, recolors, reorders
- * or deletes it.
+ * The recipe, rendered above the content as three dropdowns. The card is deliberately
+ * one row: the stream is the page, and the recipe is a caption on it rather than a
+ * second page above it.
  */
 function RecipeBar({
 	recipe,
-	choices,
-	activeChoice,
-	onChoice,
 	onRecipe,
-	onSave,
-	onEdit,
-	canSave,
 	onRefresh,
 }: {
-	recipe: Recipe;
-	choices: readonly RecipeChoice[];
-	activeChoice: RecipeChoice | null;
-	onChoice: (choice: RecipeChoice) => void;
-	onRecipe: (next: Recipe) => void;
-	onSave: () => void;
-	onEdit: (savedId: string) => void;
-	canSave: boolean;
-	onRefresh?: () => void;
+	recipe: VisibleRecipe;
+	onRecipe: (next: VisibleRecipe) => void;
+	onRefresh: () => void;
 }) {
-	const drawn = streamRecipe(recipe);
 	return (
-		<div className="mb-6 rounded-box border border-base-300 bg-base-200/40 p-4">
-			<PresetChips
-				choices={choices}
-				activeId={activeChoice?.id ?? null}
-				onSelect={onChoice}
-				onSave={onSave}
-				canSave={canSave}
-			/>
-			<div className="flex flex-wrap items-start justify-between gap-3">
-				<div className="min-w-0">
-					<p className="text-[11px] font-semibold uppercase tracking-wider text-base-content/40">
-						Active recipe
-					</p>
-					<p className="mt-1 max-w-3xl text-sm leading-relaxed text-base-content/80">
-						{drawn.sentence}
-					</p>
-					<dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs">
-						{drawn.stages.map((stage) => (
-							<div key={stage.stage} className="flex items-baseline gap-1.5">
-								<dt className="text-[10px] font-semibold uppercase tracking-wider text-base-content/40">
-									{DISCOVERY_STAGE_LABELS[stage.stage]}
-								</dt>
-								<dd className="text-base-content/60">{stage.label}</dd>
-							</div>
-						))}
-					</dl>
-				</div>
-				<div className="flex flex-wrap items-end gap-2">
-					<label className="flex flex-col gap-1 text-xs text-base-content/60">
-						From
-						<select
-							className="select select-bordered select-sm"
-							value={recipe.candidates}
-							onChange={(e) =>
-								onRecipe({ ...recipe, candidates: asRecipeCandidates(e.target.value) })
-							}
-						>
-							{CANDIDATE_OPTIONS.map((option) => (
-								<option key={option.value} value={option.value}>
-									{option.label}
-								</option>
-							))}
-						</select>
-					</label>
-					<label className="flex flex-col gap-1 text-xs text-base-content/60">
-						Window
-						<select
-							className="select select-bordered select-sm"
-							value={recipe.window}
-							onChange={(e) => onRecipe({ ...recipe, window: asRecipeWindow(e.target.value) })}
-						>
-							{WINDOW_OPTIONS.map((option) => (
-								<option key={option.value} value={option.value}>
-									{option.label}
-								</option>
-							))}
-						</select>
-					</label>
-					<label className="flex flex-col gap-1 text-xs text-base-content/60">
-						Order
-						<select
-							className="select select-bordered select-sm"
-							value={recipe.mix}
-							onChange={(e) => onRecipe({ ...recipe, mix: asRecipeMix(e.target.value) })}
-						>
-							{MIX_OPTIONS.map((option) => (
-								<option key={option.value} value={option.value}>
-									{option.label}
-								</option>
-							))}
-						</select>
-					</label>
-					{activeChoice?.savedId && (
-						<button
-							type="button"
-							className="btn btn-ghost btn-sm gap-1.5"
-							onClick={() => onEdit(activeChoice.savedId!)}
-							aria-label={`Edit ${activeChoice.label}`}
-							title="Rename, recolor, reorder or remove this recipe"
-						>
-							<PencilSquareIcon className="h-4 w-4" aria-hidden="true" />
-							Edit
-						</button>
-					)}
-					{onRefresh && (
-						<button
-							type="button"
-							className="btn btn-ghost btn-sm btn-square"
-							onClick={onRefresh}
-							aria-label="Refresh"
-							title="Refresh"
-						>
-							<ArrowPathIcon className="h-4 w-4" />
-						</button>
-					)}
-				</div>
+		<div
+			data-testid="recipe-bar"
+			className="mb-6 rounded-box border border-base-300 bg-base-200/40 p-4"
+		>
+			<div className="flex flex-wrap items-start gap-x-6 gap-y-4">
+				<RecipeSelect
+					id="discovery-from"
+					label="From"
+					icon={GlobeAltIcon}
+					value={recipe.candidates}
+					options={CANDIDATE_OPTIONS}
+					onChange={(candidates) => onRecipe({ ...recipe, candidates })}
+					menuClassName="w-96"
+				/>
+				<RecipeSelect
+					id="discovery-window"
+					label="Window"
+					icon={ClockIcon}
+					value={recipe.window}
+					options={WINDOW_OPTIONS}
+					onChange={(window) => onRecipe({ ...recipe, window })}
+					menuClassName="w-56"
+				/>
+				<RecipeSelect
+					id="discovery-order"
+					label="Order"
+					icon={ArrowsRightLeftIcon}
+					value={recipe.mix}
+					options={MIX_OPTIONS}
+					onChange={(mix) => onRecipe({ ...recipe, mix })}
+					menuClassName="w-72"
+				/>
+				<button
+					type="button"
+					className="btn btn-ghost btn-sm btn-square ml-auto self-end"
+					onClick={onRefresh}
+					aria-label="Refresh"
+					title="Refresh"
+				>
+					<ArrowPathIcon className="h-4 w-4" />
+				</button>
 			</div>
 		</div>
 	);
@@ -447,45 +502,23 @@ export default function DiscoverPage() {
 	/**
 	 * The recipe in force: the URL answers for a stage it names, and every stage it does
 	 * not name comes from the account. A bare `/discovery` is therefore "my recipe", and a
-	 * link that names one stage changes one stage.
+	 * link that names one stage changes one stage. A legacy candidate value is normalized
+	 * onto the visible menu choice here, so a stored or shared recipe still opens on
+	 * something the From trigger can display.
 	 */
-	const recipe: Recipe = useMemo(() => {
+	const recipe: VisibleRecipe = useMemo(() => {
 		const window = searchParams.get("window");
 		const candidates = searchParams.get("candidates");
 		const mix = searchParams.get("mix");
-		return {
+		return visibleRecipe({
 			window: window ? asRecipeWindow(window) : accountRecipe.window,
 			candidates: candidates ? asRecipeCandidates(candidates) : accountRecipe.candidates,
 			mix: mix ? asRecipeMix(mix) : accountRecipe.mix,
-		};
+		});
 	}, [accountRecipe, searchParams]);
 
-	/**
-	 * The user's own recipes, parsed row by row: a stored row this build cannot render is
-	 * dropped rather than drawn as a half-chip, and the order stored is the order the chips
-	 * render in.
-	 */
-	const saved = useMemo(() => savedRecipesFrom(user?.savedRecipes), [user?.savedRecipes]);
-
-	/** Every chip: the site's presets, then the user's, in that fixed two-part order. */
-	const choices = useMemo(() => recipeChoices(saved), [saved]);
-
-	/** The chip this recipe is, or null for a combination no chip names. */
-	const activeChoice = useMemo(() => choiceForRecipe(choices, recipe), [choices, recipe]);
-
-	/** Saving is offered only for a recipe no chip already names. */
-	const canSave = activeChoice === null && saved.length < SAVED_RECIPE_LIMIT;
-
-	const [dialog, setDialog] = useState<RecipeDialogState | null>(null);
-	const [draftName, setDraftName] = useState("");
-	const [draftColor, setDraftColor] = useState<RecipeColor>("moss");
-	const [draftIndex, setDraftIndex] = useState(0);
-	const [savingRecipe, setSavingRecipe] = useState(false);
-	const [recipeError, setRecipeError] = useState<string | null>(null);
 	/** A *Don't Show* row that did not land. The tile stays, so the failure has to be said. */
 	const [hideError, setHideError] = useState<string | null>(null);
-	const [confirmDelete, setConfirmDelete] = useState(false);
-	const dialogRef = useRef<HTMLDialogElement>(null);
 
 	/**
 	 * The Type selection rides the request as the stream's server-side condition —
@@ -538,10 +571,10 @@ export default function DiscoverPage() {
 	 * Choose a whole recipe: it becomes this visit's URL and this account's opening
 	 * recipe.
 	 *
-	 * ⭐ **All three stages are written to the URL, never omitted when they match a
-	 * built-in default.** Omitting one would make it mean "whatever the account says"
-	 * rather than "this value", so clicking a chip whose stage matched the built-in
-	 * default would leave the previous recipe in force until the account write landed.
+	 * ⭐ **All three stages are written to the URL, never omitted because they match a
+	 * default.** Omitting one would make it mean "whatever the account says" rather than
+	 * "this value", so changing one dropdown would leave the previous stage in force
+	 * until the account write landed.
 	 *
 	 * The account write is fire-and-forget: the stream does not wait on a preference, and
 	 * a failed save leaves the user with the recipe they asked for this session. The
@@ -549,7 +582,7 @@ export default function DiscoverPage() {
 	 * another device — opening on what they chose.
 	 */
 	const applyRecipe = useCallback(
-		(next: Recipe) => {
+		(next: VisibleRecipe) => {
 			setSearchParams(
 				(prev) => {
 					const params = new URLSearchParams(prev);
@@ -571,194 +604,6 @@ export default function DiscoverPage() {
 		},
 		[setSearchParams, refreshUser, user],
 	);
-
-	/**
-	 * Write the saved list, and — when a save also makes a recipe the user's current one
-	 * — the opening recipe in the same request.
-	 *
-	 * ⭐ **Awaiting is the difference from `applyRecipe`.** A control that changed what is
-	 * on screen can fail quietly: the stream is already showing what was asked for. Naming
-	 * a recipe cannot, because the chip is the visible result, so the dialog stays open and
-	 * says so instead of closing on a write that did not land.
-	 */
-	const writeSaved = useCallback(
-		async (next: SavedRecipe[], homeRecipe?: Recipe) => {
-			try {
-				const res = await apiFetch("/api/accounts/me", {
-					method: "PATCH",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify(
-						homeRecipe ? { savedRecipes: next, homeRecipe } : { savedRecipes: next },
-					),
-				});
-				if (!res.ok) return false;
-				await refreshUser();
-				return true;
-			} catch {
-				return false;
-			}
-		},
-		[refreshUser],
-	);
-
-	const closeDialog = useCallback(() => {
-		dialogRef.current?.close();
-	}, []);
-
-	const openSave = useCallback(() => {
-		setDraftName(suggestedRecipeName(recipe));
-		setDraftColor(nextRecipeColor(saved));
-		setRecipeError(null);
-		setConfirmDelete(false);
-		setDialog({ mode: "create" });
-		dialogRef.current?.showModal();
-	}, [recipe, saved]);
-
-	const openEdit = useCallback(
-		(savedId: string) => {
-			const index = saved.findIndex((row) => row.id === savedId);
-			const row = saved[index];
-			if (!row) return;
-			setDraftName(row.label);
-			setDraftColor(row.color);
-			setDraftIndex(index);
-			setRecipeError(null);
-			setConfirmDelete(false);
-			setDialog({ mode: "edit", id: savedId });
-			dialogRef.current?.showModal();
-		},
-		[saved],
-	);
-
-	/**
-	 * Save the dialog: a new recipe appended, or an existing one renamed, recolored and
-	 * moved to the position the arrows chose.
-	 *
-	 * A new recipe also becomes what a bare `/discovery` opens on, because saving one is a
-	 * change the user made on the page — the same rule every other control here follows.
-	 * A rename does not touch the opening recipe: it changed the chip's words, not what the
-	 * user is reading.
-	 */
-	const submitDialog = useCallback(async () => {
-		if (!dialog) return;
-		const label = draftName.trim();
-		if (!label) return;
-		setSavingRecipe(true);
-		setRecipeError(null);
-
-		let next: SavedRecipe[];
-		let homeRecipe: Recipe | undefined;
-		if (dialog.mode === "create") {
-			next = [...saved, { id: crypto.randomUUID(), label, color: draftColor, recipe }];
-			homeRecipe = recipe;
-		} else {
-			const current = saved.find((row) => row.id === dialog.id);
-			if (!current) {
-				setSavingRecipe(false);
-				closeDialog();
-				return;
-			}
-			const without = saved.filter((row) => row.id !== dialog.id);
-			const at = Math.min(Math.max(draftIndex, 0), without.length);
-			next = [
-				...without.slice(0, at),
-				{ ...current, label, color: draftColor },
-				...without.slice(at),
-			];
-		}
-
-		const ok = await writeSaved(next, homeRecipe);
-		setSavingRecipe(false);
-		if (!ok) {
-			setRecipeError("That recipe couldn't be saved.");
-			return;
-		}
-		closeDialog();
-	}, [dialog, draftName, draftColor, draftIndex, recipe, saved, writeSaved, closeDialog]);
-
-	/**
-	 * Remove a saved recipe. The two-step label is the undo the list does not have: a
-	 * preference has no trash, and a name and color somebody chose is worth one more click.
-	 * The recipe itself stays on screen as a hand-built combination, which is what makes
-	 * deleting a name harmless.
-	 */
-	const deleteSaved = useCallback(async () => {
-		if (dialog?.mode !== "edit") return;
-		if (!confirmDelete) {
-			setConfirmDelete(true);
-			return;
-		}
-		setSavingRecipe(true);
-		setRecipeError(null);
-		const ok = await writeSaved(saved.filter((row) => row.id !== dialog.id));
-		setSavingRecipe(false);
-		if (!ok) {
-			setRecipeError("That recipe couldn't be removed.");
-			return;
-		}
-		closeDialog();
-	}, [dialog, confirmDelete, saved, writeSaved, closeDialog]);
-
-	/**
-	 * Step through the chips, wrapping at either end.
-	 *
-	 * From a recipe no chip names, forward starts at the first chip and backward starts at
-	 * the last — so the keystroke always lands on a named recipe rather than doing nothing
-	 * because the user had narrowed one stage.
-	 */
-	const cycleRecipe = useCallback(
-		(delta: 1 | -1) => {
-			if (choices.length === 0) return;
-			const index = activeChoice
-				? choices.findIndex((choice) => choice.id === activeChoice.id)
-				: -1;
-			const next =
-				index === -1
-					? delta === 1
-						? choices[0]
-						: choices[choices.length - 1]
-					: choices[(index + delta + choices.length) % choices.length];
-			applyRecipe(next.recipe);
-		},
-		[choices, activeChoice, applyRecipe],
-	);
-
-	/**
-	 * The recipe cycle, bound from the account's map (`Ctrl+[` / `Ctrl+]` by default).
-	 *
-	 * It fires with a text field focused for the sidebar's reason: a `Ctrl` chord is not an
-	 * editing command, and a user halfway through a filter term should be able to change
-	 * the recipe without clicking out first. The one exception is the recipe dialog itself,
-	 * where changing the stream behind a modal would be a change nobody asked for.
-	 */
-	const shortcuts = useKeyboardShortcuts();
-	const apple = isApplePlatform();
-	/**
-	 * 🚨 **The handler reads the cycle through a ref rather than capturing it.** The active
-	 * chip follows the URL, so `cycleRecipe` changes identity on every chord; an effect that
-	 * re-binds on that identity leaves a window where the next chord is handled by the
-	 * previous function, which cycles from the chip that is no longer active and reads as a
-	 * lost keystroke. The ref keeps the listener stable and the state current, which is what
-	 * makes two chords in quick succession step two chips.
-	 */
-	const cycleRef = useRef(cycleRecipe);
-	cycleRef.current = cycleRecipe;
-	useEffect(() => {
-		const handler = (event: globalThis.KeyboardEvent) => {
-			if (dialogRef.current?.open) return;
-			if (matchesChord(event, shortcuts.nextRecipe, apple)) {
-				event.preventDefault();
-				cycleRef.current(1);
-				return;
-			}
-			if (matchesChord(event, shortcuts.previousRecipe, apple)) {
-				event.preventDefault();
-				cycleRef.current(-1);
-			}
-		};
-		document.addEventListener("keydown", handler);
-		return () => document.removeEventListener("keydown", handler);
-	}, [shortcuts.nextRecipe, shortcuts.previousRecipe, apple]);
 
 	// The stream: the feed's own, over the candidate set the recipe names. `recipeQuery`
 	// is the one place the candidate stage turns into the route's `scope` and
@@ -794,15 +639,10 @@ export default function DiscoverPage() {
 	}, [recipe.candidates, recipe.mix, mediaType, access, tags, viewFilter.query, refreshKey]);
 
 	// The window narrows the page the route returned. It is a presentation filter rather
-	// than a request parameter, and the recipe bar says so by naming it a stage over the
-	// stream rather than a condition on the query.
+	// than a request parameter, and `windowStart` owns the calendar boundaries so the
+	// menu's words and the filter cannot drift.
 	const visibleEntries = useMemo(() => {
-		const cutoff =
-			recipe.window === "day"
-				? Date.now() - 24 * 60 * 60 * 1000
-				: recipe.window === "week"
-					? Date.now() - 7 * 24 * 60 * 60 * 1000
-					: null;
+		const cutoff = windowStart(recipe.window);
 		if (cutoff == null) return entries;
 		return entries.filter((entry) => new Date(entry.at).getTime() >= cutoff);
 	}, [entries, recipe.window]);
@@ -901,13 +741,7 @@ export default function DiscoverPage() {
 
 				<RecipeBar
 					recipe={recipe}
-					choices={choices}
-					activeChoice={activeChoice}
-					onChoice={(choice) => applyRecipe(choice.recipe)}
 					onRecipe={applyRecipe}
-					onSave={openSave}
-					onEdit={openEdit}
-					canSave={canSave}
 					onRefresh={() => setRefreshKey((key) => key + 1)}
 				/>
 
@@ -945,24 +779,24 @@ export default function DiscoverPage() {
 					/>
 				) : visibleEntries.length === 0 ? (
 					<EmptyState
-						title={activeChoice ? "Nothing here yet" : "Nothing matches this recipe"}
+						title={filtered ? "Nothing matches these filters" : "Nothing here yet"}
 						description={
 							drawsEveryone
 								? filtered
 									? "No Works or Posts across Anthers match these filters. Clear a filter, widen the window, or check back soon."
 									: "No Works or Posts have been published across Anthers yet. Check back soon."
 								: filtered
-									? "Nothing from the creators this recipe draws on matches these filters. Clear a filter, widen the window, or switch From to Everyone."
-									: "Nothing from the creators this recipe draws on yet. Switch From to Everyone to see the whole site, or check back soon."
+									? "Nothing from the creators this recipe draws on matches these filters. Clear a filter, widen the window, or switch From to All Creators."
+									: "Nothing from the creators this recipe draws on yet. Switch From to All Creators to see the whole site, or check back soon."
 						}
 						action={
-							drawsEveryone || !ACROSS_ANTHERS ? undefined : (
+							drawsEveryone ? undefined : (
 								<button
 									type="button"
 									className="btn btn-primary btn-sm"
-									onClick={() => applyRecipe(ACROSS_ANTHERS.recipe)}
+									onClick={() => applyRecipe({ ...recipe, candidates: "everyone" })}
 								>
-									Try {ACROSS_ANTHERS.label}
+									Show All Creators
 								</button>
 							)
 						}
@@ -982,145 +816,6 @@ export default function DiscoverPage() {
 					</div>
 				)}
 			</div>
-
-			{/*
-			 * The recipe dialog, for both saving and editing. Native `<dialog>` for the
-			 * same reason the Work editor uses it: focus trapping, Escape, the backdrop
-			 * and the inert background come from the platform rather than from a
-			 * hand-rolled modal that gets one of them wrong.
-			 */}
-			<dialog
-				ref={dialogRef}
-				className="modal"
-				aria-labelledby="recipe-dialog-title"
-				onClose={() => {
-					setDialog(null);
-					setRecipeError(null);
-					setConfirmDelete(false);
-				}}
-			>
-				<div className="modal-box max-w-md">
-					<h3 id="recipe-dialog-title" className="text-lg font-semibold">
-						{dialog?.mode === "edit" ? "Edit recipe" : "Save this recipe"}
-					</h3>
-					<p className="mt-1 text-sm leading-relaxed text-base-content/70">
-						{streamRecipe(recipe).sentence}
-					</p>
-
-					<form
-						onSubmit={(event) => {
-							event.preventDefault();
-							void submitDialog();
-						}}
-					>
-						<label htmlFor="recipe-name" className="mt-4 block text-sm font-medium">
-							Name
-						</label>
-						<input
-							id="recipe-name"
-							className="input input-bordered mt-1 w-full"
-							value={draftName}
-							maxLength={SAVED_RECIPE_LABEL_MAX}
-							onChange={(event) => setDraftName(event.target.value)}
-							autoFocus
-						/>
-
-						<fieldset className="mt-4">
-							<legend className="text-sm font-medium">Color</legend>
-							<div className="mt-2 flex flex-wrap gap-2">
-								{RECIPE_COLORS.map((color) => {
-									const value = RECIPE_COLOR_VALUES[color];
-									const selected = draftColor === color;
-									return (
-										<label key={color} className="cursor-pointer" title={value.label}>
-											<input
-												type="radio"
-												name="recipe-color"
-												value={color}
-												checked={selected}
-												onChange={() => setDraftColor(color)}
-												className="sr-only"
-											/>
-											<span
-												style={{ background: value.hex }}
-												className={`flex h-8 w-8 items-center justify-center rounded-full ${
-													selected
-														? "ring-2 ring-base-content/60 ring-offset-2 ring-offset-base-100"
-														: ""
-												}`}
-											>
-												{selected && (
-													<CheckIcon className="h-4 w-4 text-white" aria-hidden="true" />
-												)}
-												<span className="sr-only">{value.label}</span>
-											</span>
-										</label>
-									);
-								})}
-							</div>
-						</fieldset>
-
-						{dialog?.mode === "edit" && (
-							<div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
-								<span className="text-base-content/60">Order</span>
-								<button
-									type="button"
-									className="btn btn-ghost btn-xs"
-									onClick={() => setDraftIndex((index) => Math.max(0, index - 1))}
-									disabled={draftIndex <= 0 || savingRecipe}
-								>
-									Move earlier
-								</button>
-								<button
-									type="button"
-									className="btn btn-ghost btn-xs"
-									onClick={() => setDraftIndex((index) => Math.min(saved.length - 1, index + 1))}
-									disabled={draftIndex >= saved.length - 1 || savingRecipe}
-								>
-									Move later
-								</button>
-							</div>
-						)}
-
-						{recipeError && (
-							<p role="alert" className="mt-3 text-sm text-error">
-								{recipeError}
-							</p>
-						)}
-
-						<div className="modal-action">
-							{dialog?.mode === "edit" && (
-								<button
-									type="button"
-									className="btn btn-ghost mr-auto text-error"
-									onClick={() => void deleteSaved()}
-									disabled={savingRecipe}
-								>
-									{confirmDelete ? "Delete for good?" : "Delete"}
-								</button>
-							)}
-							<button
-								type="button"
-								className="btn btn-ghost"
-								onClick={closeDialog}
-								disabled={savingRecipe}
-							>
-								Cancel
-							</button>
-							<button
-								type="submit"
-								className="btn btn-primary"
-								disabled={savingRecipe || draftName.trim() === ""}
-							>
-								{savingRecipe ? "Saving…" : dialog?.mode === "edit" ? "Save" : "Save recipe"}
-							</button>
-						</div>
-					</form>
-				</div>
-				<form method="dialog" className="modal-backdrop">
-					<button type="submit">close</button>
-				</form>
-			</dialog>
 
 			{/* The user's orientation checklist, in the corner every setup card sits in. It
 			    belongs to this page rather than to the shell: the app's parts are learned

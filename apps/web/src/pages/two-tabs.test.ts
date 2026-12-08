@@ -157,13 +157,14 @@ describe("Discovery shows one stream", () => {
 		expect(discovery).not.toContain('id: "inbox"');
 	});
 
-	it("shows the active recipe above the content", () => {
-		expect(discovery).toContain("Active recipe");
+	it("shows the three recipe controls above the content", () => {
 		expect(discovery).toContain("<RecipeBar");
+		expect(discovery).toContain("<RecipeSelect");
+		expect(discovery).not.toContain("Active recipe");
 	});
 });
 
-describe("Discovery's recipe can be cooked, not only read", () => {
+describe("Discovery's recipe is three dropdowns", () => {
 	it("offers a choice at each stage the route can run, and sends all three", () => {
 		expect(discovery).toContain("WINDOW_OPTIONS");
 		expect(discovery).toContain("CANDIDATE_OPTIONS");
@@ -171,55 +172,52 @@ describe("Discovery's recipe can be cooked, not only read", () => {
 		// One place turns the candidate stage into the route's two parameters, so the
 		// vocabulary cannot drift between the page and the query.
 		expect(discovery).toContain("recipeQuery(recipe.candidates, recipe.mix)");
-		expect(discovery).toContain("streamRecipe(recipe)");
+		expect(discovery).not.toContain("streamRecipe");
 	});
 
-	it("names its recipes as presets above the controls", () => {
-		expect(discovery).toContain("RECIPE_PRESETS");
-		expect(discovery).toContain("<PresetChips");
-		expect(discovery).toContain("aria-pressed={selected}");
-		// A chip sets a recipe; it is not a fourth control, so it writes every stage.
-		expect(discovery).toContain("onChoice={(choice) => applyRecipe(choice.recipe)}");
+	it("uses the approved Title Case labels", () => {
+		for (const label of [
+			"All Creators",
+			"My Network",
+			"My Subscriptions",
+			"Any Time",
+			"This Year",
+			"This Month",
+			"This Week",
+			"Today",
+			"Creator Mix",
+			"Newest First",
+			"True Shuffle",
+		]) {
+			expect(discovery, `${label} is missing`).toContain(`"${label}"`);
+		}
+		expect(discovery).not.toContain("People you follow");
+		expect(discovery).not.toContain("Creators you support");
+		expect(discovery).not.toContain("Spread creators");
 	});
 
-	it("renders the user's saved recipes beside the built-ins, built-ins first", () => {
-		// The chip list is composed in the shared module rather than in the page, so the
-		// ordering rule has one home and a server-side test can read it too.
-		expect(discovery).toContain("recipeChoices(saved)");
-		expect(discovery).toContain("savedRecipesFrom(user?.savedRecipes)");
-		expect(discovery).toContain("choiceForRecipe(choices, recipe)");
+	it("puts each menu over the feed instead of growing the card", () => {
+		expect(discovery).toContain("absolute left-0 top-full z-50");
+		expect(discovery).toContain('role="listbox"');
 	});
 
-	it("offers saving only for a recipe no chip names, and editing only one it saved", () => {
-		// A built-in is the site's recipe; a pencil there would promise a change the user
-		// cannot make, and a Save chip on a named recipe would make two chips for one recipe.
-		expect(discovery).toContain(
-			"const canSave = activeChoice === null && saved.length < SAVED_RECIPE_LIMIT;",
-		);
-		expect(discovery).toContain("{activeChoice?.savedId && (");
-		expect(discovery).toContain("onEdit(activeChoice.savedId!)");
-	});
-
-	it("saves the list whole, with the opening recipe when saving makes it current", () => {
-		// The chip is the visible result of a save, so a failed write has to keep the dialog
-		// open rather than closing over a change that did not land.
-		expect(discovery).toContain("savedRecipes: next, homeRecipe");
-		expect(discovery).toContain('setRecipeError("That recipe couldn\'t be saved.")');
-		// Reordering is the same whole-list write in a different order, never a position field.
-		expect(discovery).toContain("const without = saved.filter((row) => row.id !== dialog.id)");
-	});
-
-	it("carries the recipe cycle as two rebindable page actions", () => {
-		// The default is a Ctrl chord rather than bare Tab, because Tab is focus traversal.
-		expect(discovery).toContain("matchesChord(event, shortcuts.nextRecipe, apple)");
-		expect(discovery).toContain("matchesChord(event, shortcuts.previousRecipe, apple)");
-		expect(discovery).toContain("if (dialogRef.current?.open) return;");
+	it("has no preset chip row, saved-recipe dialog, or recipe cycle", () => {
+		for (const retired of [
+			"PresetChips",
+			"savedRecipesFrom",
+			"recipeChoices",
+			"SAVED_RECIPE_LIMIT",
+			"matchesChord",
+			"nextRecipe",
+		]) {
+			expect(discovery, `${retired} survived the retirement`).not.toContain(retired);
+		}
 	});
 
 	it("writes all three stages when the user chooses, never only the changed one", () => {
 		// Omitting a stage would make it mean "whatever the account says" rather than
-		// "this value", so a chip whose stage matched the built-in default would leave the
-		// previous recipe in force until the account write landed.
+		// "this value", so changing one dropdown would leave the previous stage in force
+		// until the account write landed.
 		expect(discovery).toContain('params.set("window", next.window)');
 		expect(discovery).toContain('params.set("candidates", next.candidates)');
 		expect(discovery).toContain('params.set("mix", next.mix)');
@@ -232,6 +230,13 @@ describe("Discovery's recipe can be cooked, not only read", () => {
 		// account. That is what makes a shared link an override rather than a rewrite.
 		expect(discovery).toContain('const candidates = searchParams.get("candidates");');
 		expect(discovery).toContain(": accountRecipe.candidates");
+	});
+
+	it("normalizes a legacy candidate value onto a visible choice", () => {
+		expect(discovery).toContain(
+			'if (candidates === "following" || candidates === "subscribed") return "subscriptions";',
+		);
+		expect(discovery).toContain('if (candidates === "saved") return "network";');
 	});
 
 	it("has no single-parameter preset control left", () => {

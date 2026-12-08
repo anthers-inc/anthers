@@ -88,7 +88,7 @@ const PORTRAIT_MOCKUP = `data:image/svg+xml,${encodeURIComponent(
  * Discovery under My Network, named in the URL rather than inherited.
  *
  * 🚨 **A bare `/discovery` opens on the account's last-chosen recipe**, and the walker is one
- * account shared with every authed spec — including the one that walks the recipe chips. A
+ * account shared with every authed spec — including the one that walks the recipe controls. A
  * run where that spec had just left "what you saved" selected drew an empty stream here and
  * this file's tiles never rendered, which reads as a broken grid and is not one. The URL is
  * the documented override layer, so this file states the recipe it draws on.

@@ -173,18 +173,12 @@ test("the retired Network address lands on the My Network recipe", async ({ page
 	await page.goto(`${WEB_ORIGIN}/network`);
 	await expect(page).toHaveURL(/\/discovery\?window=all&candidates=network&mix=straight/);
 	await expect(page.getByRole("heading", { name: "Discovery", exact: true })).toBeVisible();
-	await expect(page.getByRole("button", { name: "My Network" })).toHaveAttribute(
-		"aria-pressed",
-		"true",
-	);
+	await expect(page.getByRole("button", { name: "From: My Network" })).toBeVisible();
 	// Arriving by link is an override, not a preference: it must not rewrite the account.
 	// The next bare visit is the one that proves it, and the walker's stored recipe is
-	// untouched by this file, so `/discovery` opens on the default preset.
+	// untouched by this file, so `/discovery` opens on the default recipe.
 	await page.goto(`${WEB_ORIGIN}/discovery`);
-	await expect(page.getByRole("button", { name: "My Network" })).toHaveAttribute(
-		"aria-pressed",
-		"true",
-	);
+	await expect(page.getByRole("button", { name: "From: My Network" })).toBeVisible();
 });
 
 test.afterAll(async ({ browser }) => {

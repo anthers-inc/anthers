@@ -18,7 +18,7 @@ import { WEB_ORIGIN } from "./fixtures";
  * Discovery under My Network, named in the URL rather than inherited.
  *
  * 🚨 **A bare `/discovery` opens on the account's last-chosen recipe**, and the walker is one
- * account shared with every authed spec, including the one that walks the recipe chips. A run
+ * account shared with every authed spec, including the one that walks the recipe controls. A run
  * where that spec had left another recipe selected drew a stream this page had to render
  * around, and the structure this file pins belongs to the tab, not to the recipe. Naming the
  * recipe keeps the sidebar's shape the subject.
