@@ -210,7 +210,7 @@ function PayoutCard({
 	);
 }
 
-/** A labelled fact inside a Payout Flow card. */
+/** A labeled fact inside a Payout Flow card. */
 function PayoutFact({ label, children }: { label: string; children: ReactNode }) {
 	return (
 		<div className="grid grid-cols-[auto_1fr] gap-x-2 text-sm">
