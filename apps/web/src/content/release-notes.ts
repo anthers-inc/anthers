@@ -71,6 +71,19 @@ export interface ReleaseNotesEntry {
  */
 export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 	{
+		version: "2026.12.5",
+		date: "2026-12-07",
+		lede: "The Creator side's money pages were rebuilt around where each dollar stands and the window a creator chose, and Discovery's preset chips became three dropdowns.",
+		entries: [
+			"Payments is a money dashboard now. The Payout Flow runs from Stripe status through the available balance, the pending balance, and the hold at Anthers, and each currency keeps its own amount. Pending money names when Stripe next expects some of it to clear, the hold states what support and physical goods wait for, and a digital sale with no completed transfer appears as a warning inside the hold.",
+			"Earnings asks one question at a time: a scope of this cycle, quarter, year, or lifetime, a grain for the chart from daily to yearly, and a breakdown by source or by Work. Every scope but lifetime compares its window with the equivalent one before it. By Work gives each Work its thumbnail, public link, and Time Pool, sales, and total, and attention is drawn as its own labeled bar beside the money.",
+			"Lifetime money movement reads as two groups, never added together. Support and physical goods keep the ledger's earned, held, transferred, and recovered figures, while digital and service sales report their own four: ever completed, transfer recorded, awaiting transfer, and refunded or disputed. A digital sale lives on its purchase rather than the ledger, so no single lifetime total is claimed.",
+			"Analytics lost its Revenue card, because money belongs on Payments. Its period reads as this cycle, three, six, or twelve cycles, and Popular Works is ranked by the server and sorts by Minutes, Earnings, or Views, where minutes count the attention a Work drew rather than the times its page opened.",
+			"Discovery exchanged its preset chips for three dropdowns: From, Window, and Order. From and Order explain each choice, From adds My Subscriptions, Window adds This Month and This Year and now means the calendar period rather than a rolling count of hours, and Order adds True Shuffle. An old link opens on the nearest choice, and a saved preset still exists, though no page draws the chip row now.",
+			"The Creator side's sidebar is a tree now: Projects, Works, and Posts lead, Admin holds Payments, Orders, and Analytics, and Settings closes the list. A page's own second level draws under its row, so a listing's filters hang from the listing they filter and the settings sections hang from Settings.",
+		],
+	},
+	{
 		version: "2026.12.4",
 		date: "2026-12-05",
 		lede: "A creator's earnings now name the Work behind each Time Pool dollar and each sale, and the wiki is reachable from the signed-in top bar.",
