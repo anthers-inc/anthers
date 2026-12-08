@@ -311,6 +311,17 @@ function fakeStripe() {
 				livemode: false,
 			})),
 		},
+		balanceTransactions: {
+			// The optional availability read (`?detail=1`): Stripe exposes a pending date only
+			// on a balance transaction, so the tab reads one recent page. Not wrapped in
+			// `record` for the same reason `checkout.sessions.list` is not: the real SDK hands
+			// back an ApiListPromise synchronously, and the route awaits that shape.
+			list: (...args: unknown[]) => {
+				calls.push({ method: "balanceTransactions.list", args });
+				const canned = responses["balanceTransactions.list"];
+				return (canned !== undefined ? canned : { object: "list", data: [] }) as never;
+			},
+		},
 	} as unknown as Stripe;
 
 	return {
@@ -1657,6 +1668,41 @@ describe("GET /stripe/onboard — reconcile on read", () => {
 			pending: [{ amount: 500, currency: "usd" }],
 			livemode: false,
 		};
+		fake.responses["balanceTransactions.list"] = {
+			object: "list",
+			data: [
+				// The later date arrives first on purpose: the tab keeps the EARLIEST future
+				// date per currency, not whichever transaction Stripe listed first.
+				{
+					id: "txn_later",
+					object: "balance_transaction",
+					amount: 500,
+					net: 500,
+					currency: "usd",
+					available_on: 2524608000,
+					status: "pending",
+				},
+				{
+					id: "txn_earlier",
+					object: "balance_transaction",
+					amount: 500,
+					net: 500,
+					currency: "usd",
+					available_on: 1893456000,
+					status: "pending",
+				},
+				// Already available: a past date is never a pending availability.
+				{
+					id: "txn_past",
+					object: "balance_transaction",
+					amount: 100,
+					net: 100,
+					currency: "usd",
+					available_on: 1,
+					status: "available",
+				},
+			],
+		};
 		try {
 			const res = await req("/api/payments/stripe/onboard?detail=1", {
 				headers: { Cookie: reconCookie },
@@ -1669,9 +1715,144 @@ describe("GET /stripe/onboard — reconcile on read", () => {
 			expect(body.schedule).toEqual({ interval: "manual" });
 			expect(body.externalAccount).toEqual({ bankName: "STRIPE TEST BANK", last4: "6789" });
 			expect(body.balance.available[0]).toEqual({ amount: 1234, currency: "usd" });
-			expect(body.balance.pending[0]).toEqual({ amount: 500, currency: "usd" });
+			expect(body.balance.pending[0]).toEqual({
+				amount: 500,
+				currency: "usd",
+				availableOn: "2030-01-01T00:00:00.000Z",
+			});
 			// The read that ran was FOR this account, at detail only.
 			expect(fake.lastCall("accounts.retrieve")?.args[0]).toBe(acctId);
+			// One bounded page of recent transactions, read on the connected account's behalf.
+			expect(fake.lastCall("balanceTransactions.list")?.args[0]).toEqual({ limit: 100 });
+			expect(fake.lastCall("balanceTransactions.list")?.args[1]).toEqual({
+				stripeAccount: acctId,
+			});
+		} finally {
+			delete fake.responses["accounts.retrieve"];
+			delete fake.responses["balance.retrieve"];
+			delete fake.responses["balanceTransactions.list"];
+		}
+	});
+
+	/** The connected account and balance every availability test reads through. */
+	function detailFixtures(acctId: string, pending: { amount: number; currency: string }[]) {
+		fake.responses["accounts.retrieve"] = {
+			id: acctId,
+			object: "account",
+			charges_enabled: true,
+			payouts_enabled: true,
+			details_submitted: true,
+		};
+		fake.responses["balance.retrieve"] = {
+			object: "balance",
+			available: [],
+			pending,
+			livemode: false,
+		};
+	}
+
+	it("leaves availableOn null when Stripe reports no date for pending money", async () => {
+		const acctId = await knownGoodRow();
+		detailFixtures(acctId, [{ amount: 500, currency: "usd" }]);
+		try {
+			const res = await req("/api/payments/stripe/onboard?detail=1", {
+				headers: { Cookie: reconCookie },
+			});
+			const body = await res.json();
+			expect(res.status).toBe(200);
+			expect(body.balance.pending[0]).toEqual({
+				amount: 500,
+				currency: "usd",
+				availableOn: null,
+			});
+		} finally {
+			delete fake.responses["accounts.retrieve"];
+			delete fake.responses["balance.retrieve"];
+			delete fake.responses["balanceTransactions.list"];
+		}
+	});
+
+	it("ignores a future-dated negative transaction when dating pending money", async () => {
+		const acctId = await knownGoodRow();
+		detailFixtures(acctId, [{ amount: 500, currency: "usd" }]);
+		fake.responses["balanceTransactions.list"] = {
+			object: "list",
+			data: [
+				// A refund scheduled before the incoming payment: future date, pending status,
+				// but money leaving the account. It must not become the availability date.
+				{
+					id: "txn_refund",
+					object: "balance_transaction",
+					amount: -200,
+					net: -200,
+					currency: "usd",
+					available_on: 1893456000,
+					status: "pending",
+				},
+				{
+					id: "txn_incoming",
+					object: "balance_transaction",
+					amount: 500,
+					net: 500,
+					currency: "usd",
+					available_on: 1956528000,
+					status: "pending",
+				},
+			],
+		};
+		try {
+			const res = await req("/api/payments/stripe/onboard?detail=1", {
+				headers: { Cookie: reconCookie },
+			});
+			const body = await res.json();
+			expect(res.status).toBe(200);
+			expect(body.balance.pending[0].availableOn).toBe("2032-01-01T00:00:00.000Z");
+		} finally {
+			delete fake.responses["accounts.retrieve"];
+			delete fake.responses["balance.retrieve"];
+			delete fake.responses["balanceTransactions.list"];
+		}
+	});
+
+	it("still answers the account when the optional availability read fails", async () => {
+		const acctId = await knownGoodRow();
+		detailFixtures(acctId, [{ amount: 500, currency: "usd" }]);
+		// A response whose transaction list cannot be read, shaped like a failed Stripe read.
+		// The getter throws where the route iterates, inside its optional-read guard.
+		fake.responses["balanceTransactions.list"] = {
+			object: "list",
+			get data(): never {
+				throw new Error("stripe balance transactions unavailable");
+			},
+		};
+		try {
+			const res = await req("/api/payments/stripe/onboard?detail=1", {
+				headers: { Cookie: reconCookie },
+			});
+			const body = await res.json();
+			// The date is optional enrichment, so its failure becomes an absent date rather
+			// than a failed tab or a missing balance.
+			expect(res.status).toBe(200);
+			expect(body.balance.available).toEqual([]);
+			expect(body.balance.pending[0].availableOn).toBeNull();
+		} finally {
+			delete fake.responses["accounts.retrieve"];
+			delete fake.responses["balance.retrieve"];
+			delete fake.responses["balanceTransactions.list"];
+		}
+	});
+
+	it("reads no balance transactions when nothing is pending", async () => {
+		const acctId = await knownGoodRow();
+		detailFixtures(acctId, []);
+		const before = fake.callsTo("balanceTransactions.list").length;
+		try {
+			const res = await req("/api/payments/stripe/onboard?detail=1", {
+				headers: { Cookie: reconCookie },
+			});
+			const body = await res.json();
+			expect(body.balance.pending).toEqual([]);
+			expect(fake.callsTo("balanceTransactions.list")).toHaveLength(before);
 		} finally {
 			delete fake.responses["accounts.retrieve"];
 			delete fake.responses["balance.retrieve"];

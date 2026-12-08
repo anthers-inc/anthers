@@ -197,7 +197,7 @@ export default function OrdersPage() {
 	}, [load]);
 
 	return (
-		<div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8">
+		<div className="mx-auto flex w-full min-w-0 max-w-[1600px] flex-col gap-6 px-4 py-8 sm:px-6">
 			<header>
 				<h1 className="text-2xl font-bold">Orders</h1>
 				<p className="text-sm text-base-content/60">
@@ -229,7 +229,7 @@ export default function OrdersPage() {
 					</div>
 				</div>
 			) : (
-				<ul className="flex flex-col gap-4">
+				<ul className="grid grid-cols-1 gap-4 xl:grid-cols-2">
 					{orders.map((order) => {
 						const shipped = Boolean(order.shipment.shippedAt);
 						return (

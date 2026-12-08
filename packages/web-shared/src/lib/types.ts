@@ -1304,7 +1304,17 @@ export interface StripeAccountStatus {
 	/** The connected account's own balance, in minor units; null when unreadable. */
 	balance?: {
 		available: { amount: number; currency: string }[];
-		pending: { amount: number; currency: string }[];
+		pending: {
+			amount: number;
+			currency: string;
+			/**
+			 * Stripe's next expected availability for this currency's pending money, as an ISO
+			 * timestamp read from recent balance transactions. It is the earliest future date
+			 * among pending transactions with a positive net, not a promise for the whole
+			 * pending amount, and null when Stripe provided no date or the optional read failed.
+			 */
+			availableOn?: string | null;
+		}[];
 	} | null;
 }
 
@@ -1502,7 +1512,171 @@ export interface CreatorWorkEarnings {
 	total: string;
 }
 
+/** One Work's money over the selected cycle in the Payments By Work table. */
+export interface CreatorCycleWorkEarnings {
+	/** The live Work's row id; null when the Work is gone or the money names none. */
+	workId: number | null;
+	/** The durable public id, from the live Work or the receipt snapshot. */
+	publicId: number | null;
+	/** The live Work's URL slug; null for a deleted Work and the remainder row. */
+	slug: string | null;
+	title: string;
+	/** The Work's kind, from the live row or the receipt snapshot. */
+	type: string | null;
+	/** The live Work's cover image; null for a deleted Work and the remainder row. */
+	thumbnail: string | null;
+	/** The live Work's alt text; null for a deleted Work and the remainder row. */
+	imageAlt: string | null;
+	/** Time Pool money this Work's Public Access seconds earned, running estimate included. */
+	timePool: string;
+	/** Physical sale credits plus this Work's digital and service shares, gross. */
+	sales: string;
+	/** The two columns added server-side; never a browser-side sum. */
+	total: string;
+}
+
+/** A cycle's per-Work division — the selected cycle's table. */
+export interface CreatorCycleWorkEarningsReport {
+	works: CreatorCycleWorkEarnings[];
+	/** The two columns' own totals, computed server-side so the table reconciles. */
+	totals: { timePool: string; sales: string; total: string };
+}
+
+/**
+ * One cycle's earnings — a row of the history the Payments page's selector draws from.
+ *
+ * ⚠️ **A single-cycle scope's summary equals the anchor's history row**, but a quarter or year
+ * is these rows summed by the server; the chart itself is `CreatorEarnings.series`, which may be
+ * daily, weekly, monthly or yearly independently of the scope.
+ */
+export interface CreatorCycleEarnings {
+	/** `YYYY-MM-01`, the key every per-cycle table uses. */
+	cycle: string;
+	/** The Time Pool split by attention — Public Access time, not directed money. */
+	poolTotal: string;
+	/** What supporters directed by hand as Stickers, part of the pool's own money. */
+	stickerTotal: string;
+	/** Directed support: what supporters' held Badges pointed at this creator. */
+	badgeTotal: string;
+	/**
+	 * Sales earned in the cycle, gross: a physical sale's credit plus every digital or service
+	 * sale that completed in it. Returned money is recovered later and does not subtract here.
+	 */
+	saleTotal: string;
+	/** The four lines added, server-side — never a browser-side sum. */
+	total: string;
+	/** Distinct supporters whose money reached this creator in the cycle. */
+	subscriberCount: number;
+	/** Whether settlement closed the month — read from `settlement_months`, never derived. */
+	settled: boolean;
+}
+
+/** What the selected scope earned over the equivalent scope before it, already subtracted. */
+export interface CreatorCycleDeltas {
+	/** Signed, fixed to two decimals: negative when the selected cycle earned less. */
+	poolTotal: string;
+	stickerTotal: string;
+	badgeTotal: string;
+	saleTotal: string;
+	total: string;
+	/** Selected minus previous. An integer, and its own field because it is not money. */
+	subscriberDelta: number;
+}
+
+/**
+ * A creator's digital and service sales, lifetime — the other half of their sales, reported
+ * beside the credit ledger rather than inside it.
+ *
+ * 🚨 **Never added to `earnedTotal`, `heldTotal` or `transferredTotal`.** Those are a partition
+ * of `creator_credits` (support and physical goods); a digital or service sale is recorded on
+ * its purchase and its frozen `purchase_splits`. A successful transfer reversal is not
+ * persisted anywhere, so no total across both halves can be proved — the four figures here are
+ * each an honest answer about one state, and the UI must not derive a fifth from them.
+ */
+export interface CreatorDigitalSales {
+	/** Gross money of every share whose purchase completed at least once — not retained money. */
+	earnedTotal: string;
+	/**
+	 * Shares whose own record carries a transfer id from completion or a later retry, across
+	 * completed, refunded and disputed purchases — a historical marker, not a current balance.
+	 */
+	transferRecordedTotal: string;
+	/** Completed shares with no transfer id: digital and service money still on its way. */
+	awaitingTransferTotal: string;
+	/** Shares whose purchase is refunded or disputed now — purchase state, not recovery. */
+	returnedTotal: string;
+}
+
+/** What a creator's earnings summary is read over. */
+export type CreatorEarningsScope = "cycle" | "quarter" | "year" | "lifetime";
+
+/** The shape of the chart under the summary. */
+export type CreatorEarningsGrain = "daily" | "weekly" | "monthly" | "yearly";
+
+/**
+ * One point on the earnings chart.
+ *
+ * 🚨 **`basis` says what the bar is.** A `scoped` bucket is a whole cycle or year with all four
+ * money sources; a `dated` bucket is money that landed on its own day — sales completed, Stickers
+ * given, Badges whose invoice was paid — plus Minutes, and its `poolTotal` is always `"0.00"`
+ * because Time Pool dollars have no day. A dated bar and the scope total are different questions
+ * and are not expected to add up to one another.
+ */
+export interface CreatorEarningsSeriesBucket {
+	/** Stable key: `YYYY-MM-DD` for a day or week, `YYYY-MM-01` for a month, `YYYY` for a year. */
+	key: string;
+	/** How the axis prints it, already formatted server-side. */
+	label: string;
+	/** Time Pool money; always `"0.00"` on a dated bucket. */
+	poolTotal: string;
+	stickerTotal: string;
+	badgeTotal: string;
+	saleTotal: string;
+	/** The bucket's money columns added server-side — never a browser-side sum. */
+	total: string;
+	/** Whole Minutes of attention. A duration, not money, and not watch time. */
+	minutes: number;
+	basis: "scoped" | "dated";
+	/** True only when settlement closed every cycle the bucket draws from. */
+	settled: boolean;
+}
+
+/**
+ * A scope's summary totals.
+ *
+ * ⚠️ **`previousScope` carries this same shape**, so the card can render the two beside each
+ * other without a second set of field names; only `scope` is repeated from the request.
+ */
+export interface CreatorEarningsScopeSummary {
+	scope: CreatorEarningsScope;
+	/** ISO instant the scope opens. */
+	scopeStart: string;
+	/** ISO instant the scope closes: now for a current scope, the last cycle's end otherwise. */
+	scopeEnd: string;
+	poolTotal: string;
+	stickerTotal: string;
+	badgeTotal: string;
+	saleTotal: string;
+	total: string;
+	/** Distinct supporters over the whole scope — never the sum of monthly counts. */
+	subscriberCount: number;
+	/** True only when settlement closed every included cycle. */
+	settled: boolean;
+	/** Money in view that settlement has not made final — the running cycle's estimates. */
+	includesEstimate: boolean;
+}
+
 export interface CreatorEarnings {
+	/** The window these totals are read over. */
+	scope: CreatorEarningsScope;
+	/** The chart's grain. Independent of the scope: a year can be drawn by month. */
+	grain: CreatorEarningsGrain;
+	/** ISO instant the scope opens. */
+	scopeStart: string;
+	/** ISO instant the scope closes. */
+	scopeEnd: string;
+	/** True while any included cycle is unsettled: the totals carry estimates. */
+	includesEstimate: boolean;
 	/** The Time Pool split by attention — Public Access time, not directed money. */
 	poolTotal: string;
 	/** Directed support: what supporters' held Badges pointed at this creator. */
@@ -1512,15 +1686,36 @@ export interface CreatorEarnings {
 	 *
 	 * ⚠️ **Part of the pool's own money, never a fourth source** — a Sticker overrides the
 	 * Time Pool, so the pool distributes by time only what was not directed. It is counted
-	 * into `total` beside the other two, which it was not until 2026-10-25: the read summed
+	 * into `total` beside the other lines, which it was not until 2026-10-25: the read summed
 	 * only pool and badge, so every Sticker a creator received was missing from the total.
 	 */
 	stickerTotal: string;
+	/**
+	 * Sales earned over the scope, gross: physical sale credits plus every digital or service
+	 * sale that completed in an included cycle.
+	 */
+	saleTotal: string;
+	/** Pool, Stickers, Badges and sales added — the server's figure, never a browser sum. */
 	total: string;
+	/** Distinct supporters over the scope. Never the sum of the monthly counts. */
 	subscriberCount: number;
+	/** The anchor cycle the scope ends at. */
 	cycle: string;
-	/** False while the month is the nightly estimate; true once settlement has credited it. */
+	/** True only when settlement closed every included cycle. */
 	settled: boolean;
+	/**
+	 * The anchor cycle and the eleven before it, oldest first, zero months included — the cycle
+	 * selector's choices. This is not the chart; the chart is `series`.
+	 */
+	history: CreatorCycleEarnings[];
+	/** The immediately preceding calendar cycle, even when it earned nothing. */
+	previousCycle: CreatorCycleEarnings;
+	/** The previous equivalent scope, or null for lifetime, which has none. */
+	previousScope: CreatorEarningsScopeSummary | null;
+	/** The scope minus `previousScope`, already subtracted so the UI never does. */
+	deltas: CreatorCycleDeltas;
+	/** The chart at `grain` over `scope`. Zero buckets included; no future buckets. */
+	series: CreatorEarningsSeriesBucket[];
 	/**
 	 * Settled money not yet transferred into the connected account — behind its 14-day
 	 * hold or the account's readiness, and still owed. Lifetime, not per-cycle: a hold is
@@ -1553,6 +1748,20 @@ export interface CreatorEarnings {
 	works: CreatorWorkEarnings[];
 	/** The two Work columns' own totals, computed server-side so the table reconciles. */
 	worksTotals: { timePool: string; sales: string; total: string };
+	/**
+	 * The scope's money divided by the Work behind it — the running cycle's Time Pool
+	 * estimate plus physical, digital and service sales, for every cycle in the scope. The
+	 * lifetime `works` table above deliberately stays a division of settled credit-ledger rows.
+	 */
+	cycleWorks: CreatorCycleWorkEarnings[];
+	/** The scope's Work columns' totals, computed server-side. */
+	cycleWorksTotals: { timePool: string; sales: string; total: string };
+	/**
+	 * Digital and service sales, lifetime — read from the purchases and shares that record
+	 * them, and deliberately not added to the lifetime figures above, which are the
+	 * `creator_credits` ledger of support and physical goods.
+	 */
+	digitalSales: CreatorDigitalSales;
 }
 
 /**
@@ -1837,8 +2046,51 @@ export interface ContentAnalyticsItem {
 	publicId?: number | null;
 	title: string | null;
 	slug?: string;
+	/** The Work's kind (`video`, `game`, `audio`, …), from the live row. */
+	workType?: string | null;
+	/** The live Work's cover image and its alt text, for a Popular Works thumbnail. */
+	thumbnail?: string | null;
+	imageAlt?: string | null;
 	eventCount: number;
+	/** Page opens only — repeat opens counted, never unique people. */
+	views?: number;
 	totalDuration: number;
+	/** The period's Time Pool money, running estimate included. */
+	timePool?: string;
+	/** The period's gross physical, digital and service sales. */
+	sales?: string;
+	/** `timePool + sales`, server-side. */
+	earnings?: string;
+}
+
+/**
+ * One row of the Popular Works list — the union of Works with attention and Works with
+ * earnings over the same analytics period.
+ *
+ * ⚠️ **Views are page opens, not people**, and `totalDuration` is attention seconds from
+ * the raw and rolled-up tables merged; neither is the Time Pool's `attentionSeconds`.
+ */
+export interface PopularWorkAnalyticsItem {
+	type: "work";
+	/** The live Work's row id; null once the Work is gone and only its receipt remains. */
+	id: number | null;
+	/** The durable public id, from the live Work or the receipt snapshot. */
+	publicId: number | null;
+	title: string;
+	slug: string;
+	workType: string | null;
+	thumbnail: string | null;
+	imageAlt: string | null;
+	/** Every attention event, page opens included. */
+	eventCount: number;
+	views: number;
+	totalDuration: number;
+	/** The period's Time Pool money, running estimate included. */
+	timePool: string;
+	/** The period's gross physical, digital and service sales. */
+	sales: string;
+	/** `timePool + sales`, server-side. */
+	earnings: string;
 }
 
 export interface TimeseriesEntry {
@@ -1848,6 +2100,8 @@ export interface TimeseriesEntry {
 	watches: number;
 	reads: number;
 	listens: number;
+	/** All attention seconds that day, raw and rolled up merged — what Engagement Trends charts. */
+	totalDuration: number;
 }
 
 // ─── Traffic Types ───

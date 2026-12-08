@@ -482,9 +482,16 @@ function AtmospherePublishingSection({
 
 type StudioSettingsTab = "communications" | "atproto" | "collabs";
 
+/**
+ * The visible order of the creator-settings sections, which is the creator sidebar's order
+ * under Settings: ATProto, Communications, Collabs. ⚠️ **The page still OPENS on
+ * Communications** — this list is a directory of sections, not a statement about which one a
+ * visit starts on — so the order below and the default in `StudioSettingsPage` are decided
+ * separately on purpose.
+ */
 const STUDIO_TABS: { id: StudioSettingsTab; label: string }[] = [
-	{ id: "communications", label: "Communications" },
 	{ id: "atproto", label: "ATProto" },
+	{ id: "communications", label: "Communications" },
 	{ id: "collabs", label: "Collabs" },
 ];
 
@@ -495,7 +502,8 @@ function isStudioSettingsTab(value: string | null): value is StudioSettingsTab {
 /**
  * The Creator Settings section list, registered in the sidebar rather than drawn as a
  * second horizontal nav over the page — the same rule the account settings page follows.
- * The Studio layout owns the divider and the scroll region; this page owns only the rows.
+ * The Studio layout nests these rows under the Settings place in the creator tree; this
+ * page owns only the rows.
  */
 function StudioSettingsSidebar({
 	active,
@@ -614,8 +622,8 @@ export default function StudioSettingsPage() {
 		[setSearchParams, closeDrawer, focusSection],
 	);
 
-	// The section list is the sidebar's middle content, the same slot the account settings
-	// page uses. The layout owns the divider and the scroll region.
+	// The section list is what the creator sidebar draws under the Settings place — the same
+	// `pageContent` slot the account settings page uses.
 	useEffect(() => {
 		setPageContent(
 			<StudioSettingsSidebar active={activeTab} onSelect={selectTab} pending={inbox.pending} />,
@@ -629,7 +637,7 @@ export default function StudioSettingsPage() {
 	if (tabParam === "general") return <Navigate to="/studio/settings?tab=communications" replace />;
 
 	return (
-		<div className="max-w-3xl mx-auto px-4 py-8">
+		<div className="mx-auto w-full min-w-0 max-w-7xl px-4 py-8 sm:px-6">
 			<h1 className="text-2xl font-bold mb-2">Creator Settings</h1>
 
 			{/* The section selector where the sidebar list is a drawer or a label-less rail. */}

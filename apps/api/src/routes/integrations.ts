@@ -23,8 +23,10 @@
 
 import { db } from "@anthers/db/client";
 import { attentionDaily, posts, projects, works } from "@anthers/db/schema";
+import { currentCycleKey, cycleStart, previousCycleKey } from "@anthers/shared/billing-cycle";
 import { ATTENTION_RAW_RETENTION_DAYS } from "@anthers/shared/constants";
 import { zValidator } from "@hono/zod-validator";
+import Decimal from "decimal.js";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -36,15 +38,99 @@ import {
 	creatorTrafficSeries,
 	creatorTrafficSources,
 } from "../services/traffic.js";
+import { cycleWorkEarnings } from "../services/work-earnings.js";
 
-/** One Work's attention over the analytics period, merged across the raw and rolled-up tables. */
-interface WorkStats {
-	id: number;
+/** One Popular Works row: attention and money over the same Work identity. */
+interface PopularWork {
+	type: "work";
+	/** The live Work's row id; null once the Work is gone and only its receipt remains. */
+	id: number | null;
+	/** The durable public id, from the live Work or the receipt snapshot. */
 	publicId: number | null;
 	title: string;
 	slug: string;
+	workType: string | null;
+	thumbnail: string | null;
+	imageAlt: string | null;
+	/** Every attention event, page opens included. */
 	eventCount: number;
+	/** Page opens only — repeat opens counted, never unique people. */
+	views: number;
+	/** All attention seconds, raw and rolled up, merged exactly as `views` is. */
 	totalDuration: number;
+	/** The period's Time Pool money, estimate included. */
+	timePool: string;
+	/** The period's gross physical, digital and service sales. */
+	sales: string;
+	/** `timePool + sales`, server-side. */
+	earnings: string;
+}
+
+/** A row while its money is exact and its identity is still a merge key. */
+interface PopularWorkLine extends Omit<PopularWork, "timePool" | "sales" | "earnings"> {
+	timePool: Decimal;
+	sales: Decimal;
+}
+
+/**
+ * The cycles each analytics period names, and the day aliases older links still use.
+ *
+ * ⚠️ **Every window starts at a whole cycle boundary, never at "N days ago".** Two
+ * surfaces reading different starts would disagree about which month a figure belongs to
+ * while both looked authoritative; `cycleStart` of the earliest included cycle is the one
+ * start every endpoint here uses. `7`/`30`/`90`/`365` are preserved only so existing links
+ * and tests keep answering rather than falling back to the default by accident.
+ */
+const ANALYTICS_PERIOD_CYCLES: Record<string, number> = {
+	cycle: 1,
+	"1-cycle": 1,
+	"3-cycles": 3,
+	"6-cycles": 6,
+	"12-cycles": 12,
+	"7": 1,
+	"30": 1,
+	"90": 3,
+	"365": 12,
+};
+
+/** Which metric a Popular Works list is ranked by. */
+const POPULAR_SORTS = ["minutes", "earnings", "views"] as const;
+type PopularSort = (typeof POPULAR_SORTS)[number];
+
+/** Five rows is the card's design; the cap keeps a hand-typed limit bounded. */
+const DEFAULT_POPULAR_LIMIT = 5;
+const MAX_POPULAR_LIMIT = 50;
+
+/**
+ * The period a request asked for, as whole UTC cycles and the instant they start.
+ *
+ * `days` is the exact fractional number of UTC days from that start through now, which is
+ * what the traffic services take: they compute their own `since` as `now - days`, so
+ * passing this figure lands them on the same cycle boundary the attention reads use.
+ */
+function analyticsWindow(requested: string | undefined): {
+	cycles: string[];
+	since: Date;
+	days: number;
+} {
+	const count = ANALYTICS_PERIOD_CYCLES[requested ?? "cycle"] ?? 1;
+	const cycles = [currentCycleKey()];
+	while (cycles.length < count) cycles.push(previousCycleKey(cycles[cycles.length - 1]));
+	cycles.reverse();
+	const since = cycleStart(cycles[0]);
+	return { cycles, since, days: Math.max(0, (Date.now() - since.getTime()) / 86_400_000) };
+}
+
+/** The requested sort, defaulting to minutes; an unknown value is the default, not an error. */
+function popularSortOf(requested: string | undefined): PopularSort {
+	return POPULAR_SORTS.find((sort) => sort === requested) ?? "minutes";
+}
+
+/** The requested limit, defaulting to the card's five and bounded so a URL cannot flood it. */
+function popularLimitOf(requested: string | undefined): number {
+	const parsed = Number.parseInt(requested ?? "", 10);
+	if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_POPULAR_LIMIT;
+	return Math.min(parsed, MAX_POPULAR_LIMIT);
 }
 
 // ─── Routes ──────────────────────────────────────────────────────────────────
@@ -56,8 +142,7 @@ const integrationRoutes = new Hono()
 
 	.get("/analytics/overview", requireAuth, async (c) => {
 		const user = c.get("user");
-		const period = Math.min(Number(c.req.query("period") ?? 30), 365);
-		const since = new Date(Date.now() - period * 24 * 60 * 60 * 1000);
+		const { since, days: period } = analyticsWindow(c.req.query("period"));
 
 		// Raw ranges, split per user on read: a creator's totals can never include
 		// the same real second twice from one account.
@@ -128,9 +213,10 @@ const integrationRoutes = new Hono()
 
 	.get("/analytics/content", requireAuth, async (c) => {
 		const user = c.get("user");
-		const period = Math.min(Number(c.req.query("period") ?? 30), 365);
+		const { cycles, since, days: period } = analyticsWindow(c.req.query("period"));
 		const type = c.req.query("type") ?? "all";
-		const since = new Date(Date.now() - period * 24 * 60 * 60 * 1000);
+		const sort = popularSortOf(c.req.query("sort"));
+		const limit = popularLimitOf(c.req.query("limit"));
 
 		// 🚨 **Every row here is a WORK, and it said `post` until 2026-09-11.** Attention is
 		// recorded against `attention_events.work_id` — a post announces and is never consumed
@@ -143,103 +229,216 @@ const integrationRoutes = new Hono()
 		//
 		// `publicId` rides along because that is what a durable Work URL is built from; the
 		// row id would work today and break the moment a link is shared.
-		const result: (WorkStats & { type: "work" })[] = [];
+		const lines = new Map<string, PopularWorkLine>();
 
 		if (type === "all" || type === "posts" || type === "works") {
-			// Raw ranges, split per user, grouped per Work.
-			const rawGroups = await creatorAnalyticsRanges(
-				user.id,
-				since,
-				(r) => `w:${r.workId ?? "none"}`,
-			);
-			const workIds = rawGroups
-				.map((g) => (g.key.startsWith("w:") ? Number(g.key.slice(2)) : null))
-				.filter((id): id is number => id != null && !Number.isNaN(id));
+			/**
+			 * 🚨 **The union is a merge, never a pre-truncated top list.** Attention and
+			 * money name the same Work from different records — a Work can be watched with
+			 * no sale, sold with no attention, or both — so both sides are read whole and
+			 * keyed before anything is sorted or cut. Truncating either side first is how
+			 * a sale with no attention silently disappears from a five-row Popular Works
+			 * list, which is the bug this shape exists to prevent.
+			 */
+			const [rawGroups, rolledGroups] = await Promise.all([
+				// Raw ranges, split per user, grouped per Work and event type: the type is
+				// what separates a page open from every other attention event.
+				creatorAnalyticsRanges(user.id, since, (r) => `${r.workId ?? 0}:${r.eventType}`),
+				db
+					.select({
+						workId: attentionDaily.workId,
+						eventType: attentionDaily.eventType,
+						eventCount: sql<number>`COALESCE(SUM(${attentionDaily.eventCount}), 0)::int`,
+						totalDuration: sql<number>`COALESCE(SUM(${attentionDaily.totalSeconds}), 0)::float`,
+					})
+					.from(attentionDaily)
+					.where(
+						and(
+							eq(attentionDaily.creatorId, user.id),
+							gte(attentionDaily.day, since.toISOString().slice(0, 10)),
+						),
+					)
+					.groupBy(attentionDaily.workId, attentionDaily.eventType),
+			]);
+
+			const workIds = new Set<number>();
+			for (const g of rawGroups) {
+				const id = Number(g.key.slice(0, g.key.indexOf(":")));
+				if (Number.isInteger(id) && id > 0) workIds.add(id);
+			}
+			for (const r of rolledGroups) {
+				if (r.workId != null) workIds.add(r.workId);
+			}
+
+			// Metadata comes from the live Work only. A sale whose Work is gone keeps its
+			// receipt snapshot on the earnings side; a stale attention id with no live row
+			// is still a Work identity and is kept, just without a title or cover.
 			const workRows =
-				workIds.length > 0
+				workIds.size > 0
 					? await db
 							.select({
 								id: works.id,
 								publicId: works.publicId,
 								title: works.title,
 								slug: works.slug,
+								type: works.type,
+								thumbnail: works.thumbnail,
+								imageAlt: works.imageAlt,
 							})
 							.from(works)
-							.where(inArray(works.id, workIds))
+							.where(inArray(works.id, [...workIds]))
 					: [];
 			const workMeta = new Map(workRows.map((w) => [w.id, w]));
-			const postStats = rawGroups
-				.map((g) => {
-					const id = g.key.startsWith("w:") ? Number(g.key.slice(2)) : null;
-					const meta = id != null ? workMeta.get(id) : undefined;
-					if (id == null || !meta) return null;
-					return {
-						workId: id,
-						publicId: meta.publicId,
-						postTitle: meta.title,
-						postSlug: meta.slug,
-						eventCount: g.eventCount,
-						totalDuration: g.totalSeconds,
+
+			const lineOf = (workId: number): PopularWorkLine => {
+				const key = `work:${workId}`;
+				let line = lines.get(key);
+				if (!line) {
+					const meta = workMeta.get(workId);
+					line = {
+						type: "work",
+						id: workId,
+						publicId: meta?.publicId ?? null,
+						title: meta?.title ?? "",
+						slug: meta?.slug ?? "",
+						workType: meta?.type ?? null,
+						thumbnail: meta?.thumbnail ?? null,
+						imageAlt: meta?.imageAlt ?? null,
+						eventCount: 0,
+						views: 0,
+						totalDuration: 0,
+						timePool: new Decimal(0),
+						sales: new Decimal(0),
 					};
-				})
-				.filter((r): r is NonNullable<typeof r> => r != null);
-
-			// The rolled-up half, keyed the same way so the two merge per Work.
-			const rolledStats = await db
-				.select({
-					workId: attentionDaily.workId,
-					publicId: works.publicId,
-					postTitle: works.title,
-					postSlug: works.slug,
-					eventCount: sql<number>`COALESCE(SUM(${attentionDaily.eventCount}), 0)::int`,
-					totalDuration: sql<number>`COALESCE(SUM(${attentionDaily.totalSeconds}), 0)::float`,
-				})
-				.from(attentionDaily)
-				.innerJoin(works, eq(attentionDaily.workId, works.id))
-				.where(
-					and(
-						eq(attentionDaily.creatorId, user.id),
-						gte(attentionDaily.day, since.toISOString().slice(0, 10)),
-					),
-				)
-				.groupBy(attentionDaily.workId, works.publicId, works.title, works.slug);
-
-			// Merge on Work id: a Work whose history straddles the retention boundary has
-			// rows in both tables, and returning it twice would double it in the UI.
-			const byWork = new Map<number, WorkStats>();
-			for (const r of [...postStats, ...rolledStats]) {
-				if (r.workId == null) continue;
-				const existing = byWork.get(r.workId);
-				if (existing) {
-					existing.eventCount += Number(r.eventCount);
-					existing.totalDuration += Number(r.totalDuration);
-				} else {
-					byWork.set(r.workId, {
-						id: r.workId,
-						publicId: r.publicId ?? null,
-						title: r.postTitle ?? "",
-						slug: r.postSlug ?? "",
-						eventCount: Number(r.eventCount),
-						totalDuration: Number(r.totalDuration),
-					});
+					lines.set(key, line);
 				}
+				return line;
+			};
+
+			for (const g of rawGroups) {
+				const separator = g.key.indexOf(":");
+				const workId = Number(g.key.slice(0, separator));
+				const eventType = g.key.slice(separator + 1);
+				if (!Number.isInteger(workId) || workId <= 0) continue;
+				const line = lineOf(workId);
+				line.eventCount += g.eventCount;
+				line.totalDuration += g.totalSeconds;
+				if (eventType === "page_view") line.views += g.eventCount;
 			}
 
-			result.push(
-				...[...byWork.values()]
-					.sort((a, b) => b.eventCount - a.eventCount)
-					.slice(0, 50)
-					.map((r) => ({ type: "work" as const, ...r })),
-			);
+			for (const r of rolledGroups) {
+				if (r.workId == null) continue;
+				const line = lineOf(r.workId);
+				line.eventCount += Number(r.eventCount);
+				line.totalDuration += Number(r.totalDuration);
+				if (r.eventType === "page_view") line.views += Number(r.eventCount);
+			}
+
+			/**
+			 * The money half of the same union. A live Work joins the attention line by its
+			 * row id; a sale whose Work was deleted is keyed by the durable public id and
+			 * appears with its receipt snapshot (no slug or cover); the no-Work remainder
+			 * is not a Work and is deliberately absent from this list.
+			 */
+			const earnings = await cycleWorkEarnings({ creatorId: user.id, cycles });
+			for (const row of earnings.works) {
+				let key: string;
+				if (row.workId != null) key = `work:${row.workId}`;
+				else if (row.publicId != null) key = `public:${row.publicId}`;
+				else continue;
+
+				let line = lines.get(key);
+				if (!line) {
+					line = {
+						type: "work",
+						id: row.workId,
+						publicId: row.publicId,
+						title: row.title,
+						slug: row.slug ?? "",
+						workType: row.type,
+						thumbnail: row.thumbnail,
+						imageAlt: row.imageAlt,
+						eventCount: 0,
+						views: 0,
+						totalDuration: 0,
+						timePool: new Decimal(0),
+						sales: new Decimal(0),
+					};
+					lines.set(key, line);
+				}
+				// The live Work's own fields win; the snapshot fills only what attention
+				// could not supply. A later null never erases an earlier value.
+				if (row.publicId != null) line.publicId = row.publicId;
+				if (row.slug != null) line.slug = row.slug;
+				if (row.title) line.title = row.title;
+				if (row.type != null) line.workType = row.type;
+				if (row.thumbnail != null) line.thumbnail = row.thumbnail;
+				if (row.imageAlt != null) line.imageAlt = row.imageAlt;
+				line.timePool = line.timePool.plus(row.timePool);
+				line.sales = line.sales.plus(row.sales);
+			}
 		}
 
-		return c.json({ content: result, period });
+		const format = (line: PopularWorkLine) => ({
+			type: line.type,
+			id: line.id,
+			publicId: line.publicId,
+			title: line.title,
+			slug: line.slug,
+			workType: line.workType,
+			thumbnail: line.thumbnail,
+			imageAlt: line.imageAlt,
+			eventCount: line.eventCount,
+			views: line.views,
+			totalDuration: line.totalDuration,
+			timePool: line.timePool.toFixed(2),
+			sales: line.sales.toFixed(2),
+			// Gross earnings: Time Pool plus physical, digital and service sales. Badges and
+			// Stickers are directed at the creator and have no Work row, so they are absent
+			// here by construction rather than subtracted.
+			earnings: line.timePool.plus(line.sales).toFixed(2),
+		});
+
+		/** The full attention table's order, unchanged: most events first, zero months kept. */
+		const content = [...lines.values()]
+			.sort((a, b) => {
+				if (b.eventCount !== a.eventCount) return b.eventCount - a.eventCount;
+				if (b.totalDuration !== a.totalDuration) return b.totalDuration - a.totalDuration;
+				return (a.id ?? 0) - (b.id ?? 0);
+			})
+			.slice(0, 50)
+			.map(format);
+
+		// Popular Works ranks the SAME merged rows by the requested metric, after the merge
+		// and before the five-row cut. Money ordering compares Decimals, never floats.
+		const popularWorks = [...lines.values()]
+			.sort((a, b) => {
+				if (sort === "earnings") {
+					const byEarnings = b.timePool.plus(b.sales).comparedTo(a.timePool.plus(a.sales));
+					if (byEarnings !== 0) return byEarnings;
+				} else if (sort === "views") {
+					if (b.views !== a.views) return b.views - a.views;
+				} else if (b.totalDuration !== a.totalDuration) {
+					return b.totalDuration - a.totalDuration;
+				}
+				// Deterministic ties: the other metrics, then the Work's own identity.
+				if (b.views !== a.views) return b.views - a.views;
+				if (b.totalDuration !== a.totalDuration) return b.totalDuration - a.totalDuration;
+				const byEarnings = b.timePool.plus(b.sales).comparedTo(a.timePool.plus(a.sales));
+				if (byEarnings !== 0) return byEarnings;
+				const byTitle = a.title.localeCompare(b.title);
+				if (byTitle !== 0) return byTitle;
+				return (a.id ?? 0) - (b.id ?? 0);
+			})
+			.slice(0, limit)
+			.map(format);
+
+		return c.json({ content, popularWorks, period });
 	})
 
 	.get("/analytics/timeseries", requireAuth, async (c) => {
 		const user = c.get("user");
-		const period = Math.min(Number(c.req.query("period") ?? 30), 365);
-		const since = new Date(Date.now() - period * 24 * 60 * 60 * 1000);
+		const { since, days: period } = analyticsWindow(c.req.query("period"));
 
 		// Group attention events by the UTC day the time was SPENT, not recorded.
 		const rawSeries = await creatorAnalyticsRanges(user.id, since, (r) => r.day as `d:${string}`);
@@ -250,6 +449,10 @@ const integrationRoutes = new Hono()
 			watches: 0,
 			reads: 0,
 			listens: 0,
+			// Engagement Trends charts Minutes from this field. It is the day's attention
+			// seconds, raw and rolled up merged exactly as the event counts are — never the
+			// Time Pool's attention seconds, which are a different question.
+			totalDuration: 0,
 		}));
 		// Fold event types into per-day counts — one groupBy pass by day, one per type.
 		const byDayType = await creatorAnalyticsRanges(
@@ -267,12 +470,14 @@ const integrationRoutes = new Hono()
 				watches: 0,
 				reads: 0,
 				listens: 0,
+				totalDuration: 0,
 			};
 			if (type === "page_view") row.views += g.eventCount;
 			else if (type === "play") row.plays += g.eventCount;
 			else if (type === "watch") row.watches += g.eventCount;
 			else if (type === "read") row.reads += g.eventCount;
 			else if (type === "listen") row.listens += g.eventCount;
+			row.totalDuration += g.totalSeconds;
 			perDay.set(date, row);
 		}
 		const timeseriesRows = [...perDay.values()].sort((a, b) => a.date.localeCompare(b.date));
@@ -287,6 +492,7 @@ const integrationRoutes = new Hono()
 				watches: sql<number>`COALESCE(SUM(${attentionDaily.eventCount}) FILTER (WHERE ${attentionDaily.eventType} = 'watch'), 0)::int`,
 				reads: sql<number>`COALESCE(SUM(${attentionDaily.eventCount}) FILTER (WHERE ${attentionDaily.eventType} = 'read'), 0)::int`,
 				listens: sql<number>`COALESCE(SUM(${attentionDaily.eventCount}) FILTER (WHERE ${attentionDaily.eventType} = 'listen'), 0)::int`,
+				totalDuration: sql<number>`COALESCE(SUM(${attentionDaily.totalSeconds}), 0)::float`,
 			})
 			.from(attentionDaily)
 			.where(
@@ -306,6 +512,7 @@ const integrationRoutes = new Hono()
 				watches: number;
 				reads: number;
 				listens: number;
+				totalDuration: number;
 			}
 		>();
 		for (const r of [...timeseriesRows, ...rolledSeries]) {
@@ -316,12 +523,14 @@ const integrationRoutes = new Hono()
 				watches: 0,
 				reads: 0,
 				listens: 0,
+				totalDuration: 0,
 			};
 			row.views += Number(r.views);
 			row.plays += Number(r.plays);
 			row.watches += Number(r.watches);
 			row.reads += Number(r.reads);
 			row.listens += Number(r.listens);
+			row.totalDuration += Number(r.totalDuration);
 			byDate.set(r.date, row);
 		}
 
@@ -346,7 +555,10 @@ const integrationRoutes = new Hono()
 	 */
 	.get("/analytics/traffic", requireAuth, async (c) => {
 		const user = c.get("user");
-		const period = Math.min(Number(c.req.query("period") ?? 30), 365);
+		// Traffic keeps its days-based service; the period decides the cycle window and the
+		// exact fractional day count from that cycle's start through now is what aligns it
+		// with the attention endpoints above.
+		const { days: period } = analyticsWindow(c.req.query("period"));
 		const [traffic, cards, series, sources] = await Promise.all([
 			creatorTraffic(user.id, period),
 			creatorCards(user.id, period),

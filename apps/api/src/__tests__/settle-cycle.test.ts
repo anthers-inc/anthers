@@ -40,7 +40,6 @@ import { SHARE_LINK_POOL_FRACTION } from "@anthers/shared/public-access";
 import { timePoolFundActual } from "@anthers/shared/time-pool-fund";
 import Decimal from "decimal.js";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
-import app from "../index";
 import { backfillPoolWorks } from "../jobs/backfill-pool-works";
 import { distributePool } from "../jobs/distribute-pool";
 import { settleCycle } from "../jobs/settle-cycle";
@@ -711,25 +710,25 @@ describe("the month's rows and its marker", () => {
 		});
 	});
 
-	it("🚨 tells a creator whether their month is still an estimate", async () => {
-		const creator = await makeUserWithCookie("creator");
+	it("🚨 writes the month marker that says a creator's month is no longer an estimate", async () => {
+		const creator = await makeUser("creator");
 		const { userId, accountId } = await makeSupporter(6);
-		await watch(userId, creator.userId, 1800);
+		await watch(userId, creator, 1800);
 		await distributePool({ accountId });
 		await paidInvoice(userId, { anthers: 6 });
 
-		const earnings = async () => {
-			const res = await app.fetch(
-				new Request(`http://localhost/api/subscriptions/earnings?cycle=${MONTH}`, {
-					headers: { Cookie: creator.cookie },
-				}),
-			);
-			return (await res.json()) as { settled: boolean; poolTotal: string };
-		};
-
-		expect((await earnings()).settled).toBe(false);
-		await settle(userId);
-		expect(await earnings()).toMatchObject({ settled: true });
+		// Earlier cases settle the same fixture month. Reset the marker this case owns so its
+		// before/after assertion cannot inherit green from a previous test.
+		await db.delete(settlementMonths).where(eq(settlementMonths.billingCycle, MONTH));
+		expect(
+			await db.select().from(settlementMonths).where(eq(settlementMonths.billingCycle, MONTH)),
+		).toHaveLength(0);
+		// Only a full run writes the month's marker; a supporter-scoped settlement deliberately
+		// leaves it open while other supporters may still fail.
+		await settleCycle({ now: AFTER });
+		expect(
+			await db.select().from(settlementMonths).where(eq(settlementMonths.billingCycle, MONTH)),
+		).toHaveLength(1);
 	});
 
 	it("marks a month settled on a full run, and a scoped run marks nothing", async () => {
