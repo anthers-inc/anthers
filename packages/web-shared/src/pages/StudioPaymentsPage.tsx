@@ -20,7 +20,7 @@
  * hold. Anthers adds no predicate beside it.
  */
 
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { BreakdownControl } from "../components/economics/BreakdownControl";
 import { CycleEarningsChart } from "../components/economics/CycleEarningsChart";
 import { CycleWorkBreakdown } from "../components/economics/CycleWorkBreakdown";
@@ -33,6 +33,7 @@ import {
 	scopeReadingLabel,
 } from "../components/economics/earnings-format";
 import { LifetimeEarnings } from "../components/economics/LifetimeEarnings";
+import InfoTip from "../components/ui/InfoTip";
 import { RequestFailure, useResource } from "../lib/request-state";
 import { useSearchParams } from "../lib/router";
 import { client } from "../lib/rpc";
@@ -175,6 +176,48 @@ export function availabilitySentence(availableOn: string | null | undefined): st
 		year: "numeric",
 	}).format(at);
 	return `Next expected availability: ${date}.`;
+}
+
+/**
+ * One Payout Flow card, in the shape every stage shares: title and explanation, the fact a
+ * creator came for, then an action pinned to the bottom. The grid stretches the cards to one
+ * height; `flex-1` keeps each card's action aligned without adding narration to fill space.
+ */
+function PayoutCard({
+	title,
+	explanation,
+	children,
+	footer,
+}: {
+	title: string;
+	explanation: string;
+	children: ReactNode;
+	footer?: ReactNode;
+}) {
+	return (
+		<div className="card h-full min-w-0 bg-base-200">
+			<div className="card-body flex h-full flex-col gap-3 p-5">
+				<div className="flex items-start justify-between gap-2">
+					<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
+						{title}
+					</h3>
+					<InfoTip text={explanation} unclipped label={`About ${title}`} />
+				</div>
+				<div className="flex min-h-0 flex-1 flex-col gap-2">{children}</div>
+				{footer && <div className="mt-auto pt-1">{footer}</div>}
+			</div>
+		</div>
+	);
+}
+
+/** A labelled fact inside a Payout Flow card. */
+function PayoutFact({ label, children }: { label: string; children: ReactNode }) {
+	return (
+		<div className="grid grid-cols-[auto_1fr] gap-x-2 text-sm">
+			<dt className="text-base-content/50">{label}</dt>
+			<dd className="min-w-0 text-base-content/70">{children}</dd>
+		</div>
+	);
 }
 
 export default function PaymentsPage() {
@@ -424,157 +467,137 @@ export default function PaymentsPage() {
 						{/* The account's own state leads, then the money in the order it moves:
 						    available, pending, and the deliberate hold. A digital transfer that did
 						    not complete is an exception inside Held, never a normal stage of its own. */}
-						<div className="mt-3 grid min-w-0 grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
-							<div className="card min-w-0 bg-base-200">
-								<div className="card-body gap-2">
-									<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
-										Stripe Status
-									</h3>
-									<div className="flex flex-wrap items-center gap-2">
-										<div
-											className={`badge ${status?.payoutsEnabled ? "badge-success" : "badge-warning"}`}
-										>
-											{status?.payoutsEnabled ? "Ready" : "Payouts Not Ready"}
-										</div>
-										<span className="text-sm text-base-content/70">
-											{status?.payoutsEnabled
-												? "Stripe can pay this account."
-												: "Stripe cannot send money to your bank yet."}
-										</span>
-									</div>
+						<div className="mt-3 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+							<PayoutCard
+								title="Stripe Status"
+								explanation="Stripe handles the identity check, your bank account, and the final payout. The schedule controls when available money leaves Stripe for your bank."
+							>
+								<div
+									className={`badge w-fit ${status?.payoutsEnabled ? "badge-success" : "badge-warning"}`}
+								>
+									{status?.payoutsEnabled ? "Ready" : "Payouts Not Ready"}
+								</div>
+								<p className="text-sm text-base-content/70">
+									{status?.payoutsEnabled
+										? "Stripe can send money to your bank."
+										: "Stripe cannot send money to your bank yet."}
+								</p>
+								<dl className="mt-1 flex flex-col gap-2">
 									{status?.externalAccount && (
-										<p className="text-sm text-base-content/70">
-											Paid out to {status.externalAccount.bankName || "your bank"} ending{" "}
-											{status.externalAccount.last4}.
-										</p>
+										<PayoutFact label="Bank">
+											{status.externalAccount.bankName || "Your bank"} ending{" "}
+											{status.externalAccount.last4}
+										</PayoutFact>
 									)}
 									{status?.schedule && (
-										<p className="text-sm text-base-content/70">
-											Payout schedule: {scheduleSentence(status.schedule)}.
-										</p>
+										<PayoutFact label="Schedule">{scheduleSentence(status.schedule)}</PayoutFact>
 									)}
-								</div>
-							</div>
+								</dl>
+							</PayoutCard>
 
-							<div className="card min-w-0 bg-base-200">
-								<div className="card-body gap-3">
-									<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
-										Available at Stripe
-									</h3>
-									{balance === null ? (
-										<p className="text-lg font-semibold text-base-content/70">
-											Stripe did not report a balance this load.
-										</p>
-									) : balance.available.length === 0 ? (
-										<p className="text-lg font-semibold text-base-content/70">
-											Nothing available yet.
-										</p>
-									) : (
-										<div className="flex flex-col gap-2">
-											{/* One amount per currency, each naming its own code: Stripe reports a
-											    separate balance per currency, and they are never summed or converted
-											    into one figure. */}
-											{balance.available
+							<PayoutCard
+								title="Available at Stripe"
+								explanation="This is your connected Stripe balance, ready to pay out to your bank. Each currency is separate; amounts are never combined or converted."
+								footer={
+									<button
+										type="button"
+										className="btn btn-outline btn-sm"
+										onClick={openStripeDashboard}
+										disabled={dashboardUrl === "pending"}
+									>
+										{dashboardUrl === "pending" ? "Opening Stripe…" : "Open Stripe Dashboard"}
+									</button>
+								}
+							>
+								{balance === null ? (
+									<p className="text-lg font-semibold text-base-content/70">
+										Stripe did not report a balance this load.
+									</p>
+								) : balance.available.length === 0 ? (
+									<p className="text-lg font-semibold text-base-content/70">
+										Nothing available yet.
+									</p>
+								) : (
+									<div className="flex flex-col gap-2">
+										{/* One amount per currency, each naming its own code: Stripe reports a
+										    separate balance per currency, and they are never summed or converted
+										    into one figure. */}
+										{balance.available
+											.filter((b) => b.currency)
+											.map((b) => (
+												<div key={b.currency} className="flex flex-wrap items-baseline gap-x-2">
+													<p className="text-4xl font-bold tabular-nums">
+														{money(b.amount / 100, b.currency)}
+													</p>
+													<span className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
+														{b.currency.toUpperCase()}
+													</span>
+												</div>
+											))}
+									</div>
+								)}
+								<p className="text-sm text-base-content/70">
+									{status?.payoutsEnabled
+										? "Ready to pay out to your bank."
+										: "Available once Stripe enables payouts."}
+								</p>
+							</PayoutCard>
+
+							<PayoutCard
+								title="Pending at Stripe"
+								explanation="Stripe is still processing this money. Card payments can take several days to settle. A date is when Stripe next expects some of it to clear, never a promise for the whole pending amount."
+							>
+								{balance === null ? (
+									<p className="text-2xl font-bold tabular-nums">—</p>
+								) : balance.pending.length === 0 ? (
+									<p className="text-lg font-semibold text-base-content/70">Nothing pending.</p>
+								) : (
+									<>
+										<div className="flex flex-col gap-3">
+											{balance.pending
 												.filter((b) => b.currency)
 												.map((b) => (
-													<div key={b.currency} className="flex flex-wrap items-baseline gap-x-2">
-														<p className="text-4xl font-bold tabular-nums">
+													<div key={b.currency}>
+														<p className="text-2xl font-bold tabular-nums">
 															{money(b.amount / 100, b.currency)}
 														</p>
-														<span className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
-															{b.currency.toUpperCase()}
-														</span>
+														<p className="text-xs text-base-content/60">
+															{availabilitySentence(b.availableOn)}
+														</p>
 													</div>
 												))}
 										</div>
-									)}
-									<p className="text-sm text-base-content/70">
-										{status?.payoutsEnabled
-											? "Ready to pay out to your bank."
-											: "Once Stripe enables payouts, this money can move to your bank."}
-									</p>
-									<div className="card-actions">
-										<button
-											type="button"
-											className="btn btn-outline btn-sm"
-											onClick={openStripeDashboard}
-											disabled={dashboardUrl === "pending"}
-										>
-											{dashboardUrl === "pending" ? "Opening Stripe…" : "Open Stripe Dashboard"}
-										</button>
+										<p className="text-sm text-base-content/70">Still clearing at Stripe.</p>
+									</>
+								)}
+							</PayoutCard>
+
+							<PayoutCard
+								title="Held at Anthers"
+								explanation="Support and physical goods wait here deliberately. Support is held for fourteen days after settlement; a physical good is held until delivery and the buyer's seven-day problem window closes. Digital sales normally transfer at completion, so a stuck transfer appears as a warning rather than another stage."
+							>
+								<p className="text-2xl font-bold tabular-nums">
+									{held === null ? "—" : `$${held}`}
+								</p>
+								<dl className="flex flex-col gap-2">
+									<PayoutFact label="Support">14 days after settlement</PayoutFact>
+									<PayoutFact label="Goods">Delivery plus the problem window</PayoutFact>
+								</dl>
+								{/* A digital sale normally transfers at completion. A positive figure here is
+								    an exception, so it belongs inside the hold card as a warning rather than
+								    appearing as a normal stage every creator must pass through. */}
+								{digitalAwaiting !== null && !isZeroMoney(digitalAwaiting) && (
+									<div
+										role="alert"
+										className="mt-1 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm"
+									>
+										<p className="font-medium">${digitalAwaiting} Has No Completed Transfer</p>
+										<p className="mt-1 text-base-content/70">
+											Payouts may be disabled, or a retry may still be pending.
+										</p>
 									</div>
-								</div>
-							</div>
-
-							<div className="card min-w-0 bg-base-200">
-								<div className="card-body gap-2">
-									<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
-										Pending at Stripe
-									</h3>
-									{balance === null ? (
-										<p className="text-2xl font-bold tabular-nums">—</p>
-									) : balance.pending.length === 0 ? (
-										<p className="text-lg font-semibold text-base-content/70">Nothing pending.</p>
-									) : (
-										<>
-											<div className="flex flex-col gap-3">
-												{balance.pending
-													.filter((b) => b.currency)
-													.map((b) => (
-														<div key={b.currency}>
-															<p className="text-2xl font-bold tabular-nums">
-																{money(b.amount / 100, b.currency)}
-															</p>
-															<p className="text-xs text-base-content/60">
-																{availabilitySentence(b.availableOn)}
-															</p>
-														</div>
-													))}
-											</div>
-											<p className="text-sm text-base-content/70">
-												Stripe is still processing this money. Card payments can take several days
-												to settle before Stripe makes them available.
-											</p>
-											<p className="text-xs text-base-content/60">
-												Each date is when Stripe next expects some of that money to clear, not a
-												promise for the whole amount.
-											</p>
-										</>
-									)}
-								</div>
-							</div>
-
-							<div className="card min-w-0 bg-base-200">
-								<div className="card-body gap-2">
-									<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
-										Held at Anthers
-									</h3>
-									<p className="text-2xl font-bold tabular-nums">
-										{held === null ? "—" : `$${held}`}
-									</p>
-									<p className="text-sm text-base-content/70">
-										Support and physical goods sit in a deliberate release hold. Support waits out
-										its 14-day hold; a physical sale waits out its delivery and buyer-problem
-										window.
-									</p>
-									{/* A digital sale normally transfers at completion. A positive figure here is
-									    an exception, so it belongs inside the hold card as a warning rather than
-									    appearing as a normal stage every creator must pass through. */}
-									{digitalAwaiting !== null && !isZeroMoney(digitalAwaiting) && (
-										<div
-											role="alert"
-											className="mt-1 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm"
-										>
-											<p className="font-medium">${digitalAwaiting} has no completed transfer</p>
-											<p className="mt-1 text-base-content/70">
-												Digital and service sales normally move at completion. Stripe payouts may
-												not be enabled, or a retry may still be outstanding. This money is not in
-												the support or delivery hold.
-											</p>
-										</div>
-									)}
-								</div>
-							</div>
+								)}
+							</PayoutCard>
 						</div>
 					</section>
 				)}
