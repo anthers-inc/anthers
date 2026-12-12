@@ -66,7 +66,7 @@ export default function WorkSideColumn({ tabs, work }: { tabs: SideTab[]; work: 
 			<div
 				role="tablist"
 				aria-label="The Work's side tabs"
-				className="join rounded-box shadow-[0_2px_6px_0_rgba(0,0,0,0.25)]"
+				className="tabs tabs-box tabs-sm md:tabs-md w-full bg-base-200/70 p-1 shadow-sm"
 			>
 				{tabs.map((tab) => (
 					<button
@@ -76,7 +76,11 @@ export default function WorkSideColumn({ tabs, work }: { tabs: SideTab[]; work: 
 						aria-selected={tab.key === current.key}
 						aria-controls={`work-side-${tab.key}`}
 						id={`work-side-button-${tab.key}`}
-						className={`btn btn-xs sm:btn-sm join-item flex-1 ${tab.key === current.key ? "btn-active" : ""}`}
+						className={
+							tab.key === current.key
+								? "tab tab-active flex-1 font-medium"
+								: "tab flex-1 font-medium text-base-content/60"
+						}
 						onClick={() => setActive(tab.key)}
 					>
 						{tab.label}
