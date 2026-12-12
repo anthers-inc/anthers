@@ -43,16 +43,22 @@ export default function AccessFilterSection({
 					text="Unlocked means you can open it: public access, or the purchase or Badge that ungates it is already yours. Locked means you cannot open it yet."
 				/>
 			</div>
-			<div className="flex rounded-lg bg-base-300/50 p-0.5">
+			<div
+				role="tablist"
+				aria-label="Access"
+				className="tabs tabs-box tabs-xs bg-base-300/50 p-0.5"
+			>
 				{ACCESS_MODES.map((mode) => (
 					<button
 						key={mode.id}
 						type="button"
-						className={`flex-1 text-xs py-1.5 rounded-md transition-colors font-medium ${
+						role="tab"
+						aria-selected={access === mode.id}
+						className={
 							access === mode.id
-								? "bg-base-100 text-base-content shadow-sm"
-								: "text-base-content/50 hover:text-base-content/70"
-						}`}
+								? "tab tab-active flex-1 font-medium"
+								: "tab flex-1 font-medium text-base-content/50"
+						}
 						onClick={() => onAccess(mode.id)}
 					>
 						{mode.label}

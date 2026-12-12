@@ -30,7 +30,7 @@
  * outlived Browse's retired filter machinery.
  */
 
-import { sidebarRowClass } from "@anthers/web-shared/sidebar-row-class";
+import { activeMenuRowClass, unavailableRowClass } from "@anthers/web-shared/sidebar-row-class";
 import InfoTip from "@anthers/web-shared/ui/InfoTip";
 import {
 	CubeTransparentIcon,
@@ -119,22 +119,31 @@ export default function SharedFilterSections({
 					/>
 				</div>
 				<div className="flex flex-col gap-0.5">
-					{SHARED_FILTER_TYPES.map((typeItem) => {
-						const grayed = unavailableTypes?.has(typeItem.id) ?? false;
-						return (
-							<button
-								key={typeItem.id}
-								type="button"
-								disabled={grayed}
-								aria-disabled={grayed || undefined}
-								className={`${sidebarRowClass(type === typeItem.id)} ${grayed ? "opacity-40 pointer-events-none" : ""}`}
-								onClick={() => onType(typeItem.id)}
-							>
-								<typeItem.icon className="w-5 h-5 shrink-0" />
-								{typeItem.label}
-							</button>
-						);
-					})}
+					<ul className="menu w-full gap-0.5 p-0 [--menu-active-bg:color-mix(in_oklch,var(--color-primary)_10%,transparent)] [--menu-active-fg:var(--color-primary)]">
+						{SHARED_FILTER_TYPES.map((typeItem) => {
+							const grayed = unavailableTypes?.has(typeItem.id) ?? false;
+							return (
+								<li key={typeItem.id}>
+									<button
+										type="button"
+										disabled={grayed}
+										aria-disabled={grayed || undefined}
+										className={
+											grayed
+												? unavailableRowClass
+												: type === typeItem.id
+													? activeMenuRowClass
+													: undefined
+										}
+										onClick={() => onType(typeItem.id)}
+									>
+										<typeItem.icon className="w-5 h-5 shrink-0" />
+										{typeItem.label}
+									</button>
+								</li>
+							);
+						})}
+					</ul>
 				</div>
 			</section>
 

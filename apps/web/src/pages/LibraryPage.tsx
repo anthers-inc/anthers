@@ -47,7 +47,6 @@ import { client } from "@anthers/web-shared/rpc";
 import { useSidebar } from "@anthers/web-shared/sidebar";
 import { isAccessResult, type Work } from "@anthers/web-shared/types";
 import EmptyState from "@anthers/web-shared/ui/EmptyState";
-import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import { EyeIcon, EyeSlashIcon, RectangleStackIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import FeedTile, { type FeedEntry } from "../components/cards/FeedTile";
@@ -64,6 +63,7 @@ import ChannelGuideLens, {
 } from "../components/library/ChannelGuideLens";
 import MusicLens, { type LensItem, type LensProject } from "../components/library/MusicLens";
 import SpokenWordLens from "../components/library/SpokenWordLens";
+import TileSkeleton from "../components/ui/TileSkeleton";
 import { readIncludeSpoken } from "../lib/lens-preferences";
 import { removeItem, setHidden } from "../lib/library";
 
@@ -485,10 +485,22 @@ export default function LibraryPage() {
 		unavailableTypes,
 	]);
 
+	/** The masthead is identical in both states, so loading never changes the page's shape. */
+	const header = (
+		<TabHeader
+			icon={RectangleStackIcon}
+			title="Library"
+			subtitle="Every Work you've made, and everything else you've purchased or saved, with what you've purchased staying yours."
+		/>
+	);
+
 	if (loading) {
 		return (
-			<div className="flex min-h-[60vh] items-center justify-center">
-				<LoadingSpinner size="lg" />
+			<div className="min-h-full">
+				<div className="w-full px-6 py-6">
+					{header}
+					<TileSkeleton />
+				</div>
 			</div>
 		);
 	}
@@ -498,11 +510,7 @@ export default function LibraryPage() {
 	return (
 		<div className="min-h-full">
 			<div className="w-full px-6 py-6">
-				<TabHeader
-					icon={RectangleStackIcon}
-					title="Library"
-					subtitle="Every Work you've made, and everything else you've purchased or saved, with what you've purchased staying yours."
-				/>
+				{header}
 				{/* The receipts are a record of the same purchases, kept one click from the
 				    collection they produced. They left Settings on 2026-12-01. */}
 				<p className="mb-6 text-sm">
@@ -557,6 +565,7 @@ export default function LibraryPage() {
 					/>
 				) : filtered.length === 0 ? (
 					<EmptyState
+						icon={<RectangleStackIcon className="w-12 h-12" />}
 						title={
 							viewFilter.terms.length > 0
 								? "No matches in your Library"

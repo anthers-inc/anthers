@@ -58,7 +58,9 @@ async function railState(page: Page) {
 				iconX: icon ? Math.round(icon.x) : -1,
 				iconRight: icon ? Math.round(icon.right) : -1,
 				labelWidth,
-				title: a.getAttribute("title"),
+				// A rail row names itself on hover: the Studio's rows carry the native `title`,
+				// the user nav's daisyUI menu rows carry a `data-tip` tooltip.
+				title: a.getAttribute("title") ?? a.getAttribute("data-tip"),
 			};
 		});
 		return {

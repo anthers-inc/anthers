@@ -26,8 +26,10 @@
 import { Link } from "@anthers/web-shared/router";
 import { client } from "@anthers/web-shared/rpc";
 import type { NotificationItem } from "@anthers/web-shared/types";
-import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
+import EmptyState from "@anthers/web-shared/ui/EmptyState";
+import { BellIcon } from "@heroicons/react/24/outline";
 import { useEffect, useState } from "react";
+import TabHeader from "../components/layout/TabHeader";
 import { clearUnread, refreshUnreadCount } from "../lib/notifications";
 
 function relativeDate(iso: string): string {
@@ -125,16 +127,32 @@ export default function NotificationsPage() {
 
 	return (
 		<div className="max-w-2xl mx-auto p-6">
-			<h1 className="text-2xl font-bold mb-6">Notifications</h1>
+			<TabHeader
+				icon={BellIcon}
+				title="Notifications"
+				subtitle="Replies, comments on your posts, reviews of your Work and new followers, newest first."
+			/>
 			{items === null ? (
-				<div className="flex justify-center py-12">
-					<LoadingSpinner />
+				<div className="flex flex-col gap-2" role="status">
+					<span className="sr-only">Loading notifications…</span>
+					{Array.from({ length: 4 }, (_, index) => (
+						<div
+							// biome-ignore lint/suspicious/noArrayIndexKey: the placeholders are identical and never reordered
+							key={index}
+							className="card bg-base-200 p-4"
+							aria-hidden="true"
+						>
+							<div className="skeleton h-4 w-2/5" />
+							<div className="skeleton mt-2 h-3 w-3/5" />
+						</div>
+					))}
 				</div>
 			) : items.length === 0 ? (
-				<p className="text-base-content/50 text-sm">
-					Nothing yet. Replies, comments on your posts, reviews of your Work and new followers will
-					show up here.
-				</p>
+				<EmptyState
+					icon={<BellIcon className="w-12 h-12" />}
+					title="Nothing yet"
+					description="Replies, comments, reviews and new followers will show up here."
+				/>
 			) : (
 				<div className="flex flex-col gap-6">
 					{sectionsOf(items).map((section) => (

@@ -16,7 +16,7 @@
  * this component does not have.
  */
 
-import { sidebarRowClass } from "@anthers/web-shared/sidebar-row-class";
+import { activeMenuRowClass, unavailableRowClass } from "@anthers/web-shared/sidebar-row-class";
 import InfoTip from "@anthers/web-shared/ui/InfoTip";
 import {
 	MicrophoneIcon,
@@ -72,30 +72,36 @@ export default function SharedLensesSection({
 				/>
 			</div>
 			<div className="flex flex-col gap-0.5">
-				{LENSES.map((lensItem) => {
-					const built = live.has(lensItem.id);
-					return (
-						<div key={lensItem.id}>
-							<button
-								type="button"
-								disabled={!built}
-								aria-disabled={!built || undefined}
-								className={`${sidebarRowClass(lens === lensItem.id)} ${
-									built ? "" : "opacity-40 pointer-events-none"
-								}`}
-								onClick={() => onLens(lensItem.id)}
-							>
-								<lensItem.icon className="w-5 h-5 shrink-0" />
-								{lensItem.label}
-								{!built && (
-									<span className="ml-auto text-[10px] text-base-content/40 italic">
-										(Coming Soon)
-									</span>
-								)}
-							</button>
-						</div>
-					);
-				})}
+				<ul className="menu w-full gap-0.5 p-0 [--menu-active-bg:color-mix(in_oklch,var(--color-primary)_10%,transparent)] [--menu-active-fg:var(--color-primary)]">
+					{LENSES.map((lensItem) => {
+						const built = live.has(lensItem.id);
+						return (
+							<li key={lensItem.id}>
+								<button
+									type="button"
+									disabled={!built}
+									aria-disabled={!built || undefined}
+									className={
+										!built
+											? unavailableRowClass
+											: lens === lensItem.id
+												? activeMenuRowClass
+												: undefined
+									}
+									onClick={() => onLens(lensItem.id)}
+								>
+									<lensItem.icon className="w-5 h-5 shrink-0" />
+									{lensItem.label}
+									{!built && (
+										<span className="ml-auto text-[10px] text-base-content/40 italic">
+											(Coming Soon)
+										</span>
+									)}
+								</button>
+							</li>
+						);
+					})}
+				</ul>
 			</div>
 		</section>
 	);

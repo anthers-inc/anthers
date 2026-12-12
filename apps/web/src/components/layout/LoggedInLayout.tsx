@@ -7,6 +7,7 @@ import CreatorChecklist from "@anthers/web-shared/onboarding/CreatorChecklist";
 import { displayHandle, profileUrl } from "@anthers/web-shared/profile";
 import { Link, NavLink, Outlet, useLocation } from "@anthers/web-shared/router";
 import { useSidebar } from "@anthers/web-shared/sidebar";
+import { activeMenuRowClass } from "@anthers/web-shared/sidebar-row-class";
 import Logo from "@anthers/web-shared/ui/Logo";
 import ThemeSelect from "@anthers/web-shared/ui/ThemeSelect";
 import { ChevronLeftIcon, Cog6ToothIcon, ShoppingCartIcon } from "@heroicons/react/24/outline";
@@ -156,14 +157,17 @@ function ProfileRow({ rail, active }: { rail: boolean; active: boolean }) {
 			className={navItemClass(active, rail, true)}
 		>
 			{user.avatar ? (
-				<img src={user.avatar} alt="" className="w-6 h-6 shrink-0 rounded-full object-cover" />
+				<div className="avatar shrink-0">
+					<div className="w-6 rounded-full">
+						<img src={user.avatar} alt="" />
+					</div>
+				</div>
 			) : (
-				<span
-					aria-hidden="true"
-					className="w-6 h-6 shrink-0 rounded-full bg-base-300 text-[11px] font-semibold flex items-center justify-center text-base-content/60"
-				>
-					{name.charAt(0).toUpperCase()}
-				</span>
+				<div className="avatar avatar-placeholder shrink-0">
+					<div className="w-6 rounded-full bg-base-300 text-base-content text-[11px] font-semibold">
+						<span>{name.charAt(0).toUpperCase()}</span>
+					</div>
+				</div>
 			)}
 			{rail ? (
 				<span className="sr-only">{name}</span>
@@ -346,13 +350,19 @@ export default function LoggedInLayout() {
 	const rail = !sidebarOpen;
 
 	/**
+	 * A menu row's complete class string per state, so no daisyUI class is assembled at
+	 * render time: a selected row wears the growth ring, and everything else is the
+	 * menu's own row. The rail's hover label rides `title` on the link itself.
+	 */
+	const menuRowClass = ({ isActive }: { isActive: boolean }) =>
+		isActive ? activeMenuRowClass : "";
+
+	/**
 	 * Whether any place in the creator tree owns the current path. The tree itself does not
 	 * need it (each row tests its own `owns`), but the page-content fallback below does: when
 	 * no place is on screen there is no row to hang a page's registered rows from.
 	 */
 	const studioPlaceActive = STUDIO_NAV_PLACES.some((place) => isStudioNavActive(place, pathname));
-
-	const navLinkClass = ({ isActive }: { isActive: boolean }) => navItemClass(isActive, rail);
 
 	/**
 	 * The sidebar's own key, bound from the same account map the Settings card edits
@@ -466,17 +476,19 @@ export default function LoggedInLayout() {
 							{!studio && (
 								<Link
 									to="/cart"
-									className="btn btn-ghost btn-sm btn-circle relative"
+									className="btn btn-ghost btn-sm btn-circle"
 									aria-label={
 										cartCount > 0 ? `Cart (${cartCount} item${cartCount > 1 ? "s" : ""})` : "Cart"
 									}
 								>
-									<ShoppingCartIcon className="w-5 h-5" />
-									{cartCount > 0 && (
-										<span className="badge badge-primary badge-xs absolute -top-1 -right-1">
-											{cartCount}
-										</span>
-									)}
+									<span className="indicator">
+										{cartCount > 0 && (
+											<span className="indicator-item badge badge-primary badge-xs">
+												{cartCount}
+											</span>
+										)}
+										<ShoppingCartIcon className="w-5 h-5" />
+									</span>
 								</Link>
 							)}
 							<HelpMenu />
@@ -611,34 +623,46 @@ export default function LoggedInLayout() {
 									})}
 								</nav>
 							) : (
-								<nav aria-label="Anthers" className="p-3 flex flex-col gap-0.5">
+								<nav aria-label="Anthers" className="p-3">
 									{/* One fixed order — Library, Discovery — because the account's starting
-								    tab is a setting rather than a consequence of this list's arrangement.
-								    Nothing here is draggable; see `lib/user-tabs.ts`. */}
-									{USER_TABS.map((link) => (
-										<NavLink
-											key={link.id}
-											to={tabTo(link.to)}
-											title={rail ? link.label : undefined}
-											className={navLinkClass}
-										>
-											<link.icon className="w-5 h-5 shrink-0" />
-											{rail ? <span className="sr-only">{link.label}</span> : link.label}
-										</NavLink>
-									))}
+									    tab is a setting rather than a consequence of this list's arrangement.
+									    Nothing here is draggable; see `lib/user-tabs.ts`.
 
-									{/* Settings — the account's own door, below the three tabs (Parker, 2026-10-23).
-									    It is a row rather than a fourth entry in `USER_TABS`, deliberately: those
-									    three are the tabs a session can start on, and Settings is where a person
-									    manages the account rather than somewhere the site lands them. */}
-									<NavLink
-										to="/settings"
-										title={rail ? "Settings" : undefined}
-										className={navLinkClass}
-									>
-										<Cog6ToothIcon className="w-5 h-5 shrink-0" />
-										{rail ? <span className="sr-only">Settings</span> : "Settings"}
-									</NavLink>
+									    The rows are daisyUI's own `menu`. ⚠️ The collapsed rail keeps the
+									    native `title` rather than a daisyUI tooltip: the aside clips what
+									    overflows it, and a tooltip hung to the right of the rail is outside
+									    the box, so the platform's own label is the one that survives. */}
+									<ul className="menu w-full gap-0.5 p-0 [--menu-active-bg:color-mix(in_oklch,var(--color-primary)_10%,transparent)] [--menu-active-fg:var(--color-primary)]">
+										{USER_TABS.map((link) => (
+											<li key={link.id}>
+												<NavLink
+													to={tabTo(link.to)}
+													title={rail ? link.label : undefined}
+													aria-label={rail ? link.label : undefined}
+													className={menuRowClass}
+												>
+													<link.icon className="w-5 h-5 shrink-0" />
+													{rail ? <span className="sr-only">{link.label}</span> : link.label}
+												</NavLink>
+											</li>
+										))}
+
+										{/* Settings — the account's own door, below the three tabs (Parker, 2026-10-23).
+										    It is a row rather than a fourth entry in `USER_TABS`, deliberately: those
+										    three are the tabs a session can start on, and Settings is where a person
+										    manages the account rather than somewhere the site lands them. */}
+										<li>
+											<NavLink
+												to="/settings"
+												title={rail ? "Settings" : undefined}
+												aria-label={rail ? "Settings" : undefined}
+												className={menuRowClass}
+											>
+												<Cog6ToothIcon className="w-5 h-5 shrink-0" />
+												{rail ? <span className="sr-only">Settings</span> : "Settings"}
+											</NavLink>
+										</li>
+									</ul>
 								</nav>
 							)}
 

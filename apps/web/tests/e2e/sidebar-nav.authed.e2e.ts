@@ -23,7 +23,7 @@
 import { expect, test } from "@playwright/test";
 import { API_URL, WEB_ORIGIN } from "./fixtures";
 
-const ROWS = "nav[aria-label='Anthers'] > a";
+const ROWS = "nav[aria-label='Anthers'] a";
 
 /** The nav labels, in the order they render. Settings joined below the three tabs on 2026-10-23. */
 const labels = (page: import("@playwright/test").Page) =>
@@ -64,11 +64,17 @@ test("the nav items read as rows — icon beside label at the nav's small size",
 	await expect(link).toBeVisible();
 	expect(await labels(page)).toEqual(ORDER);
 
-	// The item carries its real classes (the regression shipped a function's source
-	// as the className — nothing applied, and the row collapsed into stacked text).
-	const cls = await link.getAttribute("class");
-	expect(cls).toContain("text-sm");
-	expect(cls).toContain("flex");
+	// The item is laid out as a row with its real styles (the regression shipped a
+	// function's source as the className — nothing applied, and the row collapsed into
+	// stacked text). Computed styles rather than class strings: the row is a daisyUI
+	// `menu` item now, so its display and size come from the component, not from
+	// utility classes written on the anchor.
+	const styles = await link.evaluate((el) => ({
+		display: getComputedStyle(el).display,
+		fontSize: getComputedStyle(el).fontSize,
+	}));
+	expect(["flex", "grid"]).toContain(styles.display);
+	expect(styles.fontSize).toBe("14px");
 
 	// The icon sits beside the label, not above it, at the nav's 14px — the broken
 	// sidebar had the icon above a full-size label.

@@ -40,10 +40,11 @@ import { apiFetch, client } from "@anthers/web-shared/rpc";
 import { useSidebar } from "@anthers/web-shared/sidebar";
 import { sidebarRowClass } from "@anthers/web-shared/sidebar-row-class";
 import type { NotificationDeliveryMode } from "@anthers/web-shared/types";
-import { InformationCircleIcon } from "@heroicons/react/24/outline";
+import { Cog6ToothIcon, InformationCircleIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import BlueskyMark from "../components/auth/BlueskyMark";
+import TabHeader from "../components/layout/TabHeader";
 import MusicPlayerSection from "../components/settings/MusicPlayerSection";
 import ParentalControlsSection from "../components/settings/ParentalControlsSection";
 import PaymentInfoSection from "../components/settings/PaymentInfoSection";
@@ -117,7 +118,7 @@ function StartingTabSection() {
 	};
 
 	return (
-		<div className="card bg-base-200 mb-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mb-6">
 			<div className="card-body">
 				<h3 id="where-you-start" tabIndex={-1} className="card-title text-lg">
 					Where You Start
@@ -177,7 +178,7 @@ function DesktopHomeSection() {
 	};
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">When Anthers Opens</h3>
 				<p className="text-sm text-base-content/70">
@@ -236,7 +237,7 @@ function MediaPlaySection() {
 	const audioHintId = useId();
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body">
 				<h3 id="media-play" tabIndex={-1} className="card-title text-lg">
 					Media &amp; Play
@@ -337,7 +338,7 @@ function MiniPlayerSection() {
 	};
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body">
 				<h3 id="miniplayer" tabIndex={-1} className="card-title text-lg">
 					The Miniplayer
@@ -409,7 +410,7 @@ function DevicesSection() {
 	};
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Devices</h3>
 				<p className="text-sm text-base-content/70">
@@ -585,7 +586,7 @@ function RatingControlsSection() {
 			: "Save payment info in Account settings to unlock Adult content, or complete creator payouts.";
 
 	return (
-		<div className="card bg-base-200 mb-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mb-6">
 			<div className="card-body gap-4">
 				<div>
 					<h3 id="rating-controls" tabIndex={-1} className="card-title text-lg">
@@ -725,7 +726,7 @@ function ContentControlsSection() {
 	const { busy, error, setDisplay } = useContentDisplayWriter();
 
 	return (
-		<div className="card bg-base-200 mb-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mb-6">
 			<div className="card-body gap-4">
 				<div>
 					<h3 id="content-controls" tabIndex={-1} className="card-title text-lg">
@@ -959,7 +960,7 @@ function HiddenFromDiscoverySection() {
 	const rowClass = "flex items-center gap-3 py-3";
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body gap-4">
 				<div>
 					<h3 className="card-title text-lg">Hidden from Discovery</h3>
@@ -1146,7 +1147,7 @@ function BlockedSection() {
 	};
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body">
 				<h3 id="blocked-accounts" tabIndex={-1} className="card-title text-lg">
 					Blocked Accounts
@@ -1313,7 +1314,7 @@ function IdentitySection() {
  */
 function IdentityCheckingCard() {
 	return (
-		<div className="card bg-base-200">
+		<div className="card bg-base-200 ring-1 ring-base-content/5">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Your Identity</h3>
 				<p className="text-sm text-base-content/70">Checking how this identity is set up…</p>
@@ -1331,7 +1332,7 @@ function IdentityCheckingCard() {
  */
 function IdentityUnavailableCard({ message, onRetry }: { message: string; onRetry: () => void }) {
 	return (
-		<div className="card bg-base-200">
+		<div className="card bg-base-200 ring-1 ring-base-content/5">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Your Identity</h3>
 				<p className="text-sm text-base-content/70">
@@ -1347,7 +1348,7 @@ function IdentityUnavailableCard({ message, onRetry }: { message: string; onRetr
 /** The recovery-key card while its first read is in flight. */
 function RecoveryKeyCheckingCard() {
 	return (
-		<div className="card bg-base-200">
+		<div className="card bg-base-200 ring-1 ring-base-content/5">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Your Recovery Key</h3>
 				<p className="text-sm text-base-content/70">Checking whether you hold a recovery key…</p>
@@ -1370,7 +1371,7 @@ function RecoveryKeyUnavailableCard({
 	onRetry: () => void;
 }) {
 	return (
-		<div className="card bg-base-200">
+		<div className="card bg-base-200 ring-1 ring-base-content/5">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Your Recovery Key</h3>
 				<p className="text-sm text-base-content/70">
@@ -1446,7 +1447,7 @@ function IdentityServerCard({
 	}
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Your Identity Server</h3>
 
@@ -1744,7 +1745,7 @@ function ConnectedAppsCard() {
 	};
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Connected Apps</h3>
 				<p className="text-sm text-base-content/70">
@@ -1858,7 +1859,7 @@ function DomainHandleCard({ handle, did }: { handle: string; did: string }) {
 	};
 
 	return (
-		<div className="card bg-base-200">
+		<div className="card bg-base-200 ring-1 ring-base-content/5">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Use a Domain You Own</h3>
 
@@ -2024,7 +2025,7 @@ function RecoveryKeyCard({
 
 	if (state.didKey) {
 		return (
-			<div className="card bg-base-200">
+			<div className="card bg-base-200 ring-1 ring-base-content/5">
 				<div className="card-body">
 					<h3 className="card-title text-lg">Your Recovery Key</h3>
 					<div className="flex items-center gap-2">
@@ -2051,7 +2052,7 @@ function RecoveryKeyCard({
 	}
 
 	return (
-		<div className="card bg-base-200">
+		<div className="card bg-base-200 ring-1 ring-base-content/5">
 			<div className="card-body">
 				<h3 className="card-title text-lg">A Recovery Key</h3>
 
@@ -2162,7 +2163,7 @@ function AnthersHandleCard({
 }) {
 	const { user } = useAuth();
 	return (
-		<div className="card bg-base-200">
+		<div className="card bg-base-200 ring-1 ring-base-content/5">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Your Anthers Handle</h3>
 
@@ -2203,7 +2204,7 @@ function AnthersHandleCard({
  */
 function BroughtIdentityCard({ handle, did }: { handle: string; did: string }) {
 	return (
-		<div className="card bg-base-200">
+		<div className="card bg-base-200 ring-1 ring-base-content/5">
 			<div className="card-body">
 				<h3 className="card-title text-lg">
 					<BlueskyMark />
@@ -2353,7 +2354,7 @@ function NotificationsSection() {
 	};
 
 	return (
-		<div className="card bg-base-200 mb-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mb-6">
 			<div className="card-body">
 				<h3 id="notifications" tabIndex={-1} className="card-title text-lg">
 					Notifications
@@ -2594,7 +2595,7 @@ function DataSection() {
 	}, [identityReady, p?.hasRecentExport]);
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body">
 				<h3 id="your-data" tabIndex={-1} className="card-title text-lg">
 					Your Data
@@ -3077,7 +3078,11 @@ export default function SettingsPage() {
 	// `whitespace-normal` to let them wrap.
 	return (
 		<div className="max-w-3xl mx-auto px-4 py-8">
-			<h1 className="text-2xl font-bold mb-6">Settings</h1>
+			<TabHeader
+				icon={Cog6ToothIcon}
+				title="Settings"
+				subtitle="How your account behaves, what this browser remembers, and the content you choose to see."
+			/>
 
 			{/* The section selector at narrow widths and in the desktop rail, where the sidebar
 			    list is a drawer or has no labels. One labeled control, the same sections the
@@ -3194,7 +3199,7 @@ export default function SettingsPage() {
 
 					{/* Records the account keeps, not preferences: the support page and the
 					    receipts. Settings links to them rather than carrying them. */}
-					<div className="card bg-base-200 mb-6">
+					<div className="card bg-base-200 ring-1 ring-base-content/5 mb-6">
 						<div className="card-body">
 							<h3 className="card-title text-lg">Support and Records</h3>
 							<p className="text-sm text-base-content/70">
@@ -3506,7 +3511,7 @@ function KeyboardShortcutsSection() {
 	};
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body">
 				<h3 id="keyboard-shortcuts" tabIndex={-1} className="card-title text-lg">
 					Keyboard Shortcuts
