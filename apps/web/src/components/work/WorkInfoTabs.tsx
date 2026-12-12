@@ -61,12 +61,14 @@ export default function WorkInfoTabs({
 		// The `gap-6` under the tab bar (Parker, 2026-10-16): the panel's first heading
 		// kept sitting too close to the bar, and the extra air reads the bar as its object.
 		<section aria-label="About this Work" className="flex flex-col gap-6">
-			{/* The shadow marks the bar as its own object — heavier at the bottom edge where
-			    the panels hang from it (Parker's fourth pass, 2026-10-13). */}
+			{/* The boxed tab bar is daisyUI's `tabs-box`: a raised segmented control whose
+			    active tab is a lighter chip on the track, rather than the joined-button row
+			    this used to be. It reads as one control with one selection, which is what
+			    the tab group is. */}
 			<div
 				role="tablist"
 				aria-label="Work information"
-				className="join rounded-box shadow-[0_2px_6px_0_rgba(0,0,0,0.25)]"
+				className="tabs tabs-box tabs-sm md:tabs-md w-full bg-base-200/70 p-1 shadow-sm"
 			>
 				{tabs.map((tab) => (
 					<button
@@ -76,7 +78,11 @@ export default function WorkInfoTabs({
 						aria-selected={tab.key === current.key}
 						aria-controls={`work-tab-${tab.key}`}
 						id={`work-tab-button-${tab.key}`}
-						className={`btn btn-xs sm:btn-sm join-item flex-1 ${tab.key === current.key ? "btn-active" : ""}`}
+						className={
+							tab.key === current.key
+								? "tab tab-active flex-1 font-medium"
+								: "tab flex-1 font-medium text-base-content/60"
+						}
 						title={tab.warning}
 						onClick={() => {
 							setActive(tab.key);

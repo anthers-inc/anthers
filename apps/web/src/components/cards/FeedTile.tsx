@@ -208,7 +208,11 @@ function CoverBand({
 	const playable = work.type === "video" || isListened(work.type);
 	return (
 		<div className="relative aspect-video bg-base-300">
-			<img src={src} alt="" className="w-full h-full object-cover" />
+			<img
+				src={src}
+				alt=""
+				className="w-full h-full object-cover motion-safe:transition-transform motion-safe:duration-slow motion-safe:ease-settle motion-safe:group-hover:scale-[1.03]"
+			/>
 			{previewing && (
 				<TileHoverPreview
 					work={{ id: work.id, type: work.type, creatorId: work.creatorId ?? null }}
@@ -224,8 +228,8 @@ function CoverBand({
 				</span>
 			)}
 			{playable && !previewing && (
-				<div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-					<div className="h-10 w-14 rounded-lg bg-white/90 flex items-center justify-center">
+				<div className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100">
+					<div className="h-10 w-14 rounded-lg bg-white/90 flex items-center justify-center shadow-lg transition-transform duration-base ease-settle motion-safe:group-hover:scale-105">
 						<PlayIcon className="w-5 h-5 text-black ml-0.5" />
 					</div>
 				</div>
@@ -362,7 +366,11 @@ function PostBand({ post }: { post: FeedPost }) {
 		// highlight is the whole hover story.
 		return (
 			<div className="relative aspect-video bg-base-300">
-				<img src={post.thumbnail} alt="" className="w-full h-full object-cover" />
+				<img
+					src={post.thumbnail}
+					alt=""
+					className="w-full h-full object-cover motion-safe:transition-transform motion-safe:duration-slow motion-safe:ease-settle motion-safe:group-hover:scale-[1.03]"
+				/>
 			</div>
 		);
 	}
@@ -379,7 +387,11 @@ function ProjectBand({ project }: { project: FeedProject }) {
 	if (project.thumbnail) {
 		return (
 			<div className="relative aspect-video bg-base-300">
-				<img src={project.thumbnail} alt="" className="w-full h-full object-cover" />
+				<img
+					src={project.thumbnail}
+					alt=""
+					className="w-full h-full object-cover motion-safe:transition-transform motion-safe:duration-slow motion-safe:ease-settle motion-safe:group-hover:scale-[1.03]"
+				/>
 			</div>
 		);
 	}
@@ -445,17 +457,25 @@ function MetaRow({
 			{hasSeveralOwners(owners) ? (
 				<ComboAvatar owners={owners ?? []} size={24} />
 			) : avatar ? (
-				<img src={avatar} alt={name} className="w-6 h-6 rounded-full object-cover shrink-0" />
+				<div className="avatar shrink-0">
+					<div className="w-6 rounded-full">
+						<img src={avatar} alt={name} />
+					</div>
+				</div>
 			) : handle ? (
-				<div className="w-6 h-6 rounded-full bg-base-300 flex items-center justify-center text-xs font-bold shrink-0">
-					{name.charAt(0).toUpperCase()}
+				<div className="avatar avatar-placeholder shrink-0">
+					<div className="w-6 rounded-full bg-base-300 text-base-content text-xs font-bold">
+						{name.charAt(0).toUpperCase()}
+					</div>
 				</div>
 			) : (
 				// A tombstoned creator or a row whose account went away: a neutral face
 				// rather than a bubble holding a "?" — the missing-identity fallback the
 				// tile family used to print wherever a join was absent.
-				<div className="w-6 h-6 rounded-full bg-base-300 flex items-center justify-center shrink-0">
-					<UserIcon className="w-3.5 h-3.5 text-base-content/40" />
+				<div className="avatar avatar-placeholder shrink-0">
+					<div className="w-6 rounded-full bg-base-300 text-base-content/40">
+						<UserIcon className="w-3.5 h-3.5" />
+					</div>
 				</div>
 			)}
 			{/* The name is the creator's way out of the tile: it rises past the tile's
@@ -613,7 +633,7 @@ function ReleaseTile({ entry, extras }: { entry: FeedEntry; extras: FeedTileExtr
 	// No `overflow-hidden` on the root: the three-dot menu's panel has to escape the
 	// card, and the cover wrapper already clips its own rounded corners. `isolate`
 	// keeps a locked tile's wash behind its own content rather than the page's.
-	const tileClass = `group relative isolate flex flex-col text-left h-full rounded-2xl p-2 bg-base-200 ring-1 ring-transparent hover:ring-base-300/80 hover:bg-base-300/30 transition-all duration-150${extras.className ? ` ${extras.className}` : ""}`;
+	const tileClass = `card group relative isolate flex flex-col text-left h-full rounded-2xl p-2 bg-base-200 ring-1 ring-transparent hover:ring-base-300/80 hover:bg-base-300/30 hover:shadow-md transition-[transform,box-shadow,background-color] duration-base ease-settle motion-safe:hover:-translate-y-0.5${extras.className ? ` ${extras.className}` : ""}`;
 	return (
 		<div
 			className={tileClass}
@@ -713,7 +733,7 @@ function PostTile({ entry, extras }: { entry: FeedEntry; extras: FeedTileExtras 
 	// overlay that its content cannot answer. The band sits inset from the tile's
 	// rounded edge by the tile's own padding, so the tint reads AROUND the preview
 	// the way YouTube's tinted frame reads around a thumbnail.
-	const tileClass = `group relative isolate flex flex-col text-left h-full rounded-2xl p-2 bg-base-200 ring-1 ring-transparent hover:ring-base-300/80 hover:bg-base-300/30 transition-all duration-150${extras.className ? ` ${extras.className}` : ""}`;
+	const tileClass = `card group relative isolate flex flex-col text-left h-full rounded-2xl p-2 bg-base-200 ring-1 ring-transparent hover:ring-base-300/80 hover:bg-base-300/30 hover:shadow-md transition-[transform,box-shadow,background-color] duration-base ease-settle motion-safe:hover:-translate-y-0.5${extras.className ? ` ${extras.className}` : ""}`;
 	return (
 		<div className={tileClass} data-testid="feed-tile">
 			<div className="rounded-lg overflow-hidden">
@@ -778,7 +798,7 @@ function ProjectTile({ entry, extras }: { entry: FeedEntry; extras: FeedTileExtr
 	const project = entry as unknown as FeedProject;
 	const creator = projectCreator(project);
 	const trackCount = project.trackCount ?? 0;
-	const tileClass = `group relative isolate flex flex-col text-left h-full rounded-2xl p-2 bg-base-200 ring-1 ring-transparent hover:ring-base-300/80 hover:bg-base-300/30 transition-all duration-150${extras.className ? ` ${extras.className}` : ""}`;
+	const tileClass = `card group relative isolate flex flex-col text-left h-full rounded-2xl p-2 bg-base-200 ring-1 ring-transparent hover:ring-base-300/80 hover:bg-base-300/30 hover:shadow-md transition-[transform,box-shadow,background-color] duration-base ease-settle motion-safe:hover:-translate-y-0.5${extras.className ? ` ${extras.className}` : ""}`;
 	return (
 		<div className={tileClass} data-testid="feed-tile">
 			<div className="rounded-lg overflow-hidden">

@@ -12,10 +12,12 @@
  * both keeps them from drifting apart.
  */
 import { currentCycleKey } from "@anthers/shared/billing-cycle";
+import { HeartIcon } from "@heroicons/react/24/outline";
 import { useState } from "react";
 import ActivityDetailsSection from "../components/account/ActivityDetailsSection";
 import BadgesSection from "../components/account/BadgesSection";
 import TimePoolSection from "../components/account/TimePoolSection";
+import TabHeader from "../components/layout/TabHeader";
 import { useHashFocus } from "../lib/use-hash-focus";
 
 export default function SupportPage() {
@@ -25,11 +27,11 @@ export default function SupportPage() {
 
 	return (
 		<div className="max-w-3xl mx-auto px-4 py-8">
-			<h1 className="text-2xl font-bold mb-2">Your Support</h1>
-			<p className="text-sm text-base-content/50 mb-6">
-				The Badges you hold and the time they divide. Changing what you give happens on the
-				creator's page; this page is the record of what your support did.
-			</p>
+			<TabHeader
+				icon={HeartIcon}
+				title="Your Support"
+				subtitle="The Badges you hold and the time they divide. Changing what you give happens on the creator's page; this page is the record of what your support did."
+			/>
 
 			<BadgesSection />
 			<TimeAndActivity />

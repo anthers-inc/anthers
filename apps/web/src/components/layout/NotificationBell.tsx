@@ -43,15 +43,17 @@ export default function NotificationBell() {
 	return (
 		<Link
 			to="/notifications"
-			className="btn btn-ghost btn-sm btn-circle relative"
+			className="btn btn-ghost btn-sm btn-circle"
 			aria-label={unread > 0 ? `Notifications (${unread} unread)` : "Notifications"}
 		>
-			<BellIcon className="w-5 h-5" />
-			{unread > 0 && (
-				<span className="badge badge-primary badge-xs absolute -top-1 -right-1">
-					{unread > 99 ? "99+" : unread}
-				</span>
-			)}
+			<span className="indicator">
+				{unread > 0 && (
+					<span className="indicator-item badge badge-primary badge-xs">
+						{unread > 99 ? "99+" : unread}
+					</span>
+				)}
+				<BellIcon className="w-5 h-5" />
+			</span>
 		</Link>
 	);
 }

@@ -42,7 +42,6 @@ import ReaderChecklist from "@anthers/web-shared/onboarding/ReaderChecklist";
 import { apiFetch, client } from "@anthers/web-shared/rpc";
 import { useSidebar } from "@anthers/web-shared/sidebar";
 import EmptyState from "@anthers/web-shared/ui/EmptyState";
-import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import {
 	ArrowPathIcon,
 	ArrowsRightLeftIcon,
@@ -78,6 +77,7 @@ import ChannelGuideLens, {
 } from "../components/library/ChannelGuideLens";
 import MusicLens from "../components/library/MusicLens";
 import SpokenWordLens from "../components/library/SpokenWordLens";
+import TileSkeleton from "../components/ui/TileSkeleton";
 import { feedLensItems } from "../lib/feed-lenses";
 import { readIncludeSpoken } from "../lib/lens-preferences";
 import { useMediaPlayer } from "../lib/media-player";
@@ -752,9 +752,7 @@ export default function DiscoverPage() {
 				)}
 
 				{loading ? (
-					<div className="flex justify-center py-16">
-						<LoadingSpinner size="lg" />
-					</div>
+					<TileSkeleton />
 				) : lens === "music" ? (
 					/* A lens reorganizes the stream, never refetches it: the corpus is the
 					   same entries the grid draws. */
@@ -779,6 +777,7 @@ export default function DiscoverPage() {
 					/>
 				) : visibleEntries.length === 0 ? (
 					<EmptyState
+						icon={<MagnifyingGlassIcon className="w-12 h-12" />}
 						title={filtered ? "Nothing matches these filters" : "Nothing here yet"}
 						description={
 							drawsEveryone

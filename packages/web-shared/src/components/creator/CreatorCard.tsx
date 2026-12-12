@@ -79,14 +79,16 @@ export default function CreatorCard({
 			className={`rounded-box flex items-start gap-3 border border-base-300 bg-base-200/40 p-3 transition-colors hover:border-base-content/25 ${className ?? ""}`}
 		>
 			{creator.avatar ? (
-				<img
-					src={creator.avatar}
-					alt={name}
-					className="size-12 shrink-0 rounded-full object-cover"
-				/>
+				<div className="avatar shrink-0">
+					<div className="size-12 rounded-full">
+						<img src={creator.avatar} alt={name} />
+					</div>
+				</div>
 			) : (
-				<div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-base-300 text-lg font-bold text-base-content/40">
-					{name.charAt(0).toUpperCase()}
+				<div className="avatar avatar-placeholder shrink-0">
+					<div className="size-12 rounded-full bg-base-300 text-base-content text-lg font-bold">
+						<span>{name.charAt(0).toUpperCase()}</span>
+					</div>
 				</div>
 			)}
 			<div className="min-w-0 flex-1">

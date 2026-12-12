@@ -366,6 +366,21 @@
 		}
 	}
 
+	/* The empty state's medallion breathes a few pixels, slowly enough to read as
+	   presence rather than motion. Same reason as the equalizer above: it is a
+	   Tailwind motion token so a surface opts in with `animate-drift`, and the blanket
+	   reduced-motion rule in this file lands it still. */
+	--animate-drift: drift 6s ease-in-out infinite;
+	@keyframes drift {
+		0%,
+		100% {
+			transform: translateY(0);
+		}
+		50% {
+			transform: translateY(-0.25rem);
+		}
+	}
+
 	/* The motion scale. `duration-fast|base|slow` and `ease-settle` are the utilities a
 	   component writes; the three durations are the whole vocabulary, so a new surface
 	   picks the nearest one rather than inventing a fourth. `--ease-settle` is the curve
@@ -375,6 +390,32 @@
 	--transition-duration-base: 200ms;
 	--transition-duration-slow: 280ms;
 	--ease-settle: cubic-bezier(0.16, 1, 0.3, 1);
+
+	/* The active row's ring — a short mark that grows from its center when a nav row
+	   or sidebar row becomes the selection. It is the one accent the shell shares with
+	   the sidebar's filters, so a selected place and a selected lens say "this one" the
+	   same way. Reduced motion lands it at full height through the blanket rule. */
+	--animate-ring-in: ring-in 0.28s var(--ease-settle) both;
+	@keyframes ring-in {
+		from {
+			transform: scaleY(0);
+		}
+		to {
+			transform: scaleY(1);
+		}
+	}
+
+	/* The masthead's hairline draws itself from the left, the way a rule is set under a
+	   title. One pass, never looping, and gone still after half a second. */
+	--animate-rule-in: rule-in 0.5s var(--ease-settle) both;
+	@keyframes rule-in {
+		from {
+			transform: scaleX(0);
+		}
+		to {
+			transform: scaleX(1);
+		}
+	}
 }
 
 /* Crisp separation for a sticky top navbar: a hairline plus a short, soft drop so

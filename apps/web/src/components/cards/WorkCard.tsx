@@ -146,14 +146,16 @@ export default function WorkCard({ work: post }: { work: WorkCardItem }) {
 					{hasSeveralOwners(post.owners) ? (
 						<ComboAvatar owners={post.owners ?? []} size={24} />
 					) : post.creator?.avatar ? (
-						<img
-							src={post.creator.avatar}
-							alt={post.creator.handle}
-							className="w-6 h-6 rounded-full object-cover"
-						/>
+						<div className="avatar">
+							<div className="w-6 rounded-full">
+								<img src={post.creator.avatar} alt={post.creator.handle} />
+							</div>
+						</div>
 					) : (
-						<div className="w-6 h-6 rounded-full bg-base-300 flex items-center justify-center text-xs font-bold">
-							{(post.creator?.handle ?? "?").charAt(0).toUpperCase()}
+						<div className="avatar avatar-placeholder">
+							<div className="w-6 rounded-full bg-base-300 text-base-content text-xs font-bold">
+								<span>{(post.creator?.handle ?? "?").charAt(0).toUpperCase()}</span>
+							</div>
 						</div>
 					)}
 					{hasSeveralOwners(post.owners) ? (

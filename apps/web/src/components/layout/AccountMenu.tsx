@@ -76,14 +76,20 @@ export default function AccountMenu() {
 				className="btn btn-ghost btn-sm btn-circle p-0"
 			>
 				{user.avatar ? (
-					<img src={user.avatar} alt="" className="w-7 h-7 rounded-full object-cover" />
+					<div className="avatar">
+						<div className="w-7 rounded-full">
+							<img src={user.avatar} alt="" />
+						</div>
+					</div>
 				) : (
-					<span
-						aria-hidden="true"
-						className="w-7 h-7 rounded-full bg-base-300 text-xs font-semibold flex items-center justify-center text-base-content/60"
-					>
-						{name.charAt(0).toUpperCase()}
-					</span>
+					<div className="avatar avatar-placeholder">
+						<div
+							aria-hidden="true"
+							className="w-7 rounded-full bg-base-300 text-base-content text-xs font-semibold flex items-center justify-center"
+						>
+							<span>{name.charAt(0).toUpperCase()}</span>
+						</div>
+					</div>
 				)}
 			</button>
 
