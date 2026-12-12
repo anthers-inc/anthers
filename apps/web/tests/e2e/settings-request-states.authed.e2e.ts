@@ -92,7 +92,7 @@ test("a failed purchases read is not a month with no purchases", async ({ page }
 
 	await page.getByRole("button", { name: "Retry" }).click();
 
-	await expect(page.getByText(`No purchases in ${monthLabel(monthKey(0))}.`)).toBeVisible();
+	await expect(page.getByText(`No purchases in ${monthLabel(monthKey(0))}`)).toBeVisible();
 	await expect(page.getByText(/could not load your purchases/i)).toHaveCount(0);
 });
 
@@ -117,19 +117,19 @@ test("a slow month the user moved past cannot replace the month on screen", asyn
 	});
 
 	await page.goto("/purchases");
-	await expect(page.getByText(`No purchases in ${monthLabel(current)}.`)).toBeVisible();
+	await expect(page.getByText(`No purchases in ${monthLabel(current)}`)).toBeVisible();
 
 	// Ask for the previous month (which answers late), then come straight back.
 	await page.getByRole("button", { name: "Earlier month" }).click();
 	await page.getByRole("button", { name: "Later month" }).click();
-	await expect(page.getByText(`No purchases in ${monthLabel(current)}.`)).toBeVisible();
+	await expect(page.getByText(`No purchases in ${monthLabel(current)}`)).toBeVisible();
 
 	releasePrevious();
 	await expect.poll(() => previousServed, { timeout: 5000 }).toBe(true);
 
 	// The late answer belongs to a month the page is no longer showing, so it stays gone.
 	await expect(page.getByText("Stale October receipt")).toHaveCount(0);
-	await expect(page.getByText(`No purchases in ${monthLabel(current)}.`)).toBeVisible();
+	await expect(page.getByText(`No purchases in ${monthLabel(current)}`)).toBeVisible();
 });
 
 test("a failed activity read keeps the failure instead of claiming nothing was recorded", async ({

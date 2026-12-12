@@ -62,6 +62,10 @@ async function saveFixtures(page: Page) {
 async function libraryCount(page: Page): Promise<number> {
 	await page.goto("/library");
 	await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
+	// The masthead renders while the tiles are still loading, so the heading alone no longer
+	// means the grid has settled. Every caller here has just saved fixtures, so the first
+	// tile is the signal that the Library has drawn them.
+	await expect(page.locator("[data-testid='feed-tile']").first()).toBeVisible();
 	return page.locator("[data-testid='feed-tile']").count();
 }
 

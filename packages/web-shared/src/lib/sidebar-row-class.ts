@@ -21,7 +21,7 @@ export const activeRowRing =
 /** The complete class string a selected daisyUI menu row wears — a literal so no class
  *  is assembled at render time. */
 export const activeMenuRowClass =
-	"menu-active font-medium relative before:absolute before:inset-y-2 before:left-1 before:w-0.5 before:rounded-full before:bg-primary before:animate-ring-in";
+	"menu-active font-medium text-primary relative before:absolute before:inset-y-2 before:left-1 before:w-0.5 before:rounded-full before:bg-primary before:animate-ring-in";
 
 /** The complete class string a row whose view cannot be entered wears. */
 export const unavailableRowClass = "opacity-40 pointer-events-none";
