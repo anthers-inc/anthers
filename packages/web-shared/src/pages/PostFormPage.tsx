@@ -227,7 +227,7 @@ export default function PostFormPage() {
 								your own repository when it goes out, and Anthers doesn't have your permission to do
 								that. You can keep this as a draft until then.{" "}
 								<Link to={studioUrl("/payments")} className="link">
-									Give it in the Studio's Payments tab
+									Give it in Creator Payments
 								</Link>
 								.
 							</span>
@@ -241,7 +241,7 @@ export default function PostFormPage() {
 								Stickers, and payout setup is also what lets us say every creator here is an adult.
 								You can keep this as a draft until then.{" "}
 								<Link to={studioUrl("/payments")} className="link">
-									Set it up in the Studio's Payments tab
+									Set it up in Creator Payments
 								</Link>
 								.
 							</span>

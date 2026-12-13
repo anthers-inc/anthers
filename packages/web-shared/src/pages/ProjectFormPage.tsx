@@ -338,7 +338,7 @@ export default function ProjectFormPage() {
 						<p className="text-xs text-warning mt-1">
 							Give Anthers permission to publish in{" "}
 							<Link to={studioUrl("/settings")} className="link">
-								Studio settings
+								Creator Settings
 							</Link>{" "}
 							before publishing, since a project is written into your own repository. You can keep
 							building the project as a draft until then.
@@ -348,7 +348,7 @@ export default function ProjectFormPage() {
 						<p className="text-xs text-warning mt-1">
 							Set up payouts in{" "}
 							<Link to={studioUrl("/payments")} className="link">
-								the Studio's Payments tab
+								Creator Payments
 							</Link>{" "}
 							before publishing. You can keep building the project as a draft until then.
 						</p>

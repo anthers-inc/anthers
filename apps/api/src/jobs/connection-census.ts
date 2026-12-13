@@ -128,7 +128,7 @@ function alarmBody(what: string, census: ConnectionCensus | null): string {
 	const headline =
 		census === null
 			? `<p style="margin:0 0 18px;">The connection census could not read the cluster — ${what} — which is the terminal shape of exhaustion: even one more backend was refused. The 2026-09-18 incident presented this way ("remaining connection slots are reserved…").</p>`
-			: `<p style="margin:0 0 18px;">The connection census found the cluster nearly out of usable slots. Progress writes queue and the Studio stalls — the 2026-10-10 burst's shape.</p>${censusTable(census)}`;
+			: `<p style="margin:0 0 18px;">The connection census found the cluster nearly out of usable slots. Progress writes queue and the Creator side stalls — the 2026-10-10 burst's shape.</p>${censusTable(census)}`;
 	const causes =
 		`<p style="margin:0 0 18px;">Likely causes: backends lingering from replaced workers (the 09-18 shape — they clear as the cluster reaps them), a worker hung through its own deploy, or genuine burst demand (the 10-10 shape). A rolling deploy alone fits the budget, so an alarm during a calm deploy is a hung instance, not the deploy.</p>` +
 		`<p style="margin:0;color:#6b6878;font-size:12px;">Re-alarms at most once a day until free slots return. Trim, pooler and resize are on stand-down pending the knob decision this alarm informs.</p>`;

@@ -442,8 +442,8 @@ export function WorkFileSection({ work }: { work: Work }) {
 			<FormField label={label}>
 				<UploadProgress upload={upload} />
 				<p className="mt-2 text-xs text-base-content/50">
-					You can go on editing and move around the Studio while it uploads. Keep this tab open
-					until it finishes, because closing it stops the upload.
+					You can go on editing and move around the Creator side while it uploads. Keep this tab
+					open until it finishes, because closing it stops the upload.
 				</p>
 				<button
 					type="button"

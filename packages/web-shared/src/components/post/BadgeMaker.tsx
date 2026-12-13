@@ -432,7 +432,7 @@ function GatedWorks({
 					);
 					return (
 						<li key={work.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
-							{/* The thumbnail is the door to the Work, in the place the "Open in Studio"
+							{/* The thumbnail is the door to the Work, in the place the "Open in Creator"
 							    button stood. A Work with no image keeps the same door around its own
 							    type's icon, so the row never loses the way in. A Work another owner
 							    published is listed but not linked: this caller cannot edit it. */}
@@ -449,8 +449,8 @@ function GatedWorks({
 									className="h-10 w-10 shrink-0 overflow-hidden rounded border border-base-300"
 									target="_blank"
 									rel="noreferrer"
-									title={`Open ${work.title} in Studio`}
-									aria-label={`Open ${work.title} in Studio`}
+									title={`Open ${work.title} on the Creator side`}
+									aria-label={`Open ${work.title} on the Creator side`}
 								>
 									{thumb}
 								</a>

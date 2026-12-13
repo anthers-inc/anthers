@@ -139,7 +139,7 @@ describe("who is refused", () => {
 		const refusal = await publishRefusal({ id: brought.id, creatorMode: true }, "release");
 		expect(refusal?.status).toBe(409);
 		expect(refusal?.body.code).toBe("publishing_permission_required");
-		expect(refusal?.body.error).toContain("Studio settings");
+		expect(refusal?.body.error).toContain("Creator Settings");
 	});
 
 	it("lets a creator with the grant publish", async () => {
