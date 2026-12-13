@@ -1317,7 +1317,7 @@ export default function OwnerWorkEditor({
 								<strong>Give Anthers permission to publish before releasing.</strong> A release
 								writes this Work's listing into your own repository.{" "}
 								<Link to={studioUrl("/settings")} className="link">
-									Give it in Studio settings
+									Give it in Creator Settings
 								</Link>
 								.
 							</span>
@@ -1331,7 +1331,7 @@ export default function OwnerWorkEditor({
 								Anthers never has to ask you for an ID. Anthers takes no cut, so all of it comes to
 								you.{" "}
 								<Link to={studioUrl("/payments")} className="link">
-									Set it up in the Studio's Payments tab
+									Set it up in Creator Payments
 								</Link>
 								.
 							</span>

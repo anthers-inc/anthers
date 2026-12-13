@@ -320,7 +320,7 @@ export function payoutRefusalMessage(
 	act: PublishAct = "release",
 ): string {
 	return standing.connected
-		? `Your payout setup isn't finished — Stripe still needs something from you. Open Payments in the Studio to see what, and you'll be able to ${act} once it clears.`
+		? `Your payout setup isn't finished — Stripe still needs something from you. Open Creator Payments to see what, and you'll be able to ${act} once it clears.`
 		: act === "release"
 			? "Set up payouts before releasing your first Work. It's how you get paid, and it takes a few minutes — Anthers takes no cut, so it all comes to you. One limit worth knowing: Stripe's setup reaches only the countries Stripe supports for a platform like ours, so if yours is not among them it can't be completed yet."
 			: "Set up payouts before publishing. It's how you get paid, and it takes a few minutes — Anthers takes no cut, so it all comes to you. One limit worth knowing: Stripe's setup reaches only the countries Stripe supports for a platform like ours, so if yours is not among them it can't be completed yet.";

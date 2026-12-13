@@ -940,7 +940,7 @@ export function renderCreatorSaleReceiptEmail(args: {
 			<p style="margin:0 0 14px;">A user bought something of yours. Here's what sold:</p>
 			${itemsTable({ lines: args.lines, totalLabel: "Your earnings, after the card fee", total: args.earnings })}
 			<p style="margin:0 0 18px;">After the card processor's at-cost fee, <strong style="color:${MEADOW.ink};">${usd(args.earnings)}</strong> is on its way to your connected account.</p>
-			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">You're receiving this because receipt emails are on for your creator account; you can turn them off in your Studio settings. Anthers keeps none of the sale's price.</p>`,
+			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">You're receiving this because receipt emails are on for your creator account; you can turn them off in Creator Settings. Anthers keeps none of the sale's price.</p>`,
 		),
 	};
 }
@@ -1019,7 +1019,7 @@ export function renderCreatorRefundReceiptEmail(args: {
 			<p style="margin:0 0 14px;">A purchase from your work was refunded:</p>
 			${itemsTable({ lines: args.lines, totalLabel: "Your earnings, returned", total: args.earnings })}
 			<p style="margin:0 0 18px;"><strong style="color:${MEADOW.ink};">${usd(args.earnings)}</strong> comes back from the transfer, so it never stays with a sale that was undone.</p>
-			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">You're receiving this because receipt emails are on for your creator account; you can turn them off in your Studio settings.</p>`,
+			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">You're receiving this because receipt emails are on for your creator account; you can turn them off in Creator Settings.</p>`,
 		),
 	};
 }
@@ -1070,8 +1070,8 @@ export function renderPayoutReceiptEmail(args: {
 				total: args.amount,
 			})}
 			<p style="margin:0 0 18px;"><strong style="color:${MEADOW.ink};">${usd(args.amount)}</strong> is in your account's balance now. Moving it to your bank is your choice, whenever you like — that payout, and its fee, stays yours.</p>
-			<p style="margin:0 0 18px;"><a href="${frontendUrl()}/studio/payments" style="color:${BRAND};">Your balance and transfer record</a> are on your Studio's Payments page.</p>
-			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">You're receiving this because receipt emails are on for your creator account; you can turn them off in your Studio settings. Anthers keeps none of this money.</p>`,
+			<p style="margin:0 0 18px;"><a href="${frontendUrl()}/studio/payments" style="color:${BRAND};">Your balance and transfer record</a> are on your Creator Payments page.</p>
+			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">You're receiving this because receipt emails are on for your creator account; you can turn them off in Creator Settings. Anthers keeps none of this money.</p>`,
 		),
 	};
 }

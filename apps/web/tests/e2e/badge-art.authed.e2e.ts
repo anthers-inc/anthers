@@ -617,7 +617,9 @@ test("a creator adds and removes a Badge's Works from the Unlocks tab", async ({
 	await dialog.getByRole("tab", { name: "Unlocks" }).click();
 
 	// The thumbnail is the link, and the button whose place it took is gone.
-	await expect(dialog.getByRole("link", { name: `Open ${gated.title} in Studio` })).toBeVisible();
+	await expect(
+		dialog.getByRole("link", { name: `Open ${gated.title} on the Creator side` }),
+	).toBeVisible();
 	await expect(dialog.getByRole("button", { name: "Open in Studio" })).toHaveCount(0);
 	await expect(dialog.getByRole("button", { name: "Remove from Badge" })).toBeVisible();
 
@@ -628,7 +630,9 @@ test("a creator adds and removes a Badge's Works from the Unlocks tab", async ({
 
 	// The list re-read from the server and the new Work is on it.
 	await expect(dialog.getByText(added.title)).toBeVisible({ timeout: 15_000 });
-	await expect(dialog.getByRole("link", { name: `Open ${added.title} in Studio` })).toBeVisible();
+	await expect(
+		dialog.getByRole("link", { name: `Open ${added.title} on the Creator side` }),
+	).toBeVisible();
 
 	expect(errors, `console errors: ${errors.join("\n")}`).toEqual([]);
 });

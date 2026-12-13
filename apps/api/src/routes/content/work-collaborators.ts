@@ -273,7 +273,7 @@ export const workCollaboratorRoutes = new Hono()
 				category: "activity",
 				kind: "work_collab_accepted",
 				title: `${user.displayName || user.handle} accepted your Work collaboration`,
-				body: "The Work now appears in both of your Studios and on both profiles, and its earnings are split evenly.",
+				body: "The Work now appears on both of your Creator pages and on both profiles, and its earnings are split evenly.",
 				linkPath: workPath(work),
 				dedupeKey: `work-collab-accepted:${row.id}`,
 			});
@@ -396,8 +396,8 @@ export const workCollaboratorRoutes = new Hono()
 				{
 					error:
 						soldCount === 1
-							? "This Work has a buyer. Hand it over, or delete it from the Studio to withdraw it."
-							: `This Work has ${soldCount} buyers. Hand it over, or delete it from the Studio to withdraw it.`,
+							? "This Work has a buyer. Hand it over, or delete it from the Creator side to withdraw it."
+							: `This Work has ${soldCount} buyers. Hand it over, or delete it from the Creator side to withdraw it.`,
 					code: "work_has_buyers",
 				},
 				409,
@@ -406,7 +406,8 @@ export const workCollaboratorRoutes = new Hono()
 		if (work.preserved) {
 			return c.json(
 				{
-					error: "This Work is in a user's Library. Delete it from the Studio to withdraw it.",
+					error:
+						"This Work is in a user's Library. Delete it from the Creator side to withdraw it.",
 					code: "work_preserved",
 				},
 				409,

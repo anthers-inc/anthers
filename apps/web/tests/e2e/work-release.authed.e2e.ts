@@ -114,7 +114,7 @@ async function sweepReleaseWalkWorks(session: string): Promise<void> {
 	}
 }
 
-test("a creator creates, releases and re-gates a Work from the Studio", async ({
+test("a creator creates, releases and re-gates a Work from the Creator side", async ({
 	page,
 	context,
 }) => {

@@ -344,7 +344,7 @@ export async function publishingPermissionRefusal(
 	return {
 		status: 409,
 		body: {
-			error: `Anthers doesn't have your permission to publish to ${where}, so it can't ${act} anything for you. Give it under Studio settings and you'll be able to ${act} straight away.`,
+			error: `Anthers doesn't have your permission to publish to ${where}, so it can't ${act} anything for you. Give it under Creator Settings and you'll be able to ${act} straight away.`,
 			code: "publishing_permission_required",
 		},
 	};

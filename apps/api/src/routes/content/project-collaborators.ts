@@ -144,7 +144,7 @@ export const projectCollaboratorRoutes = new Hono()
 				category: "activity",
 				kind: "project_collab_invite",
 				title: `${user.displayName || user.handle} invited you to co-own ${project.title || "a Project"}`,
-				body: "Both of you can edit it, each of you can leave, and the Project stays in both of your Studios.",
+				body: "Both of you can edit it, each of you can leave, and the Project stays on both of your Creator pages.",
 				linkPath: "/studio/settings?tab=collabs",
 				dedupeKey: `project-collab-invite:${project.id}:${target.id}:${row.createdAt.getTime()}`,
 			});
@@ -267,7 +267,7 @@ export const projectCollaboratorRoutes = new Hono()
 				category: "activity",
 				kind: "project_collab_accepted",
 				title: `${user.displayName || user.handle} accepted your Project collaboration`,
-				body: "The Project now appears in both of your Studios and on both profiles.",
+				body: "The Project now appears on both of your Creator pages and on both profiles.",
 				linkPath: projectPath(project),
 				dedupeKey: `project-collab-accepted:${row.id}`,
 			});

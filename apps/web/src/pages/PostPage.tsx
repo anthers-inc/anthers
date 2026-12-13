@@ -475,7 +475,7 @@ export default function PostPage() {
 								<strong>Anthers can't publish for you yet.</strong> A post is written into your own
 								repository when it goes out, and we don't have your permission to do that.{" "}
 								<Link to={studioUrl("/payments")} className="link">
-									Give it in the Studio's Payments tab
+									Give it in Creator Payments
 								</Link>
 								.
 							</>
@@ -484,7 +484,7 @@ export default function PostPage() {
 								<strong>Set up payouts before publishing.</strong> A post can be paid for with
 								Stickers, and payout setup is also what lets us say every creator here is an adult.{" "}
 								<Link to={studioUrl("/payments")} className="link">
-									Set it up in the Studio's Payments tab
+									Set it up in Creator Payments
 								</Link>
 								.
 							</>
