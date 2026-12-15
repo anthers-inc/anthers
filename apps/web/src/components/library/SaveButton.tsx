@@ -15,6 +15,7 @@
  */
 
 import { useAuth } from "@anthers/web-shared/auth";
+import { useChangePulse } from "@anthers/web-shared/motion";
 import { BookmarkIcon as BookmarkOutline } from "@heroicons/react/24/outline";
 import { BookmarkIcon as BookmarkSolid } from "@heroicons/react/24/solid";
 import { useState } from "react";
@@ -46,10 +47,6 @@ export default function SaveButton({
 	/** Set when the server refuses removal because it was purchased. */
 	const [purchased, setPurchased] = useState(false);
 
-	// Signed out there is no Library to put anything in, and a control that prompts a
-	// sign-in from every card is noise. The Library is reachable from the nav.
-	if (!isAuthenticated) return null;
-
 	const itemId =
 		workId != null
 			? library.works.get(workId)
@@ -59,6 +56,11 @@ export default function SaveButton({
 					? library.posts.get(postId)
 					: undefined;
 	const saved = itemId != null;
+	const savedPulse = useChangePulse(saved);
+
+	// Signed out there is no Library to put anything in, and a control that prompts a
+	// sign-in from every card is noise. The Library is reachable from the nav.
+	if (!isAuthenticated) return null;
 
 	const toggle = async () => {
 		setBusy(true);
@@ -94,7 +96,14 @@ export default function SaveButton({
 				title={saved ? "Remove from your Library" : "Save to your Library"}
 				className={`btn btn-${size} ${saved ? "btn-primary" : "btn-outline"} gap-1.5 ${className}`}
 			>
-				{saved ? <BookmarkSolid className="size-4" /> : <BookmarkOutline className="size-4" />}
+				{saved ? (
+					<BookmarkSolid
+						key={savedPulse.key}
+						className={`size-4 ${savedPulse.pulsing ? "animate-pop" : ""}`}
+					/>
+				) : (
+					<BookmarkOutline className="size-4" />
+				)}
 				{saved ? "Saved" : "Save"}
 			</button>
 			{/* Only ever appears on the path where removal was refused, and says what

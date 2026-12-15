@@ -13,6 +13,7 @@
  * refreshed here on every navigation so moving around the site is itself the poll the
  * sitting-still interval backs up.
  */
+import { useChangePulse } from "@anthers/web-shared/motion";
 import { Link, useLocation } from "@anthers/web-shared/router";
 import { BellIcon } from "@heroicons/react/24/outline";
 import { useEffect } from "react";
@@ -39,6 +40,7 @@ export default function NotificationBell() {
 	// `null` is "signed out or not yet loaded" — the bell still renders, wearing no badge,
 	// and the first poll fills the count in.
 	const unread = counts?.unread ?? 0;
+	const badgePulse = useChangePulse(unread);
 
 	return (
 		<Link
@@ -48,7 +50,10 @@ export default function NotificationBell() {
 		>
 			<span className="indicator">
 				{unread > 0 && (
-					<span className="indicator-item badge badge-primary badge-xs">
+					<span
+						key={badgePulse.key}
+						className={`indicator-item badge badge-primary badge-xs ${badgePulse.pulsing ? "animate-pop" : ""}`}
+					>
 						{unread > 99 ? "99+" : unread}
 					</span>
 				)}
