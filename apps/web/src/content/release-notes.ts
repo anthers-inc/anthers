@@ -71,6 +71,22 @@ export interface ReleaseNotesEntry {
  */
 export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 	{
+		version: "2026.12.6",
+		date: "2026-12-15",
+		lede: "A creator's profile page became a layout the creator arranges from Anthers blocks, and the signed-in site gained a phone layout and a visual pass.",
+		entries: [
+			"A creator's profile page is now a layout the creator arranges on a twelve-column grid. Header image, avatar, and identity stay required and movable; Content List, Text, Work Embed, Work and Project Preview, Badges, Credits, and media players are optional. A layout exports and imports as a preset, a background takes an image, overlay, blur, and opacity, and legacy tab links open as focused views.",
+			"A shared profile's link preview card now carries the profile's own details beside its banner and portrait: display name, handle, follower count, bio, website, location, and member-since line, set in the brand's fonts. A creator with neither picture still gets a card made from those facts.",
+			"The signed-in site has a phone layout now: the drawer toggle sits in the header, the User/Creator switch moves into the drawer, search and the owner's View As control appear on phones, onboarding checklists fold by default, the Work editor's media stage can grow taller than 16:9, and a post's owner actions stack under its title.",
+			"The signed-in shell and pages were rebuilt on shared daisyUI pieces: a masthead header, menu-based sidebar sections with a growth-ring mark on the selected row, tile skeletons across Library and Discovery, joined pagination, boxed Work tabs, avatars on cards, indicator counts on the cart and bell, and ringed Settings cards. Settings, Support, Notifications, and Purchases carry the same masthead.",
+			"Work, Post, Project, Creator profile, and Cart pages now draw layout-shaped skeletons while loading, so the page keeps its shape when content arrives. Work and profile tabs fade and rise on switch, the reply form opens and closes with a measured collapse, new comments and replies land with an entrance, and the setup checklist animates its card swap, progress bar, and completed rows.",
+			"Common actions acknowledge themselves with one short beat: a saved bookmark, a cast vote, Follow settling into Following, and the cart and bell counts tick on change, and they stay still on load and under reduced motion. The Sticker picker settles open beneath its trigger, and a given Sticker plays one confirmation beat on its outline.",
+			"Discovery's refresh arrow spins while the feed loads, and an order now draws its Ordered, Shipped, and Delivered milestones from its dates. The Analytics overview's four figures sit in one stats group, and the analytics timeseries merged both sources on the same UTC day instead of splitting a shared day into two rows and a two-digit year label.",
+			"The For Creators page was brought up to date with the current product: every Work type, hosted browser builds and Time Pool minutes for public games, recommendation-only reviews, creator-side tools, and the Time Pool and Sticker budget split. Its copy and layout were tightened for desktop and phone, and the badge table lost a duplicate column.",
+			"The retired Studio name is gone from user-facing copy. Publish and payout warnings, the Badge maker's Work links, the upload note, receipt-email footers, payout and ATProto refusals, collaboration notifications, and the Creator Guide's screenshot names now say Creator Settings, Creator Payments, the Creator side, and Creator pages.",
+		],
+	},
+	{
 		version: "2026.12.5",
 		date: "2026-12-07",
 		lede: "The Creator side's money pages were rebuilt around where each dollar stands and the window a creator chose, and Discovery's preset chips became three dropdowns.",
