@@ -240,7 +240,9 @@ jobs:
       - name: Media tools are present
         run: |
           set -euo pipefail
-          installed="$(ffmpeg -version | head -1)"
+          # `sed -n '1p'`, not `head -1`: under `pipefail`, `head` closes the
+          # pipe and the producer can die of SIGPIPE (141), failing on a race.
+          installed="$(ffmpeg -version | sed -n '1p')"
           record=/usr/local/share/anthers/ffmpeg-version
           if [ -f "$record" ]; then
             recorded="$(cat "$record")"
@@ -629,7 +631,9 @@ jobs:
       - name: Media tools are present
         run: |
           set -euo pipefail
-          installed="$(ffmpeg -version | head -1)"
+          # `sed -n '1p'`, not `head -1`: under `pipefail`, `head` closes the
+          # pipe and the producer can die of SIGPIPE (141), failing on a race.
+          installed="$(ffmpeg -version | sed -n '1p')"
           record=/usr/local/share/anthers/ffmpeg-version
           if [ -f "$record" ]; then
             recorded="$(cat "$record")"
@@ -643,7 +647,7 @@ jobs:
             echo "::warning::this CI image predates the FFmpeg record file, so its binary is unchecked; it is rebuilt on merge"
           fi
           echo "$installed"
-          pdftoppm -v 2>&1 | head -1
+          pdftoppm -v 2>&1 | sed -n '1p'
 
       - name: Apply database migrations
         run: bun run db:migrate
