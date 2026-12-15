@@ -36,7 +36,7 @@ import {
 	type TranscodingJob,
 	type WorkVersionEntry,
 } from "@anthers/web-shared/types";
-import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
+import Skeleton, { SkeletonText } from "@anthers/web-shared/ui/Skeleton";
 import { hasSeveralOwners, ownerNames } from "@anthers/web-shared/work-owners";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePreviewQuery } from "../components/creator/preview";
@@ -130,6 +130,85 @@ function DownloadCard({
 				/>
 			</div>
 		</CoverCardStage>
+	);
+}
+
+const WORK_SKELETON_INFO_TABS = ["details", "credits", "rating", "accessibility"];
+const WORK_SKELETON_SIDE_TABS = ["reviews", "showings"];
+
+function WorkPageSkeleton() {
+	return (
+		<div
+			role="status"
+			aria-live="polite"
+			className="w-full max-w-4xl mx-auto px-4 pt-6 pb-16 space-y-6"
+		>
+			<span className="sr-only">Loading…</span>
+			<div aria-hidden="true" className="space-y-6">
+				<div className="border border-base-300 bg-base-200 p-2">
+					<Skeleton className="aspect-video w-full rounded-sm" />
+				</div>
+				<div className="space-y-2.5">
+					<Skeleton className="mx-auto h-9 w-1/2" />
+					<div className="grid grid-cols-1 items-center gap-y-2 sm:grid-cols-[1fr_auto_1fr]">
+						<div className="flex flex-wrap items-center justify-center gap-2 sm:justify-end sm:pr-2.5">
+							<Skeleton className="h-6 w-20 rounded-full" />
+							<Skeleton className="h-6 w-24 rounded-full" />
+						</div>
+						<div className="flex items-center justify-center gap-2">
+							<Skeleton className="size-6 rounded-full" />
+							<Skeleton className="h-4 w-24" />
+						</div>
+						<div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start sm:pl-2.5">
+							<Skeleton className="h-8 w-24" />
+							<Skeleton className="h-8 w-20" />
+						</div>
+					</div>
+					<div className="flex flex-col items-center gap-1.5 pt-1">
+						<Skeleton className="h-3.5 w-40" />
+						<Skeleton className="h-3.5 w-28" />
+					</div>
+				</div>
+				<div className="space-y-6">
+					<div className="h-0.5 bg-base-content/20" />
+					<div className="grid lg:grid-cols-[minmax(0,1fr)_2px_minmax(0,1fr)]">
+						<div className="lg:pr-4">
+							<div className="flex flex-col gap-6">
+								<div className="flex gap-1 rounded-box bg-base-200/70 p-1 shadow-sm">
+									{WORK_SKELETON_INFO_TABS.map((key) => (
+										<Skeleton key={key} className="h-8 flex-1 md:h-9" />
+									))}
+								</div>
+								<div className="flex flex-col gap-6">
+									<div className="flex flex-col gap-2">
+										<Skeleton className="h-3 w-24" />
+										<SkeletonText lines={3} />
+									</div>
+									<div className="flex flex-col gap-2">
+										<Skeleton className="h-3 w-16" />
+										<Skeleton className="h-4 w-2/3" />
+									</div>
+								</div>
+							</div>
+						</div>
+						<div className="w-0.5 self-stretch bg-base-content/20 max-lg:hidden" />
+						<div className="lg:pl-4">
+							<div className="flex flex-col gap-6">
+								<div className="flex gap-1 rounded-box bg-base-200/70 p-1 shadow-sm">
+									{WORK_SKELETON_SIDE_TABS.map((key) => (
+										<Skeleton key={key} className="h-8 flex-1 md:h-9" />
+									))}
+								</div>
+								<div className="flex flex-col gap-3">
+									<Skeleton className="h-3 w-20" />
+									<SkeletonText lines={4} />
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
 	);
 }
 
@@ -324,7 +403,7 @@ export default function WorkPage() {
 		elementRef: presence ? deliverableRef : undefined,
 	});
 
-	if (loading) return <LoadingSpinner />;
+	if (loading) return <WorkPageSkeleton />;
 	if (!work) {
 		return (
 			<div className="text-center py-20">

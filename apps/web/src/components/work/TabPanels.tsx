@@ -30,6 +30,7 @@
  * switch, which is the one act this exists for, changes nothing.
  */
 
+import { useChangePulse } from "@anthers/web-shared/motion";
 import type { ReactNode } from "react";
 
 /**
@@ -50,6 +51,11 @@ export default function TabPanels({
 	 * `aria-controls` targets in the shells above. */
 	idPrefix: string;
 }) {
+	// A panel that becomes active replays the shared fade-and-rise; the first render does
+	// not, so a page opening on its first tab arrives still. Every panel stays mounted, so
+	// moving the class between them is what plays the switch rather than remounting state.
+	const pulse = useChangePulse(activeKey);
+
 	return (
 		// One cell for every panel — and the track pinned to the container's width with
 		// `minmax(0,1fr)`, because an implicit `auto` track sizes to the widest panel's
@@ -66,7 +72,9 @@ export default function TabPanels({
 						aria-labelledby={`${idPrefix}-button-${tab.key}`}
 						// One cell for every panel — the cell is the tallest panel, and the
 						// group holds that height whichever tab is showing.
-						className={`col-start-1 row-start-1 ${active ? "" : "invisible"}`}
+						className={`col-start-1 row-start-1 ${
+							active ? (pulse.pulsing ? "animate-panel-in" : "") : "invisible"
+						}`}
 						inert={!active}
 					>
 						{tab.content}
