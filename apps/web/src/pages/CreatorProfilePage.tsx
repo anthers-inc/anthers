@@ -4,6 +4,7 @@ import { amountLabel } from "@anthers/shared/constants";
 import { isListened } from "@anthers/shared/content";
 import type { ImageCrop } from "@anthers/shared/image-frame";
 import { useAuth } from "@anthers/web-shared/auth";
+import { useChangePulse } from "@anthers/web-shared/motion";
 import { usePageTitle } from "@anthers/web-shared/page-title";
 import BadgeMaker from "@anthers/web-shared/post/BadgeMaker";
 import {
@@ -228,6 +229,7 @@ export default function CreatorProfilePage() {
 		else params.set("tab", next);
 		setSearchParams(params, { replace: true });
 	};
+	const tabPulse = useChangePulse(tab);
 	const [loading, setLoading] = useState(true);
 	const [isFollowing, setIsFollowing] = useState(false);
 	const [followerCount, setFollowerCount] = useState(0);
@@ -905,7 +907,7 @@ export default function CreatorProfilePage() {
 				</div>
 
 				{/* Tab content */}
-				<div className="pb-8">
+				<div key={tab} className={`pb-8 ${tabPulse.pulsing ? "animate-panel-in" : ""}`}>
 					{tab === "all" &&
 						(allEntries.length > 0 || isOwnProfile ? (
 							// The same uniform tile grid the feed renders, split into the
