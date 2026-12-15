@@ -174,7 +174,7 @@ test("Work, Project and autoplaying media preview blocks render for a visitor", 
 	const catalogRes = await page.request.get(
 		`${API_URL}/api/content/catalog/${encodeURIComponent(handle)}`,
 	);
-	expect(catalogRes.ok).toBe(true);
+	expect(catalogRes.ok()).toBe(true);
 	const catalog = (await catalogRes.json()) as {
 		works: Array<{ id: number; type: string; access?: { canAccess?: boolean } }>;
 	};
@@ -186,7 +186,7 @@ test("Work, Project and autoplaying media preview blocks render for a visitor", 
 	const projectsRes = await page.request.get(
 		`${API_URL}/api/content/projects?creator=${encodeURIComponent(handle)}`,
 	);
-	expect(projectsRes.ok).toBe(true);
+	expect(projectsRes.ok()).toBe(true);
 	const projectData = (await projectsRes.json()) as { projects: Array<{ id: number }> };
 	const project = projectData.projects[0];
 	expect(project, "the media fixture has no project").toBeTruthy();

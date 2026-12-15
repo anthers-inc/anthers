@@ -66,11 +66,11 @@ test("a visitor opens the same layout without edit controls, and old tab address
 	await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}?tab=badges`);
 	const focus = page.getByTestId("profile-focus-view");
 	await expect(focus).toBeVisible();
-	await expect(focus.getByRole("heading", { name: "Badges", exact: true })).toBeVisible();
+	await expect(focus.getByRole("heading", { name: "Badges", exact: true, level: 2 })).toBeVisible();
 	await expect(page.getByRole("link", { name: "Full Profile", exact: true })).toBeVisible();
 	await expect(page.getByTestId("profile-grid")).toHaveCount(0);
 
 	await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}?tab=credits`);
-	await expect(page.getByRole("heading", { name: "Credits", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Credits", exact: true, level: 2 })).toBeVisible();
 	await expect(page.getByRole("link", { name: "Full Profile", exact: true })).toBeVisible();
 });

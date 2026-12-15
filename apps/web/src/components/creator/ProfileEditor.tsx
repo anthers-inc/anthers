@@ -37,7 +37,6 @@ import {
 	setProfileBannerHeight,
 	updateProfileBlock,
 } from "@anthers/shared/profile-layout";
-import Modal from "@anthers/web-shared/ui/Modal";
 import {
 	ArrowDownIcon,
 	ArrowDownTrayIcon,
@@ -57,12 +56,12 @@ import {
 	TrophyIcon,
 } from "@heroicons/react/24/outline";
 import { type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
 	ProfileBlockBody,
 	type ProfileBlockData,
+	profileBlockCellClass,
 	profileBlockDisplayLabel,
-	profileHeightClass,
-	profileSpanClass,
 } from "./ProfileBlocks";
 
 const WIDTH_LABELS: Record<number, string> = {
@@ -124,6 +123,17 @@ const ADDABLE_BLOCKS: Array<{
 		Icon: PlayCircleIcon,
 	},
 ];
+
+function editorBlockClass(block: ProfileBlock, dragging: boolean, resizing: boolean): string {
+	return [
+		"relative flex min-w-0 flex-col rounded-box border-2 border-dashed bg-base-100/70 transition-colors",
+		profileBlockCellClass(block.span, block.height),
+		dragging ? "opacity-50" : "border-base-300",
+		resizing ? "border-primary" : "",
+	]
+		.filter(Boolean)
+		.join(" ");
+}
 
 function nextBlockId(layout: ProfileLayoutDocument): string {
 	for (;;) {
@@ -578,16 +588,16 @@ export default function ProfileEditor({
 								setDraggingId(null);
 								setDropTarget(null);
 							}}
-							className={`relative flex min-w-0 flex-col rounded-box border-2 border-dashed bg-base-100/70 transition-colors ${profileSpanClass(block.span)} ${profileHeightClass(block.height)} ${
-								draggingId === block.id ? "opacity-50" : "border-base-300"
-							} ${resizingId === block.id ? "border-primary" : ""}`}
+							className={editorBlockClass(block, draggingId === block.id, resizingId === block.id)}
 						>
 							{isDropTarget && (
 								<span
 									aria-hidden="true"
-									className={`pointer-events-none absolute inset-x-0 z-20 h-1 rounded-full bg-primary ${
-										dropTarget?.place === "before" ? "-top-2" : "-bottom-2"
-									}`}
+									className={
+										dropTarget?.place === "before"
+											? "pointer-events-none absolute inset-x-0 -top-2 z-20 h-1 rounded-full bg-primary"
+											: "pointer-events-none absolute inset-x-0 -bottom-2 z-20 h-1 rounded-full bg-primary"
+									}
 								/>
 							)}
 							<div className="flex items-center gap-1 rounded-t-box border-b border-base-300 bg-base-200/70 px-2 py-1.5">
@@ -658,7 +668,7 @@ export default function ProfileEditor({
 							{settingsOpen && (
 								<BlockSettings block={block} layout={layout} data={data} onChange={onChange} />
 							)}
-							<div className="flex min-h-0 flex-1 flex-col p-3 select-none" inert={true}>
+							<div className="flex min-h-0 flex-1 flex-col p-3" inert={true}>
 								<ProfileBlockBody block={block} data={data} editing />
 							</div>
 							<button
@@ -700,119 +710,131 @@ export default function ProfileEditor({
 				)}
 			</div>
 
-			<Modal open={addOpen} label="Add Block">
-				<div className="modal-box max-w-2xl">
-					<h2 className="text-lg font-bold">Add a Block</h2>
-					<p className="mt-1 text-sm text-base-content/60">
-						Choose what to place on your page. You can move, resize or remove it after.
-					</p>
-					<div className="mt-4 grid gap-3 sm:grid-cols-2">
-						{ADDABLE_BLOCKS.map((item) => (
-							<button
-								type="button"
-								key={item.type}
-								className="card card-border bg-base-100 text-left transition-colors hover:bg-base-200"
-								onClick={() => handleAdd(item.type)}
-							>
-								<div className="card-body gap-1 p-3">
-									<h3 className="card-title text-sm">
-										<item.Icon className="h-5 w-5" aria-hidden="true" />
-										{item.title}
-									</h3>
-									<p className="text-xs text-base-content/60">{item.description}</p>
-								</div>
-							</button>
-						))}
-					</div>
-					<div className="modal-action">
-						<button type="button" className="btn btn-sm" onClick={() => setAddOpen(false)}>
-							Close
-						</button>
-					</div>
-				</div>
-				<button
-					type="button"
-					className="modal-backdrop"
-					aria-label="Close Add Block"
-					onClick={() => setAddOpen(false)}
-				/>
-			</Modal>
-
-			<Modal open={shareOpen} label="Share Preset">
-				<div className="modal-box max-w-2xl">
-					<h2 className="text-lg font-bold">Share Preset</h2>
-					<p className="mt-1 text-sm text-base-content/60">
-						Copy this layout and send it to another creator. They can import it with Import Preset
-						and then customize it.
-					</p>
-					<textarea
-						ref={shareOutputRef}
-						aria-label="Layout JSON"
-						readOnly
-						value={exportProfileLayout(layout)}
-						className="textarea textarea-bordered mt-3 h-64 w-full font-mono text-xs"
-					/>
-					<div className="modal-action">
-						{shareNotice && (
-							<span role="status" className="self-center text-sm text-base-content/60">
-								{shareNotice}
-							</span>
-						)}
+			{addOpen &&
+				createPortal(
+					<dialog open className="modal modal-open" aria-label="Add Block">
+						<div className="modal-box max-w-2xl">
+							<h2 className="text-lg font-bold">Add a Block</h2>
+							<p className="mt-1 text-sm text-base-content/60">
+								Choose what to place on your page. You can move, resize or remove it after.
+							</p>
+							<div className="mt-4 grid gap-3 sm:grid-cols-2">
+								{ADDABLE_BLOCKS.map((item) => (
+									<button
+										type="button"
+										key={item.type}
+										className="card card-border bg-base-100 text-left transition-colors hover:bg-base-200"
+										onClick={() => handleAdd(item.type)}
+									>
+										<div className="card-body gap-1 p-3">
+											<h3 className="card-title text-sm">
+												<item.Icon className="h-5 w-5" aria-hidden="true" />
+												{item.title}
+											</h3>
+											<p className="text-xs text-base-content/60">{item.description}</p>
+										</div>
+									</button>
+								))}
+							</div>
+							<div className="modal-action">
+								<button type="button" className="btn btn-sm" onClick={() => setAddOpen(false)}>
+									Close
+								</button>
+							</div>
+						</div>
 						<button
 							type="button"
-							className="btn btn-primary btn-sm"
-							onClick={() => void copyLayout()}
-						>
-							Copy Layout
-						</button>
-						<button type="button" className="btn btn-sm" onClick={() => setShareOpen(false)}>
-							Close
-						</button>
-					</div>
-				</div>
-				<button
-					type="button"
-					className="modal-backdrop"
-					aria-label="Close Share Preset"
-					onClick={() => setShareOpen(false)}
-				/>
-			</Modal>
+							className="modal-backdrop"
+							aria-label="Close Add Block"
+							onClick={() => setAddOpen(false)}
+						/>
+					</dialog>,
+					document.body,
+				)}
 
-			<Modal open={importOpen} label="Import Preset">
-				<div className="modal-box max-w-2xl">
-					<h2 className="text-lg font-bold">Import Preset</h2>
-					<p className="mt-1 text-sm text-base-content/60">
-						Paste a shared layout. Importing replaces the blocks in this draft; nothing is saved
-						until Save Changes.
-					</p>
-					<textarea
-						aria-label="Preset JSON"
-						value={importText}
-						onChange={(event) => setImportText(event.target.value)}
-						placeholder='{"version":1,"bannerHeight":"short","blocks":[]}'
-						className="textarea textarea-bordered mt-3 h-64 w-full font-mono text-xs"
-					/>
-					{importError && (
-						<p role="alert" className="mt-2 text-sm text-error">
-							{importError}
-						</p>
-					)}
-					<div className="modal-action">
-						<button type="button" className="btn btn-primary btn-sm" onClick={applyImport}>
-							Import Layout
-						</button>
-						<button type="button" className="btn btn-sm" onClick={() => setImportOpen(false)}>
-							Close
-						</button>
-					</div>
-				</div>
-				<button
-					type="button"
-					className="modal-backdrop"
-					aria-label="Close Import Preset"
-					onClick={() => setImportOpen(false)}
-				/>
-			</Modal>
+			{shareOpen &&
+				createPortal(
+					<dialog open className="modal modal-open" aria-label="Share Preset">
+						<div className="modal-box max-w-2xl">
+							<h2 className="text-lg font-bold">Share Preset</h2>
+							<p className="mt-1 text-sm text-base-content/60">
+								Copy this layout and send it to another creator. They can import it with Import
+								Preset and then customize it.
+							</p>
+							<textarea
+								ref={shareOutputRef}
+								aria-label="Layout JSON"
+								readOnly
+								value={exportProfileLayout(layout)}
+								className="textarea mt-3 h-64 w-full font-mono text-xs"
+							/>
+							<div className="modal-action">
+								{shareNotice && (
+									<span role="status" className="self-center text-sm text-base-content/60">
+										{shareNotice}
+									</span>
+								)}
+								<button
+									type="button"
+									className="btn btn-primary btn-sm"
+									onClick={() => void copyLayout()}
+								>
+									Copy Layout
+								</button>
+								<button type="button" className="btn btn-sm" onClick={() => setShareOpen(false)}>
+									Close
+								</button>
+							</div>
+						</div>
+						<button
+							type="button"
+							className="modal-backdrop"
+							aria-label="Close Share Preset"
+							onClick={() => setShareOpen(false)}
+						/>
+					</dialog>,
+					document.body,
+				)}
+
+			{importOpen &&
+				createPortal(
+					<dialog open className="modal modal-open" aria-label="Import Preset">
+						<div className="modal-box max-w-2xl">
+							<h2 className="text-lg font-bold">Import Preset</h2>
+							<p className="mt-1 text-sm text-base-content/60">
+								Paste a shared layout. Importing replaces the blocks in this draft; nothing is saved
+								until Save Changes.
+							</p>
+							<textarea
+								aria-label="Preset JSON"
+								value={importText}
+								onChange={(event) => setImportText(event.target.value)}
+								placeholder='{"version":1,"bannerHeight":"short","blocks":[]}'
+								className="textarea mt-3 h-64 w-full font-mono text-xs"
+							/>
+							{importError && (
+								<p role="alert" className="mt-2 text-sm text-error">
+									{importError}
+								</p>
+							)}
+							<div className="modal-action">
+								<button type="button" className="btn btn-primary btn-sm" onClick={applyImport}>
+									Import Layout
+								</button>
+								<button type="button" className="btn btn-sm" onClick={() => setImportOpen(false)}>
+									Close
+								</button>
+							</div>
+						</div>
+						<button
+							type="button"
+							className="modal-backdrop"
+							aria-label="Close Import Preset"
+							onClick={() => setImportOpen(false)}
+						/>
+					</dialog>,
+					document.body,
+				)}
 		</>
 	);
 }

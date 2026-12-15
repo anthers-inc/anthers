@@ -51,7 +51,6 @@ import type {
 import ImageEditMenu from "@anthers/web-shared/ui/ImageEditMenu";
 import ImageFrameModal from "@anthers/web-shared/ui/ImageFrameModal";
 import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
-import Modal from "@anthers/web-shared/ui/Modal";
 import {
 	CalendarDaysIcon,
 	EllipsisHorizontalIcon,
@@ -60,7 +59,7 @@ import {
 	NoSymbolIcon,
 	PencilSquareIcon,
 } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
 	ProfileBlockBody,
@@ -94,10 +93,10 @@ const FOCUS_LABELS: Record<Exclude<FocusTab, "badges" | "credits">, string> = {
 };
 
 /** The header heights the layout setting offers; `short` is the default that fixed the old 3:1 banner. */
-const BANNER_HEIGHT_CLASS: Record<ProfileBannerHeight, string> = {
-	short: "h-36 sm:h-48 md:h-60",
-	medium: "h-44 sm:h-64 md:h-80",
-	tall: "h-56 sm:h-80 md:h-[420px]",
+const BANNER_CLASS: Record<ProfileBannerHeight, string> = {
+	short: "relative w-full overflow-hidden rounded-box bg-base-300 h-36 sm:h-48 md:h-60",
+	medium: "relative w-full overflow-hidden rounded-box bg-base-300 h-44 sm:h-64 md:h-80",
+	tall: "relative w-full overflow-hidden rounded-box bg-base-300 h-56 sm:h-80 md:h-[420px]",
 };
 
 function badgeNameFor(id: string): string {
@@ -563,7 +562,7 @@ export default function CreatorProfilePage() {
 				<div
 					data-testid="profile-banner"
 					data-banner-height={layout.bannerHeight}
-					className={`relative w-full overflow-hidden rounded-box bg-base-300 ${BANNER_HEIGHT_CLASS[layout.bannerHeight]}`}
+					className={BANNER_CLASS[layout.bannerHeight]}
 				>
 					{creator.bannerImage && (
 						<img src={creator.bannerImage} alt="Banner" className="w-full h-full object-cover" />
@@ -574,6 +573,7 @@ export default function CreatorProfilePage() {
 								ref={bannerInput}
 								type="file"
 								accept="image/*"
+								aria-label="Upload banner"
 								className="hidden"
 								onChange={(e) => {
 									const file = e.target.files?.[0];
@@ -618,6 +618,7 @@ export default function CreatorProfilePage() {
 									ref={avatarInput}
 									type="file"
 									accept="image/*"
+									aria-label="Upload avatar"
 									className="hidden"
 									onChange={(e) => {
 										const file = e.target.files?.[0];
@@ -647,7 +648,7 @@ export default function CreatorProfilePage() {
 									<input
 										type="text"
 										aria-label="Display name"
-										className="input input-bordered w-full max-w-md"
+										className="input w-full max-w-md"
 										value={draft}
 										onChange={(e) => setDraft(e.target.value)}
 										maxLength={150}
@@ -676,7 +677,7 @@ export default function CreatorProfilePage() {
 								<div className="flex items-center gap-2">
 									<button
 										type="button"
-										className={`btn btn-sm ${isFollowing ? "btn-outline" : "btn-primary"}`}
+										className={isFollowing ? "btn btn-sm btn-outline" : "btn btn-sm btn-primary"}
 										onClick={handleFollow}
 										// Unfollowing is never blocked; following writes a record.
 										disabled={!isFollowing && followPermissionMissing}
@@ -694,29 +695,53 @@ export default function CreatorProfilePage() {
 									    operator to look. Someone who wants to be left alone should not have
 									    to file a report to get it, and someone reporting abuse should not
 									    have to keep seeing it while they wait. */}
-									<div className="dropdown dropdown-end">
-										<button
-											type="button"
-											tabIndex={0}
-											className="btn btn-ghost btn-sm btn-square"
-											aria-label={`More options for ${creator.handle}`}
-										>
-											<EllipsisHorizontalIcon className="w-5 h-5" />
-										</button>
-										<ul className="dropdown-content menu z-10 w-56 rounded-box bg-base-200 p-2 shadow">
-											<li>
-												<button type="button" onClick={() => setConfirmingBlock(true)}>
-													<NoSymbolIcon className="w-4 h-4" />
-													Block @{creator.handle}
-												</button>
-											</li>
-											<li>
-												<button type="button" onClick={() => setReporting(true)}>
-													Report @{creator.handle}
-												</button>
-											</li>
-										</ul>
-									</div>
+									<button
+										type="button"
+										className="btn btn-ghost btn-sm btn-square"
+										aria-label={`More options for ${creator.handle}`}
+										popoverTarget="profile-more-options"
+										style={{ anchorName: "--profile-more-options" } as CSSProperties}
+									>
+										<EllipsisHorizontalIcon className="w-5 h-5" />
+									</button>
+									<ul
+										id="profile-more-options"
+										popover="auto"
+										className="dropdown dropdown-end menu z-10 w-56 rounded-box bg-base-200 p-2 shadow"
+										style={{ positionAnchor: "--profile-more-options" } as CSSProperties}
+									>
+										<li>
+											<button
+												type="button"
+												onClick={() => {
+													(
+														document.getElementById("profile-more-options") as HTMLElement & {
+															hidePopover?: () => void;
+														}
+													)?.hidePopover?.();
+													setConfirmingBlock(true);
+												}}
+											>
+												<NoSymbolIcon className="w-4 h-4" />
+												Block @{creator.handle}
+											</button>
+										</li>
+										<li>
+											<button
+												type="button"
+												onClick={() => {
+													(
+														document.getElementById("profile-more-options") as HTMLElement & {
+															hidePopover?: () => void;
+														}
+													)?.hidePopover?.();
+													setReporting(true);
+												}}
+											>
+												Report @{creator.handle}
+											</button>
+										</li>
+									</ul>
 								</div>
 							)}
 						</div>
@@ -729,7 +754,7 @@ export default function CreatorProfilePage() {
 								renderEdit={(draft, setDraft) => (
 									<textarea
 										aria-label="Bio"
-										className="textarea textarea-bordered w-full max-w-2xl"
+										className="textarea w-full max-w-2xl"
 										rows={4}
 										value={draft}
 										onChange={(e) => setDraft(e.target.value)}
@@ -751,7 +776,7 @@ export default function CreatorProfilePage() {
 										<input
 											type="url"
 											aria-label="Website URL"
-											className="input input-bordered input-sm w-72"
+											className="input input-sm w-72"
 											value={draft}
 											onChange={(e) => setDraft(e.target.value)}
 											placeholder="https://example.com"
@@ -772,7 +797,7 @@ export default function CreatorProfilePage() {
 										<input
 											type="text"
 											aria-label="Location"
-											className="input input-bordered input-sm w-56"
+											className="input input-sm w-56"
 											value={draft}
 											onChange={(e) => setDraft(e.target.value)}
 											placeholder="City, country"
@@ -856,77 +881,77 @@ export default function CreatorProfilePage() {
 				</div>
 			</div>
 
-			{/* 🚨 The dialogs leave the page tree. The shell's meadow wrapper is `isolate`,
+			{/* The dialogs leave the page tree. The shell's meadow wrapper is `isolate`,
 			    so a fixed overlay rendered inside it is trapped beneath the sticky navbar
 			    no matter how high its z-index — `document.body` is a root-context child.
 			    Confirmed for the block because it changes what BOTH people see and because
 			    this page stops resolving afterwards; the undo lives in Settings, so the copy
 			    says where it is rather than leaving someone stuck. Deliberately says nothing
 			    about the other person being told, because they aren't. */}
-			{createPortal(
-				<Modal open={confirmingBlock} label={`Block @${creator.handle}`}>
-					<div className="modal-box">
-						<h3 className="text-lg font-bold">Block @{creator.handle}?</h3>
-						<ul className="list-disc py-3 pl-5 text-sm text-base-content/70 space-y-1">
-							<li>Neither of you will see the other's profile, comments or reviews.</li>
-							<li>Any follows between you are removed, in both directions.</li>
-							<li>Their released work stays where it is — blocking isn't a content filter.</li>
-							<li>You can undo this from Settings.</li>
-						</ul>
-						<div className="modal-action">
-							<button
-								type="button"
-								className="btn btn-ghost"
-								onClick={() => setConfirmingBlock(false)}
-								disabled={blocking}
-							>
-								Cancel
-							</button>
-							<button
-								type="button"
-								className="btn btn-error"
-								onClick={handleBlock}
-								disabled={blocking}
-							>
-								{blocking ? "Blocking…" : "Block"}
-							</button>
+			{confirmingBlock &&
+				createPortal(
+					<dialog open className="modal modal-open" aria-label={`Block @${creator.handle}`}>
+						<div className="modal-box">
+							<h3 className="text-lg font-bold">Block @{creator.handle}?</h3>
+							<ul className="py-3 text-sm text-base-content/70 space-y-1">
+								<li>Neither of you will see the other's profile, comments or reviews.</li>
+								<li>Any follows between you are removed, in both directions.</li>
+								<li>Their released work stays where it is — blocking isn't a content filter.</li>
+								<li>You can undo this from Settings.</li>
+							</ul>
+							<div className="modal-action">
+								<button
+									type="button"
+									className="btn btn-ghost"
+									onClick={() => setConfirmingBlock(false)}
+									disabled={blocking}
+								>
+									Cancel
+								</button>
+								<button
+									type="button"
+									className="btn btn-error"
+									onClick={handleBlock}
+									disabled={blocking}
+								>
+									{blocking ? "Blocking…" : "Block"}
+								</button>
+							</div>
 						</div>
-					</div>
-					<button
-						type="button"
-						className="modal-backdrop"
-						onClick={() => setConfirmingBlock(false)}
-						aria-label="Close"
-					/>
-				</Modal>,
-				document.body,
-			)}
+						<button
+							type="button"
+							className="modal-backdrop"
+							onClick={() => setConfirmingBlock(false)}
+							aria-label="Close Block Confirmation"
+						/>
+					</dialog>,
+					document.body,
+				)}
 
 			{/* The Badge Maker, opened from a card's pencil or the Add card. The Badge is
 			    derived from the ladder above, so a save's refetch updates the card behind the
 			    dialog. The box is wider and has no padding of its own: the editor now owns a
 			    header, three tabs and a fixed footer, and the tab panel is the only scroll. */}
 			{isOwnProfile &&
+				editorOpen &&
 				createPortal(
-					<Modal open={editorOpen} label="Badge Maker">
+					<dialog open className="modal modal-open" aria-label="Badge Maker">
 						<div className="modal-box max-w-3xl p-0">
-							{editorOpen && (
-								<BadgeMaker
-									key={String(editingBadgeId)}
-									badge={editingBadge}
-									index={editingIndex}
-									onChanged={reloadCreatorStatus}
-									onClose={() => setEditingBadgeId(null)}
-								/>
-							)}
+							<BadgeMaker
+								key={String(editingBadgeId)}
+								badge={editingBadge}
+								index={editingIndex}
+								onChanged={reloadCreatorStatus}
+								onClose={() => setEditingBadgeId(null)}
+							/>
 						</div>
 						<button
 							type="button"
 							className="modal-backdrop"
 							onClick={() => setEditingBadgeId(null)}
-							aria-label="Close"
+							aria-label="Close Badge Maker"
 						/>
-					</Modal>,
+					</dialog>,
 					document.body,
 				)}
 

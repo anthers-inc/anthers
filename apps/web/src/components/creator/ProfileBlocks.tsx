@@ -86,6 +86,11 @@ export function profileHeightClass(height: number): string {
 	return PROFILE_HEIGHT_CLASS[height] ?? "min-h-[288px]";
 }
 
+/** The complete cell classes for a block's grid span and minimum height. */
+export function profileBlockCellClass(span: number, height: number): string {
+	return [profileSpanClass(span), profileHeightClass(height)].join(" ");
+}
+
 export interface ProfileBlockData {
 	creator: PublicUser;
 	works: CatalogWork[];
@@ -365,7 +370,10 @@ export function ProfileBlockGrid({
 					data-testid="profile-block"
 					data-block-id={block.id}
 					data-block-type={block.type}
-					className={`flex min-w-0 flex-col ${profileSpanClass(block.span)} ${profileHeightClass(block.height)}`}
+					className={[
+						"flex min-w-0 flex-col",
+						profileBlockCellClass(block.span, block.height),
+					].join(" ")}
 				>
 					<ProfileBlockBody block={block} data={data} />
 				</div>
