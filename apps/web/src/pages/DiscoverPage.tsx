@@ -369,10 +369,12 @@ function RecipeBar({
 	recipe,
 	onRecipe,
 	onRefresh,
+	loading,
 }: {
 	recipe: VisibleRecipe;
 	onRecipe: (next: VisibleRecipe) => void;
 	onRefresh: () => void;
+	loading: boolean;
 }) {
 	return (
 		<div
@@ -414,7 +416,7 @@ function RecipeBar({
 					aria-label="Refresh"
 					title="Refresh"
 				>
-					<ArrowPathIcon className="h-4 w-4" />
+					<ArrowPathIcon className={loading ? "h-4 w-4 motion-safe:animate-spin" : "h-4 w-4"} />
 				</button>
 			</div>
 		</div>
@@ -743,6 +745,7 @@ export default function DiscoverPage() {
 					recipe={recipe}
 					onRecipe={applyRecipe}
 					onRefresh={() => setRefreshKey((key) => key + 1)}
+					loading={loading}
 				/>
 
 				{hideError && (
