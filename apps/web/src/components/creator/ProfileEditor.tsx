@@ -806,7 +806,7 @@ export default function ProfileEditor({
 								aria-label="Preset JSON"
 								value={importText}
 								onChange={(event) => setImportText(event.target.value)}
-								placeholder='{"version":1,"bannerHeight":"short","blocks":[]}'
+								placeholder='{"version":1,"blocks":[{"id":"header","type":"header","span":12,"height":5},{"id":"avatar","type":"avatar","span":3,"height":4},{"id":"identity","type":"identity","span":9,"height":4}]}'
 								className="textarea mt-3 h-64 w-full font-mono text-xs"
 							/>
 							{importError && (
