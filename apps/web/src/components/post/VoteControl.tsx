@@ -106,6 +106,9 @@ export default function VoteControl({
 		up === undefined || down === undefined ? null : { up, down },
 	);
 	const [busy, setBusy] = useState(false);
+	// Counts the user's own votes so the chosen thumb and the count can each play a beat;
+	// stays zero on load, so an existing vote does not animate on arrival.
+	const [beat, setBeat] = useState(0);
 	// Starts hidden when it has to ask, so a control does not flash "0" and then correct
 	// itself — a score that changes on its own reads as somebody else having just voted.
 	const [ready, setReady] = useState(given);
@@ -157,6 +160,7 @@ export default function VoteControl({
 		// way to return to having said nothing — distinct from saying the opposite.
 		const next = mine === direction ? null : direction;
 		const before = { mine, shown, detail: detailRef.current };
+		if (next !== null) setBeat((current) => current + 1);
 		setMine(next);
 		// Floored locally too, so the optimistic number can never be one the server would
 		// not publish.
@@ -215,6 +219,9 @@ export default function VoteControl({
 
 	const Up = mine === "up" ? HandThumbUpSolid : HandThumbUpIcon;
 	const Down = mine === "down" ? HandThumbDownSolid : HandThumbDownIcon;
+	const upPopup = mine === "up" && beat > 0 ? "animate-pop" : "";
+	const downPopup = mine === "down" && beat > 0 ? "animate-pop" : "";
+	const tick = beat > 0 ? "animate-tick" : "";
 	const disabled = !isAuthenticated || busy || disabledReason !== undefined;
 	const hint = disabledReason ?? (isAuthenticated ? undefined : "Log in to react");
 	// ⚠️ **Only the press that writes is blocked.** Pressing the direction already chosen takes the
@@ -246,11 +253,16 @@ export default function VoteControl({
 				aria-label={disabledReason ? `Upvote ${label} — ${disabledReason}` : `Upvote ${label}`}
 				onClick={() => vote("up")}
 			>
-				<Up className={boxed ? "h-5 w-5" : "h-4 w-4"} />
+				<Up key={`up-${beat}`} className={`${boxed ? "h-5 w-5" : "h-4 w-4"} ${upPopup}`} />
 				{/* The count rides the button in the boxed variant — the number the display
 				    was asked for, YouTube's shape with the down side filled in too. */}
 				{boxed && detail !== null && (
-					<span className="min-w-6 text-center text-sm tabular-nums">{detail.up}</span>
+					<span
+						key={`up-count-${detail.up}-${beat}`}
+						className={`min-w-6 text-center text-sm tabular-nums ${tick}`}
+					>
+						{detail.up}
+					</span>
 				)}
 			</button>
 			{/* The net between the buttons is the subtle variant's whole display: it is
@@ -258,7 +270,11 @@ export default function VoteControl({
 			    instead, and only keeps this when the counts have not arrived — the score
 			    never disappears while the figures it is made of are unknown. */}
 			{(!boxed || detail === null) && (
-				<span className="min-w-4 text-center text-xs tabular-nums" aria-hidden="true">
+				<span
+					key={`score-${shown}-${beat}`}
+					className={`min-w-4 text-center text-xs tabular-nums ${tick}`}
+					aria-hidden="true"
+				>
 					{shown}
 				</span>
 			)}
@@ -282,9 +298,14 @@ export default function VoteControl({
 				aria-label={disabledReason ? `Downvote ${label} — ${disabledReason}` : `Downvote ${label}`}
 				onClick={() => vote("down")}
 			>
-				<Down className={boxed ? "h-5 w-5" : "h-4 w-4"} />
+				<Down key={`down-${beat}`} className={`${boxed ? "h-5 w-5" : "h-4 w-4"} ${downPopup}`} />
 				{boxed && detail !== null && (
-					<span className="min-w-6 text-center text-sm tabular-nums">{detail.down}</span>
+					<span
+						key={`down-count-${detail.down}-${beat}`}
+						className={`min-w-6 text-center text-sm tabular-nums ${tick}`}
+					>
+						{detail.down}
+					</span>
 				)}
 			</button>
 		</span>
