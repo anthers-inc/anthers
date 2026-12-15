@@ -534,9 +534,19 @@ export function addUserImages(
 		bannerImage?: string | null;
 		avatarSource?: string | null;
 		bannerImageSource?: string | null;
+		profileLayout?: unknown;
 	},
 ): CollectedMedia {
-	for (const ref of [user.avatar, user.bannerImage, user.avatarSource, user.bannerImageSource]) {
+	const layout = user.profileLayout as { background?: { image?: unknown } } | null | undefined;
+	const backgroundImage =
+		typeof layout?.background?.image === "string" ? layout.background.image : null;
+	for (const ref of [
+		user.avatar,
+		user.bannerImage,
+		user.avatarSource,
+		user.bannerImageSource,
+		backgroundImage,
+	]) {
 		if (!ref) continue;
 		const key = urlToKey(ref);
 		if (isKeyUnder(key, user.id)) collected.keys.add(key);

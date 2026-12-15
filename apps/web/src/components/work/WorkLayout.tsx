@@ -737,6 +737,7 @@ export function WorkDeliverable({
 	persistentMiniPlayer = false,
 	framed = true,
 	overlay,
+	autoPlay = false,
 }: {
 	work: WorkDetail;
 	shareToken?: string | null;
@@ -780,6 +781,11 @@ export function WorkDeliverable({
 	 * hang it on. Both carry `group` and `data-media-stage` for it (`SharedWorkNotice`).
 	 */
 	overlay?: ReactNode;
+	/**
+	 * Start the Work's player on its own. Set by a creator's Work Embed block with
+	 * autoplay on; the Work page, embed route and Studio preview leave it off.
+	 */
+	autoPlay?: boolean;
 }) {
 	/** The chapters the description carries — one parse, shared by every player branch. */
 	const chapters = useMemo(() => workChapters(work.description ?? ""), [work.description]);
@@ -844,6 +850,7 @@ export function WorkDeliverable({
 						captions={work.captions}
 						chapters={chapters}
 						startSeconds={startSeconds}
+						autoPlay={autoPlay}
 					/>,
 					true,
 				)}
@@ -860,6 +867,7 @@ export function WorkDeliverable({
 						captions={work.captions}
 						chapters={chapters}
 						startSeconds={startSeconds}
+						autoPlay={autoPlay}
 					/>,
 					true,
 				)}
@@ -893,6 +901,7 @@ export function WorkDeliverable({
 						publicAccess={work.publicAccess ?? false}
 						chapters={chapters}
 						startSeconds={startSeconds}
+						autoPlay={autoPlay}
 					/>,
 				)}
 			{work.type === "music" &&
@@ -907,6 +916,7 @@ export function WorkDeliverable({
 						chapters={chapters}
 						startSeconds={startSeconds}
 						persistent={track}
+						autoPlay={autoPlay}
 						// The stage's aside drawer, the song's words: the creator's field
 						// when there is one; the words when the gate let them through. It
 						// starts closed for everyone — the drawer is the toggle's to open,
@@ -935,6 +945,7 @@ export function WorkDeliverable({
 						publicAccess={work.publicAccess ?? false}
 						chapters={chapters}
 						startSeconds={startSeconds}
+						autoPlay={autoPlay}
 					/>,
 				)}
 			{work.type === "audio" &&
@@ -950,6 +961,7 @@ export function WorkDeliverable({
 						chapters={chapters}
 						startSeconds={startSeconds}
 						persistent={track}
+						autoPlay={autoPlay}
 					/>,
 				)}
 			{isPaged(work.type) &&

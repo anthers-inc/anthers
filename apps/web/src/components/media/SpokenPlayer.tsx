@@ -95,6 +95,8 @@ interface SpokenPlayerProps {
 	chapters?: WorkChapter[];
 	/** Where the Work opens — the `?t` a timestamp link put in the address. */
 	startSeconds?: number | null;
+	/** Start playing as soon as the element is ready (a creator's Work Embed autoplay). */
+	autoPlay?: boolean;
 }
 
 export default function SpokenPlayer({
@@ -108,6 +110,7 @@ export default function SpokenPlayer({
 	publicAccess = false,
 	chapters,
 	startSeconds = null,
+	autoPlay = false,
 }: SpokenPlayerProps) {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const audioRef = useRef<HTMLAudioElement>(null);
@@ -239,6 +242,15 @@ export default function SpokenPlayer({
 		audio.volume = effectiveVolume;
 		audio.muted = volume.muted;
 	}, [effectiveVolume, volume.muted]);
+
+	// A creator's Work Embed can ask the player to start on its own. The attempt is
+	// best-effort: a browser refusing autoplay without a gesture leaves the transport
+	// right there for the viewer to press.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a different src is a fresh element and gets a fresh autoplay attempt even though the effect only reads `autoPlay`.
+	useEffect(() => {
+		if (!autoPlay || persistent) return;
+		void audioRef.current?.play().catch(() => {});
+	}, [autoPlay, persistent, src]);
 
 	// The shared spoken preference — see `lib/spoken-rate.ts` for why it persists — and a
 	// rate changed in the persistent bar lands here too, so both surfaces stay in step.

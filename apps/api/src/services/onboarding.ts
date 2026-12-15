@@ -26,6 +26,7 @@ import {
 	posts,
 	userLibraryItems,
 	userPreferences,
+	users,
 	works,
 } from "@anthers/db/schema";
 import { and, eq, sql } from "drizzle-orm";
@@ -49,6 +50,8 @@ export interface OnboardingFacts {
 	posts: number;
 	/** Rungs the account owns on a Badge ladder, its own and accepted co-ownerships. */
 	badges: number;
+	/** Whether the account has saved a customized profile page layout. */
+	profilePage: boolean;
 }
 
 /**
@@ -59,7 +62,7 @@ export interface OnboardingFacts {
  * what it does before the first answer lands.
  */
 export async function onboardingFactsFor(userId: number): Promise<OnboardingFacts> {
-	const [followed, saved, made, written, ladder] = await Promise.all([
+	const [followed, saved, made, written, ladder, page] = await Promise.all([
 		db
 			.select({ n: sql<number>`count(*)::int` })
 			.from(follows)
@@ -86,6 +89,7 @@ export async function onboardingFactsFor(userId: number): Promise<OnboardingFact
 			.where(workOwnedBy(userId)),
 		db.select({ n: sql<number>`count(*)::int` }).from(posts).where(eq(posts.creatorId, userId)),
 		db.select({ n: sql<number>`count(*)::int` }).from(badges).where(badgeOwnedBy(userId)),
+		db.select({ layout: users.profileLayout }).from(users).where(eq(users.id, userId)).limit(1),
 	]);
 
 	return {
@@ -95,6 +99,7 @@ export async function onboardingFactsFor(userId: number): Promise<OnboardingFact
 		releasedWorks: made[0]?.released ?? 0,
 		posts: written[0]?.n ?? 0,
 		badges: ladder[0]?.n ?? 0,
+		profilePage: page[0]?.layout != null,
 	};
 }
 

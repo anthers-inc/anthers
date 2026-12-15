@@ -12,6 +12,7 @@
 import type { WorkType } from "@anthers/shared/content";
 import type { ContentNote, MaturityRating, MaturityRows } from "@anthers/shared/content-rating";
 import type { ImageCrop } from "@anthers/shared/image-frame";
+import type { ProfileLayoutDocument } from "@anthers/shared/profile-layout";
 import type { ProjectSortDirection, ProjectSortMode } from "@anthers/shared/project-sort";
 
 // ─── User Types ───
@@ -51,6 +52,8 @@ export interface User {
 	bannerImageCrop?: ImageCrop | null;
 	websiteUrl: string | null;
 	location: string | null;
+	/** The creator page's block layout; null/absent reads as the default page. */
+	profileLayout?: ProfileLayoutDocument | null;
 	emailVerified?: boolean | null; // Only in /me (private)
 	atprotoDid: string | null;
 	createdAt: string;

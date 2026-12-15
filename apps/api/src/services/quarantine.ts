@@ -100,6 +100,7 @@ export type ChromeObjectKind =
 	/** A profile's 3:1 image; `header` is the retired word, still read on old rows. */
 	| "banner"
 	| "header"
+	| "background"
 	| "cover"
 	| "gallery"
 	| "inline-image"

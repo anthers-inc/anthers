@@ -18,6 +18,7 @@
  */
 
 import type { ImageCrop } from "@anthers/shared/image-frame";
+import type { ProfileLayoutDocument } from "@anthers/shared/profile-layout";
 import {
 	boolean,
 	index,
@@ -73,6 +74,17 @@ export const users = pgTable("users", {
 	bannerImageCrop: jsonb("banner_image_crop").$type<ImageCrop | null>(),
 	websiteUrl: text("website_url").default(""),
 	location: text("location").default(""),
+	/**
+	 * The creator page layout: an ordered grid of closed-vocabulary blocks, validated by
+	 * `@anthers/shared/profile-layout` at the write boundary and normalized on read.
+	 *
+	 * ⭐ **It lives beside the other public profile presentation fields** (bio, avatar,
+	 * banner) because a layout is what the creator's page looks like, not a private
+	 * preference. Null means the default page, so a fresh account and an old row share
+	 * one shape and a later default change needs no backfill. The format is plain JSON
+	 * with no CSS or executable content, which is what lets a layout travel as a preset.
+	 */
+	profileLayout: jsonb("profile_layout").$type<ProfileLayoutDocument | null>(),
 	emailVerified: boolean("email_verified").default(false),
 	/**
 	 * The Discord account this person linked, and the only thing tying an Anthers account to

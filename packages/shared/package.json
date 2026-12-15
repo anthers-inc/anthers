@@ -57,7 +57,9 @@
 		"./growth": "./src/growth.ts",
 		"./time-pool-fund": "./src/time-pool-fund.ts",
 		"./financial-plan": "./src/financial-plan.ts",
-		"./sale": "./src/sale.ts"
+		"./sale": "./src/sale.ts",
+		"./profile-layout": "./src/profile-layout.ts",
+		"./post-markdown": "./src/post-markdown.ts"
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit",
@@ -66,10 +68,13 @@
 	"dependencies": {
 		"decimal.js": "10.6.0",
 		"marked": "18.0.14",
+		"turndown": "7.2.4",
+		"turndown-plugin-gfm": "1.0.2",
 		"zod": "^3.25.0"
 	},
 	"devDependencies": {
 		"@types/bun": "latest",
+		"@types/turndown": "5.0.6",
 		"typescript": "^5.8.0"
 	}
 }

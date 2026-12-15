@@ -51,6 +51,7 @@ export interface User {
 	bannerImageCrop?: import("@anthers/shared/image-frame").ImageCrop | null;
 	websiteUrl: string | null;
 	location: string | null;
+	profileLayout?: import("@anthers/shared/profile-layout").ProfileLayoutDocument | null;
 	emailVerified: boolean | null;
 	themePreference: Theme | null;
 	/**

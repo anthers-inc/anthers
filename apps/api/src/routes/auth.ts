@@ -5,6 +5,7 @@ import { userPreferences, users } from "@anthers/db/schema";
 // is exactly the set a signup's `badge` pick may name. Read from it rather than restating
 // the names, so a rung added to the ladder is pickable the moment it exists.
 import { BADGE_ORDER, MAX_CART_ITEMS } from "@anthers/shared/constants";
+import { normalizeProfileLayout } from "@anthers/shared/profile-layout";
 import { MAX_PICKED_CREATORS } from "@anthers/shared/signup";
 import type { ThemeValue } from "@anthers/shared/theme";
 import { zValidator } from "@hono/zod-validator";
@@ -337,6 +338,7 @@ async function serializeUser(user: typeof users.$inferSelect) {
 		bannerImageCrop: user.bannerImageCrop,
 		websiteUrl: user.websiteUrl,
 		location: user.location,
+		profileLayout: normalizeProfileLayout(user.profileLayout),
 		emailVerified: user.emailVerified,
 		themePreference: (prefs?.themePreference as ThemeValue | null) ?? null,
 		// The tab a signed-in session opens on — read at boot like the theme, so the landing
