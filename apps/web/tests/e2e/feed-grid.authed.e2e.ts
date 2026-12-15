@@ -335,6 +335,7 @@ test("the preview stop keeps a held hover a poster, and the default still plays"
 	});
 	await page.setViewportSize({ width: 2000, height: 1100 });
 	await page.goto(DISCOVERY);
+	await collapseOrientationCard(page);
 	const stoppedTile = page.getByRole("link", { name: videoName });
 	await expect(stoppedTile).toBeVisible();
 	await stoppedTile.hover();
@@ -353,6 +354,7 @@ test("the preview stop keeps a held hover a poster, and the default still plays"
 		localStorage.removeItem("anthers_tile_previews");
 	});
 	await page.goto(DISCOVERY);
+	await collapseOrientationCard(page);
 	const playingTile = page.getByRole("link", { name: videoName });
 	await expect(playingTile).toBeVisible();
 	await playingTile.hover();
@@ -370,6 +372,7 @@ test("the preview's speaker button turns hover audio on, and that answer persist
 
 	await page.setViewportSize({ width: 2000, height: 1100 });
 	await page.goto(DISCOVERY);
+	await collapseOrientationCard(page);
 	const tile = page.getByRole("link", { name: videoName });
 	await expect(tile).toBeVisible();
 	await tile.hover();
@@ -400,6 +403,7 @@ test("the preview's speaker button turns hover audio on, and that answer persist
 	// gesture of its own, so the audibility of the element is the browser's call —
 	// what persists is the setting, and the button state carries it.
 	await page.goto(DISCOVERY);
+	await collapseOrientationCard(page);
 	const nextTile = page.getByRole("link", { name: videoName });
 	await expect(nextTile).toBeVisible();
 	await nextTile.hover();
@@ -418,6 +422,7 @@ test("an audio preview carries the same speaker button and the same remembered a
 
 	await page.setViewportSize({ width: 2000, height: 1100 });
 	await page.goto(DISCOVERY);
+	await collapseOrientationCard(page);
 	const tile = page.getByRole("link", { name: audioName });
 	await expect(tile).toBeVisible();
 	await tile.hover();
