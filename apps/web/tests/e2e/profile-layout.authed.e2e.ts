@@ -13,6 +13,7 @@ import {
 	GAUNTLET_WALKER_USERNAME,
 	gauntletHandle,
 } from "@anthers/db/gauntlet";
+import { MEDIA_FIXTURE_USERNAME } from "@anthers/db/media-fixture";
 import { profileUrl } from "@anthers/web-shared/profile";
 import { API_URL, expect, test, WEB_ORIGIN } from "./fixtures";
 
@@ -163,6 +164,78 @@ test("a creator can share a preset and import a shared one into the draft", asyn
 	await expect(importer.getByRole("alert")).toBeVisible();
 	await expect(importer).toBeVisible();
 	await importer.getByRole("button", { name: "Close", exact: true }).click();
+});
+
+test("Work, Project and autoplaying media preview blocks render for a visitor", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	const handle = await gauntletHandle(API_URL, MEDIA_FIXTURE_USERNAME);
+	const catalogRes = await page.request.get(
+		`${API_URL}/api/content/catalog/${encodeURIComponent(handle)}`,
+	);
+	expect(catalogRes.ok).toBe(true);
+	const catalog = (await catalogRes.json()) as {
+		works: Array<{ id: number; type: string; access?: { canAccess?: boolean } }>;
+	};
+	const video = catalog.works.find(
+		(work) => work.type === "video" && (work.access?.canAccess ?? true),
+	);
+	expect(video, "the media fixture has no playable video").toBeTruthy();
+
+	const projectsRes = await page.request.get(
+		`${API_URL}/api/content/projects?creator=${encodeURIComponent(handle)}`,
+	);
+	expect(projectsRes.ok).toBe(true);
+	const projectData = (await projectsRes.json()) as { projects: Array<{ id: number }> };
+	const project = projectData.projects[0];
+	expect(project, "the media fixture has no project").toBeTruthy();
+
+	await page.route("**/api/accounts/users/*", async (route) => {
+		if (route.request().method() !== "GET") return route.continue();
+		const response = await route.fetch();
+		const data = (await response.json()) as { user: { profileLayout?: unknown } };
+		data.user.profileLayout = {
+			version: 1,
+			bannerHeight: "short",
+			blocks: [
+				{ id: "video-preview", type: "work", span: 4, height: 5, workId: video?.id },
+				{ id: "project-preview", type: "project", span: 4, height: 5, projectId: project?.id },
+				{
+					id: "video-media",
+					type: "media",
+					span: 6,
+					height: 7,
+					workId: video?.id,
+					autoplay: true,
+					loop: true,
+				},
+			],
+		};
+		return route.fulfill({ response, json: data });
+	});
+
+	await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}`);
+	await expect(page.getByTestId("profile-work-preview")).toBeVisible();
+	await expect(page.getByTestId("profile-project-preview")).toBeVisible();
+	const mediaBlock = page.locator('[data-testid="profile-block"][data-block-type="media"]');
+	await expect(mediaBlock).toBeVisible();
+	const videoEl = mediaBlock.locator("video");
+	await expect(videoEl).toBeVisible();
+	await page.waitForTimeout(800);
+	await expect(videoEl, "the media block fell back to its failure state").toBeVisible();
+	expect(
+		await videoEl.evaluate((el) => {
+			const video = el as HTMLVideoElement;
+			return {
+				muted: video.muted,
+				loop: video.loop,
+				autoplay: video.autoplay,
+				controls: video.controls,
+			};
+		}),
+	).toEqual({ muted: true, loop: true, autoplay: true, controls: true });
+	await page.screenshot({ path: ".screenshots/profile-media-blocks.png", fullPage: true });
 });
 
 test("a saved layout renders block widths and the chosen banner height for a visitor", async ({

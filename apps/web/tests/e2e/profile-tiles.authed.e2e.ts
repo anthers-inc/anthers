@@ -131,8 +131,9 @@ test("the creator's own profile leads with a create tile", async ({ page }) => {
 	await page.getByRole("button", { name: "Close the new content menu" }).click();
 	await expect(menu).toHaveCount(0);
 
-	// The Posts tab's tile is the direct one: one destination, named for the tab.
-	await page.getByRole("button", { name: "Posts", exact: true }).click();
+	// The Posts focused view's tile is the direct one: one destination, named for the
+	// content it creates. The legacy `?tab=posts` address still opens that focused view.
+	await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}?tab=posts`);
 	await expect(page.getByTestId("profile-create-tile")).toContainText("New Post");
 	await expect(page.getByTestId("profile-create-tile")).toHaveAttribute(
 		"href",

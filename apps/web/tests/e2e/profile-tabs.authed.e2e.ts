@@ -54,6 +54,7 @@ test("a visitor opens the same layout without edit controls, and old tab address
 		"a visitor is offered the page editor",
 	).toHaveCount(0);
 	await expect(page.locator(".tabs.tabs-bordered")).toHaveCount(0);
+	await page.screenshot({ path: ".screenshots/profile-layout-default.png" });
 
 	// A retired tab value is not a surface; `?tab=dashboard` falls through to the page.
 	await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}?tab=dashboard`);
@@ -63,8 +64,9 @@ test("a visitor opens the same layout without edit controls, and old tab address
 	// The deep link an unlock panel or the onboarding checklist sends opens the Badges
 	// surface directly, with a way back to the full page.
 	await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}?tab=badges`);
-	await expect(page.getByTestId("profile-focus-view")).toBeVisible();
-	await expect(page.getByRole("heading", { name: "Badges", exact: true })).toBeVisible();
+	const focus = page.getByTestId("profile-focus-view");
+	await expect(focus).toBeVisible();
+	await expect(focus.getByRole("heading", { name: "Badges", exact: true })).toBeVisible();
 	await expect(page.getByRole("link", { name: "Full Profile", exact: true })).toBeVisible();
 	await expect(page.getByTestId("profile-grid")).toHaveCount(0);
 

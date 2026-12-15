@@ -733,7 +733,7 @@ export default function ProfileEditor({
 				<button
 					type="button"
 					className="modal-backdrop"
-					aria-label="Close"
+					aria-label="Close Add Block"
 					onClick={() => setAddOpen(false)}
 				/>
 			</Modal>
@@ -773,7 +773,7 @@ export default function ProfileEditor({
 				<button
 					type="button"
 					className="modal-backdrop"
-					aria-label="Close"
+					aria-label="Close Share Preset"
 					onClick={() => setShareOpen(false)}
 				/>
 			</Modal>
@@ -809,7 +809,7 @@ export default function ProfileEditor({
 				<button
 					type="button"
 					className="modal-backdrop"
-					aria-label="Close"
+					aria-label="Close Import Preset"
 					onClick={() => setImportOpen(false)}
 				/>
 			</Modal>
