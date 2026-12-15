@@ -30,8 +30,8 @@ import type {
 import EmptyState from "@anthers/web-shared/ui/EmptyState";
 import ImageEditMenu from "@anthers/web-shared/ui/ImageEditMenu";
 import ImageFrameModal from "@anthers/web-shared/ui/ImageFrameModal";
-import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import Modal from "@anthers/web-shared/ui/Modal";
+import Skeleton, { SkeletonText } from "@anthers/web-shared/ui/Skeleton";
 import {
 	CalendarDaysIcon,
 	EllipsisHorizontalIcon,
@@ -128,6 +128,70 @@ const TABS: Tab[] = ["badges", "credits", "all", "posts", "games", "videos", "au
 /** The separator between the tab row's groups — the profile's own surfaces and the content. */
 function TabDivider() {
 	return <span aria-hidden="true" className="mx-1 h-5 w-px self-center bg-base-content/20" />;
+}
+
+const PROFILE_SKELETON_TILES = ["a", "b", "c", "d", "e", "f"];
+
+function CreatorProfileSkeleton() {
+	return (
+		<div role="status" aria-live="polite" className="relative z-30">
+			<span className="sr-only">Loading…</span>
+			<div aria-hidden="true">
+				<div className="container mx-auto px-4">
+					<div className="aspect-[3/1] w-full overflow-hidden">
+						<Skeleton className="size-full" />
+					</div>
+				</div>
+				<div className="container mx-auto px-4">
+					<div className="flex flex-col items-start gap-4 -mt-12 mb-6 sm:flex-row">
+						<div className="size-24 shrink-0 overflow-hidden rounded-full border-4 border-base-100">
+							<Skeleton className="size-full" />
+						</div>
+						<div className="w-full flex-1 pt-4 sm:pt-14">
+							<Skeleton className="h-7 w-48" />
+							<div className="mt-2 flex flex-wrap items-center gap-3">
+								<Skeleton className="h-4 w-40" />
+								<Skeleton className="h-9 w-24" />
+							</div>
+							<SkeletonText lines={2} className="mt-3 max-w-2xl" />
+							<div className="mt-3 flex flex-wrap items-center gap-4">
+								<Skeleton className="h-4 w-24" />
+								<Skeleton className="h-4 w-20" />
+								<Skeleton className="h-4 w-32" />
+							</div>
+						</div>
+					</div>
+					<div className="mb-6 flex gap-2 overflow-x-auto border-b border-base-300 pb-px">
+						<Skeleton className="h-8 w-16 shrink-0" />
+						<Skeleton className="h-8 w-16 shrink-0" />
+						<span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 self-center bg-base-300" />
+						<Skeleton className="h-8 w-24 shrink-0" />
+						<Skeleton className="h-8 w-16 shrink-0" />
+						<Skeleton className="h-8 w-20 shrink-0" />
+					</div>
+					<div className="pb-8">
+						<div className="mb-8">
+							<div className="mb-4 flex items-center gap-4">
+								<Skeleton className="h-4 w-20" />
+								<span aria-hidden="true" className="h-px flex-1 bg-base-content/15" />
+							</div>
+							<div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4 items-stretch">
+								{PROFILE_SKELETON_TILES.map((key) => (
+									<div key={key} className="card flex flex-col gap-2 rounded-2xl bg-base-200 p-2">
+										<Skeleton className="aspect-video w-full" />
+										<div className="flex flex-col gap-2 px-1 py-1.5">
+											<Skeleton className="h-3.5 w-4/5" />
+											<Skeleton className="h-3 w-1/2" />
+										</div>
+									</div>
+								))}
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	);
 }
 
 export default function CreatorProfilePage() {
@@ -422,13 +486,7 @@ export default function CreatorProfilePage() {
 		}
 	};
 
-	if (loading) {
-		return (
-			<div className="flex justify-center items-center min-h-[60vh]">
-				<LoadingSpinner size="lg" />
-			</div>
-		);
-	}
+	if (loading) return <CreatorProfileSkeleton />;
 
 	if (!creator) {
 		return (

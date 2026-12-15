@@ -9,7 +9,7 @@ import { creatorProjectUrl, profileUrl } from "@anthers/web-shared/profile";
 import { Link, useParams } from "@anthers/web-shared/router";
 import { client } from "@anthers/web-shared/rpc";
 import type { Project } from "@anthers/web-shared/types";
-import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
+import Skeleton from "@anthers/web-shared/ui/Skeleton";
 import { hasSeveralOwners, ownerNames } from "@anthers/web-shared/work-owners";
 import { useEffect, useState } from "react";
 import Markdown from "react-markdown";
@@ -24,6 +24,49 @@ import OwnerProjectEditor from "../components/project/OwnerProjectEditor";
 import ProjectBreadcrumb from "../components/project/ProjectBreadcrumb";
 import { useTopBarViewAs } from "../components/work/ViewAs";
 import { isAlbum, tracksFrom } from "../lib/tracks";
+
+const PROJECT_SKELETON_CARDS = ["a", "b", "c", "d", "e", "f"];
+
+function ProjectPageSkeleton() {
+	return (
+		<div role="status" aria-live="polite" className="container mx-auto px-4 py-8 max-w-5xl">
+			<span className="sr-only">Loading…</span>
+			<div aria-hidden="true">
+				<div className="mb-6 flex items-center gap-2">
+					<Skeleton className="h-4 w-16" />
+					<Skeleton className="size-4 rounded-full" />
+					<Skeleton className="h-4 w-32" />
+				</div>
+				<div className="mb-8">
+					<Skeleton className="mb-3 h-9 w-1/2" />
+					<div className="mb-3 flex items-center gap-2">
+						<Skeleton className="size-5 rounded-full" />
+						<Skeleton className="h-4 w-28" />
+					</div>
+					<div className="flex max-w-2xl flex-col gap-2">
+						<Skeleton className="h-3.5 w-full" />
+						<Skeleton className="h-3.5 w-5/6" />
+						<Skeleton className="h-3.5 w-2/3" />
+					</div>
+				</div>
+				<div>
+					<Skeleton className="mb-4 h-6 w-24" />
+					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+						{PROJECT_SKELETON_CARDS.map((key) => (
+							<div key={key} className="card overflow-hidden bg-base-200">
+								<Skeleton className="aspect-video w-full" />
+								<div className="card-body gap-2 p-4">
+									<Skeleton className="h-4 w-4/5" />
+									<Skeleton className="h-3 w-1/2" />
+								</div>
+							</div>
+						))}
+					</div>
+				</div>
+			</div>
+		</div>
+	);
+}
 
 export default function ProjectPage() {
 	const { slug } = useParams<{ slug: string }>();
@@ -73,13 +116,7 @@ export default function ProjectPage() {
 		(project.creatorId === user.id || (project.owners ?? []).some((owner) => owner.id === user.id));
 	useTopBarViewAs("Project", isOwner);
 
-	if (loading) {
-		return (
-			<div className="flex justify-center items-center min-h-[60vh]">
-				<LoadingSpinner size="lg" />
-			</div>
-		);
-	}
+	if (loading) return <ProjectPageSkeleton />;
 
 	if (error || !project) {
 		return (
