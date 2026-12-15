@@ -92,6 +92,8 @@ export default function StickerBar({
 	const [open, setOpen] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [problem, setProblem] = useState<string | null>(null);
+	// Bumped after a Sticker is given, so the decoration's outline takes one confirmation beat.
+	const [given, setGiven] = useState(0);
 	const detailsRef = useRef<HTMLDetailsElement | null>(null);
 	// Who this Sticker would pay, asked when the picker opens — a Sticker beside somebody's
 	// words looks like a tip to them, and the money follows the nearest creator up the thread.
@@ -168,6 +170,7 @@ export default function StickerBar({
 			setAllowance(null);
 			close();
 			await loadStickers();
+			setGiven((count) => count + 1);
 		} finally {
 			setBusy(false);
 		}
@@ -204,12 +207,12 @@ export default function StickerBar({
 
 	return (
 		<div className="flex flex-wrap items-center gap-2">
-			<StickerDecoration levels={present} label={label} />
+			<StickerDecoration levels={present} label={label} beat={given} />
 
 			{isAuthenticated && (
 				<details
 					ref={detailsRef}
-					className={`dropdown ${align === "end" ? "dropdown-end" : "dropdown-start"}`}
+					className={`group dropdown ${align === "end" ? "dropdown-end" : "dropdown-start"}`}
 					onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}
 				>
 					{/* The trigger reads as an offer to give, not an edit control: a pill,
@@ -223,7 +226,7 @@ export default function StickerBar({
 						Sticker
 					</summary>
 
-					<div className="dropdown-content z-20 mt-2 w-60 rounded-box border border-base-300 bg-base-100 p-2 shadow-lg">
+					<div className="dropdown-content z-20 mt-2 w-60 origin-top rounded-box border border-base-300 bg-base-100 p-2 shadow-lg group-open:animate-menu-in">
 						{/* ⭐ What the user gave, where taking it back now lives. It sits above the
 						    batch because it is about this page rather than about giving. */}
 						{mine.length > 0 && (

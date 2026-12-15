@@ -3,6 +3,7 @@
 import { matchesChord, resolveKeyboardShortcuts } from "@anthers/shared/keybindings";
 import { useAuth } from "@anthers/web-shared/auth";
 import { MeadowBackdrop } from "@anthers/web-shared/decor/MeadowBackdrop";
+import { useChangePulse } from "@anthers/web-shared/motion";
 import CreatorChecklist from "@anthers/web-shared/onboarding/CreatorChecklist";
 import { displayHandle, profileUrl } from "@anthers/web-shared/profile";
 import { Link, NavLink, Outlet, useLocation } from "@anthers/web-shared/router";
@@ -293,6 +294,7 @@ export default function LoggedInLayout() {
 		useSidebar();
 	const { pathname, search } = useLocation();
 	const { count: cartCount } = useCart();
+	const cartPulse = useChangePulse(cartCount);
 	const creatorMode = Boolean(user?.creatorMode);
 	const mode = useAppMode(creatorMode);
 	const studio = mode === "studio";
@@ -483,7 +485,10 @@ export default function LoggedInLayout() {
 								>
 									<span className="indicator">
 										{cartCount > 0 && (
-											<span className="indicator-item badge badge-primary badge-xs">
+											<span
+												key={cartPulse.key}
+												className={`indicator-item badge badge-primary badge-xs ${cartPulse.pulsing ? "animate-pop" : ""}`}
+											>
 												{cartCount}
 											</span>
 										)}

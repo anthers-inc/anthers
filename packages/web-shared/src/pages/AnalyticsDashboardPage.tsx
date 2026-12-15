@@ -103,15 +103,15 @@ function OverviewCards({ overview }: { overview: AnalyticsOverview }) {
 	// minutes because a minute is the smallest unit a creator can act on.
 	const minutes = Math.round(overview.totalDurationHours * 60);
 	return (
-		<div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-			<div className="stat bg-base-200 rounded-lg p-4">
+		<div className="stats stats-vertical sm:stats-horizontal w-full bg-base-200 rounded-lg mb-8">
+			<div className="stat p-4">
 				<div className="stat-figure text-primary">
 					<EyeIcon className="w-6 h-6" />
 				</div>
 				<div className="stat-title text-xs">Total Views</div>
 				<div className="stat-value text-lg">{formatNumber(e.views)}</div>
 			</div>
-			<div className="stat bg-base-200 rounded-lg p-4">
+			<div className="stat p-4">
 				<div className="stat-figure text-secondary">
 					<ClockIcon className="w-6 h-6" />
 				</div>
@@ -120,14 +120,14 @@ function OverviewCards({ overview }: { overview: AnalyticsOverview }) {
 				<div className="stat-title text-xs">Minutes</div>
 				<div className="stat-value text-lg">{formatNumber(minutes)}</div>
 			</div>
-			<div className="stat bg-base-200 rounded-lg p-4">
+			<div className="stat p-4">
 				<div className="stat-figure text-accent">
 					<UsersIcon className="w-6 h-6" />
 				</div>
 				<div className="stat-title text-xs">Unique Users</div>
 				<div className="stat-value text-lg">{formatNumber(overview.uniqueUsers)}</div>
 			</div>
-			<div className="stat bg-base-200 rounded-lg p-4">
+			<div className="stat p-4">
 				<div className="stat-figure text-info">
 					<ArrowTrendingUpIcon className="w-6 h-6" />
 				</div>

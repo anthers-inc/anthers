@@ -165,8 +165,10 @@ describe("GET /accounts/users/:handle/card", () => {
 				preview: {
 					title: `@${bare.handle}`,
 					description: "A profile on Anthers, a nonprofit creative garden for everyone.",
-					// No portrait and no banner: nothing to compose, so the site card stands.
-					image: null,
+					// The composed card carries the handle, follower line and member-since line
+					// too, so even a creator with no pictures gets a card of their own.
+					image: `http://localhost/api/accounts/users/${bare.handle}/card.png`,
+					imageAlt: `The profile card for @${bare.handle} on Anthers.`,
 				},
 			});
 		},
@@ -189,7 +191,7 @@ describe("GET /accounts/users/:handle/card.png", () => {
 	);
 
 	it(
-		"still renders a card for a creator with no pictures, which the read does not name",
+		"still renders a card for a creator with no pictures, which the read names too",
 		async () => {
 			const res = await req(`/api/accounts/users/${bare.handle}/card.png`);
 			expect(res.status).toBe(200);
