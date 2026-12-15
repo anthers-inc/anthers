@@ -417,6 +417,20 @@
 		}
 	}
 
+	/* A dropdown or picker settling open under its trigger — a short drop and fade,
+	   never a bounce. Reduced motion lands it open through the blanket rule below. */
+	--animate-menu-in: menu-in 0.2s var(--ease-settle) both;
+	@keyframes menu-in {
+		from {
+			opacity: 0;
+			transform: translateY(-0.25rem) scale(0.98);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
+	}
+
 	/* The incoming panel of a tab group — a short fade and a four-pixel rise. It animates
 	   only opacity and transform inside the cell a tab group keeps at its tallest panel's
 	   height, so a switch never changes the page's height. */

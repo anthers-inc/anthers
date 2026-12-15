@@ -36,17 +36,24 @@ const RINGS = [
 export default function StickerDecoration({
 	levels,
 	label,
+	beat = 0,
 }: {
 	/** The levels present, cheapest first — the order the stripes are drawn in. */
 	levels: readonly StickerLevel[];
 	/** What the outline sits on, for the screen reader — "this post", "Ana's comment". */
 	label: string;
+	/**
+	 * Bumped by the bar after a Sticker is given; a change replays the one confirmation pop
+	 * against the new outline. Zero on load, so an existing decoration does not animate in.
+	 */
+	beat?: number;
 }) {
 	if (levels.length === 0) return null;
 
 	return (
 		<span
-			className="inline-flex shrink-0 items-center"
+			key={beat}
+			className={`inline-flex shrink-0 origin-center items-center ${beat > 0 ? "animate-pop" : ""}`}
 			role="img"
 			aria-label={`Stickers on ${label}: ${levels.length} ${levels.length === 1 ? "level" : "levels"}`}
 			data-sticker-decoration={levels.length}
