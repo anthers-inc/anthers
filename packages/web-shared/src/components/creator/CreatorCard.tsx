@@ -17,6 +17,7 @@
 
 import { useState } from "react";
 import { useAuth } from "../../lib/auth";
+import { useChangePulse } from "../../lib/motion";
 import { profileUrl } from "../../lib/profile";
 import { INTERACTION_PERMISSION_HINT, useInteractionPermissionMissing } from "../../lib/publishing";
 import { Link } from "../../lib/router";
@@ -44,6 +45,7 @@ export default function CreatorCard({
 	const { isAuthenticated, user } = useAuth();
 	const [isFollowing, setIsFollowing] = useState(creator.isFollowing ?? false);
 	const [followerCount, setFollowerCount] = useState(creator.followerCount);
+	const followPulse = useChangePulse(isFollowing);
 	const isOwnProfile = user?.handle === creator.handle;
 	const permissionMissing = useInteractionPermissionMissing(isAuthenticated) === true;
 	const name = creator.displayName || creator.handle;
@@ -106,7 +108,12 @@ export default function CreatorCard({
 							disabled={!isFollowing && permissionMissing}
 							title={!isFollowing && permissionMissing ? INTERACTION_PERMISSION_HINT : undefined}
 						>
-							{isFollowing ? "Following" : "Follow"}
+							<span
+								key={followPulse.key}
+								className={`inline-block ${followPulse.pulsing ? "animate-tick" : ""}`}
+							>
+								{isFollowing ? "Following" : "Follow"}
+							</span>
 						</button>
 					)}
 				</div>
