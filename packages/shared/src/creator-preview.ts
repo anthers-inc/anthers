@@ -26,9 +26,9 @@ export interface PreviewableCreator {
 	/** Their own words about themselves. */
 	bio: string | null;
 	/**
-	 * The absolute URL of the image the card serves, or null where the creator has set no
-	 * picture at all and the site card stands. A profile's image is the composed card the web
-	 * origin renders from the portrait and banner, not the portrait itself.
+	 * The absolute URL of the image the card serves, or null where the caller has no card
+	 * address to offer and the site card stands. A profile's image is the composed card the
+	 * web origin renders from the creator's profile facts and pictures, not the portrait itself.
 	 */
 	image: string | null;
 }

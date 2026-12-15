@@ -20,7 +20,9 @@ LICENSE.md, with the following exceptions.
   of their own from the Noun Project. Each icon's artist is recorded in
   packages/brand/provenance.json. The web fonts in apps/web/public/fonts/ are
   under the SIL Open Font License 1.1, described in
-  apps/web/public/fonts/THIRD-PARTY.md.
+  apps/web/public/fonts/THIRD-PARTY.md; the copies in packages/brand/fonts/ that
+  the server-rendered creator card draws are under the same license, described in
+  packages/brand/fonts/THIRD-PARTY.md.
 
 - apps/web/src/vendor/foliate-js/ is a vendored copy of john Factotum's foliate-js
   (https://github.com/johnfactotum/foliate-js), licensed under the MIT License; its

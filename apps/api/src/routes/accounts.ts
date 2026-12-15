@@ -1867,12 +1867,9 @@ const accountRoutes = new Hono()
 			displayName: account.displayName,
 			handle: currentHandle,
 			bio: account.bio,
-			// A creator with neither picture has nothing for a composed card to show that the
-			// site's own card does not, so the neutral card stays the honest answer.
-			image:
-				account.avatar || account.bannerImage
-					? cardImageUrl(c.req.url, currentHandle, account.avatar || null)
-					: null,
+			// The composed card carries the profile's words as well as its pictures, so even a
+			// creator who set neither picture has a card that is theirs rather than the site's.
+			image: cardImageUrl(c.req.url, currentHandle, account.avatar || null),
 		});
 		return c.json({
 			preview: {
@@ -1967,9 +1964,22 @@ const accountRoutes = new Hono()
 			url ? await storage.read(urlToKey(url)) : null;
 
 		try {
+			const [followerRow] = await db
+				.select({ count: sql<number>`count(*)::int` })
+				.from(follows)
+				.where(eq(follows.creatorId, account.id));
 			const bytes = await composeCreatorCard({
 				banner: await read(account.bannerImage || null),
 				portrait: await read(account.avatar || null),
+				profile: {
+					displayName: account.displayName,
+					handle: account.atprotoHandle ?? handle,
+					bio: account.bio,
+					websiteUrl: account.websiteUrl,
+					location: account.location,
+					followerCount: Number(followerRow?.count ?? 0),
+					memberSince: account.createdAt,
+				},
 			});
 			return c.body(new Uint8Array(bytes), 200, {
 				"Content-Type": "image/png",
