@@ -416,6 +416,20 @@
 			transform: scaleX(1);
 		}
 	}
+
+	/* A dropdown or picker settling open under its trigger — a short drop and fade,
+	   never a bounce. Reduced motion lands it open through the blanket rule below. */
+	--animate-menu-in: menu-in 0.2s var(--ease-settle) both;
+	@keyframes menu-in {
+		from {
+			opacity: 0;
+			transform: translateY(-0.25rem) scale(0.98);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
+	}
 }
 
 /* Crisp separation for a sticky top navbar: a hairline plus a short, soft drop so
