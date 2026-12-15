@@ -8,26 +8,35 @@
 // Copy tracks the SUPPORT MODEL: one primitive, a monthly amount, pointed either at a
 // creator (no platform cut, clearing that creator's gates at whatever amounts they set) or
 // at Anthers (half to creators in two channels, then the fan's storage reserve and the
-// card fee at cost, and a remainder funding the charitable programs, free access included). A fan's Badge IS the amount they give Anthers (Root → Blossom =
-// $3 → $12, "+" beyond). ⚠️ **Never write a level as a count of anything** — there is no
-// unit and no granularity floor — and there is no delivery line to write either, since
-// delivery costs $0 at any volume and downloads are unlimited and free on both sides.
+// card fee at cost, and a remainder funding the charitable programs, free access included).
+// A fan's Badge IS the amount they give Anthers (Root → Blossom = $3 → $12, "+" beyond).
+// ⚠️ **Never write a level as a count of anything** — there is no unit and no granularity
+// floor — and there is no delivery line to write either, since delivery costs $0 at any
+// volume and downloads are unlimited and free on both sides.
 //
 // 🚨 **There is one gate primitive and it points only at you.** Your work is behind one of
-// YOUR gates or it is Public Access, with no Badge threshold in between, and a fan's
-// Anthers Badge opens nothing. What support for Anthers does is lift that fan's monthly
-// Public Access limit (at the Public Access price) and grow what their month sends
-// creators (at every level), in both channels. The free tier is bounded — FREE_PUBLIC_ACCESS_HOURS a month — so never write
-// streaming as unlimited for everyone.
+// YOUR Badges or it is Public Access (or sold, or both gated and sold), with no Badge
+// threshold in between, and a fan's Anthers Badge opens nothing. What support for Anthers
+// does is lift that fan's monthly Public Access limit (at the Public Access price) and grow
+// what their month sends creators (at every level), in both channels. The free tier is
+// bounded — FREE_PUBLIC_ACCESS_HOURS a month — so never write streaming as unlimited for
+// everyone.
 //
 // The creator-side through-line, and why the page is sequenced the way it is:
 // ① direct support (what fans give you + direct sales) carries no platform cut — the
 // wedge, and where the 0%-cut claim is unconditionally true; ② the commons (the
 // Time Pool by time, plus the fan's Sticker budget) pays for the work Anthers
-// distributes for you. The
-// distributor-pays rule ties them together: whoever distributes a piece of work is
-// who pays for it. Streaming is deliberately NOT pitched as out-earning YouTube or
-// Spotify per hour — its value is at-cost reach.
+// distributes for you. The distributor-pays rule ties them together: whoever distributes
+// a piece of work is who pays for it. Streaming is deliberately NOT pitched as out-earning
+// YouTube or Spotify per hour — its value is at-cost reach.
+//
+// Current product facts this page depends on (re-check in code rather than trusting a
+// later comment): all eleven Work types in `@anthers/shared/content` are publishable, and
+// the page's medium cards cover them; hosted browser builds are served by Anthers
+// (`routes/build-delivery.ts`), and a public browser game earns Time Pool minutes by time
+// like any other attended medium; reviews are a recommendation verdict with optional
+// written text, never a star score, and comments live on posts; the creator side is
+// Projects, Works, Posts, Payments, Orders, Analytics, and Settings.
 //
 // Anthers figures derive from @anthers/shared/constants (never hardcoded); competitor
 // figures are rough public estimates (illustrative). Claims follow the Copy Style
@@ -72,21 +81,26 @@ import { Link } from "@anthers/web-shared/router";
 import {
 	ArrowDownTrayIcon,
 	ArrowPathIcon,
+	CalendarDaysIcon,
 	ChartBarIcon,
 	ChatBubbleLeftRightIcon,
+	CheckIcon,
 	CurrencyDollarIcon,
 	DocumentTextIcon,
 	EyeIcon,
 	FilmIcon,
+	HeartIcon,
 	LockClosedIcon,
 	MusicalNoteIcon,
 	PaintBrushIcon,
+	PencilSquareIcon,
+	PhotoIcon,
+	PlayCircleIcon,
 	PuzzlePieceIcon,
 	ServerStackIcon,
 	ShieldCheckIcon,
 	ShoppingBagIcon,
 	Squares2X2Icon,
-	StarIcon,
 	UserGroupIcon,
 } from "@heroicons/react/24/outline";
 import { useState } from "react";
@@ -97,6 +111,8 @@ const serif = { fontFamily: FONTS.fraunces };
 
 /** Whole dollars render bare ($6); fractional amounts keep cents ($1.50). */
 const fmtMoney = (n: number) => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`);
+/** Two-decimal money for the tables, where every column aligns on cents. */
+const fmtMoney2 = (n: number) => `$${n.toFixed(2)}`;
 
 export default function ForCreatorsPage() {
 	usePageTitle("For Creators");
@@ -108,8 +124,9 @@ export default function ForCreatorsPage() {
 	const { publicAccessPrice } = useAnthersLadder();
 	// /signup is the one signup door since 2026-10-02 — /subscribe is now only a
 	// redirect to it (the old URL is in circulation in marketing surfaces), and a hop
-	// through a redirect is not better than a direct link.
-	const startHref = isAuthenticated ? "/dashboard" : "/signup";
+	// through a redirect is not better than a direct link. Signed-in creators land on
+	// the creator side, which is their home.
+	const startHref = isAuthenticated ? "/studio" : "/signup";
 
 	return (
 		<MeadowDecor floor={false} style={{ fontFamily: FONTS.nunito }}>
@@ -123,7 +140,7 @@ export default function ForCreatorsPage() {
 						</p>
 						<h1
 							style={serif}
-							className="text-balance text-5xl font-light leading-[1.05] tracking-tight sm:text-7xl"
+							className="text-balance text-4xl font-light leading-[1.08] tracking-tight sm:text-6xl lg:text-7xl"
 						>
 							Publish your work.
 							<br />
@@ -132,15 +149,19 @@ export default function ForCreatorsPage() {
 					</Reveal>
 					<Reveal delay={150}>
 						<p className="mx-auto mt-8 max-w-4xl text-lg leading-relaxed text-base-content/75">
-							Anthers is Patreon, Bandcamp, Steam, and itch in one place (games, videos, music, and
-							writing under one roof, one identity, one audience). Anthers takes <strong>0%</strong>{" "}
-							of every dollar given to you and every sale; no cut, no skim. The only thing that ever
-							comes out is the at-cost card processing, and that goes to the processor.
+							Anthers is Patreon, Bandcamp, Steam, and itch.io in one place: videos, games, music,
+							writing, comics, software, and more under one roof, with one identity and one
+							audience. Anthers takes <strong>0%</strong> of every dollar given to you and every
+							sale; there is no cut and no skim. The only deduction is the at-cost card processing,
+							paid to the processor and never to us.
 						</p>
 					</Reveal>
 					<Reveal delay={300}>
 						<div className="mt-9 flex flex-wrap justify-center gap-3">
-							<Link to={startHref} className="btn btn-primary lg px-8">
+							<Link
+								to={startHref}
+								className="btn btn-primary btn-lg rounded-lg px-8 transition duration-200 motion-safe:hover:-translate-y-0.5"
+							>
 								Start Creating
 							</Link>
 							{/* ⚠️ This read "See What Others Built" and pointed at `/demo-creator-page`
@@ -150,10 +171,11 @@ export default function ForCreatorsPage() {
 							    visitor following this button would land on the login wall rather
 							    than on the work. The secondary CTA answers the paragraph above it
 							    instead — the page has just claimed 0%, and this is where a
-							    skeptic goes to check it. */}
+							    skeptic goes to check it. It points at the pay comparison directly
+							    rather than the resources hub, so the answer is one click away. */}
 							<Link
-								to="/resources"
-								className="btn btn-outline rounded-full border-base-content/20 px-7"
+								to="/resources/pay-comparison"
+								className="btn btn-outline btn-lg rounded-lg border-base-content/20 px-7 transition duration-200 motion-safe:hover:-translate-y-0.5"
 							>
 								Check Our Math
 							</Link>
@@ -169,11 +191,11 @@ export default function ForCreatorsPage() {
 			{/* The problem — brief: what's wrong across every kind of platform */}
 			<Section>
 				<Reveal>
-					<Eyebrow>The problem</Eyebrow>
+					<Eyebrow>The Problem</Eyebrow>
 					<H2>The creator internet is rigged</H2>
 					<Lede>
-						Every kind of platform has its own way of taking from creators, and none of them let you
-						be all of who you are in one place.
+						Every kind of platform has its own way of taking from creators, and none of them gives
+						you one place for all of it.
 					</Lede>
 				</Reveal>
 				<div className="mx-auto mt-12 grid max-w-4xl gap-x-10 gap-y-8 text-left sm:grid-cols-2">
@@ -188,21 +210,21 @@ export default function ForCreatorsPage() {
 						<Feature
 							icon={<EyeIcon className="h-6 w-6" />}
 							title="Ad platforms pay pennies"
-							description="YouTube-style platforms hand you a sliver of ad revenue, and turn your fans into the product."
+							description="Ad-supported video and social platforms hand you a sliver of the revenue and turn your audience into the product."
 						/>
 					</Reveal>
 					<Reveal delay={160}>
 						<Feature
 							icon={<LockClosedIcon className="h-6 w-6" />}
 							title="Memberships skim and silo"
-							description="Patreon, Twitch, and Substack take a cut of your supporters' money and hold your audience hostage."
+							description="Patreon, Twitch, and Substack take a cut of your supporters' money and keep your audience locked in their silo."
 						/>
 					</Reveal>
 					<Reveal delay={240}>
 						<Feature
 							icon={<Squares2X2Icon className="h-6 w-6" />}
 							title="Your work is scattered"
-							description="A game, a soundtrack, a devlog, a zine: each seems to need a different platform and a separate audience."
+							description="A game, a soundtrack, a devlog, and a zine should not need four platforms and four separate audiences."
 						/>
 					</Reveal>
 				</div>
@@ -211,17 +233,17 @@ export default function ForCreatorsPage() {
 			{/* The solution — 0% cut on support and sales; explore the economics live */}
 			<Section tint>
 				<Reveal>
-					<Eyebrow>The solution</Eyebrow>
-					<H2>When someone pays you, this shows what you get paid</H2>
+					<Eyebrow>The Solution</Eyebrow>
+					<H2>When someone pays you, that's what you get paid</H2>
 					<Lede>
-						What a fan gives you and anything they buy from you carry no platform cut at all (no
-						fee, no skim, nothing to us). Streaming is the other side: it makes your work
-						discoverable, served at cost, and pays you from the Time Pool for the time people spend
-						with it.
+						What a fan gives you and anything they buy from you carry no platform cut at all, so the
+						only thing that comes out is the at-cost card processing. Streaming is the other side:
+						it makes your work discoverable, serves it at cost, and pays you from the Time Pool for
+						the time people spend with it.
 					</Lede>
 					<Lede>
-						Try out all the ways a fan can support you, and see what happens when you cut out the
-						for-profit middlemen.
+						Try each way a fan can support you, and see what reaches you, what the platform keeps,
+						and where the rest goes.
 					</Lede>
 				</Reveal>
 				<Reveal delay={80} className="mt-12">
@@ -232,63 +254,68 @@ export default function ForCreatorsPage() {
 			{/* Transparent pricing — the itemized receipt behind the pass-through pricing */}
 			<Section>
 				<Reveal>
-					<Eyebrow>Transparent by design</Eyebrow>
-					<H2>Transparent pricing, not platform rent</H2>
+					<Eyebrow>Transparent by Design</Eyebrow>
+					<H2>Transparent Pricing, Not Platform Rent</H2>
 					<Lede>
-						At checkout, buyers see exactly where every penny goes. No hidden fees, no opaque
-						"revenue share." Real infrastructure costs are passed through, and they're tiny.
+						At checkout, buyers see exactly where every penny goes: no hidden fees and no opaque
+						"revenue share." Real infrastructure costs are passed through at cost, and the only one
+						a creator ever meets is storage.
 					</Lede>
 				</Reveal>
 				<div className="mx-auto mt-12 grid max-w-4xl gap-6 text-left md:grid-cols-2">
 					<Reveal className="h-full">
-						<Card className="h-full">
+						<Card className="h-full min-w-0">
 							<h3 style={serif} className="mb-4 text-lg font-medium">
-								Example: $10 game, 2 GiB download (card payment)
+								Example: a {fmtMoney(Number(SALE_10_2GIB.price))} game
 							</h3>
-							<div className="flex flex-col gap-2 text-sm">
+							<div className="flex flex-col gap-2.5 text-sm">
 								<ReceiptLine
-									label="Listed price — what the buyer pays"
+									label="Listed price (buyer pays)"
 									amount={`$${SALE_10_2GIB.price}`}
 									bold
 								/>
 								<ReceiptLine
-									label={`Payment processing (${(CARD_RATE * 100).toFixed(1)}% + $${CARD_FLAT.toFixed(2)})`}
+									label={`Card processing (${(CARD_RATE * 100).toFixed(1)}% + $${CARD_FLAT.toFixed(2)})`}
 									amount={`−$${SALE_10_2GIB.cardFee}`}
 								/>
-								<ReceiptLine
-									label={`Delivery (unlimited downloads, ${SALE_10_2GIB.sizeGiB} GiB or 200)`}
-									amount="−$0.00"
-								/>
-								<ReceiptLine label="Anthers" amount="−$0.00" />
+								<ReceiptLine label="Delivery (unlimited downloads, any size)" amount="−$0.00" />
+								<ReceiptLine label="Anthers (no cut)" amount="−$0.00" />
 								<div className="my-1 border-t border-base-content/10" />
-								<ReceiptLine label="You receive" amount={`$${SALE_10_2GIB.creatorReceives}`} bold />
+								<ReceiptLine
+									label="You receive"
+									amount={`$${SALE_10_2GIB.creatorReceives}`}
+									bold
+									accent
+								/>
 							</div>
-							<p className="mt-3 text-xs text-base-content/45">
-								The buyer pays your listed price plus sales tax and nothing else. The one thing that
-								comes out of it goes to the payment processor, never a cent to us.
+							<p className="mt-3 text-xs leading-relaxed text-base-content/45">
+								The buyer pays your listed price plus sales tax, and nothing else. The one deduction
+								goes to the payment processor, never to Anthers. Delivery costs nothing however
+								large the file or however often it is downloaded.
 							</p>
 						</Card>
 					</Reveal>
 					<Reveal delay={110} className="h-full">
 						<div className="flex h-full flex-col justify-center gap-6">
 							<PricePoint icon={<ShieldCheckIcon className="h-5 w-5" />} title="No Percentage Cut">
-								The creator's price is the creator's revenue. Full stop.
+								Anthers takes nothing from a sale or from monthly support. The only deduction is the
+								at-cost card processing, which goes to the processor and is shown before anyone pays
+								or publishes.
 							</PricePoint>
 							<PricePoint icon={<EyeIcon className="h-5 w-5" />} title="Full Visibility">
-								Every fee is itemized and explained. Buyers understand what they're paying for.
-								Creators understand what they're earning.
+								Every line is itemized and explained, so buyers know what they are paying for and
+								creators know what they will receive.
 							</PricePoint>
-							<PricePoint
-								icon={<ServerStackIcon className="h-5 w-5" />}
-								title="No Fee on Your Sales"
-							>
-								Anthers takes <strong>nothing</strong> from a sale or from monthly support. The only
-								charge that touches a creator is storage past your Badge's allowance, at cost: from
-								the {FREE_STORAGE_GIB} GiB free floor upward, each rung bundles more, and past it
-								more bytes are {STORAGE_PER_GIB_MONTH_LABEL} per GiB-month, our provider's rate,
-								with no mark-up. Free access and the charitable programs are funded by what's left
-								of a fan's monthly support to Anthers after the creators, the storage reserve and
-								the card cost, and by lean operations; Anthers itself never profits.
+							<PricePoint icon={<ServerStackIcon className="h-5 w-5" />} title="At-Cost Storage">
+								Every account starts with {FREE_STORAGE_GIB} GiB of storage free; each Badge rung
+								bundles more, and past your allowance it is {STORAGE_PER_GIB_MONTH_LABEL} per
+								GiB-month at our provider's rate, with no mark-up. That is the only creator-side
+								charge, and only if you use more than you have.
+							</PricePoint>
+							<PricePoint icon={<HeartIcon className="h-5 w-5" />} title="Nonprofit, Not a Margin">
+								What is left of a fan's monthly support to Anthers after the creators, the storage
+								reserve, and the card fee funds the charitable programs, free access included.
+								Anthers is a nonprofit: no investors and no profit-taking.
 							</PricePoint>
 						</div>
 					</Reveal>
@@ -296,9 +323,9 @@ export default function ForCreatorsPage() {
 				<div className="mx-auto mt-12 grid max-w-4xl gap-6 md:grid-cols-3">
 					<Reveal delay={0} className="h-full">
 						<PricingOption title="Free">
-							No charge: anyone can download it as many times as they like, and a web build you host
-							yourself can play in the browser. Great for demos, beta tests, and open-source
-							projects.
+							No charge. Anyone can download it as many times as they like, and a hosted browser
+							build plays right on the page; streaming it makes it Public Access, free to every
+							account for up to {FREE_PUBLIC_ACCESS_HOURS} hours a month.
 						</PricingOption>
 					</Reveal>
 					<Reveal delay={110} className="h-full">
@@ -308,16 +335,16 @@ export default function ForCreatorsPage() {
 						    deleted: the third option is real and shipped, and a two-card row in a
 						    three-column grid reads as something missing. */}
 						<PricingOption title="Badge Access">
-							Open it to supporters at a Badge level you set: any monthly amount you choose. The
-							same work can carry a purchase price alongside it; a supporter at that level simply
-							doesn't need to pay it.
+							Open it to supporters at a Badge rung you set, at any monthly amount. The same work
+							can also carry a purchase price: a supporter who meets the rung gets it through their
+							Badge, and everyone else can buy it outright.
 						</PricingOption>
 					</Reveal>
 					<Reveal delay={220} className="h-full">
 						<PricingOption title="Fixed Price">
-							Set the price a buyer sees, and we show you exactly what you'll receive. The only
-							deduction is the at-cost card processing (paid to a third party, not to us). Downloads
-							are free, at any size.
+							Set the price a buyer sees, and we show you exactly what you will receive before you
+							publish. The only deduction is the at-cost card processing, paid to a third party and
+							never to us. Downloads are free, at any size.
 						</PricingOption>
 					</Reveal>
 				</div>
@@ -326,44 +353,65 @@ export default function ForCreatorsPage() {
 			{/* Multi-media showcase */}
 			<Section tint>
 				<Reveal>
-					<Eyebrow>Every medium</Eyebrow>
-					<H2>Every kind of creative work</H2>
+					<Eyebrow>Every Medium</Eyebrow>
+					<H2>Every Kind of Creative Work</H2>
 					<Lede>
-						Anthers isn't just for games. Publish anything you create; the platform adapts to the
-						medium while keeping the same tools, the same audience, and the same economics.
+						Anthers is not just for games. Publish videos, music, writing, comics, images, software,
+						merchandise, and services, with the same tools, the same audience, and no platform cut
+						on any of them.
 					</Lede>
 				</Reveal>
-				<div className="mt-14 grid gap-6 text-left sm:grid-cols-2 lg:grid-cols-4">
+				<div className="mt-14 grid gap-6 text-left sm:grid-cols-2 lg:grid-cols-3">
 					<Reveal delay={0} className="h-full">
 						<MediaCard
-							icon={<PuzzlePieceIcon className="h-8 w-8" />}
-							title="Games"
-							description="Upload builds for Windows, Mac and Linux, embed a web build you host so it plays in the browser, and set platforms and pricing."
-							features={["Multi-platform downloads", "Web game embedding", "Build variants"]}
+							icon={<PuzzlePieceIcon className="h-7 w-7" />}
+							title="Games & Software"
+							description="Ship downloads for Windows, macOS, and Linux, host a browser build that plays right on the page, or embed one from a host you already use."
+							features={[
+								"Multi-platform downloads",
+								"Hosted browser builds",
+								"Named versions and history",
+							]}
 						/>
 					</Reveal>
-					<Reveal delay={100} className="h-full">
+					<Reveal delay={80} className="h-full">
 						<MediaCard
-							icon={<FilmIcon className="h-8 w-8" />}
+							icon={<FilmIcon className="h-7 w-7" />}
 							title="Video"
-							description="Publish video content alongside your other work. Your devlog videos and your games live in the same place, for the same audience."
-							features={["Native hosting", "Devlog series", "Creator portfolio"]}
+							description="Publish trailers, devlogs, or a full series, hosted natively beside the rest of your work instead of on someone else's player."
+							features={["Adaptive streaming", "Captions and previews", "Devlog and release pages"]}
 						/>
 					</Reveal>
-					<Reveal delay={200} className="h-full">
+					<Reveal delay={160} className="h-full">
 						<MediaCard
-							icon={<MusicalNoteIcon className="h-8 w-8" />}
-							title="Audio"
-							description="Share music, soundtracks, podcasts. A game composer can publish their soundtrack right alongside the game it belongs to."
-							features={["Album & track hosting", "Soundtrack bundling", "Streaming playback"]}
+							icon={<MusicalNoteIcon className="h-7 w-7" />}
+							title="Music & Audio"
+							description="Share tracks, albums, soundtracks, podcasts, and audiobooks, with a waveform player and a minute that counts the same as every other medium."
+							features={["Tracks and albums", "Podcasts and audiobooks", "Streaming playback"]}
 						/>
 					</Reveal>
-					<Reveal delay={300} className="h-full">
+					<Reveal delay={240} className="h-full">
 						<MediaCard
-							icon={<DocumentTextIcon className="h-8 w-8" />}
-							title="Writing"
-							description="Essays, tutorials, fiction, devlogs. First-class publishing for written content with your full creator profile and audience behind it."
-							features={["Rich text posts", "Devlog journals", "Standalone essays"]}
+							icon={<DocumentTextIcon className="h-7 w-7" />}
+							title="Writing, Books & Comics"
+							description="Publish essays, stories, and tutorials as rich articles, or upload books and comics that readers turn page by page."
+							features={["Rich-text writing", "Books and comics", "Page-by-page reader"]}
+						/>
+					</Reveal>
+					<Reveal delay={320} className="h-full">
+						<MediaCard
+							icon={<PhotoIcon className="h-7 w-7" />}
+							title="Images"
+							description="Publish a single illustration or a full gallery, with the same page, profile, and pricing as every other kind of work."
+							features={["Single images", "Image galleries", "Same pricing and access"]}
+						/>
+					</Reveal>
+					<Reveal delay={400} className="h-full">
+						<MediaCard
+							icon={<ShoppingBagIcon className="h-7 w-7" />}
+							title="Physical & Services"
+							description="Sell merch, prints, or commissions alongside your digital work, with orders and fulfillment handled in the same creator side."
+							features={["Merch and prints", "Commissions and services", "Orders and fulfillment"]}
 						/>
 					</Reveal>
 				</div>
@@ -372,50 +420,60 @@ export default function ForCreatorsPage() {
 			{/* Feature showcase */}
 			<Section>
 				<Reveal>
-					<Eyebrow>The toolkit</Eyebrow>
+					<Eyebrow>The Toolkit</Eyebrow>
 					<H2>Everything you need to publish and grow</H2>
+					<Lede>
+						From the first upload to the payout, the creator side covers the whole arc of a release.
+					</Lede>
 				</Reveal>
 				<div className="mx-auto mt-14 grid max-w-5xl gap-x-12 gap-y-10 text-left md:grid-cols-2">
 					<Reveal delay={0}>
 						<Feature
 							icon={<PaintBrushIcon className="h-6 w-6" />}
-							title="Rich Project Pages"
-							description="Thumbnails, screenshots, detailed descriptions, and download links. Each project gets a dedicated page that adapts to its media type, platform-grouped downloads for games, embedded players for audio and video."
+							title="Rich Work and Project Pages"
+							description="Thumbnails, screenshots, preview trailers, credits, and detailed descriptions, with a page built for each medium. Projects gather works and posts into a collection, and a collection can be sold as a bundle."
 						/>
 					</Reveal>
 					<Reveal delay={80}>
 						<Feature
 							icon={<ArrowDownTrayIcon className="h-6 w-6" />}
-							title="Build Management"
-							description="Upload builds for multiple platforms. Label versions as stable, beta, or prerelease. Your audience downloads from organized, clearly labeled files, not a confusing pile of .zips."
+							title="Builds and Versions"
+							description="Upload desktop builds for multiple platforms and hosted browser builds that play in page, name each version, and keep a version history your audience can follow instead of a pile of .zips."
 						/>
 					</Reveal>
 					<Reveal delay={160}>
 						<Feature
-							icon={<ChatBubbleLeftRightIcon className="h-6 w-6" />}
-							title="Devlogs and Posts"
-							description="Write updates, announcements, and essays. Link posts to specific projects as devlogs, or publish standalone. Your audience follows your work in a unified feed, like Patreon but alongside your actual projects."
+							icon={<CalendarDaysIcon className="h-6 w-6" />}
+							title="Scheduling and Pre-Releases"
+							description="Open a coming-soon page with preview media before release day, and schedule a work or a post to go live when you say it does rather than at midnight."
 						/>
 					</Reveal>
 					<Reveal delay={240}>
 						<Feature
-							icon={<StarIcon className="h-6 w-6" />}
+							icon={<PencilSquareIcon className="h-6 w-6" />}
+							title="Posts and Devlogs"
+							description="Write updates, announcements, and devlogs, attach a post to a project or work, or publish it on its own; it lands in the feeds of the people who follow you."
+						/>
+					</Reveal>
+					<Reveal delay={320}>
+						<Feature
+							icon={<ChatBubbleLeftRightIcon className="h-6 w-6" />}
 							title="Reviews and Comments"
-							description="Community feedback built into every page. Reviews, always written, help the best work surface, and comments under your posts carry the conversation."
+							description="Every work takes a recommendation, recommended or not, with room for written notes, and the page shows the share that recommend it. Posts take comments and replies."
 						/>
 					</Reveal>
 					<Reveal delay={400}>
 						<Feature
 							icon={<ChartBarIcon className="h-6 w-6" />}
-							title="Creator Dashboard"
-							description="See your projects, posts, follower count, and content at a glance. Manage drafts and released work from one place. Create and edit projects with rich forms, upload builds, and manage screenshots."
+							title="Your Creator Side"
+							description="Manage works, projects, posts, orders, payments, and analytics from one sidebar, with payout setup through Stripe and a home that shows what needs your attention."
 						/>
 					</Reveal>
 					<Reveal delay={480}>
 						<Feature
 							icon={<UserGroupIcon className="h-6 w-6" />}
 							title="Creator Profiles"
-							description="Your own anther on Anthers: banner, avatar, bio, links, and all your work in one place. Audiences follow you, not individual projects. Like a Patreon page and an itch.io profile combined."
+							description="Your own anther on Anthers: a banner, avatar, bio, links, your Badges and credits, and every work in one place. Audiences follow you, not individual projects."
 						/>
 					</Reveal>
 					<Reveal delay={560}>
@@ -428,7 +486,7 @@ export default function ForCreatorsPage() {
 							// sweep drew is that a jam existing *in the world* is still true (a creator
 							// may upload work made for Ludum Dare) while Anthers *providing* one is not,
 							// and a list of things that "show up in your timeline" is the second sense.
-							description="Follow creators you care about and get their updates in a personalized feed. New project? Devlog post? A track, a chapter, a new build? It all shows up in one timeline."
+							description="Follow creators and get their new posts and releases in one feed, newest first, alongside your own, with no algorithm deciding what you see."
 						/>
 					</Reveal>
 				</div>
@@ -437,37 +495,38 @@ export default function ForCreatorsPage() {
 			{/* Audience building */}
 			<Section tint>
 				<Reveal>
-					<Eyebrow>Your audience</Eyebrow>
+					<Eyebrow>Your Audience</Eyebrow>
 					<H2>Build your audience in one place</H2>
 					<Lede>
-						Like Patreon and YouTube Memberships, but alongside your actual work. Post devlogs,
-						vlogs, podcasts, and blogs, all under the same profile your games live on. Your audience
-						follows <em className="not-italic text-base-content/80">you</em>, not a platform.
+						Like Patreon and YouTube Memberships, but beside the work itself. Publish devlogs,
+						videos, podcasts, and writing under the same profile your games live on, and your
+						audience follows you rather than a platform.
 					</Lede>
 				</Reveal>
 				<div className="mx-auto mt-12 grid max-w-4xl gap-6 text-left md:grid-cols-2">
 					<Reveal delay={0} className="h-full">
-						<Card className="card-lift h-full">
+						<Card className="h-full transition duration-300 motion-safe:hover:-translate-y-1 hover:shadow-md">
 							<h3 style={serif} className="mb-2 text-lg font-medium">
-								Native content creation
+								Native Publishing
 							</h3>
 							<p className="text-sm leading-relaxed text-base-content/70">
-								Write devlogs, upload video updates, share podcast episodes; all natively hosted. No
-								linking out to YouTube or Substack. Your content lives where your audience already
-								is.
+								Publish videos, audio, writing, images, comics, and games directly here, with no
+								links out to YouTube or Substack; your work lives where your audience already is.
 							</p>
 						</Card>
 					</Reveal>
 					<Reveal delay={110} className="h-full">
-						<Card className="card-lift h-full">
-							<h3 style={serif} className="mb-2 text-lg font-medium">
-								Bringing Your Catalog Across{" "}
-								<span className="text-xs text-base-content/45">(not built yet)</span>
-							</h3>
+						<Card className="h-full transition duration-300 motion-safe:hover:-translate-y-1 hover:shadow-md">
+							<div className="mb-2 flex flex-wrap items-center gap-2">
+								<h3 style={serif} className="text-lg font-medium">
+									Importing Your Catalog
+								</h3>
+								<span className="badge badge-soft badge-sm">Planned, not built yet</span>
+							</div>
 							<p className="text-sm leading-relaxed text-base-content/70">
-								One-time importers for itch.io, Patreon, Substack, and YouTube are planned, so a
-								creator can bring an existing catalog over in one step rather than rebuilding it by
-								hand. None of the four works yet.
+								One-time importers for itch.io, Patreon, Substack, and YouTube are planned and not
+								built yet, so bringing an existing catalog across is still by hand. Each is meant to
+								be a single step rather than a rebuild.
 							</p>
 						</Card>
 					</Reveal>
@@ -477,15 +536,15 @@ export default function ForCreatorsPage() {
 			{/* How you get paid — the support model's two channels, creator-side */}
 			<Section>
 				<Reveal>
-					<Eyebrow>How you get paid</Eyebrow>
-					<H2>Two ways money reaches you</H2>
+					<Eyebrow>How You Get Paid</Eyebrow>
+					<H2>Two Ways Money Reaches You</H2>
 					<Lede>
 						There's one thing to support on Anthers: a{" "}
 						<strong className="font-semibold text-base-content/80">monthly amount</strong>, at
-						whatever levels you set. A fan points it at you (and we take no cut of it), or at
-						Anthers, where half of it goes to creators, paid in proportion to the time people spend
-						with their work, and the rest, after the card cost, funds the charitable programs, free
-						access included. Both reach you; neither is a cut of your earnings, and{" "}
+						whatever levels you set. A fan points it at you, and Anthers takes no cut of it; or at
+						Anthers, where half goes to creators in two channels and the rest, after the storage
+						reserve and the card cost, funds the charitable programs, free access included. Both
+						reach you, neither is a cut of your earnings, and{" "}
 						<strong className="font-semibold text-base-content/80">
 							neither one needs the other
 						</strong>
@@ -494,22 +553,24 @@ export default function ForCreatorsPage() {
 				</Reveal>
 				<div className="mx-auto mt-10 grid max-w-4xl gap-8 text-left sm:grid-cols-2">
 					<Reveal delay={0} className="h-full">
-						<SignpostCard step="1" title="Direct Support — 0% Cut" tone="creator">
-							And the part we'll state flatly: nothing is taken.
+						<SignpostCard step="1" title="Direct Support (0% Cut)" tone="creator">
+							Nothing is taken from what a fan gives you directly.
 							<ul>
 								<li>
-									<strong className="font-semibold text-base-content/85">Monthly support</strong> —
-									any amount they choose, recurring like a membership, with no platform cut and no
-									payout processing
+									<strong className="font-semibold text-base-content/85">Monthly support</strong>:
+									any amount they choose, recurring like a membership, with no platform cut, and
+									payouts go through your own Stripe account
 								</li>
 								<li>
-									<strong className="font-semibold text-base-content/85">Anything you sell</strong>{" "}
-									— games, albums, books, prints, merch, services: you set the price a buyer sees,
-									and we show you exactly what you'll receive before you publish
+									<strong className="font-semibold text-base-content/85">Anything you sell</strong>:
+									games, albums, books, prints, merch, services. You set the price a buyer sees, and
+									we show you exactly what you will receive before you publish
 								</li>
 								<li>
 									The only deduction is the at-cost card processing (paid to a third party, never a
-									cent to Anthers). Delivery is free, at any size and any number of downloads
+									cent to Anthers): on a {BADGE_SPEND_STR} monthly amount that comes to{" "}
+									{BADGE_CARD_STR}, so you receive {BADGE_NET_STR} at worst. Delivery is free, at
+									any size and any number of downloads
 								</li>
 							</ul>
 							This is where "0% cut" is simply true, with nothing to qualify.
@@ -518,12 +579,12 @@ export default function ForCreatorsPage() {
 					<Reveal delay={110} className="h-full">
 						<SignpostCard
 							step="2"
-							title="The Anthers Commons — what creators are paid"
+							title="The Anthers Commons: What Creators Receive"
 							tone="anthers"
 						>
 							Fans also point a monthly amount at{" "}
 							<strong className="font-semibold text-base-content/85">the platform itself</strong>.
-							Here's what that does:
+							Here is what that does:
 							<ul>
 								<li>
 									puts {fmtMoney(timePoolFor(publicAccessPrice))} of every{" "}
@@ -535,18 +596,18 @@ export default function ForCreatorsPage() {
 									themselves; whatever they leave unspent joins the by-time split
 								</li>
 								<li>
-									counts every medium equally; an hour of reading, listening, playing, or watching
+									counts every medium equally: an hour of reading, listening, playing, or watching
 									is the same hour
 								</li>
 								<li>
-									raises their Badge (Root → Blossom), which is standing and not a key: it opens no
-									work of yours or anyone's
+									raises their Badge (Root to Blossom, and a "+" beyond), which is standing and not
+									a key: it opens no work of yours or anyone's
 								</li>
 							</ul>
-							{fmtMoney(publicAccessPrice)} a month also lifts their own Public Access limit, so
-							they can spend as much time with your free work as they like. Whatever is left over
-							funds the charitable programs, free access included, not Anthers' pocket. Anthers is a
-							nonprofit: no investors, no profit-taking.
+							{fmtMoney(publicAccessPrice)} a month also lifts that fan's monthly Public Access
+							limit, so their time with your free work is no longer capped. Whatever is left over
+							funds the charitable programs, free access included, not Anthers' pocket; Anthers is a
+							nonprofit with no investors and no profit-taking.
 						</SignpostCard>
 					</Reveal>
 				</div>
@@ -560,7 +621,7 @@ export default function ForCreatorsPage() {
 						<p className="text-sm leading-relaxed text-base-content/70">
 							Work <em className="not-italic font-medium">you</em> hand out (behind one of your own
 							gates, or sold) is paid by direct support, and draws nothing from the Time Pool. Work{" "}
-							<em className="not-italic font-medium">Anthers</em> hands out (the streaming work you
+							<em className="not-italic font-medium">Anthers</em> hands out (the public work you
 							leave ungated, free to everyone) is paid from the Time Pool, funded by everyone
 							backing the commons. Every piece of work pays you exactly once, from the side that
 							carried it.
@@ -569,68 +630,82 @@ export default function ForCreatorsPage() {
 				</Reveal>
 
 				{/* What a fan brings to creators at each Badge (derived from constants) */}
-				<Reveal className="mx-auto mt-12 block max-w-2xl">
-					<Card className="overflow-x-auto">
-						<table className="table">
-							<thead>
-								<tr className="border-base-content/10">
-									{["Badge", "A month to Anthers", "They pay", "To Creators"].map((h, i) => (
-										<th
-											key={h}
-											style={serif}
-											className={`font-medium ${i === 0 ? "" : "text-right"}`}
-										>
-											{h}
-										</th>
-									))}
-								</tr>
-							</thead>
-							<tbody>
-								{BADGE_ORDER.map((b) => {
-									const n = thresholdForBadge(b);
-									const isFree = b === "free";
-									return (
-										<tr
-											key={b}
-											className={`border-base-content/10 ${isFree ? "text-base-content/45" : ""}`}
-										>
-											<td className={isFree ? "" : "font-medium"}>
-												{/* The mark rather than a glyph beside the name: an emblem is art on a
-												    field, so it cannot be dropped into a cell as a character the way
-												    the emoji it replaced could. */}
-												<span className="flex items-center gap-2">
-													{!isFree && <AnthersBadgeMark badge={b} size="h-5 w-5" />}
-													{badgeLabel(b)}
-												</span>
-											</td>
-											<td className="text-right text-base-content/70">{n}</td>
-											<td className="text-right text-base-content/70">
-												{isFree ? "$0" : fmtMoney(n)}
-											</td>
-											<td className="text-right font-medium text-primary">
-												${timePoolFor(n).toFixed(2)}
-												{isFree ? "*" : ""}
-											</td>
-										</tr>
-									);
-								})}
-							</tbody>
-						</table>
+				<Reveal className="mx-auto mt-12 block max-w-3xl">
+					<Card className="min-w-0 overflow-hidden">
+						<div className="max-w-full overflow-x-auto">
+							<table className="table table-sm min-w-[560px]">
+								<thead>
+									<tr className="border-base-content/10">
+										{["Badge", "Monthly Support", "Time Pool", "Sticker Budget", "To Creators"].map(
+											(h, i) => (
+												<th
+													key={h}
+													scope="col"
+													style={serif}
+													className={i === 0 ? "font-medium" : "font-medium text-right"}
+												>
+													{h}
+												</th>
+											),
+										)}
+									</tr>
+								</thead>
+								<tbody>
+									{BADGE_ORDER.map((b) => {
+										const n = thresholdForBadge(b);
+										const isFree = b === "free";
+										return (
+											<tr
+												key={b}
+												className={
+													isFree
+														? "border-base-content/10 text-base-content/45"
+														: "border-base-content/10"
+												}
+											>
+												<th scope="row" className={isFree ? "font-normal" : "font-medium"}>
+													{/* The mark rather than a glyph beside the name: an emblem is art on a
+													    field, so it cannot be dropped into a cell as a character the way
+													    the emoji it replaced could. */}
+													<span className="flex items-center gap-2">
+														{!isFree && <AnthersBadgeMark badge={b} size="h-5 w-5" />}
+														{badgeLabel(b)}
+													</span>
+												</th>
+												<td className="text-right tabular-nums text-base-content/70">
+													{fmtMoney2(n)}
+												</td>
+												<td className="text-right tabular-nums text-base-content/70">
+													{fmtMoney2(timePoolByTimeFor(n))}
+												</td>
+												<td className="text-right tabular-nums text-base-content/70">
+													{fmtMoney2(stickerBudgetFor(n))}
+												</td>
+												<td className="text-right font-medium tabular-nums text-primary">
+													{fmtMoney2(timePoolFor(n))}
+													{isFree ? "*" : ""}
+												</td>
+											</tr>
+										);
+									})}
+								</tbody>
+							</table>
+						</div>
 					</Card>
 				</Reveal>
 				<Reveal>
-					<p className="mx-auto mt-5 max-w-2xl text-xs leading-relaxed text-base-content/45">
-						A fan's Badge is what they're giving Anthers right now (a point-in-time choice, not a
-						rolling total of past spend), and it keeps scaling past Blossom. That money reaches
-						creators two ways: by time through their Time Pool, and by their own hand through their
-						Sticker budget, with whatever they leave unspent joining the by-time split. So what
-						reaches you is your share of their month, not the whole figure. What they give you
-						directly is separate, and carries no platform cut. *A free account pays nothing; Anthers
-						funds its small Time Pool out of free access, so the creators a free user spends time
-						with are paid just the same, up to {FREE_PUBLIC_ACCESS_HOURS} hours of Public Access a
-						month, which supporting Anthers lifts. Delivery costs nothing on either side (no per-GiB
-						charge, however much anyone streams or downloads), and you get {FREE_STORAGE_GIB} GiB of
-						free storage.
+					<p className="mx-auto mt-5 max-w-3xl text-xs leading-relaxed text-base-content/45">
+						A fan's Badge is what they are giving Anthers right now (a point-in-time choice, not a
+						rolling total of past spending), and it keeps scaling past Blossom. The Time Pool and
+						Sticker Budget columns add up to half the monthly amount at every rung; what reaches you
+						is your share of that month, not the whole figure, and what a fan gives you directly is
+						separate and carries no platform cut. *A free account has no monthly amount to split, so
+						the Time Pool Fund covers a small pool on its behalf, budgeted each month from Anthers'
+						own money and published monthly; the creators a free account spends time with are paid
+						just the same, for up to {FREE_PUBLIC_ACCESS_HOURS} hours of Public Access a month, and
+						supporting Anthers lifts that limit. Delivery costs nothing on either side, however much
+						anyone streams or downloads, and every account gets {FREE_STORAGE_GIB} GiB of storage
+						free.
 					</p>
 				</Reveal>
 			</Section>
@@ -638,22 +713,28 @@ export default function ForCreatorsPage() {
 			{/* Your ladder — your gates, Public Access, and your own Badges */}
 			<Section tint>
 				<Reveal>
-					<Eyebrow>Your ladder</Eyebrow>
+					<Eyebrow>Your Ladder</Eyebrow>
 					<H2>Build your own rungs, name them, draw them</H2>
 					<Lede>
-						There is exactly one gate on Anthers and it points at{" "}
-						<em className="not-italic underline decoration-primary/40">you</em>: an amount given to
-						you each month. Every piece of work you make is either behind one of your rungs or free
-						to everyone, and nothing sits in between, because a commons with a velvet rope isn't
-						one.
+						There is one kind of gate on Anthers, and it points at{" "}
+						<em className="not-italic underline decoration-primary/40">you</em>: a monthly amount
+						given to you. Every work is either behind one of your Badges, sold at a price you set,
+						or open to everyone, and a work can offer both a gate and a price, so a supporter clears
+						it with their Badge and everyone else can buy. Nothing sits behind an Anthers Badge,
+						because a commons with a velvet rope isn't one.
 					</Lede>
 				</Reveal>
-				<div className="mx-auto mt-12 grid max-w-4xl gap-6 text-left md:grid-cols-3">
+				<div className="mx-auto mt-12 grid max-w-5xl gap-6 text-left md:grid-cols-3">
 					<Reveal delay={0} className="h-full">
-						<Card className="card-lift h-full">
-							<h3 style={serif} className="mb-2 text-lg font-medium">
-								🌱&nbsp; Your gates
-							</h3>
+						<Card className="h-full transition duration-300 motion-safe:hover:-translate-y-1 hover:shadow-md">
+							<div className="mb-3 flex items-center gap-3">
+								<div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+									<LockClosedIcon className="h-5 w-5" aria-hidden="true" />
+								</div>
+								<h3 style={serif} className="text-lg font-medium">
+									Your Gates
+								</h3>
+							</div>
 							{/* ⚠️ These example rungs were `PUBLIC_ACCESS_PRICE × 1/2/3` — the Anthers
 							    ladder, borrowed. Read as a creator's own options it teaches a $3 step
 							    that no longer exists (the wiki's *How Anthers Talks About Itself* § The Words: no granularity floor, "$2 / $7.50
@@ -661,167 +742,233 @@ export default function ForCreatorsPage() {
 							    deliberately uneven and deliberately not derived from our price. */}
 							<p className="text-sm leading-relaxed text-base-content/70">
 								Your own rungs, at any amount you like: $2, $7.50, $15 a month, whatever suits your
-								work. You write the names and pick what each one opens. Because support is given
+								work. You name each one and choose what it opens. Because support is given
 								deliberately, nobody backs into your inner circle by watching.
 							</p>
 						</Card>
 					</Reveal>
 					<Reveal delay={110} className="h-full">
-						<Card className="card-lift h-full">
-							<h3 style={serif} className="mb-2 text-lg font-medium">
-								🌼&nbsp; Public Access
-							</h3>
+						<Card className="h-full transition duration-300 motion-safe:hover:-translate-y-1 hover:shadow-md">
+							<div className="mb-3 flex items-center gap-3">
+								<div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+									<EyeIcon className="h-5 w-5" aria-hidden="true" />
+								</div>
+								<h3 style={serif} className="text-lg font-medium">
+									Public Access
+								</h3>
+							</div>
 							<p className="text-sm leading-relaxed text-base-content/70">
-								Or gate nothing at all. Streaming work you leave open is free to everyone, and it
-								still earns; the Time Pool pays you for the time people spend with it, so a stranger
-								who has never heard of you costs you nothing and pays you anyway.
+								Or gate nothing at all. Work you leave open is free to every account, and it still
+								earns: the Time Pool pays you for the time people spend with it, so a stranger who
+								has never heard of you costs you nothing and pays you anyway.
 							</p>
 						</Card>
 					</Reveal>
 					<Reveal delay={220} className="h-full">
-						<Card className="card-lift h-full">
-							<h3 style={serif} className="mb-2 text-lg font-medium">
-								👑&nbsp; Your Badges
-							</h3>
+						<Card className="h-full transition duration-300 motion-safe:hover:-translate-y-1 hover:shadow-md">
+							<div className="mb-3 flex items-center gap-3">
+								<div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+									<PaintBrushIcon className="h-5 w-5" aria-hidden="true" />
+								</div>
+								<h3 style={serif} className="text-lg font-medium">
+									Your Badges
+								</h3>
+							</div>
 							<p className="text-sm leading-relaxed text-base-content/70">
-								Every threshold of yours carries a Badge, a small collectible patch your supporters
-								wear. Pick its shape and color, put one of our emblems on it or your own art, and it
-								sits beside Anthers' own Badges as part of the same set.
+								Every rung carries a Badge, a small collectible patch your supporters wear. Pick its
+								shape and color, add one of our emblems or upload your own art, and it sits beside
+								Anthers' own Badges as part of the same set.
 							</p>
 						</Card>
 					</Reveal>
 				</div>
 			</Section>
 
-			{/* Your identity & work — profile + project-page previews, one section */}
+			{/* Your identity & work — profile + work-page previews */}
 			<Section>
 				<Reveal>
-					<Eyebrow>Your identity &amp; work</Eyebrow>
-					<H2>Your home on the internet</H2>
+					<Eyebrow>Your Identity &amp; Work</Eyebrow>
+					<H2>Your Home on the Internet</H2>
 					<Lede>
-						Every creator gets a profile that brings together everything they do (games, devlogs,
-						music, writing), and every project gets a full-featured page adapted to the kind of work
-						you're sharing. One identity, one audience, one URL to share.
+						Every creator gets a profile that brings together everything they make, and every work
+						gets a page built for its medium, from a game's downloads to a book's reader. One
+						identity, one audience, one URL to share.
 					</Lede>
 				</Reveal>
-				<Reveal className="mx-auto mt-12 block max-w-2xl">
-					<p className="mb-3 text-xs font-semibold uppercase tracking-wider text-primary/70">
-						Your profile
-					</p>
-					<Card className="overflow-hidden !p-0 text-left">
-						<div className="h-32 bg-gradient-to-r from-primary/30 to-secondary/30" />
-						<div className="-mt-10 p-7">
-							<div className="mb-4 flex items-end gap-4">
-								<div className="flex h-20 w-20 items-center justify-center rounded-full border-4 border-base-100 bg-base-300 text-2xl font-bold text-base-content/40">
-									A
-								</div>
-								<div className="pb-1">
-									<h3 style={serif} className="text-lg font-medium">
-										Alex Chen
-									</h3>
-									<p className="text-sm text-base-content/50">@alexchen · 2,847 followers</p>
-								</div>
-							</div>
-							<p className="mb-4 text-sm text-base-content/70">
-								Indie game developer and composer. Making puzzle games and ambient soundtracks.
-								Previously shipped Lumina and Glass Garden.
-							</p>
-							<div className="flex gap-1 border-b border-base-content/10 text-sm">
-								<span className="border-b-2 border-primary px-3 pb-2 font-medium text-primary">
-									Projects (12)
-								</span>
-								<span className="px-3 pb-2 text-base-content/50">Posts (34)</span>
-								<span className="px-3 pb-2 text-base-content/50">About</span>
-							</div>
-							<div className="mt-4 grid grid-cols-2 gap-3">
-								{[
-									{ title: "Glass Garden", type: "Game" },
-									{ title: "Ambient Vol. 3", type: "Audio" },
-									{ title: "Lumina OST", type: "Audio" },
-									{ title: "Dev Diary: Shaders", type: "Text" },
-								].map((item) => (
-									<div key={item.title} className="rounded-lg bg-base-200 p-3">
-										<span className="mb-1 inline-block rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
-											{item.type}
-										</span>
-										<p className="text-sm font-medium">{item.title}</p>
+				<div className="mx-auto mt-12 grid max-w-5xl items-start gap-10 text-left lg:grid-cols-2">
+					<Reveal>
+						<p className="mb-3 text-xs font-semibold uppercase tracking-wider text-primary/70">
+							Your Profile
+						</p>
+						<Card className="overflow-hidden !p-0 text-left">
+							<div className="h-24 bg-gradient-to-r from-primary/30 to-secondary/30" />
+							<div className="-mt-9 p-6">
+								<div className="mb-4 flex items-end gap-3">
+									<div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-4 border-base-100 bg-base-300 text-xl font-bold text-base-content/40">
+										A
 									</div>
-								))}
+									<div className="min-w-0 pb-0.5">
+										<h3 style={serif} className="truncate text-lg font-medium">
+											Alex Chen
+										</h3>
+										<p className="truncate text-xs text-base-content/50">
+											@alexchen · 2,847 followers
+										</p>
+									</div>
+								</div>
+								<p className="mb-4 text-sm leading-relaxed text-base-content/70">
+									Indie game developer and composer, making puzzle games and ambient soundtracks.
+									Previously shipped Lumina and Glass Garden.
+								</p>
+								<div className="flex gap-1 overflow-x-auto border-b border-base-content/10 text-xs sm:text-sm">
+									<span className="whitespace-nowrap border-b-2 border-primary px-2.5 pb-2 font-medium text-primary">
+										All Content
+									</span>
+									<span className="whitespace-nowrap px-2.5 pb-2 text-base-content/50">Posts</span>
+									<span className="whitespace-nowrap px-2.5 pb-2 text-base-content/50">Games</span>
+									<span className="whitespace-nowrap px-2.5 pb-2 text-base-content/50">Music</span>
+								</div>
+								<div className="mt-4 grid grid-cols-2 gap-3">
+									{[
+										{
+											title: "Glass Garden",
+											type: "Game",
+											icon: PuzzlePieceIcon,
+											tint: "flex h-14 items-center justify-center bg-gradient-to-br from-primary/25 to-primary/5",
+										},
+										{
+											title: "Ambient Vol. 3",
+											type: "Music",
+											icon: MusicalNoteIcon,
+											tint: "flex h-14 items-center justify-center bg-gradient-to-br from-secondary/25 to-secondary/5",
+										},
+										{
+											title: "Lumina OST",
+											type: "Music",
+											icon: MusicalNoteIcon,
+											tint: "flex h-14 items-center justify-center bg-gradient-to-br from-secondary/25 to-secondary/5",
+										},
+										{
+											title: "Dev Diary: Shaders",
+											type: "Writing",
+											icon: DocumentTextIcon,
+											tint: "flex h-14 items-center justify-center bg-gradient-to-br from-primary/25 to-primary/5",
+										},
+									].map((item) => {
+										const Icon = item.icon;
+										return (
+											<div
+												key={item.title}
+												className="overflow-hidden rounded-xl border border-base-content/10 bg-base-200/60"
+											>
+												<div className={item.tint}>
+													<Icon className="h-5 w-5 text-primary/70" aria-hidden="true" />
+												</div>
+												<div className="p-2.5">
+													<span className="badge badge-soft badge-xs">{item.type}</span>
+													<p className="mt-1 text-xs font-medium sm:text-sm">{item.title}</p>
+												</div>
+											</div>
+										);
+									})}
+								</div>
 							</div>
-						</div>
-					</Card>
-				</Reveal>
-				<Reveal delay={110} className="mx-auto mt-10 block max-w-2xl">
-					<p className="mb-3 text-xs font-semibold uppercase tracking-wider text-primary/70">
-						A project page
-					</p>
-					<Card className="overflow-hidden !p-0 text-left">
-						<div className="flex h-44 items-center justify-center bg-gradient-to-br from-secondary/20 to-primary/20">
-							<span className="text-5xl opacity-30">🎮</span>
-						</div>
-						<div className="p-7">
-							<div className="mb-1 flex items-center gap-2">
-								<span className="rounded-full bg-secondary/15 px-2 py-0.5 text-xs font-medium text-secondary-content">
-									Game
-								</span>
-								<span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-									Free
-								</span>
+						</Card>
+					</Reveal>
+					<Reveal delay={120}>
+						<p className="mb-3 text-xs font-semibold uppercase tracking-wider text-primary/70">
+							A Work Page
+						</p>
+						<Card className="overflow-hidden !p-0 text-left">
+							<div className="flex h-36 items-center justify-center bg-gradient-to-br from-secondary/25 to-primary/15">
+								<PuzzlePieceIcon className="h-12 w-12 text-primary/50" aria-hidden="true" />
 							</div>
-							<h3 style={serif} className="text-xl font-medium">
-								Glass Garden
-							</h3>
-							<p className="text-sm text-base-content/60">
-								A meditative puzzle game about growing crystalline gardens. Explore procedurally
-								generated environments and discover hidden patterns in the growth.
-							</p>
-							<div className="mt-1 flex items-center gap-1 text-sm text-warning">
-								{[1, 2, 3, 4, 5].map((n) => (
-									<StarIcon
-										key={n}
-										className={`h-4 w-4 ${n <= 4 ? "fill-current" : "opacity-30"}`}
-									/>
-								))}
-								<span className="ml-1 text-base-content/50">4.2 (128 ratings)</span>
-							</div>
-							<div className="my-3 border-t border-base-content/10" />
-							<h4 className="mb-2 text-sm font-semibold">Downloads</h4>
-							<div className="flex flex-col gap-2">
-								{[
-									{ platform: "Windows", file: "glass-garden-win.zip", size: "245 MB" },
-									{ platform: "macOS", file: "glass-garden-mac.dmg", size: "260 MB" },
-									{ platform: "Linux", file: "glass-garden-linux.tar.gz", size: "240 MB" },
-								].map((dl) => (
+							<div className="p-6">
+								<div className="mb-2 flex flex-wrap items-center gap-2">
+									<span className="badge badge-soft badge-sm">Game</span>
+									<span className="badge badge-soft badge-sm badge-success">Free Download</span>
+								</div>
+								<h3 style={serif} className="text-xl font-medium">
+									Glass Garden
+								</h3>
+								<p className="mt-1 text-sm leading-relaxed text-base-content/65">
+									A meditative puzzle game about growing crystalline gardens. Explore procedurally
+									generated environments and discover hidden patterns in the growth.
+								</p>
+								<div className="mt-3">
+									<div className="flex items-baseline gap-2">
+										<span className="text-2xl font-semibold tabular-nums text-primary">96%</span>
+										<span className="text-sm text-base-content/60">recommended</span>
+									</div>
 									<div
-										key={dl.platform}
-										className="flex items-center justify-between rounded-lg bg-base-200 p-2 text-sm"
+										className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-base-content/10"
+										aria-hidden="true"
 									>
-										<div>
-											<span className="font-medium">{dl.platform}</span>
-											<span className="ml-2 text-base-content/40">{dl.file}</span>
-										</div>
-										<div className="flex items-center gap-3">
-											<span className="text-base-content/50">{dl.size}</span>
-											<span className="btn btn-primary btn-xs rounded-full">Download</span>
-										</div>
+										<span className="block h-full w-[96%] rounded-full bg-primary/70" />
 									</div>
-								))}
-							</div>
-							<div className="my-3 border-t border-base-content/10" />
-							<h4 className="mb-2 text-sm font-semibold">Devlog</h4>
-							<div className="flex flex-col gap-2 text-sm">
-								<div className="rounded-lg bg-base-200 p-2">
-									<span className="font-medium">v1.2: New biome types</span>
-									<span className="ml-2 text-base-content/40">Jan 15</span>
+									<p className="mt-1.5 text-xs text-base-content/50">123 of 128 recommended it</p>
+									<p className="mt-3 rounded-xl bg-base-200/60 p-3 text-xs italic leading-relaxed text-base-content/65">
+										“A quiet, generous puzzle game.”
+									</p>
 								</div>
-								<div className="rounded-lg bg-base-200 p-2">
-									<span className="font-medium">Behind the procedural generation</span>
-									<span className="ml-2 text-base-content/40">Dec 28</span>
+								<div className="my-4 border-t border-base-content/10" />
+								<h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-base-content/50">
+									Downloads
+								</h4>
+								<div className="flex flex-col gap-2">
+									<div className="flex items-center justify-between gap-2 rounded-xl bg-primary/5 p-2 text-sm">
+										<div className="flex min-w-0 items-center gap-2">
+											<PlayCircleIcon
+												className="h-4 w-4 shrink-0 text-primary"
+												aria-hidden="true"
+											/>
+											<div className="min-w-0">
+												<span className="font-medium">Play in Browser</span>
+												<span className="ml-2 text-xs text-base-content/40">hosted build</span>
+											</div>
+										</div>
+										<span className="btn btn-primary btn-xs rounded-lg">Play</span>
+									</div>
+									{[
+										{ platform: "Windows", file: "glass-garden-win.zip", size: "245 MB" },
+										{ platform: "macOS", file: "glass-garden-mac.dmg", size: "260 MB" },
+										{ platform: "Linux", file: "glass-garden-linux.tar.gz", size: "240 MB" },
+									].map((dl) => (
+										<div
+											key={dl.platform}
+											className="flex items-center justify-between gap-2 rounded-xl bg-base-200/60 p-2 text-sm"
+										>
+											<div className="min-w-0">
+												<span className="font-medium">{dl.platform}</span>
+												<span className="ml-2 hidden text-xs text-base-content/40 sm:inline">
+													{dl.file}
+												</span>
+											</div>
+											<div className="flex shrink-0 items-center gap-2">
+												<span className="text-xs text-base-content/50">{dl.size}</span>
+												<span className="btn btn-outline btn-xs rounded-lg">Download</span>
+											</div>
+										</div>
+									))}
+								</div>
+								<div className="my-4 border-t border-base-content/10" />
+								<h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-base-content/50">
+									Devlog
+								</h4>
+								<div className="flex flex-col gap-2 text-sm">
+									<div className="rounded-xl bg-base-200/60 p-2">
+										<span className="font-medium">v1.2: New biome types</span>
+										<span className="ml-2 text-xs text-base-content/40">Jan 15</span>
+									</div>
+									<div className="rounded-xl bg-base-200/60 p-2">
+										<span className="font-medium">Behind the procedural generation</span>
+										<span className="ml-2 text-xs text-base-content/40">Dec 28</span>
+									</div>
 								</div>
 							</div>
-						</div>
-					</Card>
-				</Reveal>
+						</Card>
+					</Reveal>
+				</div>
 			</Section>
 
 			{/* Questions — above the closing CTA, for the reason noted on /for-users: an FAQ
@@ -847,8 +994,8 @@ export default function ForCreatorsPage() {
 							Ready to share your work?
 						</h2>
 						<p className="mx-auto mt-5 max-w-4xl text-lg leading-relaxed text-base-content/70">
-							Anthers is free to use. No platform profit, no hidden fees. Just publish your work and
-							keep what you earn.
+							Anthers is free to use, with no platform cut on what people give you and no hidden
+							fees. Publish your work and keep what you earn.
 						</p>
 						{/* The one limit the page does not argue, because it cannot be argued away:
 						    publishing requires Stripe's payout setup, which reaches only the countries
@@ -856,17 +1003,20 @@ export default function ForCreatorsPage() {
 						    than in the FAQ alone, so a creator it excludes does not discover it at a
 						    release refusal. No country count — the list moves with Stripe. */}
 						<p className="mx-auto mt-4 max-w-4xl text-sm leading-relaxed text-base-content/50">
-							Publishing also asks for a completed Stripe payout setup, which at launch reaches only
-							the countries Stripe supports for a platform like ours; where you are decides whether
-							you can publish yet, though not whether you can read, follow, and buy.
+							Publishing asks for a completed Stripe payout setup, which today reaches only the
+							countries Stripe supports for a platform like ours. Where you are decides whether you
+							can publish yet; it does not stop you from reading, following, or buying.
 						</p>
 						<div className="mt-8 flex flex-wrap justify-center gap-3">
-							<Link to={startHref} className="btn btn-primary rounded-full px-7">
+							<Link
+								to={startHref}
+								className="btn btn-primary rounded-lg px-7 transition duration-200 motion-safe:hover:-translate-y-0.5"
+							>
 								Create Your Account
 							</Link>
 							<Link
-								to="/resources"
-								className="btn btn-outline rounded-full border-base-content/20 px-7"
+								to="/resources/pay-comparison"
+								className="btn btn-outline rounded-lg border-base-content/20 px-7 transition duration-200 motion-safe:hover:-translate-y-0.5"
 							>
 								Check Our Math
 							</Link>
@@ -895,19 +1045,35 @@ const ACTIONS = [
 type ActionKey = (typeof ACTIONS)[number]["key"];
 
 const MEDIA = [
-	{ key: "video", label: "Video", icon: <FilmIcon className="h-4 w-4" /> },
-	{ key: "games", label: "Games", icon: <PuzzlePieceIcon className="h-4 w-4" /> },
-	{ key: "music", label: "Music", icon: <MusicalNoteIcon className="h-4 w-4" /> },
-	{ key: "writing", label: "Writing", icon: <DocumentTextIcon className="h-4 w-4" /> },
-	{ key: "merch", label: "Merch", icon: <ShoppingBagIcon className="h-4 w-4" /> },
+	{ key: "video", label: "Video", icon: <FilmIcon className="h-4 w-4" aria-hidden="true" /> },
+	{
+		key: "games",
+		label: "Games",
+		icon: <PuzzlePieceIcon className="h-4 w-4" aria-hidden="true" />,
+	},
+	{
+		key: "music",
+		label: "Music",
+		icon: <MusicalNoteIcon className="h-4 w-4" aria-hidden="true" />,
+	},
+	{
+		key: "writing",
+		label: "Writing",
+		icon: <DocumentTextIcon className="h-4 w-4" aria-hidden="true" />,
+	},
+	{
+		key: "merch",
+		label: "Merch",
+		icon: <ShoppingBagIcon className="h-4 w-4" aria-hidden="true" />,
+	},
 ] as const;
 type MediaKey = (typeof MEDIA)[number]["key"];
 
 // Header intro for the per-combo Anthers mini-receipt (below the comparison).
 const RECEIPT_INTRO: Record<ActionKey, string> = {
-	purchase: "the price plus delivery",
-	badge: "what a fan gives you each month",
-	stream: "an hour a fan spends with your public work",
+	purchase: "the listed price, itemized",
+	badge: "monthly support, itemized",
+	stream: "an hour of time, itemized",
 };
 
 const CS_NOTE = "funds the charitable programs";
@@ -1015,13 +1181,13 @@ const anthers = (creator: string, platform: string, platformNote: string): Deal 
 // competes on pay; the by-time share is small and variable, and the real support
 // comes from monthly backing and sales.
 const streamReceipt: Line[] = [
-	{ label: "To You — Your Share of What the Fan Gives Creators", amount: STREAM_HR_PAY },
+	{ label: "To You: Your Share of What the Fan Gives Creators", amount: STREAM_HR_PAY },
 	{
-		label: "Card Processing — Their Share of the At-Cost Card Fee, to the Processor",
+		label: "Card Processing: Their Share of the At-Cost Card Fee, to the Processor",
 		amount: STREAM_HR_CARD,
 	},
 	{
-		label: "Their Storage Reserve & Anthers Support — What's Left of Their Support",
+		label: "Storage Reserve and Anthers Support: What's Left of Their Support",
 		amount: STREAM_HR_FOUNDATION,
 	},
 	{ label: "Anthers Profit", amount: "$0.00" },
@@ -1030,26 +1196,26 @@ const streamReceipt: Line[] = [
  * Stripe. Anthers charges nothing on a purchase (the fee that used to sit here was
  * removed 2026-08-03) and delivery costs nothing (removed 2026-08-12). */
 const purchaseReceipt = (net: string, card: string): Line[] => [
-	{ label: "To You — the Listed Price, less the Card Cost Below", amount: net },
-	{ label: "Card Processing — to the Payment Processor", amount: card },
-	{ label: "Delivery — Every Download, on Every Device, Forever", amount: "$0.00" },
-	{ label: "Anthers — No Cut, No Profit", amount: "$0.00" },
+	{ label: "To You: the Listed Price, Less the Card Cost Below", amount: net },
+	{ label: "Card Processing: to the Payment Processor", amount: card },
+	{ label: "Delivery: Every Download, on Every Device, Forever", amount: "$0.00" },
+	{ label: "Anthers: No Cut, No Profit", amount: "$0.00" },
 ];
 const merchReceipt: Line[] = [
 	{
-		label: `To You — Your $${SALE_25_PHYSICAL.price} Listed, less the Card Cost`,
+		label: `To You: Your $${SALE_25_PHYSICAL.price} Listed, less the Card Cost`,
 		amount: `$${SALE_25_PHYSICAL.creatorReceives}`,
 	},
 	{
-		label: "Card Processing — to the Payment Processor",
+		label: "Card Processing: to the Payment Processor",
 		amount: `$${SALE_25_PHYSICAL.cardFee}`,
 	},
-	{ label: "Anthers — No Cut, No Profit", amount: "$0.00" },
+	{ label: "Anthers: No Cut, No Profit", amount: "$0.00" },
 ];
 const badgeReceipt: Line[] = [
-	{ label: "To You — What the Badge Pays, less the At-Cost Card Share", amount: BADGE_NET_STR },
-	{ label: "Card Processing — one fee on the fan's whole monthly charge", amount: BADGE_CARD_STR },
-	{ label: "Anthers — No Cut, No Profit", amount: "$0.00" },
+	{ label: "To You: What the Badge Pays, Less the At-Cost Card Share", amount: BADGE_NET_STR },
+	{ label: "Card Processing: One Fee on the Fan's Whole Monthly Charge", amount: BADGE_CARD_STR },
+	{ label: "Anthers: No Cut, No Profit", amount: "$0.00" },
 ];
 
 /** The Anthers take-home + receipt for a sale, derived from constants: the list price
@@ -1076,20 +1242,34 @@ const PURCHASE_WRITING = anthersPurchase(8);
 const MATRIX: Record<ActionKey, Partial<Record<MediaKey, Combo>>> = {
 	stream: {
 		video: {
-			scenario: "A fan watches an hour of your public 1080p video",
+			scenario: "A fan watches an hour of your public video",
 			rows: [
 				anthers(STREAM_HR_PAY, STREAM_HR_FOUNDATION, CS_NOTE),
 				{ name: "YouTube (Ads)", creator: "~$0.03", platform: "~$0.03" },
 				{ name: "YouTube (Premium)", creator: "~$0.05–0.20", platform: "~55%" },
 			],
-			note: `${STREAM_FAN} pays a creator about ${STREAM_HR_PAY.replace("~", "")} for an hour of their time — the same whether they watch 720p on mobile or 1080p on desktop, since pay is by time, not bytes, and it climbs with every dollar they give Anthers. Streaming still isn't where Anthers competes; your public page makes your work discoverable and available effectively at cost, with no ads. The real support comes from monthly backing and sales.`,
+			note: `${STREAM_FAN} pays a creator about ${STREAM_HR_PAY.replace("~", "")} for an hour of their time, the same for every medium because pay is by time, not bytes, and it climbs with every dollar they give Anthers. Streaming still isn't where Anthers competes; your public page makes your work discoverable and available at cost, with no ads. The real support comes from monthly backing and sales.`,
 			breakdown: streamReceipt,
 		},
-		// stream × games has no entry on purpose: Anthers does not serve browser builds yet
-		// (`routes/web-builds.ts` registers and never serves), so there is no public play-hour
-		// to price, and the explorer's fallback branch says so rather than presenting the
-		// equal-time payout as live. `stream` has no `merch` entry either — that combo is the
+		// Hosted browser builds are served now (`routes/build-delivery.ts`), and a public
+		// browser game earns Time Pool minutes by time like any other attended medium
+		// (`workEarnsTime` in @anthers/shared/attention) — so this combo has a real
+		// public play-hour to price. `stream` has no `merch` entry; that combo is the
 		// shirt easter egg (see SolutionExplorer).
+		games: {
+			scenario: "A fan plays an hour of your public browser game",
+			rows: [
+				anthers(STREAM_HR_PAY, STREAM_HR_FOUNDATION, CS_NOTE),
+				{
+					name: "itch.io",
+					creator: "$0.00",
+					platform: "no per-play pay",
+					platformNote: "browser hosting is free; creators earn from sales or donations",
+				},
+			],
+			note: `Pay is by time, so an hour with a browser game earns the same as an hour of video, audio, or writing: ${STREAM_FAN} pays a creator about ${STREAM_HR_PAY.replace("~", "")} for an hour of play, whether or not that visitor spends a cent, and it climbs with every dollar they give Anthers. A downloadable-only game has no browser session to count, so sell it outright or open it behind a Badge.`,
+			breakdown: streamReceipt,
+		},
 		music: {
 			scenario: "A fan listens to an hour of your public tracks",
 			rows: [
@@ -1257,7 +1437,7 @@ const MATRIX: Record<ActionKey, Partial<Record<MediaKey, Combo>>> = {
 				{ name: "Patreon", creator: rivalBadgeAllIn(0.1), platform: rivalTakes(0.1) },
 				{ name: "Buy Me a Coffee", creator: rivalBadgeAllIn(0.05), platform: rivalTakes(0.05) },
 			],
-			note: `${BADGE_NOTE} Monthly support backs you, not one thing you made — whatever you turn out next is already covered.`,
+			note: `${BADGE_NOTE} Monthly support backs you, not one thing you made: whatever you turn out next is already covered.`,
 			breakdown: badgeReceipt,
 		},
 	},
@@ -1274,65 +1454,79 @@ function SolutionExplorer() {
 	const combo = MATRIX[action][media];
 
 	return (
-		<Card className="mx-auto max-w-3xl text-left">
+		<Card className="mx-auto max-w-3xl min-w-0 text-left">
 			<p className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-base-content/45">
 				When a user…
 			</p>
 			{/* How the fan supports you — completes "When a user…" */}
-			<div className="flex flex-wrap gap-2">
-				{ACTIONS.map((a) => (
-					<button
-						key={a.key}
-						type="button"
-						onClick={() => setAction(a.key)}
-						className={`rounded-full px-4 py-1.5 text-sm transition-colors ${
-							a.key === action
-								? "bg-primary font-medium text-primary-content"
-								: "bg-base-200 text-base-content/65 hover:bg-base-300"
-						}`}
-					>
-						{a.label}
-					</button>
-				))}
-			</div>
+			<fieldset className="m-0 min-w-0 border-0 p-0">
+				<legend className="sr-only">How a user supports you</legend>
+				<div className="flex flex-wrap gap-2">
+					{ACTIONS.map((a) => {
+						const selected = a.key === action;
+						return (
+							<button
+								key={a.key}
+								type="button"
+								onClick={() => setAction(a.key)}
+								aria-pressed={selected}
+								className={
+									selected
+										? "rounded-full bg-primary px-4 py-1.5 text-sm font-medium text-primary-content shadow-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+										: "rounded-full bg-base-200 px-4 py-1.5 text-sm text-base-content/70 transition-colors hover:bg-base-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+								}
+							>
+								{a.label}
+							</button>
+						);
+					})}
+				</div>
+			</fieldset>
 			{/* …and what kind of work it is */}
-			<div className="mt-3 flex flex-wrap gap-1.5">
-				{MEDIA.map((m) => (
-					<button
-						key={m.key}
-						type="button"
-						onClick={() => setMedia(m.key)}
-						className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-sm transition-colors ${
-							m.key === media
-								? "bg-primary/15 font-medium text-primary"
-								: "text-base-content/55 hover:bg-base-content/5"
-						}`}
-					>
-						{m.icon}
-						{m.label}
-					</button>
-				))}
-			</div>
+			<fieldset className="m-0 mt-3 min-w-0 border-0 p-0">
+				<legend className="sr-only">Kind of work</legend>
+				<div className="flex flex-wrap gap-1.5">
+					{MEDIA.map((m) => {
+						const selected = m.key === media;
+						return (
+							<button
+								key={m.key}
+								type="button"
+								onClick={() => setMedia(m.key)}
+								aria-pressed={selected}
+								className={
+									selected
+										? "flex items-center gap-1.5 rounded-full bg-primary/15 px-3 py-1 text-sm font-medium text-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+										: "flex items-center gap-1.5 rounded-full px-3 py-1 text-sm text-base-content/60 transition-colors hover:bg-base-content/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+								}
+							>
+								{m.icon}
+								{m.label}
+							</button>
+						);
+					})}
+				</div>
+			</fieldset>
 
-			<div className="mt-6">
+			<div className="mt-6" aria-live="polite">
 				{combo ? (
 					<>
 						<p className="mb-4 text-sm text-base-content/60">
-							<span className="font-medium text-base-content/85">{combo.scenario}.</span> Here's
+							<span className="font-medium text-base-content/90">{combo.scenario}.</span> Here's
 							where the money goes:
 						</p>
-						<div className="overflow-x-auto">
-							<table className="table">
+						<div className="max-w-full overflow-x-auto rounded-2xl border border-base-content/10">
+							<table className="table table-sm min-w-[440px]">
 								<thead>
-									<tr className="border-base-content/10">
-										<th style={serif} className="font-medium">
+									<tr className="border-base-content/10 bg-base-200/40">
+										<th scope="col" style={serif} className="font-medium">
 											Platform
 										</th>
-										<th style={serif} className="text-right font-medium">
-											to the Creator
+										<th scope="col" style={serif} className="text-right font-medium">
+											To the Creator
 										</th>
-										<th style={serif} className="text-right font-medium">
-											to the Platform
+										<th scope="col" style={serif} className="text-right font-medium">
+											To the Platform
 										</th>
 									</tr>
 								</thead>
@@ -1342,16 +1536,24 @@ function SolutionExplorer() {
 										return (
 											<tr
 												key={r.name}
-												className={`border-base-content/10 ${isAnthers ? "bg-primary/10 font-semibold" : ""}`}
+												className={
+													isAnthers
+														? "border-base-content/10 bg-primary/10 font-semibold"
+														: "border-base-content/10"
+												}
 											>
 												<td>{r.name}</td>
 												<td
-													className={`text-right ${isAnthers ? "text-primary" : "text-base-content/70"}`}
+													className={
+														isAnthers
+															? "text-right text-primary"
+															: "text-right text-base-content/70"
+													}
 												>
 													{r.creator}
 												</td>
-												<td className={`text-right ${isAnthers ? "" : "text-error"}`}>
-													<span className={isAnthers ? "text-base-content/70" : ""}>
+												<td className={isAnthers ? "text-right" : "text-right text-error"}>
+													<span className={isAnthers ? "text-base-content/70 font-normal" : ""}>
 														{r.platform}
 													</span>
 													{r.platformNote && (
@@ -1366,13 +1568,15 @@ function SolutionExplorer() {
 								</tbody>
 							</table>
 						</div>
-						{combo.note && <p className="mt-3 text-sm text-base-content/55">{combo.note}</p>}
+						{combo.note && (
+							<p className="mt-3 text-sm leading-relaxed text-base-content/55">{combo.note}</p>
+						)}
 						{/* The honest Anthers breakdown — the comparison's "to the Platform" funds free
 							access and the charitable programs, not profit; this itemizes where the rest
 							goes and lands on the line the table can't show: Anthers profit is always $0. */}
 						<div className="mt-4 rounded-2xl border border-base-content/10 bg-base-200/40 p-4">
 							<p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-primary/70">
-								On Anthers, {RECEIPT_INTRO[action]} — Anthers profit is $0
+								On Anthers: {RECEIPT_INTRO[action]} (Anthers profit: $0)
 							</p>
 							<dl className="flex flex-col gap-1.5 text-sm">
 								{combo.breakdown.map((line) => {
@@ -1380,17 +1584,21 @@ function SolutionExplorer() {
 									return (
 										<div
 											key={line.label}
-											className={`flex items-baseline justify-between gap-3 ${
-												isProfit ? "mt-1 border-t border-base-content/10 pt-2 font-medium" : ""
-											}`}
+											className={
+												isProfit
+													? "mt-1 flex items-baseline justify-between gap-3 border-t border-base-content/10 pt-2 font-medium"
+													: "flex items-baseline justify-between gap-3"
+											}
 										>
 											<span className={isProfit ? "text-base-content/80" : "text-base-content/60"}>
 												{line.label}
 											</span>
 											<span
-												className={`shrink-0 font-mono tabular-nums ${
-													isProfit ? "text-primary" : "text-base-content/70"
-												}`}
+												className={
+													isProfit
+														? "shrink-0 font-mono tabular-nums text-primary"
+														: "shrink-0 font-mono tabular-nums text-base-content/70"
+												}
 											>
 												{line.amount}
 											</span>
@@ -1400,40 +1608,21 @@ function SolutionExplorer() {
 							</dl>
 						</div>
 					</>
-				) : media === "games" ? (
-					/* stream × games: browser serving is planned, not built, so there is no public
-					   play-hour to price. The honest empty state beats a false figure. */
-					<div className="flex flex-col items-center gap-2 rounded-2xl bg-base-200/60 px-6 py-12 text-center">
-						<span className="text-3xl">🎮</span>
-						<p style={serif} className="text-lg font-medium">
-							Nothing streams from us yet, so there's no hour to price.
-						</p>
-						<p className="max-w-sm text-sm text-base-content/55">
-							Serving browser games is planned, not built, and until it lands there is no public
-							play-hour for the Time Pool to pay. Meanwhile a fan can buy your games{" "}
-							<button
-								type="button"
-								onClick={() => setAction("purchase")}
-								className="not-italic text-primary underline decoration-primary/40"
-							>
-								outright
-							</button>{" "}
-							or back you monthly, and a web build you host yourself can play embedded.
-						</p>
-					</div>
 				) : (
 					/* Easter egg: you can't stream merch. */
 					<div className="flex flex-col items-center gap-2 rounded-2xl bg-base-200/60 px-6 py-12 text-center">
-						<span className="text-3xl">👕</span>
+						<span className="text-3xl" aria-hidden="true">
+							👕
+						</span>
 						<p style={serif} className="text-lg font-medium">
-							Hey — you wouldn't download a shirt.
+							Hey, you wouldn't download a shirt.
 						</p>
 						<p className="max-w-sm text-sm text-base-content/55">
 							You can't stream merch. Try{" "}
 							<button
 								type="button"
 								onClick={() => setAction("purchase")}
-								className="not-italic text-primary underline decoration-primary/40"
+								className="font-medium text-primary underline decoration-primary/40 underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
 							>
 								Purchases
 							</button>
@@ -1443,20 +1632,20 @@ function SolutionExplorer() {
 				)}
 			</div>
 
-			<p className="mt-5 border-t border-base-content/10 pt-3 text-xs text-base-content/45">
-				Anthers never profits. On a sale, the only deduction from your listed price is the at-cost
-				card processing, paid to Stripe, never a cent to Anthers, and delivery costs nothing however
-				large the work or however often it is downloaded. On a stream, what's left of the fan's
-				support for Anthers after the creators, the storage reserve and the at-cost card fee funds
-				the charitable programs, free access included. What a fan gives you is a pure passthrough.
-				Scenario figures are illustrative; competitor rates are rough public estimates, all-in
-				take-home at the same list price.
+			<p className="mt-5 border-t border-base-content/10 pt-3 text-xs leading-relaxed text-base-content/45">
+				Anthers never takes a profit. On a sale, the only deduction from your listed price is the
+				at-cost card processing, paid to Stripe and never to Anthers, and delivery costs nothing
+				however large the work or however often it is downloaded. On a stream, whatever is left of a
+				fan's support for Anthers after the creators, the storage reserve, and the at-cost card fee
+				funds the charitable programs, free access included. Anthers keeps none of what a fan gives
+				you directly; only the at-cost card fee comes out. Scenario figures are illustrative;
+				competitor rates are rough public estimates, all-in take-home at the same list price.
 			</p>
 		</Card>
 	);
 }
 
-/** A medium card in the "every kind of creative work" grid. */
+/** A medium card in "every kind of creative work" grid. */
 function MediaCard({
 	icon,
 	title,
@@ -1469,18 +1658,21 @@ function MediaCard({
 	features: string[];
 }) {
 	return (
-		<Card className="card-lift h-full">
-			<div className="mb-3 flex items-center gap-2 text-primary">
-				{icon}
-				<span style={serif} className="text-lg font-medium text-base-content">
+		<Card className="h-full transition duration-300 motion-safe:hover:-translate-y-1 hover:shadow-md">
+			<div className="mb-3 flex items-center gap-3">
+				<div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+					{icon}
+				</div>
+				<h3 style={serif} className="text-lg font-medium">
 					{title}
-				</span>
+				</h3>
 			</div>
 			<p className="mb-3 text-sm leading-relaxed text-base-content/65">{description}</p>
-			<ul className="flex flex-col gap-1 text-xs text-base-content/55">
+			<ul className="flex flex-col gap-1.5 text-xs text-base-content/60">
 				{features.map((f) => (
 					<li key={f} className="flex items-center gap-1.5">
-						<span className="text-primary">✓</span> {f}
+						<CheckIcon className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+						{f}
 					</li>
 				))}
 			</ul>
@@ -1488,7 +1680,7 @@ function MediaCard({
 	);
 }
 
-/** A ✓-icon point beside the pricing receipt. */
+/** A point beside the pricing receipt. */
 function PricePoint({
 	icon,
 	title,
@@ -1502,19 +1694,37 @@ function PricePoint({
 		<div className="flex gap-3">
 			<div className="mt-0.5 shrink-0 text-primary">{icon}</div>
 			<div>
-				<h4 className="text-sm font-semibold">{title}</h4>
-				<p className="text-sm text-base-content/60">{children}</p>
+				<h3 className="text-sm font-semibold">{title}</h3>
+				<p className="text-sm leading-relaxed text-base-content/60">{children}</p>
 			</div>
 		</div>
 	);
 }
 
 /** A label + amount line in the example receipt. */
-function ReceiptLine({ label, amount, bold }: { label: string; amount: string; bold?: boolean }) {
+function ReceiptLine({
+	label,
+	amount,
+	bold,
+	accent,
+}: {
+	label: string;
+	amount: string;
+	bold?: boolean;
+	accent?: boolean;
+}) {
 	return (
-		<div className={`flex justify-between ${bold ? "font-semibold" : "text-base-content/70"}`}>
+		<div
+			className={
+				bold
+					? "flex justify-between gap-4 font-semibold"
+					: "flex justify-between gap-4 text-base-content/70"
+			}
+		>
 			<span>{label}</span>
-			<span className="font-mono tabular-nums">{amount}</span>
+			<span className={accent ? "font-mono tabular-nums text-primary" : "font-mono tabular-nums"}>
+				{amount}
+			</span>
 		</div>
 	);
 }
@@ -1528,14 +1738,14 @@ function ReceiptLine({ label, amount, bold }: { label: string; amount: string; b
  */
 function PricingOption({ title, children }: { title: string; children: React.ReactNode }) {
 	return (
-		<Card className="text-center card-lift h-full">
-			<span
+		<Card className="text-center h-full transition duration-300 motion-safe:hover:-translate-y-1 hover:shadow-md">
+			<h3
 				style={serif}
 				className="mb-2 inline-block rounded-full bg-primary/10 px-4 py-1 text-sm font-medium text-primary"
 			>
 				{title}
-			</span>
-			<p className="text-sm text-base-content/65">{children}</p>
+			</h3>
+			<p className="text-sm leading-relaxed text-base-content/65">{children}</p>
 		</Card>
 	);
 }
