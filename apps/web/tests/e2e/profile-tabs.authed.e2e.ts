@@ -68,7 +68,14 @@ test("a visitor opens the same layout without edit controls, and old tab address
 	await expect(focus).toBeVisible();
 	await expect(focus.getByRole("heading", { name: "Badges", exact: true, level: 2 })).toBeVisible();
 	await expect(page.getByRole("link", { name: "Full Profile", exact: true })).toBeVisible();
-	await expect(page.getByTestId("profile-grid")).toHaveCount(0);
+	// The focused view keeps the mandatory blocks (header, avatar, identity) and shows no
+	// content block from the saved layout behind it.
+	await expect(
+		focus.locator('[data-testid="profile-block"][data-block-type="header"]'),
+	).toBeVisible();
+	await expect(
+		focus.locator('[data-testid="profile-block"][data-block-type="content"]'),
+	).toHaveCount(0);
 
 	await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}?tab=credits`);
 	await expect(page.getByRole("heading", { name: "Credits", exact: true, level: 2 })).toBeVisible();

@@ -4,19 +4,24 @@
  * grid of Anthers blocks.
  *
  * ⭐ **The document says what; this file owns how.** Every block type renders the same
- * component the rest of the app already uses — `FeedTile` for Work and Project previews,
- * `ContentMonths` for a content list, `BadgesTab`, `CreatorCredits`, and the media player —
- * so a creator's customized page never grows a parallel card family.
+ * component the rest of the app already uses — the mandatory header, avatar and identity
+ * blocks, `FeedTile` for Work and Project previews, `ContentMonths` for a content list,
+ * `BadgesTab`, `CreatorCredits`, and the media player — so a creator's customized page
+ * never grows a parallel card family.
  *
  * The grid is responsive by construction: twelve columns at `md` and up, with each block
- * taking its own `md:col-span-N`; every block stacks full-width on a small screen. The
- * height is a minimum-height floor in 48 px units (list blocks may grow past it; media
- * blocks fill it), shared with the editor's resize handle.
+ * taking its own `md:col-span-N`; every block stacks full-width on a small screen. Height
+ * is measured in 48 px units: the visual blocks (header image, avatar image and media
+ * players) take it as an exact height, while the flowing blocks use it as a minimum and
+ * grow with their content.
  */
 import { isListened } from "@anthers/shared/content";
 import {
+	isMandatoryProfileBlockType,
+	PROFILE_BLOCK_TYPE_LABELS,
 	PROFILE_CONTENT_SOURCE_LABELS,
 	type ProfileBlock,
+	type ProfileBlockType,
 	type ProfileContentSource,
 	type ProfileLayoutDocument,
 } from "@anthers/shared/profile-layout";
@@ -35,6 +40,12 @@ import BadgesTab from "./BadgesTab";
 import ContentMonths from "./ContentMonths";
 import { CreateMenuTile, CreateTile } from "./CreateTile";
 import CreatorCredits from "./CreatorCredits";
+import {
+	ProfileAvatarBlock,
+	type ProfileFieldPatch,
+	ProfileHeaderBlock,
+	ProfileIdentityBlock,
+} from "./ProfileIdentityBlocks";
 import ProfileMediaBlock from "./ProfileMediaBlock";
 import {
 	type CatalogWork,
@@ -59,7 +70,7 @@ export const PROFILE_SPAN_CLASS: Record<number, string> = {
 	12: "md:col-span-12",
 };
 
-/** One row unit is 48 px; these are the literal minimum-height classes for 2..16 units. */
+/** Flowing blocks take the height as a minimum floor in 48 px units. */
 export const PROFILE_HEIGHT_CLASS: Record<number, string> = {
 	2: "min-h-[96px]",
 	3: "min-h-[144px]",
@@ -78,17 +89,43 @@ export const PROFILE_HEIGHT_CLASS: Record<number, string> = {
 	16: "min-h-[768px]",
 };
 
+/** Visual blocks take the height as an exact box height in 48 px units. */
+export const PROFILE_FIXED_HEIGHT_CLASS: Record<number, string> = {
+	2: "h-[96px]",
+	3: "h-[144px]",
+	4: "h-[192px]",
+	5: "h-[240px]",
+	6: "h-[288px]",
+	7: "h-[336px]",
+	8: "h-[384px]",
+	9: "h-[432px]",
+	10: "h-[480px]",
+	11: "h-[528px]",
+	12: "h-[576px]",
+	13: "h-[624px]",
+	14: "h-[672px]",
+	15: "h-[720px]",
+	16: "h-[768px]",
+};
+
+function fixedHeightBlockType(type: ProfileBlockType): boolean {
+	return type === "header" || type === "avatar" || type === "media";
+}
+
 export function profileSpanClass(span: number): string {
 	return PROFILE_SPAN_CLASS[span] ?? "md:col-span-12";
 }
 
-export function profileHeightClass(height: number): string {
+export function profileHeightClass(type: ProfileBlockType, height: number): string {
+	if (fixedHeightBlockType(type)) {
+		return PROFILE_FIXED_HEIGHT_CLASS[height] ?? "h-[240px]";
+	}
 	return PROFILE_HEIGHT_CLASS[height] ?? "min-h-[288px]";
 }
 
-/** The complete cell classes for a block's grid span and minimum height. */
-export function profileBlockCellClass(span: number, height: number): string {
-	return [profileSpanClass(span), profileHeightClass(height)].join(" ");
+/** The complete cell classes for a block's grid span and height. */
+export function profileBlockCellClass(block: ProfileBlock): string {
+	return [profileSpanClass(block.span), profileHeightClass(block.type, block.height)].join(" ");
 }
 
 export interface ProfileBlockData {
@@ -99,8 +136,20 @@ export interface ProfileBlockData {
 	creatorStatus: CreatorStatus | null;
 	isAuthenticated: boolean;
 	isOwnProfile: boolean;
+	followerCount: number;
+	isFollowing: boolean;
+	followPermissionMissing: boolean;
+	imageBusy: boolean;
+	/** Whether the creator has a Badge ladder, which makes a Badges block present by definition. */
+	hasBadges: boolean;
 	onEditBadge: (badge: CreatorBadge) => void;
 	onAddBadge: () => void;
+	onFollow: () => void;
+	onConfirmBlock: () => void;
+	onReport: () => void;
+	onUploadImage: (kind: "avatar" | "banner") => void;
+	onRepositionImage: (kind: "avatar" | "banner") => void;
+	onSaveField: (patch: ProfileFieldPatch) => Promise<void>;
 }
 
 /** A label that names the block and, for a preview or media block, its chosen item. */
@@ -109,8 +158,6 @@ export function profileBlockDisplayLabel(
 	data: Pick<ProfileBlockData, "works" | "projects">,
 ): string {
 	if (block.type === "content") return PROFILE_CONTENT_SOURCE_LABELS[block.source];
-	if (block.type === "badges") return "Badges";
-	if (block.type === "credits") return "Credits";
 	if (block.type === "work") {
 		const work = block.workId ? data.works.find((item) => item.id === block.workId) : null;
 		return work?.title ? `Work: ${work.title}` : "Work Preview";
@@ -121,12 +168,22 @@ export function profileBlockDisplayLabel(
 			: null;
 		return project?.title ? `Project: ${project.title}` : "Project Preview";
 	}
-	const work = block.workId ? data.works.find((item) => item.id === block.workId) : null;
-	return work?.title ? `Media: ${work.title}` : "Media Player";
+	if (block.type === "media") {
+		const work = block.workId ? data.works.find((item) => item.id === block.workId) : null;
+		return work?.title ? `Media: ${work.title}` : "Media Player";
+	}
+	return PROFILE_BLOCK_TYPE_LABELS[block.type];
+}
+
+/** Whether an editor block cannot be removed: the mandatory three, and Badges when the creator has one. */
+export function profileBlockRequired(block: ProfileBlock, hasBadges: boolean): boolean {
+	if (isMandatoryProfileBlockType(block.type)) return true;
+	return block.type === "badges" && hasBadges;
 }
 
 /** Whether a view-mode grid should spend a slot on this block. */
 export function profileBlockAvailable(block: ProfileBlock, data: ProfileBlockData): boolean {
+	if (block.type === "badges") return data.hasBadges || data.isOwnProfile;
 	if (block.type === "work") {
 		return block.workId !== null && data.works.some((work) => work.id === block.workId);
 	}
@@ -266,6 +323,45 @@ export function ProfileBlockBody({
 	editing?: boolean;
 }) {
 	switch (block.type) {
+		case "header":
+			return (
+				<ProfileHeaderBlock
+					image={data.creator.bannerImage}
+					isOwner={data.isAuthenticated && data.isOwnProfile && !editing}
+					busy={data.imageBusy}
+					onUpload={() => data.onUploadImage("banner")}
+					onReposition={() => data.onRepositionImage("banner")}
+				/>
+			);
+		case "avatar":
+			return (
+				<ProfileAvatarBlock
+					avatar={data.creator.avatar}
+					displayName={data.creator.displayName}
+					handle={data.creator.handle}
+					isOwner={data.isAuthenticated && data.isOwnProfile && !editing}
+					busy={data.imageBusy}
+					onUpload={() => data.onUploadImage("avatar")}
+					onReposition={() => data.onRepositionImage("avatar")}
+				/>
+			);
+		case "identity":
+			return (
+				<ProfileIdentityBlock
+					creator={data.creator}
+					isAuthenticated={data.isAuthenticated}
+					isOwnProfile={data.isOwnProfile}
+					followerCount={data.followerCount}
+					isFollowing={data.isFollowing}
+					followPermissionMissing={data.followPermissionMissing}
+					creatorStatus={data.creatorStatus}
+					onFollow={data.onFollow}
+					onConfirmBlock={data.onConfirmBlock}
+					onReport={data.onReport}
+					onSaveField={data.onSaveField}
+					readOnly={editing}
+				/>
+			);
 		case "content":
 			return <ContentBlockBody source={block.source} data={data} editing={editing} />;
 		case "badges": {
@@ -335,7 +431,7 @@ export function ProfileBlockBody({
 				) : null;
 			}
 			return (
-				<div className="flex flex-1 flex-col">
+				<div className="flex h-full min-h-0 flex-1 flex-col">
 					<ProfileMediaBlock
 						work={work}
 						creatorId={data.creator.id}
@@ -370,10 +466,7 @@ export function ProfileBlockGrid({
 					data-testid="profile-block"
 					data-block-id={block.id}
 					data-block-type={block.type}
-					className={[
-						"flex min-w-0 flex-col",
-						profileBlockCellClass(block.span, block.height),
-					].join(" ")}
+					className={["flex min-w-0 flex-col", profileBlockCellClass(block)].join(" ")}
 				>
 					<ProfileBlockBody block={block} data={data} />
 				</div>

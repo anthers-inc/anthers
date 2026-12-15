@@ -9,16 +9,29 @@
  * document only says what blocks exist, in what order, how wide and tall they sit, and
  * which Work, Project or content source a block points at.
  *
+ * ⭐ **Three blocks are mandatory: header image, avatar image and identity.** Every page
+ * must contain exactly one of each, because their content is also used elsewhere on the
+ * site (the creator card, lists and link previews read the same profile facts). They are
+ * still ordinary grid blocks — movable and resizable like any other — but they cannot be
+ * removed, and the page editor never offers them in Add Block. Badges follow the
+ * creator's data: when a creator has a Badge ladder a Badges block is present by
+ * definition, and when they have none it is absent (see `withBadgesPresence`).
+ *
+ * Every other block kind is optional: a creator adds what suits the page, moves it,
+ * resizes it, configures it and removes it.
+ *
  * ⚠️ **The closed vocabulary is the trust boundary.** A layout can be copied, exported
  * and imported as a preset — including one authored by somebody else — so an unknown
  * key, a free-form string where an enum belongs, or a script-shaped field is refused
  * rather than stored. There is no CSS, HTML or executable content in the format, and
  * `profileLayoutSchema` is strict at every object.
  *
- * The grid is flow-ordered: `span` is how many of twelve desktop columns a block takes
- * (the small viewport stacks every block full-width), and `height` is a minimum height
- * in `PROFILE_LAYOUT_UNIT_PX` units. List blocks grow past their minimum to show their
- * content; media blocks fill the space so resizing them changes the player's box.
+ * Geometry is flow-ordered: `span` is how many of twelve desktop columns a block takes
+ * (the small viewport stacks every block full-width), and `height` is measured in
+ * `PROFILE_LAYOUT_UNIT_PX` units. Visual blocks — header image, avatar image and media
+ * players — use it as an exact height so resizing changes the image or player box;
+ * flowing blocks (identity, content, Badges, Credits and previews) use it as a minimum
+ * height and grow with their content.
  */
 import { z } from "zod";
 
@@ -32,14 +45,26 @@ export const PROFILE_BLOCK_MIN_HEIGHT = 2;
 export const PROFILE_BLOCK_MAX_HEIGHT = 16;
 export const MAX_PROFILE_BLOCKS = 24;
 
-export const PROFILE_BANNER_HEIGHTS = ["short", "medium", "tall"] as const;
-export type ProfileBannerHeight = (typeof PROFILE_BANNER_HEIGHTS)[number];
+/** The blocks every page must carry exactly one of. */
+export const PROFILE_MANDATORY_BLOCK_TYPES = ["header", "avatar", "identity"] as const;
+export type ProfileMandatoryBlockType = (typeof PROFILE_MANDATORY_BLOCK_TYPES)[number];
 
-export const PROFILE_BANNER_HEIGHT_LABELS: Record<ProfileBannerHeight, string> = {
-	short: "Short",
-	medium: "Medium",
-	tall: "Tall",
-};
+/** All other block kinds are optional; Badges is special-cased by `withBadgesPresence`. */
+export const PROFILE_OPTIONAL_BLOCK_TYPES = [
+	"content",
+	"badges",
+	"credits",
+	"work",
+	"project",
+	"media",
+] as const;
+export type ProfileOptionalBlockType = (typeof PROFILE_OPTIONAL_BLOCK_TYPES)[number];
+
+export const PROFILE_BLOCK_TYPES = [
+	...PROFILE_MANDATORY_BLOCK_TYPES,
+	...PROFILE_OPTIONAL_BLOCK_TYPES,
+] as const;
+export type ProfileBlockType = (typeof PROFILE_BLOCK_TYPES)[number];
 
 export const PROFILE_CONTENT_SOURCES = [
 	"all",
@@ -60,17 +85,10 @@ export const PROFILE_CONTENT_SOURCE_LABELS: Record<ProfileContentSource, string>
 	writing: "Writing",
 };
 
-export const PROFILE_BLOCK_TYPES = [
-	"content",
-	"badges",
-	"credits",
-	"work",
-	"project",
-	"media",
-] as const;
-export type ProfileBlockType = (typeof PROFILE_BLOCK_TYPES)[number];
-
 export const PROFILE_BLOCK_TYPE_LABELS: Record<ProfileBlockType, string> = {
+	header: "Header Image",
+	avatar: "Avatar Image",
+	identity: "Identity",
 	content: "Content List",
 	badges: "Badges",
 	credits: "Credits",
@@ -87,6 +105,33 @@ const blockIdSchema = z
 const spanSchema = z.number().int().min(PROFILE_BLOCK_MIN_SPAN).max(PROFILE_BLOCK_MAX_SPAN);
 const heightSchema = z.number().int().min(PROFILE_BLOCK_MIN_HEIGHT).max(PROFILE_BLOCK_MAX_HEIGHT);
 const referenceIdSchema = z.number().int().positive().nullable();
+
+const headerBlockSchema = z
+	.object({
+		id: blockIdSchema,
+		type: z.literal("header"),
+		span: spanSchema,
+		height: heightSchema,
+	})
+	.strict();
+
+const avatarBlockSchema = z
+	.object({
+		id: blockIdSchema,
+		type: z.literal("avatar"),
+		span: spanSchema,
+		height: heightSchema,
+	})
+	.strict();
+
+const identityBlockSchema = z
+	.object({
+		id: blockIdSchema,
+		type: z.literal("identity"),
+		span: spanSchema,
+		height: heightSchema,
+	})
+	.strict();
 
 const contentBlockSchema = z
 	.object({
@@ -149,6 +194,9 @@ const mediaBlockSchema = z
 	.strict();
 
 export const profileBlockSchema = z.discriminatedUnion("type", [
+	headerBlockSchema,
+	avatarBlockSchema,
+	identityBlockSchema,
 	contentBlockSchema,
 	badgesBlockSchema,
 	creditsBlockSchema,
@@ -157,6 +205,9 @@ export const profileBlockSchema = z.discriminatedUnion("type", [
 	mediaBlockSchema,
 ]);
 
+export type ProfileHeaderBlock = z.infer<typeof headerBlockSchema>;
+export type ProfileAvatarBlock = z.infer<typeof avatarBlockSchema>;
+export type ProfileIdentityBlock = z.infer<typeof identityBlockSchema>;
 export type ProfileContentBlock = z.infer<typeof contentBlockSchema>;
 export type ProfileBadgesBlock = z.infer<typeof badgesBlockSchema>;
 export type ProfileCreditsBlock = z.infer<typeof creditsBlockSchema>;
@@ -164,6 +215,9 @@ export type ProfileWorkBlock = z.infer<typeof workBlockSchema>;
 export type ProfileProjectBlock = z.infer<typeof projectBlockSchema>;
 export type ProfileMediaBlock = z.infer<typeof mediaBlockSchema>;
 export type ProfileBlock =
+	| ProfileHeaderBlock
+	| ProfileAvatarBlock
+	| ProfileIdentityBlock
 	| ProfileContentBlock
 	| ProfileBadgesBlock
 	| ProfileCreditsBlock
@@ -171,23 +225,48 @@ export type ProfileBlock =
 	| ProfileProjectBlock
 	| ProfileMediaBlock;
 
+function validateProfileBlocks(blocks: ProfileBlock[], ctx: z.RefinementCtx): void {
+	const ids = new Set<string>();
+	const counts = new Map<ProfileBlockType, number>();
+	for (const block of blocks) {
+		if (ids.has(block.id)) {
+			ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Every block needs its own id." });
+			return;
+		}
+		ids.add(block.id);
+		counts.set(block.type, (counts.get(block.type) ?? 0) + 1);
+	}
+	for (const type of PROFILE_MANDATORY_BLOCK_TYPES) {
+		if ((counts.get(type) ?? 0) !== 1) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: `A page needs exactly one ${type} block.`,
+			});
+			return;
+		}
+	}
+	if ((counts.get("badges") ?? 0) > 1) {
+		ctx.addIssue({
+			code: z.ZodIssueCode.custom,
+			message: "A page can hold at most one Badges block.",
+		});
+	}
+}
+
 export const profileLayoutSchema = z
 	.object({
 		version: z.literal(PROFILE_LAYOUT_VERSION),
-		bannerHeight: z.enum(PROFILE_BANNER_HEIGHTS),
-		blocks: z
-			.array(profileBlockSchema)
-			.max(MAX_PROFILE_BLOCKS)
-			.refine((blocks) => new Set(blocks.map((block) => block.id)).size === blocks.length, {
-				message: "Every block needs its own id.",
-			}),
+		blocks: z.array(profileBlockSchema).max(MAX_PROFILE_BLOCKS).superRefine(validateProfileBlocks),
 	})
 	.strict();
 
 export type ProfileLayoutDocument = z.infer<typeof profileLayoutSchema>;
 
-export function isProfileBannerHeight(value: unknown): value is ProfileBannerHeight {
-	return typeof value === "string" && (PROFILE_BANNER_HEIGHTS as readonly string[]).includes(value);
+export function isMandatoryProfileBlockType(value: unknown): value is ProfileMandatoryBlockType {
+	return (
+		typeof value === "string" &&
+		(PROFILE_MANDATORY_BLOCK_TYPES as readonly string[]).includes(value)
+	);
 }
 
 export function isProfileContentSource(value: unknown): value is ProfileContentSource {
@@ -203,15 +282,18 @@ export function isProfileBlockType(value: unknown): value is ProfileBlockType {
 /**
  * The default page every creator starts with, and the one Reset to Default restores.
  *
- * ⭐ **The default is deliberately one compact Content List**, the timeline the profile has
- * always opened on, now under a shorter banner and with no tab row pushing it down. Badges,
- * Credits, individual previews and media belong to a page the creator chooses to build.
+ * ⭐ **The default is the compact composition**: a short header image across the top, the
+ * avatar beside the identity block, and one full-width All Content block below. Every part
+ * is an ordinary block the creator can move and resize; Badges joins automatically when
+ * the creator has a Badge ladder.
  */
 export function defaultProfileLayout(): ProfileLayoutDocument {
 	return {
 		version: PROFILE_LAYOUT_VERSION,
-		bannerHeight: "short",
 		blocks: [
+			{ id: "header", type: "header", span: PROFILE_BLOCK_MAX_SPAN, height: 5 },
+			{ id: "avatar", type: "avatar", span: 3, height: 4 },
+			{ id: "identity", type: "identity", span: 9, height: 4 },
 			{
 				id: "default-content",
 				type: "content",
@@ -223,13 +305,40 @@ export function defaultProfileLayout(): ProfileLayoutDocument {
 	};
 }
 
+function uniqueBlockId(base: string, blocks: ProfileBlock[]): string {
+	const taken = new Set(blocks.map((block) => block.id));
+	if (!taken.has(base)) return base;
+	let suffix = 2;
+	while (taken.has(`${base}-${suffix}`)) suffix++;
+	return `${base}-${suffix}`;
+}
+
+/**
+ * Ensure a layout has exactly one header, avatar and identity block, keeping whatever
+ * valid blocks were already there. Missing mandatory blocks are added at the front with
+ * their default geometry; any duplicate mandatory block is left to the schema, which
+ * validation calls out on import and on write.
+ */
+function withMandatoryBlocks(blocks: ProfileBlock[]): ProfileBlock[] {
+	const present = new Set(
+		blocks.filter((block) => isMandatoryProfileBlockType(block.type)).map((block) => block.type),
+	);
+	const missing: ProfileBlock[] = [];
+	for (const type of PROFILE_MANDATORY_BLOCK_TYPES) {
+		if (present.has(type)) continue;
+		const defaults = PROFILE_BLOCK_DEFAULTS[type];
+		const id = uniqueBlockId(type, [...blocks, ...missing]);
+		missing.push({ id, type, span: defaults.span, height: defaults.height } as ProfileBlock);
+	}
+	return missing.length > 0 ? [...missing, ...blocks] : blocks;
+}
+
 /**
  * Read a stored or imported layout into something renderable without ever throwing.
  *
  * A null or unknown-version value is the default page. A layout of the current version
- * keeps its valid blocks and drops the rest, so one bad block cannot take a creator's
- * whole page down. An explicitly empty block list stays empty rather than resurrecting
- * the default, which is what a creator who removed every block meant.
+ * keeps its valid blocks, drops the rest and gains any missing mandatory block, so one
+ * bad block or an older pre-mandatory document cannot take a creator's page down.
  */
 export function normalizeProfileLayout(raw: unknown): ProfileLayoutDocument {
 	const parsed = profileLayoutSchema.safeParse(raw);
@@ -246,6 +355,15 @@ export function normalizeProfileLayout(raw: unknown): ProfileLayoutDocument {
 		const block = profileBlockSchema.safeParse(entry);
 		if (!block.success) continue;
 		if (seenIds.has(block.data.id)) continue;
+		if (
+			isMandatoryProfileBlockType(block.data.type) &&
+			blocks.some((existing) => existing.type === block.data.type)
+		) {
+			continue;
+		}
+		if (block.data.type === "badges" && blocks.some((existing) => existing.type === "badges")) {
+			continue;
+		}
 		seenIds.add(block.data.id);
 		blocks.push(block.data);
 	}
@@ -253,9 +371,51 @@ export function normalizeProfileLayout(raw: unknown): ProfileLayoutDocument {
 	if (candidate.blocks.length > 0 && blocks.length === 0) return defaultProfileLayout();
 	return {
 		version: PROFILE_LAYOUT_VERSION,
-		bannerHeight: isProfileBannerHeight(candidate.bannerHeight) ? candidate.bannerHeight : "short",
-		blocks,
+		blocks: withMandatoryBlocks(blocks),
 	};
+}
+
+/**
+ * Apply the data-driven Badges rule to a layout: a creator with a Badge ladder has a
+ * Badges block by definition (inserted after the identity block when the saved layout
+ * does not have one), and a creator with none does not carry one.
+ */
+export function withBadgesPresence(
+	layout: ProfileLayoutDocument,
+	hasBadges: boolean,
+): ProfileLayoutDocument {
+	const withoutBadges = layout.blocks.filter((block) => block.type !== "badges");
+	if (!hasBadges) {
+		if (withoutBadges.length === layout.blocks.length) return layout;
+		return { ...layout, blocks: withoutBadges };
+	}
+	if (layout.blocks.some((block) => block.type === "badges")) return layout;
+	const defaults = PROFILE_BLOCK_DEFAULTS.badges;
+	const id = uniqueBlockId("badges", layout.blocks);
+	const badges: ProfileBadgesBlock = {
+		id,
+		type: "badges",
+		span: defaults.span,
+		height: defaults.height,
+	};
+	const identityIndex = layout.blocks.findIndex((block) => block.type === "identity");
+	const insertAt = identityIndex === -1 ? layout.blocks.length : identityIndex + 1;
+	let blocks = [...layout.blocks];
+	blocks.splice(insertAt, 0, badges);
+	// At the block cap, the newest data-driven block takes the last optional slot.
+	while (blocks.length > MAX_PROFILE_BLOCKS) {
+		let removable = -1;
+		for (let index = blocks.length - 1; index >= 0; index--) {
+			const candidate = blocks[index]!;
+			if (candidate.type !== "badges" && !isMandatoryProfileBlockType(candidate.type)) {
+				removable = index;
+				break;
+			}
+		}
+		if (removable === -1) break;
+		blocks = blocks.filter((_, index) => index !== removable);
+	}
+	return { ...layout, blocks };
 }
 
 export function clampProfileSpan(value: number): number {
@@ -283,10 +443,13 @@ export interface NewProfileBlockInit {
 	loop?: boolean;
 }
 
-/** The default geometry and settings each kind of block arrives with in the editor. */
+/** The default geometry each kind of block arrives with in the editor. */
 export const PROFILE_BLOCK_DEFAULTS: Record<ProfileBlockType, { span: number; height: number }> = {
+	header: { span: 12, height: 5 },
+	avatar: { span: 3, height: 4 },
+	identity: { span: 9, height: 4 },
 	content: { span: 12, height: 6 },
-	badges: { span: 6, height: 8 },
+	badges: { span: 12, height: 8 },
 	credits: { span: 6, height: 6 },
 	work: { span: 4, height: 5 },
 	project: { span: 4, height: 5 },
@@ -303,20 +466,15 @@ export function createProfileBlock(
 	const height = clampProfileHeight(init.height ?? defaults.height);
 	let block: ProfileBlock;
 	switch (type) {
-		case "content":
-			block = {
-				id,
-				type,
-				span,
-				height,
-				source: init.source ?? "all",
-			};
-			break;
+		case "header":
+		case "avatar":
+		case "identity":
 		case "badges":
-			block = { id, type, span, height };
-			break;
 		case "credits":
 			block = { id, type, span, height };
+			break;
+		case "content":
+			block = { id, type, span, height, source: init.source ?? "all" };
 			break;
 		case "work":
 			block = { id, type, span, height, workId: referenceId(init.workId) };
@@ -345,6 +503,12 @@ export function addProfileBlock(
 ): ProfileLayoutDocument {
 	if (layout.blocks.length >= MAX_PROFILE_BLOCKS) return layout;
 	if (layout.blocks.some((existing) => existing.id === block.id)) return layout;
+	// The mandatory blocks and the data-driven Badges block are never added from the
+	// palette; they are already there or arrive through `withBadgesPresence`.
+	if (isMandatoryProfileBlockType(block.type)) return layout;
+	if (block.type === "badges" && layout.blocks.some((existing) => existing.type === "badges")) {
+		return layout;
+	}
 	return { ...layout, blocks: [...layout.blocks, block] };
 }
 
@@ -352,7 +516,9 @@ export function removeProfileBlock(
 	layout: ProfileLayoutDocument,
 	id: string,
 ): ProfileLayoutDocument {
-	if (!layout.blocks.some((block) => block.id === id)) return layout;
+	const target = layout.blocks.find((block) => block.id === id);
+	if (!target) return layout;
+	if (isMandatoryProfileBlockType(target.type)) return layout;
 	return { ...layout, blocks: layout.blocks.filter((block) => block.id !== id) };
 }
 
@@ -480,13 +646,6 @@ export function moveProfileBlockOver(
 	return { ...layout, blocks: remaining };
 }
 
-export function setProfileBannerHeight(
-	layout: ProfileLayoutDocument,
-	bannerHeight: ProfileBannerHeight,
-): ProfileLayoutDocument {
-	return { ...layout, bannerHeight };
-}
-
 export function profileBlockLabel(block: ProfileBlock): string {
 	if (block.type === "content") return PROFILE_CONTENT_SOURCE_LABELS[block.source];
 	return PROFILE_BLOCK_TYPE_LABELS[block.type];
@@ -503,7 +662,8 @@ export type ProfileLayoutImportResult =
 
 /**
  * Read a preset from text. Import runs the same strict schema as the API write, so a
- * pasted document cannot smuggle fields the renderer would not understand.
+ * pasted document cannot smuggle fields the renderer would not understand, and a preset
+ * that leaves out a mandatory block is refused rather than rendered half a profile.
  */
 export function importProfileLayout(text: string): ProfileLayoutImportResult {
 	let raw: unknown;

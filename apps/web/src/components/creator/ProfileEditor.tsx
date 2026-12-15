@@ -3,8 +3,10 @@
  * The creator page editor: the in-place mode the Edit Page button opens.
  *
  * Every block on the canvas can be moved (drag its handle or the arrow buttons), resized
- * (drag the corner handle or pick a width and height in Settings), configured, removed,
- * and added from the Add Block dialog. Edits live in a draft held by the page until Save
+ * (drag the corner handle or pick a width and height in Settings) and configured. Optional
+ * blocks can also be removed and new ones added from the Add Block dialog; the mandatory
+ * header, avatar and identity blocks (and the data-driven Badges block when the creator
+ * has a ladder) stay on the page. Edits live in a draft held by the page until Save
  * Changes; Cancel throws the draft away, and nothing is written until Save.
  *
  * The preview inside each editing frame is inert so a creator cannot navigate away from
@@ -24,8 +26,6 @@ import {
 	moveProfileBlockBy,
 	moveProfileBlockOver,
 	type NewProfileBlockInit,
-	PROFILE_BANNER_HEIGHT_LABELS,
-	PROFILE_BANNER_HEIGHTS,
 	PROFILE_CONTENT_SOURCE_LABELS,
 	PROFILE_CONTENT_SOURCES,
 	PROFILE_LAYOUT_UNIT_PX,
@@ -34,7 +34,6 @@ import {
 	type ProfileContentSource,
 	type ProfileLayoutDocument,
 	removeProfileBlock,
-	setProfileBannerHeight,
 	updateProfileBlock,
 } from "@anthers/shared/profile-layout";
 import {
@@ -62,6 +61,7 @@ import {
 	type ProfileBlockData,
 	profileBlockCellClass,
 	profileBlockDisplayLabel,
+	profileBlockRequired,
 } from "./ProfileBlocks";
 
 const WIDTH_LABELS: Record<number, string> = {
@@ -127,7 +127,7 @@ const ADDABLE_BLOCKS: Array<{
 function editorBlockClass(block: ProfileBlock, dragging: boolean, resizing: boolean): string {
 	return [
 		"relative flex min-w-0 flex-col rounded-box border-2 border-dashed bg-base-100/70 transition-colors",
-		profileBlockCellClass(block.span, block.height),
+		profileBlockCellClass(block),
 		dragging ? "opacity-50" : "border-base-300",
 		resizing ? "border-primary" : "",
 	]
@@ -521,27 +521,9 @@ export default function ProfileEditor({
 						</div>
 					</div>
 					<div className="flex flex-wrap items-center gap-4">
-						<label className="flex items-center gap-2 text-xs font-semibold text-base-content/70">
-							Header Height
-							<select
-								className="select select-sm"
-								value={layout.bannerHeight}
-								onChange={(event) =>
-									onChange(
-										setProfileBannerHeight(
-											layout,
-											event.target.value as ProfileLayoutDocument["bannerHeight"],
-										),
-									)
-								}
-							>
-								{PROFILE_BANNER_HEIGHTS.map((height) => (
-									<option key={height} value={height}>
-										{PROFILE_BANNER_HEIGHT_LABELS[height]}
-									</option>
-								))}
-							</select>
-						</label>
+						<span className="text-xs text-base-content/60">
+							Header, avatar and identity stay on the page — move or resize them like any block.
+						</span>
 						{atMax && (
 							<span className="text-xs text-base-content/60">
 								This page holds the most blocks it can ({MAX_PROFILE_BLOCKS}).
@@ -563,6 +545,7 @@ export default function ProfileEditor({
 			>
 				{layout.blocks.map((block, index) => {
 					const label = profileBlockDisplayLabel(block, data);
+					const required = profileBlockRequired(block, data.hasBadges);
 					const settingsOpen = settingsId === block.id;
 					const isDropTarget = dropTarget?.id === block.id && draggingId !== block.id;
 					return (
@@ -622,6 +605,14 @@ export default function ProfileEditor({
 								<span className="min-w-0 flex-1 truncate text-xs font-semibold text-base-content/80">
 									{label}
 								</span>
+								{required && (
+									<span
+										className="badge badge-xs badge-ghost shrink-0"
+										title="This block stays on the page"
+									>
+										Required
+									</span>
+								)}
 								<button
 									type="button"
 									className="btn btn-ghost btn-square btn-xs"
@@ -652,18 +643,20 @@ export default function ProfileEditor({
 									<Cog6ToothIcon className="h-4 w-4" aria-hidden="true" />
 									<span className="hidden sm:inline">Settings</span>
 								</button>
-								<button
-									type="button"
-									className="btn btn-ghost btn-square btn-xs text-error"
-									aria-label={`Remove ${label}`}
-									title="Remove block"
-									onClick={() => {
-										onChange(removeProfileBlock(layout, block.id));
-										if (settingsId === block.id) setSettingsId(null);
-									}}
-								>
-									<TrashIcon className="h-4 w-4" aria-hidden="true" />
-								</button>
+								{!required && (
+									<button
+										type="button"
+										className="btn btn-ghost btn-square btn-xs text-error"
+										aria-label={`Remove ${label}`}
+										title="Remove block"
+										onClick={() => {
+											onChange(removeProfileBlock(layout, block.id));
+											if (settingsId === block.id) setSettingsId(null);
+										}}
+									>
+										<TrashIcon className="h-4 w-4" aria-hidden="true" />
+									</button>
+								)}
 							</div>
 							{settingsOpen && (
 								<BlockSettings block={block} layout={layout} data={data} onChange={onChange} />
@@ -719,7 +712,11 @@ export default function ProfileEditor({
 								Choose what to place on your page. You can move, resize or remove it after.
 							</p>
 							<div className="mt-4 grid gap-3 sm:grid-cols-2">
-								{ADDABLE_BLOCKS.map((item) => (
+								{ADDABLE_BLOCKS.filter(
+									(item) =>
+										item.type !== "badges" ||
+										(!data.hasBadges && !layout.blocks.some((block) => block.type === "badges")),
+								).map((item) => (
 									<button
 										type="button"
 										key={item.type}

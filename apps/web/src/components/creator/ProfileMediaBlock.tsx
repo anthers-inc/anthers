@@ -48,7 +48,7 @@ function MediaTitle({ work }: { work: CatalogWork }) {
 
 function MediaPoster({ work, label }: { work: CatalogWork; label: string }) {
 	return (
-		<div className="relative flex h-full min-h-48 flex-col items-center justify-center overflow-hidden rounded-box border border-base-300 bg-base-300 p-4 text-center">
+		<div className="relative flex h-full min-h-0 flex-col items-center justify-center overflow-hidden rounded-box border border-base-300 bg-base-300 p-4 text-center">
 			{work.thumbnail && (
 				<img
 					src={work.thumbnail}
@@ -68,7 +68,7 @@ function MediaPoster({ work, label }: { work: CatalogWork; label: string }) {
 
 function MediaFailure({ work }: { work: CatalogWork }) {
 	return (
-		<div className="flex h-full min-h-48 flex-col items-center justify-center gap-2 rounded-box border border-base-300 bg-base-200 p-4 text-center">
+		<div className="flex h-full min-h-0 flex-col items-center justify-center gap-2 rounded-box border border-base-300 bg-base-200 p-4 text-center">
 			<p className="text-sm font-medium">{workTitle(work)}</p>
 			<p className="text-xs text-base-content/60">
 				This preview can't play here right now. Open the Work to play it.
@@ -82,7 +82,7 @@ function MediaFailure({ work }: { work: CatalogWork }) {
 
 function MediaLocked({ work }: { work: CatalogWork }) {
 	return (
-		<div className="relative flex h-full min-h-48 flex-col items-center justify-center overflow-hidden rounded-box border border-base-300 bg-base-300 p-4 text-center">
+		<div className="relative flex h-full min-h-0 flex-col items-center justify-center overflow-hidden rounded-box border border-base-300 bg-base-300 p-4 text-center">
 			{work.thumbnail && (
 				<img
 					src={work.thumbnail}
@@ -207,7 +207,7 @@ function MediaVideo({
 	if (failed) return <MediaFailure work={work} />;
 
 	return (
-		<div className="flex h-full min-h-48 flex-1 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100">
+		<div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100">
 			<div className="relative min-h-0 flex-1 bg-black">
 				<video
 					ref={videoRef}
@@ -280,7 +280,7 @@ function MediaAudio({
 	if (failed) return <MediaFailure work={work} />;
 
 	return (
-		<div className="flex h-full min-h-48 flex-1 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100">
+		<div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100">
 			<div className="relative min-h-0 flex-1 overflow-hidden bg-base-300">
 				{work.thumbnail ? (
 					<img src={work.thumbnail} alt="" loading="lazy" className="h-full w-full object-cover" />

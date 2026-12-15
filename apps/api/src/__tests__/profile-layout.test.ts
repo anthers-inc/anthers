@@ -2,13 +2,15 @@
 /**
  * The creator page layout write and read paths: the default a fresh account serves, the
  * full round trip through the public profile and both private serializers, and the strict
- * schema refusing a preset-shaped payload with anything executable or malformed in it.
+ * schema refusing a preset-shaped payload with anything executable, malformed or missing a
+ * mandatory block in it.
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
 	addProfileBlock,
 	createProfileBlock,
 	defaultProfileLayout,
+	PROFILE_MANDATORY_BLOCK_TYPES,
 	type ProfileLayoutDocument,
 } from "@anthers/shared/profile-layout";
 import app from "../index";
@@ -58,8 +60,13 @@ async function publicUser(withCookie = false) {
 	return (await res.json()).user;
 }
 
+const mandatoryBlocks = () =>
+	defaultProfileLayout().blocks.filter((block) =>
+		(PROFILE_MANDATORY_BLOCK_TYPES as readonly string[]).includes(block.type),
+	);
+
 describe("a creator page layout", () => {
-	it("starts as the default layout on every serializer", async () => {
+	it("starts as the default layout with its mandatory blocks on every serializer", async () => {
 		const me = await privateUser();
 		expect(me.profileLayout).toEqual(defaultProfileLayout());
 
@@ -84,7 +91,6 @@ describe("a creator page layout", () => {
 			}),
 		);
 		layout = addProfileBlock(layout, createProfileBlock("work", "work-1", { workId: 7 }));
-		layout = { ...layout, bannerHeight: "medium" };
 
 		const res = await patchMe({ profileLayout: layout });
 		expect(res.status).toBe(200);
@@ -103,31 +109,40 @@ describe("a creator page layout", () => {
 	});
 
 	it("refuses a layout that is not shaped like the shared schema", async () => {
+		const mandatory = mandatoryBlocks();
 		const bad: unknown[] = [
 			{ ...defaultProfileLayout(), version: 2 },
 			{ ...defaultProfileLayout(), theme: "dark" },
 			{
 				...defaultProfileLayout(),
-				blocks: [{ id: "x", type: "iframe", span: 6, height: 4, src: "https://example.com" }],
+				blocks: [
+					...mandatory,
+					{ id: "x", type: "iframe", span: 6, height: 4, src: "https://example.com" },
+				],
 			},
 			{
 				...defaultProfileLayout(),
 				blocks: [
+					...mandatory,
 					{ id: "x", type: "badges", span: 6, height: 4 },
 					{ id: "x", type: "credits", span: 6, height: 4 },
 				],
 			},
 			{
 				...defaultProfileLayout(),
-				blocks: [{ id: "x", type: "content", span: 99, height: 4, source: "all" }],
-			},
-			{
-				...defaultProfileLayout(),
-				blocks: [{ id: "x", type: "content", span: 6, height: 4, source: "<script>" }],
+				blocks: [...mandatory, { id: "x", type: "content", span: 99, height: 4, source: "all" }],
 			},
 			{
 				...defaultProfileLayout(),
 				blocks: [
+					...mandatory,
+					{ id: "x", type: "content", span: 6, height: 4, source: "<script>" },
+				],
+			},
+			{
+				...defaultProfileLayout(),
+				blocks: [
+					...mandatory,
 					{
 						id: "m",
 						type: "media",
@@ -143,7 +158,7 @@ describe("a creator page layout", () => {
 				...defaultProfileLayout(),
 				blocks: Array.from({ length: 25 }, (_, i) => ({
 					id: `b${i}`,
-					type: "badges",
+					type: "credits",
 					span: 6,
 					height: 4,
 				})),
@@ -157,10 +172,37 @@ describe("a creator page layout", () => {
 		expect((await privateUser()).profileLayout).toEqual(kept);
 	});
 
-	it("accepts an intentionally empty page and keeps it empty on read", async () => {
-		const empty = { ...defaultProfileLayout(), bannerHeight: "tall", blocks: [] };
-		expect((await patchMe({ profileLayout: empty })).status).toBe(200);
-		expect((await privateUser()).profileLayout).toEqual(empty);
-		expect((await publicUser()).profileLayout).toEqual(empty);
+	it("requires exactly one header, avatar and identity block", async () => {
+		const kept = (await privateUser()).profileLayout;
+		for (const type of PROFILE_MANDATORY_BLOCK_TYPES) {
+			const missing = mandatoryBlocks().filter((block) => block.type !== type);
+			const missingRes = await patchMe({ profileLayout: { version: 1, blocks: missing } });
+			expect(missingRes.status, `accepted a layout missing ${type}`).toBe(400);
+
+			const duplicated = [...mandatoryBlocks(), createProfileBlock(type, `${type}-two`)];
+			const duplicateRes = await patchMe({ profileLayout: { version: 1, blocks: duplicated } });
+			expect(duplicateRes.status, `accepted a layout with two ${type} blocks`).toBe(400);
+		}
+		const twoBadges = [
+			...mandatoryBlocks(),
+			createProfileBlock("badges", "b1"),
+			createProfileBlock("badges", "b2"),
+		];
+		expect((await patchMe({ profileLayout: { version: 1, blocks: twoBadges } })).status).toBe(400);
+		expect((await privateUser()).profileLayout).toEqual(kept);
+	});
+
+	it("accepts a page of only the mandatory blocks, moved and resized", async () => {
+		const only = {
+			version: 1,
+			blocks: [
+				{ id: "id", type: "identity", span: 12, height: 6 },
+				{ id: "pic", type: "avatar", span: 4, height: 7 },
+				{ id: "art", type: "header", span: 8, height: 9 },
+			],
+		};
+		expect((await patchMe({ profileLayout: only })).status).toBe(200);
+		expect((await privateUser()).profileLayout).toEqual(only);
+		expect((await publicUser()).profileLayout).toEqual(only);
 	});
 });

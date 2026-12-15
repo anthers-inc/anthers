@@ -1,30 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * A creator's profile at `/@handle`: their header, and the grid of blocks they arranged
- * with the in-place page editor.
+ * A creator's profile at `/@handle`: a page of blocks the creator arranged.
  *
- * ⭐ **The page is a layout document rendered as blocks** (2026-12-14, the custom creator
- * pages direction): a creator opens Edit Page, adds or rearranges Anthers blocks — a
- * content list, Badges, Credits, single Work and Project previews, and media players that
- * can autoplay — and saves the document. Visitors see the saved page with no edit
- * affordances; the owner sees the same page plus the Edit Page button and their own
- * create tiles.
+ * ⭐ **Everything on the page is a block, including the header image, avatar and
+ * identity.** The three mandatory blocks are always present — their facts are also read
+ * by the shared creator card, listings and link previews — and can be moved and resized
+ * like any other block, but not removed. Optional blocks are added, moved, resized and
+ * removed freely, with one data-driven rule: a creator with a Badge ladder has a Badges
+ * block by definition (inserted when the saved layout lacks one) and a creator without
+ * badges does not carry one on a visitor's view.
  *
- * ⚠️ **The old `?tab=` addresses stay working as focused views.** A locked post's unlock
- * panel and the onboarding checklist send a viewer to `?tab=badges`, and a few links still
- * use `?tab=credits` or a content type; those render that one surface with a Full Profile
- * link rather than throwing the viewer onto a layout that may not include it. `all` and
- * unknown values (such as retired `dashboard`) open the page itself.
+ * The owner's Edit Page button opens the in-place editor; visitors see the same saved
+ * blocks with no edit affordances. The old `?tab=` addresses stay working as focused
+ * views below the mandatory blocks.
  */
-import { amountLabel } from "@anthers/shared/constants";
 import type { ImageCrop } from "@anthers/shared/image-frame";
 import {
 	defaultProfileLayout,
+	isMandatoryProfileBlockType,
 	normalizeProfileLayout,
-	type ProfileBannerHeight,
 	type ProfileBlock,
 	type ProfileContentSource,
 	type ProfileLayoutDocument,
+	withBadgesPresence,
 } from "@anthers/shared/profile-layout";
 import { useAuth } from "@anthers/web-shared/auth";
 import { usePageTitle } from "@anthers/web-shared/page-title";
@@ -35,10 +33,7 @@ import {
 	uploadImageSource,
 } from "@anthers/web-shared/post/mediaUpload";
 import { displayHandle, handleFromParam, profileUrl } from "@anthers/web-shared/profile";
-import {
-	INTERACTION_PERMISSION_HINT,
-	useInteractionPermissionMissing,
-} from "@anthers/web-shared/publishing";
+import { useInteractionPermissionMissing } from "@anthers/web-shared/publishing";
 import { Link, useParams, useSearchParams } from "@anthers/web-shared/router";
 import { apiFetch, client } from "@anthers/web-shared/rpc";
 import type {
@@ -48,18 +43,10 @@ import type {
 	Project,
 	PublicUser,
 } from "@anthers/web-shared/types";
-import ImageEditMenu from "@anthers/web-shared/ui/ImageEditMenu";
 import ImageFrameModal from "@anthers/web-shared/ui/ImageFrameModal";
 import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
-import {
-	CalendarDaysIcon,
-	EllipsisHorizontalIcon,
-	LinkIcon,
-	MapPinIcon,
-	NoSymbolIcon,
-	PencilSquareIcon,
-} from "@heroicons/react/24/outline";
-import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+import { PencilSquareIcon } from "@heroicons/react/24/outline";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
 	ProfileBlockBody,
@@ -69,7 +56,6 @@ import {
 import ProfileEditor from "../components/creator/ProfileEditor";
 import type { CatalogWork } from "../components/creator/profile-entries";
 import ReportDialog from "../components/ui/ReportDialog";
-import { InlineField } from "../components/work/Editing";
 import { useReportVisit } from "../lib/attention";
 
 type FocusTab = "badges" | "credits" | "posts" | "games" | "videos" | "audio" | "writing";
@@ -91,27 +77,6 @@ const FOCUS_LABELS: Record<Exclude<FocusTab, "badges" | "credits">, string> = {
 	audio: "Audio",
 	writing: "Writing",
 };
-
-/** The header heights the layout setting offers; `short` is the default that fixed the old 3:1 banner. */
-const BANNER_CLASS: Record<ProfileBannerHeight, string> = {
-	short: "relative w-full overflow-hidden rounded-box bg-base-300 h-36 sm:h-48 md:h-60",
-	medium: "relative w-full overflow-hidden rounded-box bg-base-300 h-44 sm:h-64 md:h-80",
-	tall: "relative w-full overflow-hidden rounded-box bg-base-300 h-56 sm:h-80 md:h-[420px]",
-};
-
-function badgeNameFor(id: string): string {
-	if (id === "none" || id === "free" || !id) return "Free";
-	return id.charAt(0).toUpperCase() + id.slice(1);
-}
-
-/** The host a saved website link shows, or the stored value when it will not parse. */
-function hostLabel(url: string): string {
-	try {
-		return new URL(url).hostname;
-	} catch {
-		return url;
-	}
-}
 
 /* ------------------------------------------------------------------ */
 /*  Main component                                                     */
@@ -136,8 +101,8 @@ export default function CreatorProfilePage() {
 
 	// `?tab=badges` is a real entry point — a locked post's unlock panel sends a user here to
 	// act, and the onboarding checklist links to it — so the old addresses stay working as a
-	// focused view of that surface. The page itself is the creator's block layout; `all` and
-	// unknown/dashboard values fall through to it.
+	// focused view of that surface below the mandatory profile blocks. `all` and unknown
+	// values (such as retired `dashboard`) open the page itself.
 	const tabParam = searchParams.get("tab");
 	const focusTab: FocusTab | null =
 		tabParam && (FOCUS_TABS as readonly string[]).includes(tabParam)
@@ -432,8 +397,9 @@ export default function CreatorProfilePage() {
 	}
 
 	const savedLayout = normalizeProfileLayout(creator.profileLayout);
-	const layout = editing && draftLayout ? draftLayout : savedLayout;
-	const creatorName = creator.displayName || creator.handle;
+	const hasBadges = (creatorStatus?.badges.length ?? 0) > 0;
+	const resolvedSavedLayout =
+		isOwnProfile && !hasBadges ? savedLayout : withBadgesPresence(savedLayout, hasBadges);
 	const blockData: ProfileBlockData = {
 		creator,
 		works,
@@ -442,8 +408,19 @@ export default function CreatorProfilePage() {
 		creatorStatus,
 		isAuthenticated: isAuthenticated === true,
 		isOwnProfile,
+		followerCount,
+		isFollowing,
+		followPermissionMissing,
+		imageBusy: imageBusy !== null,
+		hasBadges,
 		onEditBadge: (badge) => setEditingBadgeId(badge.id),
 		onAddBadge: () => setEditingBadgeId("new"),
+		onFollow: () => void handleFollow(),
+		onConfirmBlock: () => setConfirmingBlock(true),
+		onReport: () => setReporting(true),
+		onUploadImage: (kind) => startUpload(kind),
+		onRepositionImage: (kind) => startReposition(kind),
+		onSaveField: saveProfileField,
 	};
 	const focusBlock: ProfileBlock | null = focusTab
 		? focusTab === "badges"
@@ -465,9 +442,14 @@ export default function CreatorProfilePage() {
 				? "Credits"
 				: FOCUS_LABELS[focusTab]
 		: "";
+	const focusLayout: ProfileLayoutDocument = {
+		version: 1,
+		blocks: resolvedSavedLayout.blocks.filter((block) => isMandatoryProfileBlockType(block.type)),
+	};
 
+	const initialDraftLayout = hasBadges ? withBadgesPresence(savedLayout, true) : savedLayout;
 	const startEditing = () => {
-		setDraftLayout(savedLayout);
+		setDraftLayout(initialDraftLayout);
 		setLayoutError(null);
 		setEditing(true);
 		if (focusTab) {
@@ -496,45 +478,6 @@ export default function CreatorProfilePage() {
 		}
 	};
 
-	// The read half of each inline field, shared by the owner's pencil and the visitor's
-	// plain rendering: a visitor meets exactly what the creator reads, minus the pencils.
-	// The "Add a …" prompts are the owner's, since a visitor has nothing to add.
-	const displayNameRead = () => (
-		<h1 className="text-2xl font-bold">{creator.displayName || creator.handle}</h1>
-	);
-
-	const bioRead = () =>
-		creator.bio ? (
-			<p className="text-sm max-w-2xl whitespace-pre-line">{creator.bio}</p>
-		) : isOwnProfile ? (
-			<p className="text-sm italic text-base-content/40">Add a bio</p>
-		) : null;
-
-	const websiteRead = () =>
-		creator.websiteUrl ? (
-			<a
-				href={creator.websiteUrl}
-				target="_blank"
-				rel="noopener noreferrer"
-				className="flex items-center gap-1 link link-hover"
-			>
-				<LinkIcon className="w-4 h-4" />
-				{hostLabel(creator.websiteUrl)}
-			</a>
-		) : isOwnProfile ? (
-			<span className="italic text-base-content/40">Add a website</span>
-		) : null;
-
-	const locationRead = () =>
-		creator.location ? (
-			<span className="flex items-center gap-1">
-				<MapPinIcon className="w-4 h-4" />
-				{creator.location}
-			</span>
-		) : isOwnProfile ? (
-			<span className="italic text-base-content/40">Add a location</span>
-		) : null;
-
 	// The Badges surface's editor, resolved from the ladder this page already holds.
 	const ladder = creatorStatus?.badges ?? [];
 	const editingBadge =
@@ -549,345 +492,82 @@ export default function CreatorProfilePage() {
 	const showFocus = focusTab !== null && !editing;
 
 	return (
-		// `relative z-30` lifts the whole page above the logged-out shell's decorative
-		// layer (the side vines and their bee swarm sit at z-20 — see LoggedOutLayout) so
-		// the bees read as a background, hidden behind the banner and the cards
-		// rather than painted across them. The logged-in layout has no decorative layer.
 		<div className="relative z-30">
-			{/* Banner. Inside the container's width, with a compact default height so the page's
-			    content arrives quickly — the old 3:1 frame ate most of the first screen. The
-			    creator can pick Short, Medium or Tall in the page editor. The pencil is the only
-			    edit affordance: a creator and a visitor meet the same banner. */}
-			<div className="container mx-auto px-4">
-				<div
-					data-testid="profile-banner"
-					data-banner-height={layout.bannerHeight}
-					className={BANNER_CLASS[layout.bannerHeight]}
-				>
-					{creator.bannerImage && (
-						<img src={creator.bannerImage} alt="Banner" className="w-full h-full object-cover" />
-					)}
-					{isAuthenticated && isOwnProfile && (
-						<>
-							<input
-								ref={bannerInput}
-								type="file"
-								accept="image/*"
-								aria-label="Upload banner"
-								className="hidden"
-								onChange={(e) => {
-									const file = e.target.files?.[0];
-									e.target.value = "";
-									if (file) pickedFile("banner", file);
-								}}
-							/>
-							<ImageEditMenu
-								label="banner"
-								hasImage={Boolean(creator.bannerImage)}
-								busy={imageBusy !== null}
-								buttonClassName="btn btn-sm btn-circle bg-base-100/80 backdrop-blur"
-								rootClassName="absolute right-2 top-2"
-								onUpload={() => startUpload("banner")}
-								onReposition={() => startReposition("banner")}
-							/>
-						</>
-					)}
-				</div>
-			</div>
+			<div className="container mx-auto px-4 pt-4 pb-8">
+				<input
+					ref={bannerInput}
+					type="file"
+					accept="image/*"
+					aria-label="Upload banner"
+					className="hidden"
+					onChange={(e) => {
+						const file = e.target.files?.[0];
+						e.target.value = "";
+						if (file) pickedFile("banner", file);
+					}}
+				/>
+				<input
+					ref={avatarInput}
+					type="file"
+					accept="image/*"
+					aria-label="Upload avatar"
+					className="hidden"
+					onChange={(e) => {
+						const file = e.target.files?.[0];
+						e.target.value = "";
+						if (file) pickedFile("avatar", file);
+					}}
+				/>
 
-			<div className="container mx-auto px-4">
-				{/* Profile info. Every editable field is the page's own read rendering with
-				    a pencil beside it; there is no separate edit view and no page-wide save. */}
-				{imageError && <p className="mt-2 text-xs text-error">{imageError}</p>}
-				<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
-					<div className="relative -mt-10 shrink-0">
-						{creator.avatar ? (
-							<img
-								src={creator.avatar}
-								alt={creatorName}
-								className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-4 border-base-100"
-							/>
-						) : (
-							<div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-base-300 border-4 border-base-100 flex items-center justify-center text-3xl font-bold text-base-content/40">
-								{creatorName.charAt(0).toUpperCase()}
-							</div>
-						)}
-						{isAuthenticated && isOwnProfile && (
-							<>
-								<input
-									ref={avatarInput}
-									type="file"
-									accept="image/*"
-									aria-label="Upload avatar"
-									className="hidden"
-									onChange={(e) => {
-										const file = e.target.files?.[0];
-										e.target.value = "";
-										if (file) pickedFile("avatar", file);
-									}}
-								/>
-								<ImageEditMenu
-									label="avatar"
-									hasImage={Boolean(creator.avatar)}
-									busy={imageBusy !== null}
-									buttonClassName="btn btn-xs btn-circle"
-									rootClassName="absolute bottom-0 right-0"
-									onUpload={() => startUpload("avatar")}
-									onReposition={() => startReposition("avatar")}
-								/>
-							</>
-						)}
+				{isOwnProfile && !editing && (
+					<div className="mb-3 flex justify-end">
+						<button type="button" className="btn btn-outline btn-sm" onClick={startEditing}>
+							<PencilSquareIcon className="h-4 w-4" aria-hidden="true" />
+							Edit Page
+						</button>
 					</div>
-					<div className="min-w-0 flex-1 sm:pt-1">
-						{isOwnProfile ? (
-							<InlineField<string>
-								label="display name"
-								saved={creator.displayName ?? ""}
-								renderRead={displayNameRead}
-								renderEdit={(draft, setDraft) => (
-									<input
-										type="text"
-										aria-label="Display name"
-										className="input w-full max-w-md"
-										value={draft}
-										onChange={(e) => setDraft(e.target.value)}
-										maxLength={150}
-									/>
-								)}
-								save={(draft) => saveProfileField({ displayName: draft.trim() })}
-							/>
-						) : (
-							displayNameRead()
-						)}
-						{/* The actions belong to the person named on this line, so they sit on it
-						    rather than in a column of their own across the page — a visitor's
-						    Follow and more-actions answer "who is this", and the owner's Edit Page
-						    opens the whole-page editor from the same place. */}
-						<div className="mt-1 flex flex-wrap items-center gap-2">
-							<p className="text-base-content/60">
-								@{creator.handle} · {followerCount} followers
-							</p>
-							{isAuthenticated && isOwnProfile && !editing && (
-								<button type="button" className="btn btn-outline btn-sm" onClick={startEditing}>
-									<PencilSquareIcon className="h-4 w-4" aria-hidden="true" />
-									Edit Page
-								</button>
-							)}
-							{isAuthenticated && !isOwnProfile && (
-								<div className="flex items-center gap-2">
-									<button
-										type="button"
-										className={isFollowing ? "btn btn-sm btn-outline" : "btn btn-sm btn-primary"}
-										onClick={handleFollow}
-										// Unfollowing is never blocked; following writes a record.
-										disabled={!isFollowing && followPermissionMissing}
-										title={
-											!isFollowing && followPermissionMissing
-												? INTERACTION_PERMISSION_HINT
-												: undefined
-										}
-									>
-										{isFollowing ? "Following" : "Follow"}
-									</button>
+				)}
+				{imageError && <p className="mb-2 text-xs text-error">{imageError}</p>}
 
-									{/* Block and Report sit together and read differently on purpose.
-									    Blocking is yours and takes effect immediately; reporting asks an
-									    operator to look. Someone who wants to be left alone should not have
-									    to file a report to get it, and someone reporting abuse should not
-									    have to keep seeing it while they wait. */}
-									<button
-										type="button"
-										className="btn btn-ghost btn-sm btn-square"
-										aria-label={`More options for ${creator.handle}`}
-										popoverTarget="profile-more-options"
-										style={{ anchorName: "--profile-more-options" } as CSSProperties}
-									>
-										<EllipsisHorizontalIcon className="w-5 h-5" />
-									</button>
-									<ul
-										id="profile-more-options"
-										popover="auto"
-										className="dropdown dropdown-end menu z-10 w-56 rounded-box bg-base-200 p-2 shadow"
-										style={{ positionAnchor: "--profile-more-options" } as CSSProperties}
-									>
-										<li>
-											<button
-												type="button"
-												onClick={() => {
-													(
-														document.getElementById("profile-more-options") as HTMLElement & {
-															hidePopover?: () => void;
-														}
-													)?.hidePopover?.();
-													setConfirmingBlock(true);
-												}}
-											>
-												<NoSymbolIcon className="w-4 h-4" />
-												Block @{creator.handle}
-											</button>
-										</li>
-										<li>
-											<button
-												type="button"
-												onClick={() => {
-													(
-														document.getElementById("profile-more-options") as HTMLElement & {
-															hidePopover?: () => void;
-														}
-													)?.hidePopover?.();
-													setReporting(true);
-												}}
-											>
-												Report @{creator.handle}
-											</button>
-										</li>
-									</ul>
-								</div>
-							)}
+				{showFocus && focusBlock ? (
+					<div data-testid="profile-focus-view">
+						<ProfileBlockGrid layout={focusLayout} data={blockData} />
+						<div className="mb-4 mt-6 flex flex-wrap items-center justify-between gap-2 border-b border-base-300 pb-2">
+							<h2 className="text-lg font-bold">{focusLabel}</h2>
+							<Link to={profileUrl(creator.handle)} className="btn btn-ghost btn-sm">
+								Full Profile
+							</Link>
 						</div>
-						{isOwnProfile ? (
-							<InlineField<string>
-								label="bio"
-								saved={creator.bio ?? ""}
-								className="mt-2"
-								renderRead={bioRead}
-								renderEdit={(draft, setDraft) => (
-									<textarea
-										aria-label="Bio"
-										className="textarea w-full max-w-2xl"
-										rows={4}
-										value={draft}
-										onChange={(e) => setDraft(e.target.value)}
-										maxLength={5000}
-									/>
-								)}
-								save={(draft) => saveProfileField({ bio: draft.trim() })}
-							/>
-						) : (
-							creator.bio && <div className="mt-2">{bioRead()}</div>
-						)}
-						<div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-base-content/60">
-							{isOwnProfile ? (
-								<InlineField<string>
-									label="website"
-									saved={creator.websiteUrl ?? ""}
-									renderRead={websiteRead}
-									renderEdit={(draft, setDraft) => (
-										<input
-											type="url"
-											aria-label="Website URL"
-											className="input input-sm w-72"
-											value={draft}
-											onChange={(e) => setDraft(e.target.value)}
-											placeholder="https://example.com"
-											maxLength={500}
-										/>
-									)}
-									save={(draft) => saveProfileField({ websiteUrl: draft.trim() })}
-								/>
-							) : (
-								websiteRead()
-							)}
-							{isOwnProfile ? (
-								<InlineField<string>
-									label="location"
-									saved={creator.location ?? ""}
-									renderRead={locationRead}
-									renderEdit={(draft, setDraft) => (
-										<input
-											type="text"
-											aria-label="Location"
-											className="input input-sm w-56"
-											value={draft}
-											onChange={(e) => setDraft(e.target.value)}
-											placeholder="City, country"
-											maxLength={100}
-										/>
-									)}
-									save={(draft) => saveProfileField({ location: draft.trim() })}
-								/>
-							) : (
-								locationRead()
-							)}
-							<span className="flex items-center gap-1">
-								<CalendarDaysIcon className="w-4 h-4" />
-								Member since{" "}
-								{new Date(creator.createdAt).toLocaleDateString("en-US", {
-									month: "long",
-									year: "numeric",
-								})}
-							</span>
-						</div>
+						<ProfileBlockBody block={focusBlock} data={blockData} />
 					</div>
-					{/* The user's Anthers Badge, and the rung held here. A status chip rather than
-					    an action, so it keeps the column the buttons have left. */}
-					{isAuthenticated && !isOwnProfile && creatorStatus && creatorStatus.badge !== "free" && (
-						<div className="flex items-center gap-2 text-xs sm:pt-2">
-							<span className="badge badge-sm badge-outline">
-								{badgeNameFor(creatorStatus.badge)}
-							</span>
-							{parseFloat(creatorStatus.badgeAmount) > 0 && (
-								<span className="badge badge-sm badge-primary badge-outline">
-									{amountLabel(creatorStatus.badgeAmount)}/mo
-								</span>
-							)}
-						</div>
-					)}
-				</div>
+				) : editing && draftLayout ? (
+					<ProfileEditor
+						layout={draftLayout}
+						data={blockData}
+						saving={savingLayout}
+						error={layoutError}
+						onChange={setDraftLayout}
+						onSave={() => void saveLayout()}
+						onCancel={cancelEditing}
+						onReset={() => setDraftLayout(withBadgesPresence(defaultProfileLayout(), hasBadges))}
+					/>
+				) : (
+					<ProfileBlockGrid layout={resolvedSavedLayout} data={blockData} />
+				)}
 
-				<div className="mt-3 pb-8">
-					{showFocus && focusBlock ? (
-						<div data-testid="profile-focus-view">
-							<div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-base-300 pb-2">
-								<h2 className="text-lg font-bold">{focusLabel}</h2>
-								<Link to={profileUrl(creator.handle)} className="btn btn-ghost btn-sm">
-									Full Profile
-								</Link>
-							</div>
-							<ProfileBlockBody block={focusBlock} data={blockData} />
-						</div>
-					) : editing && draftLayout ? (
-						<ProfileEditor
-							layout={draftLayout}
-							data={blockData}
-							saving={savingLayout}
-							error={layoutError}
-							onChange={setDraftLayout}
-							onSave={() => void saveLayout()}
-							onCancel={cancelEditing}
-							onReset={() => setDraftLayout(defaultProfileLayout())}
-						/>
-					) : savedLayout.blocks.length === 0 ? (
-						isOwnProfile ? (
-							<div
-								data-testid="profile-empty-layout"
-								className="rounded-box border border-dashed border-base-content/20 bg-base-200/40 px-6 py-10 text-center text-sm text-base-content/60"
-							>
-								Your page has no blocks yet. Choose Edit Page to add some.
-							</div>
-						) : null
-					) : (
-						<ProfileBlockGrid layout={savedLayout} data={blockData} />
-					)}
-
-					{blocked && (
-						<div className="alert alert-info mt-4">
-							<span>
-								You've blocked @{creator.handle}. Neither of you will see the other around Anthers,
-								and you're no longer following each other. You can undo this in Settings.
-							</span>
-						</div>
-					)}
-				</div>
+				{blocked && (
+					<div className="alert alert-info mt-4">
+						<span>
+							You've blocked @{creator.handle}. Neither of you will see the other around Anthers,
+							and you're no longer following each other. You can undo this in Settings.
+						</span>
+					</div>
+				)}
 			</div>
 
 			{/* The dialogs leave the page tree. The shell's meadow wrapper is `isolate`,
 			    so a fixed overlay rendered inside it is trapped beneath the sticky navbar
-			    no matter how high its z-index — `document.body` is a root-context child.
-			    Confirmed for the block because it changes what BOTH people see and because
-			    this page stops resolving afterwards; the undo lives in Settings, so the copy
-			    says where it is rather than leaving someone stuck. Deliberately says nothing
-			    about the other person being told, because they aren't. */}
+			    no matter how high its z-index — `document.body` is a root-context child. */}
 			{confirmingBlock &&
 				createPortal(
 					<dialog open className="modal modal-open" aria-label={`Block @${creator.handle}`}>
@@ -930,8 +610,7 @@ export default function CreatorProfilePage() {
 
 			{/* The Badge Maker, opened from a card's pencil or the Add card. The Badge is
 			    derived from the ladder above, so a save's refetch updates the card behind the
-			    dialog. The box is wider and has no padding of its own: the editor now owns a
-			    header, three tabs and a fixed footer, and the tab panel is the only scroll. */}
+			    dialog. */}
 			{isOwnProfile &&
 				editorOpen &&
 				createPortal(
