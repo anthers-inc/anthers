@@ -41,7 +41,7 @@ import { Link } from "@anthers/web-shared/router";
 import { client } from "@anthers/web-shared/rpc";
 import EmptyState from "@anthers/web-shared/ui/EmptyState";
 import InfoTip from "@anthers/web-shared/ui/InfoTip";
-import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
+import Skeleton, { SkeletonText } from "@anthers/web-shared/ui/Skeleton";
 import { ShoppingCartIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { cartContentKey, useCart } from "@/lib/cart";
@@ -148,13 +148,66 @@ interface SessionTotals {
 	addressSummary: string | null;
 }
 
+function CartPageSkeleton() {
+	return (
+		<div
+			role="status"
+			aria-live="polite"
+			className="flex flex-col gap-8 lg:grid lg:grid-cols-2 lg:gap-12"
+		>
+			<span className="sr-only">Loading…</span>
+			<section aria-hidden="true" className="order-3 space-y-3 lg:order-1">
+				<Skeleton className="h-6 w-40" />
+				<Skeleton className="h-11 w-full" />
+				<div className="grid grid-cols-2 gap-3">
+					<Skeleton className="h-11 w-full" />
+					<Skeleton className="h-11 w-full" />
+				</div>
+				<Skeleton className="h-11 w-full" />
+				<Skeleton className="h-36 w-full" />
+				<Skeleton className="h-11 w-full" />
+			</section>
+			<aside aria-hidden="true" className="order-1 space-y-4 lg:order-2">
+				<div className="rounded-lg border border-base-300 p-4">
+					<Skeleton className="mb-3 h-4 w-24" />
+					<div className="flex flex-col gap-2">
+						<SkeletonText lines={3} />
+						<div className="mt-2 flex items-center justify-between border-t border-base-300 pt-3">
+							<Skeleton className="h-4 w-16" />
+							<Skeleton className="h-4 w-20" />
+						</div>
+					</div>
+				</div>
+				<div className="rounded-lg border border-base-300 p-4">
+					<Skeleton className="mb-3 h-4 w-16" />
+					<div className="rounded-lg bg-base-200/50 px-3 py-3">
+						<div className="mb-3 flex items-center justify-between gap-2">
+							<Skeleton className="h-5 w-32" />
+							<Skeleton className="h-5 w-16" />
+						</div>
+						<div className="ml-3 flex flex-col gap-3 border-l border-base-300 pl-3">
+							<div className="flex items-center justify-between gap-3">
+								<Skeleton className="h-4 w-2/3" />
+								<Skeleton className="h-4 w-14" />
+							</div>
+							<div className="flex items-center justify-between gap-3">
+								<Skeleton className="h-4 w-1/2" />
+								<Skeleton className="h-4 w-14" />
+							</div>
+						</div>
+					</div>
+				</div>
+			</aside>
+		</div>
+	);
+}
+
 export default function CartPage() {
 	const { user } = useAuth();
 	const { items, remove, update, clear, count } = useCart();
 	const [lineError, setLineError] = useState<string | null>(null);
 	const [quote, setQuote] = useState<Quote | null>(null);
 	const [error, setError] = useState<string | null>(null);
-	const [loading, setLoading] = useState(false);
 	// The session's reported state, reported up once the billing address resolves —
 	// what turns the Payment card's tax line from "coming" into a real number and its
 	// tooltip from generic into the actual derivation.
@@ -225,7 +278,6 @@ export default function CartPage() {
 			setQuote(null);
 			return;
 		}
-		setLoading(true);
 		setError(null);
 		try {
 			// The body carries nothing: the server prices the account's own stored cart,
@@ -243,8 +295,6 @@ export default function CartPage() {
 			setQuote((await res.json()) as unknown as Quote);
 		} catch {
 			setError("Couldn't price your cart.");
-		} finally {
-			setLoading(false);
 		}
 	}, [contentKey, items.length]);
 
@@ -578,10 +628,8 @@ export default function CartPage() {
 				</div>
 			)}
 
-			{loading && !quote ? (
-				<div className="flex justify-center py-6">
-					<LoadingSpinner size="sm" />
-				</div>
+			{!quote && !error ? (
+				<CartPageSkeleton />
 			) : quote ? (
 				/*
 				 * The two columns. DOM order is checkout first (its form is the page's only
