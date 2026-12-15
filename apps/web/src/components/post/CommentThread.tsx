@@ -21,6 +21,7 @@ import {
 } from "@anthers/web-shared/publishing";
 import { client } from "@anthers/web-shared/rpc";
 import type { Comment, ThreadComment } from "@anthers/web-shared/types";
+import Collapse from "@anthers/web-shared/ui/Collapse";
 import { FlagIcon } from "@heroicons/react/24/outline";
 import {
 	createContext,
@@ -57,6 +58,8 @@ interface ThreadState {
 	byId: Map<number, ThreadComment>;
 	replyingTo: number | null;
 	setReplyingTo: (id: number | null) => void;
+	/** Comments that landed after the first load, so their rows play one entrance beat. */
+	freshIds: Set<number>;
 	/** Answers the new reply's id, or null when it was refused. */
 	submitReply: (replyTo: number, body: string) => Promise<number | null>;
 	report: (target: { id: number; label: string }) => void;
@@ -91,6 +94,8 @@ export default function CommentThread({ subject }: CommentThreadProps) {
 	const [replyingTo, setReplyingTo] = useState<number | null>(null);
 	const [stickerKey, setStickerKey] = useState<string | null>(null);
 	const [stickerProblem, setStickerProblem] = useState<string | null>(null);
+	const knownIds = useRef<Set<number> | null>(null);
+	const [freshIds, setFreshIds] = useState<Set<number>>(() => new Set());
 
 	const key = subject.slug;
 
@@ -98,12 +103,33 @@ export default function CommentThread({ subject }: CommentThreadProps) {
 		const res = await client.api.content.posts[":slug"].comments.$get({ param: { slug: key } });
 		if (!res.ok) return;
 		const data = (await res.json()) as unknown as { comments: ThreadComment[] };
-		setComments(data.comments ?? []);
+		const next = data.comments ?? [];
+		const known = knownIds.current;
+		if (known !== null) {
+			const added = next.filter((comment) => !known.has(comment.id)).map((comment) => comment.id);
+			if (added.length > 0) {
+				setFreshIds((current) => {
+					const copy = new Set(current);
+					for (const id of added) copy.add(id);
+					return copy;
+				});
+			}
+		}
+		knownIds.current = new Set(next.map((comment) => comment.id));
+		setComments(next);
 	}, [key]);
 
 	useEffect(() => {
 		fetchComments().catch(() => {});
 	}, [fetchComments]);
+
+	// A new row's entrance is one short beat; clear the mark afterwards so a later remount
+	// (folding and unfolding a branch) does not replay it.
+	useEffect(() => {
+		if (freshIds.size === 0) return;
+		const timer = window.setTimeout(() => setFreshIds(new Set()), 400);
+		return () => window.clearTimeout(timer);
+	}, [freshIds]);
 
 	const submit = async (e: React.FormEvent) => {
 		e.preventDefault();
@@ -175,6 +201,7 @@ export default function CommentThread({ subject }: CommentThreadProps) {
 		byId: thread.byId,
 		replyingTo,
 		setReplyingTo,
+		freshIds,
 		submitReply,
 		report: setReporting,
 	};
@@ -281,43 +308,22 @@ function countReplies(id: number, repliesTo: (id: number) => ThreadComment[]): n
  * different feature with a different argument behind it.
  */
 function ThreadBranch({ entry, depth }: { entry: ThreadComment; depth: number }) {
-	const { repliesTo } = useThread();
+	const { repliesTo, freshIds } = useThread();
 	const [folded, setFolded] = useState(!entry.removed && entry.collapsed);
 	const replies = repliesTo(entry.id);
 	const isReply = depth > 0;
+	const hidden = countReplies(entry.id, repliesTo);
 
 	// Past the last indent a reply lines up with the one it answers, so it has to say who that is.
 	const answering = depth > MAX_INDENT ? <ReplyingTo subjectId={entry.subjectId} /> : null;
 
-	if (folded && !entry.removed) {
-		const hidden = countReplies(entry.id, repliesTo);
-		return (
-			<div className="flex flex-wrap items-center gap-2 text-sm text-base-content/45">
-				<button
-					type="button"
-					className="link link-hover"
-					onClick={() => setFolded(false)}
-					aria-expanded={false}
-				>
-					Show {isReply ? "reply" : "comment"}
-				</button>
-				{/* Says who did it. "Heavily downvoted" is the crowd; a moderator's removal is a
-				    different row that says so. */}
-				<span className="text-xs">
-					collapsed — heavily downvoted ({authorOf(entry)})
-					{hidden > 0 && `, with ${hidden} ${hidden === 1 ? "reply" : "replies"}`}
-				</span>
-			</div>
-		);
-	}
-
-	return (
-		<div>
+	const branch = (
+		<>
 			{answering}
 			{entry.removed ? (
 				<RemovedRow isReply={isReply} />
 			) : (
-				<CommentRow comment={entry} isReply={isReply} />
+				<CommentRow comment={entry} isReply={isReply} fresh={freshIds.has(entry.id)} />
 			)}
 			{replies.length > 0 && (
 				<div
@@ -332,6 +338,34 @@ function ThreadBranch({ entry, depth }: { entry: ThreadComment; depth: number })
 					))}
 				</div>
 			)}
+		</>
+	);
+
+	if (entry.removed) return <div>{branch}</div>;
+
+	return (
+		<div>
+			{entry.collapsed && (
+				<Collapse open={folded}>
+					<div className="flex flex-wrap items-center gap-2 text-sm text-base-content/45">
+						<button
+							type="button"
+							className="link link-hover"
+							onClick={() => setFolded(false)}
+							aria-expanded={false}
+						>
+							Show {isReply ? "reply" : "comment"}
+						</button>
+						{/* Says who did it. "Heavily downvoted" is the crowd; a moderator's removal is a
+						    different row that says so. */}
+						<span className="text-xs">
+							collapsed — heavily downvoted ({authorOf(entry)})
+							{hidden > 0 && `, with ${hidden} ${hidden === 1 ? "reply" : "replies"}`}
+						</span>
+					</div>
+				</Collapse>
+			)}
+			<Collapse open={!folded}>{branch}</Collapse>
 		</div>
 	);
 }
@@ -359,7 +393,15 @@ function RemovedRow({ isReply }: { isReply: boolean }) {
 	);
 }
 
-function CommentRow({ comment, isReply }: { comment: Comment; isReply: boolean }) {
+function CommentRow({
+	comment,
+	isReply,
+	fresh,
+}: {
+	comment: Comment;
+	isReply: boolean;
+	fresh: boolean;
+}) {
 	const { isAuthenticated, replyingTo, setReplyingTo, report } = useThread();
 	const author = authorOf(comment);
 	const noun = isReply ? "reply" : "comment";
@@ -368,7 +410,10 @@ function CommentRow({ comment, isReply }: { comment: Comment; isReply: boolean }
 	return (
 		// The anchor the notification links point at. On the row itself, so a reply's
 		// anchor lands on its own row in the thread rather than on the page top.
-		<div id={`comment-${comment.id}`} className="flex gap-3 scroll-mt-20">
+		<div
+			id={`comment-${comment.id}`}
+			className={`flex gap-3 scroll-mt-20 ${fresh ? "animate-tick" : ""}`}
+		>
 			{comment.avatar ? (
 				<img
 					src={comment.avatar}
@@ -450,13 +495,17 @@ function CommentRow({ comment, isReply }: { comment: Comment; isReply: boolean }
 						</a>
 					)}
 				</div>
-				{replying && <ReplyForm replyTo={comment.id} author={author} />}
+				{isAuthenticated && (
+					<Collapse open={replying}>
+						<ReplyForm replyTo={comment.id} author={author} open={replying} />
+					</Collapse>
+				)}
 			</div>
 		</div>
 	);
 }
 
-function ReplyForm({ replyTo, author }: { replyTo: number; author: string }) {
+function ReplyForm({ replyTo, author, open }: { replyTo: number; author: string; open: boolean }) {
 	const { setReplyingTo, submitReply } = useThread();
 	const permissionMissing = useInteractionPermissionMissing(true) === true;
 	const [body, setBody] = useState("");
@@ -466,10 +515,11 @@ function ReplyForm({ replyTo, author }: { replyTo: number; author: string }) {
 	const [stickerProblem, setStickerProblem] = useState<string | null>(null);
 	const field = useRef<HTMLTextAreaElement>(null);
 
-	// Opening the form is asking to type, so the cursor goes where the words go.
+	// Opening the form is asking to type, so the cursor goes where the words go. The form
+	// stays mounted under Collapse, so the draft survives a close and reopening refocuses.
 	useEffect(() => {
-		field.current?.focus();
-	}, []);
+		if (open) field.current?.focus();
+	}, [open]);
 
 	const submit = async (e: React.FormEvent) => {
 		e.preventDefault();
@@ -482,6 +532,7 @@ function ReplyForm({ replyTo, author }: { replyTo: number; author: string }) {
 				setRefused(true);
 				return;
 			}
+			setBody("");
 			if (stickerKey) {
 				setStickerProblem(await givePendingSticker("comment", replyId, stickerKey));
 				setStickerKey(null);
