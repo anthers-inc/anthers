@@ -1,0 +1,688 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The creator page editor: the in-place mode the Edit Page button opens.
+ *
+ * Every block on the canvas can be moved (drag its handle or the arrow buttons), resized
+ * (drag the corner handle or pick a width and height in Settings), configured, removed,
+ * and added from the Add Block dialog. Edits live in a draft held by the page until Save
+ * Changes; Cancel throws the draft away, and nothing is written until Save.
+ *
+ * The preview inside each editing frame is inert so a creator cannot navigate away from
+ * the editor by clicking a card; the frame's own controls are real buttons with accessible
+ * names, and the arrow buttons make reordering available without a pointer.
+ */
+import { isListened } from "@anthers/shared/content";
+import {
+	addProfileBlock,
+	clampProfileHeight,
+	clampProfileSpan,
+	createProfileBlock,
+	MAX_PROFILE_BLOCKS,
+	moveProfileBlock,
+	moveProfileBlockBy,
+	moveProfileBlockOver,
+	type NewProfileBlockInit,
+	PROFILE_BANNER_HEIGHT_LABELS,
+	PROFILE_BANNER_HEIGHTS,
+	PROFILE_CONTENT_SOURCE_LABELS,
+	PROFILE_CONTENT_SOURCES,
+	PROFILE_LAYOUT_UNIT_PX,
+	type ProfileBlock,
+	type ProfileBlockType,
+	type ProfileContentSource,
+	type ProfileLayoutDocument,
+	removeProfileBlock,
+	setProfileBannerHeight,
+	updateProfileBlock,
+} from "@anthers/shared/profile-layout";
+import Modal from "@anthers/web-shared/ui/Modal";
+import {
+	ArrowDownIcon,
+	ArrowPathIcon,
+	ArrowsPointingOutIcon,
+	ArrowUpIcon,
+	Bars3Icon,
+	Cog6ToothIcon,
+	FilmIcon,
+	FolderIcon,
+	IdentificationIcon,
+	PlayCircleIcon,
+	PlusIcon,
+	Squares2X2Icon,
+	TrashIcon,
+	TrophyIcon,
+} from "@heroicons/react/24/outline";
+import { type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
+import {
+	ProfileBlockBody,
+	type ProfileBlockData,
+	profileBlockDisplayLabel,
+	profileHeightClass,
+	profileSpanClass,
+} from "./ProfileBlocks";
+
+const WIDTH_LABELS: Record<number, string> = {
+	3: "Quarter Width",
+	4: "One-Third Width",
+	5: "5 Columns",
+	6: "Half Width",
+	7: "7 Columns",
+	8: "Two-Thirds Width",
+	9: "9 Columns",
+	10: "10 Columns",
+	11: "11 Columns",
+	12: "Full Width",
+};
+
+const WIDTH_OPTIONS = Array.from({ length: 10 }, (_, index) => index + 3);
+const HEIGHT_OPTIONS = Array.from({ length: 15 }, (_, index) => index + 2);
+
+const ADDABLE_BLOCKS: Array<{
+	type: ProfileBlockType;
+	title: string;
+	description: string;
+	Icon: typeof Squares2X2Icon;
+}> = [
+	{
+		type: "content",
+		title: "Content List",
+		description: "Your Works and Posts for one content type, split into months.",
+		Icon: Squares2X2Icon,
+	},
+	{
+		type: "badges",
+		title: "Badges",
+		description: "Your Badge ladder, with its support controls.",
+		Icon: TrophyIcon,
+	},
+	{
+		type: "credits",
+		title: "Credits",
+		description: "Every accepted credit, grouped by role.",
+		Icon: IdentificationIcon,
+	},
+	{
+		type: "work",
+		title: "Work Preview",
+		description: "One Work as a tile that opens its page.",
+		Icon: FilmIcon,
+	},
+	{
+		type: "project",
+		title: "Project Preview",
+		description: "One Project as a tile that opens it.",
+		Icon: FolderIcon,
+	},
+	{
+		type: "media",
+		title: "Media Player",
+		description: "A video or audio Work that can autoplay on your page.",
+		Icon: PlayCircleIcon,
+	},
+];
+
+function nextBlockId(layout: ProfileLayoutDocument): string {
+	for (;;) {
+		const id = `block-${crypto.randomUUID().slice(0, 8)}`;
+		if (!layout.blocks.some((block) => block.id === id)) return id;
+	}
+}
+
+function BlockSettings({
+	block,
+	layout,
+	data,
+	onChange,
+}: {
+	block: ProfileBlock;
+	layout: ProfileLayoutDocument;
+	data: ProfileBlockData;
+	onChange: (next: ProfileLayoutDocument) => void;
+}) {
+	const update = (patch: Parameters<typeof updateProfileBlock>[2]) =>
+		onChange(updateProfileBlock(layout, block.id, patch));
+
+	if (block.type === "content") {
+		return (
+			<div className="grid gap-3 border-t border-base-300 bg-base-200/50 p-3 sm:grid-cols-2">
+				<label className="flex flex-col gap-1 text-xs font-semibold text-base-content/70">
+					Content Type
+					<select
+						className="select select-sm w-full"
+						value={block.source}
+						onChange={(event) => update({ source: event.target.value as ProfileContentSource })}
+					>
+						{PROFILE_CONTENT_SOURCES.map((source) => (
+							<option key={source} value={source}>
+								{PROFILE_CONTENT_SOURCE_LABELS[source]}
+							</option>
+						))}
+					</select>
+				</label>
+				<span className="hidden sm:block" />
+				<SizeSettings block={block} onChange={update} />
+			</div>
+		);
+	}
+
+	if (block.type === "work") {
+		return (
+			<div className="grid gap-3 border-t border-base-300 bg-base-200/50 p-3 sm:grid-cols-2">
+				<label className="flex flex-col gap-1 text-xs font-semibold text-base-content/70">
+					Work
+					<select
+						className="select select-sm w-full"
+						value={block.workId ?? ""}
+						onChange={(event) =>
+							update({ workId: event.target.value === "" ? null : Number(event.target.value) })
+						}
+					>
+						<option value="">
+							{data.works.length ? "Choose a Work" : "No Works Available Yet"}
+						</option>
+						{data.works.map((work) => (
+							<option key={work.id} value={work.id}>
+								{work.title || "Untitled Work"}
+							</option>
+						))}
+					</select>
+				</label>
+				<SizeSettings block={block} onChange={update} />
+			</div>
+		);
+	}
+
+	if (block.type === "project") {
+		return (
+			<div className="grid gap-3 border-t border-base-300 bg-base-200/50 p-3 sm:grid-cols-2">
+				<label className="flex flex-col gap-1 text-xs font-semibold text-base-content/70">
+					Project
+					<select
+						className="select select-sm w-full"
+						value={block.projectId ?? ""}
+						onChange={(event) =>
+							update({
+								projectId: event.target.value === "" ? null : Number(event.target.value),
+							})
+						}
+					>
+						<option value="">
+							{data.projects.length ? "Choose a Project" : "No Projects Available Yet"}
+						</option>
+						{data.projects.map((project) => (
+							<option key={project.id} value={project.id}>
+								{project.title || "Untitled Project"}
+							</option>
+						))}
+					</select>
+				</label>
+				<SizeSettings block={block} onChange={update} />
+			</div>
+		);
+	}
+
+	if (block.type === "media") {
+		const playableWorks = data.works.filter(
+			(work) => work.type === "video" || isListened(work.type),
+		);
+		const currentInList =
+			block.workId !== null && playableWorks.some((work) => work.id === block.workId);
+		return (
+			<div className="grid gap-3 border-t border-base-300 bg-base-200/50 p-3 sm:grid-cols-2">
+				<label className="flex flex-col gap-1 text-xs font-semibold text-base-content/70">
+					Work
+					<select
+						className="select select-sm w-full"
+						value={currentInList && block.workId !== null ? block.workId : ""}
+						onChange={(event) =>
+							update({ workId: event.target.value === "" ? null : Number(event.target.value) })
+						}
+					>
+						<option value="">
+							{playableWorks.length
+								? "Choose a Video or Audio Work"
+								: "No Video or Audio Works Yet"}
+						</option>
+						{playableWorks.map((work) => (
+							<option key={work.id} value={work.id}>
+								{work.title || "Untitled Work"}
+							</option>
+						))}
+					</select>
+				</label>
+				<SizeSettings block={block} onChange={update} />
+				<div className="flex flex-col gap-2 sm:col-span-2 sm:flex-row sm:items-center sm:gap-6">
+					<label className="flex items-center justify-between gap-3 text-xs font-semibold text-base-content/70 sm:justify-start">
+						Autoplay
+						<input
+							type="checkbox"
+							className="toggle toggle-sm"
+							checked={block.autoplay}
+							onChange={(event) => update({ autoplay: event.target.checked })}
+						/>
+					</label>
+					<label className="flex items-center justify-between gap-3 text-xs font-semibold text-base-content/70 sm:justify-start">
+						Loop
+						<input
+							type="checkbox"
+							className="toggle toggle-sm"
+							checked={block.loop}
+							onChange={(event) => update({ loop: event.target.checked })}
+						/>
+					</label>
+				</div>
+			</div>
+		);
+	}
+
+	return (
+		<div className="grid gap-3 border-t border-base-300 bg-base-200/50 p-3 sm:grid-cols-2">
+			<SizeSettings block={block} onChange={update} />
+		</div>
+	);
+}
+
+function SizeSettings({
+	block,
+	onChange,
+}: {
+	block: ProfileBlock;
+	onChange: (patch: Parameters<typeof updateProfileBlock>[2]) => void;
+}) {
+	return (
+		<>
+			<label className="flex flex-col gap-1 text-xs font-semibold text-base-content/70">
+				Width
+				<select
+					className="select select-sm w-full"
+					value={block.span}
+					onChange={(event) => onChange({ span: Number(event.target.value) })}
+				>
+					{WIDTH_OPTIONS.map((width) => (
+						<option key={width} value={width}>
+							{WIDTH_LABELS[width]}
+						</option>
+					))}
+				</select>
+			</label>
+			<label className="flex flex-col gap-1 text-xs font-semibold text-base-content/70">
+				Height
+				<select
+					className="select select-sm w-full"
+					value={block.height}
+					onChange={(event) => onChange({ height: Number(event.target.value) })}
+				>
+					{HEIGHT_OPTIONS.map((height) => (
+						<option key={height} value={height}>
+							{height * PROFILE_LAYOUT_UNIT_PX} px
+						</option>
+					))}
+				</select>
+			</label>
+		</>
+	);
+}
+
+export default function ProfileEditor({
+	layout,
+	data,
+	saving,
+	error,
+	onChange,
+	onSave,
+	onCancel,
+	onReset,
+}: {
+	layout: ProfileLayoutDocument;
+	data: ProfileBlockData;
+	saving: boolean;
+	error: string | null;
+	onChange: (next: ProfileLayoutDocument) => void;
+	onSave: () => void;
+	onCancel: () => void;
+	onReset: () => void;
+}) {
+	const [addOpen, setAddOpen] = useState(false);
+	const [settingsId, setSettingsId] = useState<string | null>(null);
+	const [draggingId, setDraggingId] = useState<string | null>(null);
+	const [dropTarget, setDropTarget] = useState<{ id: string; place: "before" | "after" } | null>(
+		null,
+	);
+	const [resizingId, setResizingId] = useState<string | null>(null);
+	const layoutRef = useRef(layout);
+	layoutRef.current = layout;
+	const atMax = layout.blocks.length >= MAX_PROFILE_BLOCKS;
+
+	const handleAdd = (type: ProfileBlockType) => {
+		const id = nextBlockId(layout);
+		const init: NewProfileBlockInit = {};
+		if (type === "work") init.workId = data.works[0]?.id ?? null;
+		if (type === "project") init.projectId = data.projects[0]?.id ?? null;
+		if (type === "media") {
+			init.workId =
+				data.works.find((work) => work.type === "video" || isListened(work.type))?.id ?? null;
+		}
+		const block = createProfileBlock(type, id, init);
+		onChange(addProfileBlock(layout, block));
+		setAddOpen(false);
+		// Preview, project and media blocks need a target chosen before they show anything,
+		// so their settings open immediately; the others are ready as soon as they land.
+		if (type === "work" || type === "project" || type === "media") setSettingsId(id);
+	};
+
+	const startResize = (event: ReactPointerEvent<HTMLButtonElement>, block: ProfileBlock) => {
+		if (event.button !== 0) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const grid = event.currentTarget.closest<HTMLElement>("[data-profile-grid]");
+		const colWidth = grid ? grid.getBoundingClientRect().width / 12 : 0;
+		const desktop =
+			typeof window !== "undefined" ? window.matchMedia("(min-width: 768px)").matches : true;
+		const startX = event.clientX;
+		const startY = event.clientY;
+		const startSpan = block.span;
+		const startHeight = block.height;
+		setResizingId(block.id);
+
+		const onMove = (moveEvent: PointerEvent) => {
+			const dx = moveEvent.clientX - startX;
+			const dy = moveEvent.clientY - startY;
+			const span =
+				desktop && colWidth > 0
+					? clampProfileSpan(startSpan + Math.round(dx / colWidth))
+					: startSpan;
+			const height = clampProfileHeight(startHeight + Math.round(dy / PROFILE_LAYOUT_UNIT_PX));
+			const current = layoutRef.current.blocks.find((item) => item.id === block.id);
+			if (!current || (current.span === span && current.height === height)) return;
+			onChange(updateProfileBlock(layoutRef.current, block.id, { span, height }));
+		};
+		const finish = () => {
+			window.removeEventListener("pointermove", onMove);
+			window.removeEventListener("pointerup", finish);
+			window.removeEventListener("pointercancel", finish);
+			setResizingId(null);
+		};
+		window.addEventListener("pointermove", onMove);
+		window.addEventListener("pointerup", finish);
+		window.addEventListener("pointercancel", finish);
+	};
+
+	return (
+		<>
+			<section
+				aria-label="Page editor"
+				data-testid="profile-editor"
+				className="card mb-4 border border-base-300 bg-base-200"
+			>
+				<div className="card-body gap-3 p-3 sm:p-4">
+					<div className="flex flex-wrap items-start justify-between gap-3">
+						<div>
+							<h2 className="card-title text-base">Editing Page</h2>
+							<p className="text-xs text-base-content/60">
+								Drag a block's handle or use its arrows to move it, drag its corner to resize, or
+								open Settings for its options.
+							</p>
+						</div>
+						<div className="flex flex-wrap items-center gap-2">
+							<button
+								type="button"
+								className="btn btn-sm"
+								onClick={() => setAddOpen(true)}
+								disabled={atMax}
+								title={atMax ? `A page holds at most ${MAX_PROFILE_BLOCKS} blocks.` : undefined}
+							>
+								<PlusIcon className="h-4 w-4" aria-hidden="true" />
+								Add Block
+							</button>
+							<button type="button" className="btn btn-ghost btn-sm" onClick={onReset}>
+								<ArrowPathIcon className="h-4 w-4" aria-hidden="true" />
+								Reset to Default
+							</button>
+							<button
+								type="button"
+								className="btn btn-ghost btn-sm"
+								onClick={onCancel}
+								disabled={saving}
+							>
+								Cancel
+							</button>
+							<button
+								type="button"
+								className="btn btn-primary btn-sm"
+								onClick={onSave}
+								disabled={saving}
+							>
+								{saving ? "Saving…" : "Save Changes"}
+							</button>
+						</div>
+					</div>
+					<div className="flex flex-wrap items-center gap-4">
+						<label className="flex items-center gap-2 text-xs font-semibold text-base-content/70">
+							Header Height
+							<select
+								className="select select-sm"
+								value={layout.bannerHeight}
+								onChange={(event) =>
+									onChange(
+										setProfileBannerHeight(
+											layout,
+											event.target.value as ProfileLayoutDocument["bannerHeight"],
+										),
+									)
+								}
+							>
+								{PROFILE_BANNER_HEIGHTS.map((height) => (
+									<option key={height} value={height}>
+										{PROFILE_BANNER_HEIGHT_LABELS[height]}
+									</option>
+								))}
+							</select>
+						</label>
+						{atMax && (
+							<span className="text-xs text-base-content/60">
+								This page holds the most blocks it can ({MAX_PROFILE_BLOCKS}).
+							</span>
+						)}
+						{error && (
+							<p role="alert" className="text-sm text-error">
+								{error}
+							</p>
+						)}
+					</div>
+				</div>
+			</section>
+
+			<div
+				className="grid grid-cols-1 gap-4 md:grid-cols-12"
+				data-testid="profile-editor-grid"
+				data-profile-grid
+			>
+				{layout.blocks.map((block, index) => {
+					const label = profileBlockDisplayLabel(block, data);
+					const settingsOpen = settingsId === block.id;
+					const isDropTarget = dropTarget?.id === block.id && draggingId !== block.id;
+					return (
+						// biome-ignore lint/a11y/noStaticElementInteractions: the block frame is a drop target for dragging; the arrow buttons are the keyboard move path.
+						<div
+							key={block.id}
+							data-testid="profile-editor-block"
+							data-block-id={block.id}
+							data-block-type={block.type}
+							onDragOver={(event) => {
+								if (!draggingId || draggingId === block.id) return;
+								event.preventDefault();
+								event.dataTransfer.dropEffect = "move";
+								const rect = event.currentTarget.getBoundingClientRect();
+								const place = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+								setDropTarget({ id: block.id, place });
+							}}
+							onDrop={(event) => {
+								event.preventDefault();
+								if (!draggingId || draggingId === block.id) return;
+								const place = dropTarget?.id === block.id ? dropTarget.place : "before";
+								onChange(moveProfileBlockOver(layoutRef.current, draggingId, block.id, place));
+								setDraggingId(null);
+								setDropTarget(null);
+							}}
+							className={`relative flex min-w-0 flex-col rounded-box border-2 border-dashed bg-base-100/70 transition-colors ${profileSpanClass(block.span)} ${profileHeightClass(block.height)} ${
+								draggingId === block.id ? "opacity-50" : "border-base-300"
+							} ${resizingId === block.id ? "border-primary" : ""}`}
+						>
+							{isDropTarget && (
+								<span
+									aria-hidden="true"
+									className={`pointer-events-none absolute inset-x-0 z-20 h-1 rounded-full bg-primary ${
+										dropTarget?.place === "before" ? "-top-2" : "-bottom-2"
+									}`}
+								/>
+							)}
+							<div className="flex items-center gap-1 rounded-t-box border-b border-base-300 bg-base-200/70 px-2 py-1.5">
+								<button
+									type="button"
+									draggable
+									aria-label={`Drag to move ${label}`}
+									title="Drag to move"
+									className="btn btn-ghost btn-square btn-xs cursor-grab active:cursor-grabbing"
+									onDragStart={(event) => {
+										event.dataTransfer.effectAllowed = "move";
+										event.dataTransfer.setData("text/plain", block.id);
+										setDraggingId(block.id);
+									}}
+									onDragEnd={() => {
+										setDraggingId(null);
+										setDropTarget(null);
+									}}
+								>
+									<Bars3Icon className="h-4 w-4" aria-hidden="true" />
+								</button>
+								<span className="min-w-0 flex-1 truncate text-xs font-semibold text-base-content/80">
+									{label}
+								</span>
+								<button
+									type="button"
+									className="btn btn-ghost btn-square btn-xs"
+									aria-label={`Move ${label} up`}
+									title="Move up"
+									disabled={index === 0}
+									onClick={() => onChange(moveProfileBlockBy(layout, block.id, -1))}
+								>
+									<ArrowUpIcon className="h-4 w-4" aria-hidden="true" />
+								</button>
+								<button
+									type="button"
+									className="btn btn-ghost btn-square btn-xs"
+									aria-label={`Move ${label} down`}
+									title="Move down"
+									disabled={index === layout.blocks.length - 1}
+									onClick={() => onChange(moveProfileBlockBy(layout, block.id, 1))}
+								>
+									<ArrowDownIcon className="h-4 w-4" aria-hidden="true" />
+								</button>
+								<button
+									type="button"
+									className="btn btn-ghost btn-xs"
+									aria-label={`${settingsOpen ? "Close" : "Open"} ${label} settings`}
+									aria-expanded={settingsOpen}
+									onClick={() => setSettingsId(settingsOpen ? null : block.id)}
+								>
+									<Cog6ToothIcon className="h-4 w-4" aria-hidden="true" />
+									<span className="hidden sm:inline">Settings</span>
+								</button>
+								<button
+									type="button"
+									className="btn btn-ghost btn-square btn-xs text-error"
+									aria-label={`Remove ${label}`}
+									title="Remove block"
+									onClick={() => {
+										onChange(removeProfileBlock(layout, block.id));
+										if (settingsId === block.id) setSettingsId(null);
+									}}
+								>
+									<TrashIcon className="h-4 w-4" aria-hidden="true" />
+								</button>
+							</div>
+							{settingsOpen && (
+								<BlockSettings block={block} layout={layout} data={data} onChange={onChange} />
+							)}
+							<div className="flex min-h-0 flex-1 flex-col p-3 select-none" inert={true}>
+								<ProfileBlockBody block={block} data={data} editing />
+							</div>
+							<button
+								type="button"
+								aria-label={`Resize ${label}`}
+								title="Drag to resize"
+								onPointerDown={(event) => startResize(event, block)}
+								className="absolute -bottom-2 -right-2 z-10 flex h-7 w-7 touch-none cursor-nwse-resize items-center justify-center rounded-full border border-base-300 bg-base-100 text-base-content/70 shadow-sm hover:bg-base-200"
+							>
+								<ArrowsPointingOutIcon className="h-4 w-4" aria-hidden="true" />
+							</button>
+						</div>
+					);
+				})}
+				{draggingId && (
+					// biome-ignore lint/a11y/noStaticElementInteractions: drop zone for the pointer drag; the arrow buttons are the keyboard move path.
+					<div
+						className="col-span-1 flex min-h-16 items-center justify-center rounded-box border-2 border-dashed border-primary/60 bg-primary/5 text-xs font-semibold text-primary md:col-span-12"
+						onDragOver={(event) => {
+							event.preventDefault();
+							event.dataTransfer.dropEffect = "move";
+						}}
+						onDrop={(event) => {
+							event.preventDefault();
+							if (!draggingId) return;
+							onChange(
+								moveProfileBlock(
+									layoutRef.current,
+									draggingId,
+									layoutRef.current.blocks.length - 1,
+								),
+							);
+							setDraggingId(null);
+							setDropTarget(null);
+						}}
+					>
+						Drop here to move to the end
+					</div>
+				)}
+			</div>
+
+			<Modal open={addOpen} label="Add Block">
+				<div className="modal-box max-w-2xl">
+					<h2 className="text-lg font-bold">Add a Block</h2>
+					<p className="mt-1 text-sm text-base-content/60">
+						Choose what to place on your page. You can move, resize or remove it after.
+					</p>
+					<div className="mt-4 grid gap-3 sm:grid-cols-2">
+						{ADDABLE_BLOCKS.map((item) => (
+							<button
+								type="button"
+								key={item.type}
+								className="card card-border bg-base-100 text-left transition-colors hover:bg-base-200"
+								onClick={() => handleAdd(item.type)}
+							>
+								<div className="card-body gap-1 p-3">
+									<h3 className="card-title text-sm">
+										<item.Icon className="h-5 w-5" aria-hidden="true" />
+										{item.title}
+									</h3>
+									<p className="text-xs text-base-content/60">{item.description}</p>
+								</div>
+							</button>
+						))}
+					</div>
+					<div className="modal-action">
+						<button type="button" className="btn btn-sm" onClick={() => setAddOpen(false)}>
+							Close
+						</button>
+					</div>
+				</div>
+				<button
+					type="button"
+					className="modal-backdrop"
+					aria-label="Close"
+					onClick={() => setAddOpen(false)}
+				/>
+			</Modal>
+		</>
+	);
+}

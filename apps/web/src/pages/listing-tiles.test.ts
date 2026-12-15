@@ -23,6 +23,11 @@ const read = (path: string) => readFileSync(join(import.meta.dir, path), "utf8")
 const discovery = read("DiscoverPage.tsx");
 const library = read("LibraryPage.tsx");
 const creator = read("CreatorProfilePage.tsx");
+// The creator page's shared-tile surface moved into its block renderer and entry helpers
+// with the custom creator pages work (2026-12-14): the page owns the layout state, while
+// ProfileBlocks renders each block and profile-entries owns the Work/post/Project tiles.
+const creatorBlocks = read("../components/creator/ProfileBlocks.tsx");
+const creatorEntries = read("../components/creator/profile-entries.tsx");
 const contentMonths = read("../components/creator/ContentMonths.tsx");
 const tile = read("../components/cards/FeedTile.tsx");
 const unlock = read("../../../../packages/web-shared/src/components/post/unlock.tsx");
@@ -33,17 +38,22 @@ const SHARED_GRID = "grid-cols-[repeat(auto-fill,minmax(280px,1fr))]";
 const SURFACES = [
 	["Discovery", discovery],
 	["Library", library],
-	["Creator page", creator],
+	["Creator page", creatorEntries],
 ] as const;
 
 describe("every listing surface renders the shared tile", () => {
 	it("imports and renders FeedTile", () => {
 		for (const [surface, source] of SURFACES) {
-			expect(source, `${surface} does not import the shared tile`).toContain(
-				'from "../components/cards/FeedTile"',
+			expect(source, `${surface} does not import the shared tile`).toMatch(
+				/from "\.\.\/(?:components\/)?cards\/FeedTile"/,
 			);
 			expect(source, `${surface} does not render the shared tile`).toContain("<FeedTile");
 		}
+		// Single Work/Project preview blocks render the same component directly.
+		expect(creatorBlocks, "the creator blocks do not render the shared tile").toContain(
+			"<FeedTile",
+		);
+		expect(creatorBlocks).toContain('from "../cards/FeedTile"');
 	});
 
 	it("lays its entries out in the one grid shape", () => {
@@ -51,11 +61,14 @@ describe("every listing surface renders the shared tile", () => {
 			if (surface === "Creator page") continue;
 			expect(source, `${surface} uses a grid of its own`).toContain(SHARED_GRID);
 		}
-		// The creator page's grid moved into the month-section renderer it shares with
-		// every content tab (2026-11-02). The page still owns the tiles and the entries;
-		// what it must not do is grow a second grid shape beside the shared one.
-		expect(creator, "the creator page no longer renders its month sections").toContain(
-			'import ContentMonths from "../components/creator/ContentMonths"',
+		// The creator page's grid lives in the month-section renderer it shares with every
+		// content block; the page itself chooses blocks and the block renderer mounts the
+		// month sections, so neither grows a second grid shape beside the shared one.
+		expect(creator, "the creator page no longer renders its block grid").toContain(
+			"<ProfileBlockGrid",
+		);
+		expect(creatorBlocks, "the creator blocks no longer render their month sections").toContain(
+			'import ContentMonths from "./ContentMonths"',
 		);
 		expect(contentMonths, "the creator page uses a grid of its own").toContain(SHARED_GRID);
 	});
@@ -69,11 +82,14 @@ describe("every listing surface renders the shared tile", () => {
 	});
 
 	it("gives the creator page's Projects the tile instead of a second card", () => {
-		expect(creator, "the creator page still imports ProjectCard").not.toContain(
+		expect(creatorBlocks, "the creator blocks still import ProjectCard").not.toContain(
 			'import ProjectCard from "../components/cards/ProjectCard"',
 		);
-		expect(creator, "the creator page still renders ProjectCard").not.toContain("<ProjectCard");
-		expect(creator).toContain("projectEntry");
+		expect(creatorBlocks, "the creator blocks still render ProjectCard").not.toContain(
+			"<ProjectCard",
+		);
+		expect(creatorEntries).toContain("projectEntry");
+		expect(creatorBlocks).toContain("projectEntry");
 	});
 });
 

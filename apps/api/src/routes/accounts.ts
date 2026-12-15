@@ -87,6 +87,7 @@ import {
 import { imageCropSchema } from "@anthers/shared/image-frame";
 import { normalizeKeyboardShortcuts } from "@anthers/shared/keybindings";
 import { NO_PARENTAL_CONTROLS } from "@anthers/shared/parental-controls";
+import { normalizeProfileLayout, profileLayoutSchema } from "@anthers/shared/profile-layout";
 import {
 	isRightsRequestKind,
 	RIGHTS_DETAILS_MAX,
@@ -240,6 +241,10 @@ function serializePublicUser(
 		bannerImage: user.bannerImage,
 		websiteUrl: user.websiteUrl,
 		location: user.location,
+		// The stored layout normalized to the current format; null (or a row from before
+		// layouts existed) reads as the default page, so a visitor always receives a
+		// renderable document rather than a version check of their own.
+		profileLayout: normalizeProfileLayout(user.profileLayout),
 		atprotoDid: user.atprotoDid,
 		createdAt: user.createdAt,
 		followerCount: extra.followerCount,
@@ -295,6 +300,7 @@ async function serializePrivateUser(user: typeof users.$inferSelect) {
 		bannerImageCrop: user.bannerImageCrop,
 		websiteUrl: user.websiteUrl,
 		location: user.location,
+		profileLayout: normalizeProfileLayout(user.profileLayout),
 		emailVerified: user.emailVerified,
 		themePreference: prefs?.themePreference ?? null,
 		// The starting tab rides the payload like the theme: the shell reads it before any
@@ -562,6 +568,12 @@ const updateProfileSchema = z.object({
 	bannerImageCrop: imageCropSchema.nullable().optional(),
 	websiteUrl: z.string().max(500).optional(),
 	location: z.string().max(100).optional(),
+	/**
+	 * The creator page layout, written whole. The shared schema is strict and bounded:
+	 * a preset-shaped document cannot smuggle CSS, HTML or an unknown block type into
+	 * the stored page.
+	 */
+	profileLayout: profileLayoutSchema.optional(),
 	themePreference: z.enum(THEME_VALUES).optional(),
 	/**
 	 * The tab a signed-in session opens on, one of the nav's ids. Null (never answered)
@@ -858,6 +870,7 @@ const accountRoutes = new Hono()
 		if (data.bannerImageCrop !== undefined) updates.bannerImageCrop = data.bannerImageCrop;
 		if (data.websiteUrl !== undefined) updates.websiteUrl = data.websiteUrl;
 		if (data.location !== undefined) updates.location = data.location;
+		if (data.profileLayout !== undefined) updates.profileLayout = data.profileLayout;
 
 		if (Object.keys(updates).length === 0) {
 			if (Object.keys(prefUpdates).length === 0) {

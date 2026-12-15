@@ -1,8 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
-
+/**
+ * A creator's profile at `/@handle`: their header, and the grid of blocks they arranged
+ * with the in-place page editor.
+ *
+ * ⭐ **The page is a layout document rendered as blocks** (2026-12-14, the custom creator
+ * pages direction): a creator opens Edit Page, adds or rearranges Anthers blocks — a
+ * content list, Badges, Credits, single Work and Project previews, and media players that
+ * can autoplay — and saves the document. Visitors see the saved page with no edit
+ * affordances; the owner sees the same page plus the Edit Page button and their own
+ * create tiles.
+ *
+ * ⚠️ **The old `?tab=` addresses stay working as focused views.** A locked post's unlock
+ * panel and the onboarding checklist send a viewer to `?tab=badges`, and a few links still
+ * use `?tab=credits` or a content type; those render that one surface with a Full Profile
+ * link rather than throwing the viewer onto a layout that may not include it. `all` and
+ * unknown values (such as retired `dashboard`) open the page itself.
+ */
 import { amountLabel } from "@anthers/shared/constants";
-import { isListened } from "@anthers/shared/content";
 import type { ImageCrop } from "@anthers/shared/image-frame";
+import {
+	defaultProfileLayout,
+	normalizeProfileLayout,
+	type ProfileBannerHeight,
+	type ProfileBlock,
+	type ProfileContentSource,
+	type ProfileLayoutDocument,
+} from "@anthers/shared/profile-layout";
 import { useAuth } from "@anthers/web-shared/auth";
 import { usePageTitle } from "@anthers/web-shared/page-title";
 import BadgeMaker from "@anthers/web-shared/post/BadgeMaker";
@@ -11,23 +34,20 @@ import {
 	keyToPreview,
 	uploadImageSource,
 } from "@anthers/web-shared/post/mediaUpload";
-import { displayHandle, handleFromParam } from "@anthers/web-shared/profile";
+import { displayHandle, handleFromParam, profileUrl } from "@anthers/web-shared/profile";
 import {
 	INTERACTION_PERMISSION_HINT,
 	useInteractionPermissionMissing,
 } from "@anthers/web-shared/publishing";
-import { useParams, useSearchParams } from "@anthers/web-shared/router";
+import { Link, useParams, useSearchParams } from "@anthers/web-shared/router";
 import { apiFetch, client } from "@anthers/web-shared/rpc";
-import { studioNewPostUrl, studioNewWorkUrl } from "@anthers/web-shared/studio";
 import type {
 	Creator,
 	CreatorStatus,
 	PostListItem,
 	Project,
 	PublicUser,
-	Work,
 } from "@anthers/web-shared/types";
-import EmptyState from "@anthers/web-shared/ui/EmptyState";
 import ImageEditMenu from "@anthers/web-shared/ui/ImageEditMenu";
 import ImageFrameModal from "@anthers/web-shared/ui/ImageFrameModal";
 import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
@@ -38,72 +58,47 @@ import {
 	LinkIcon,
 	MapPinIcon,
 	NoSymbolIcon,
+	PencilSquareIcon,
 } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import FeedTile from "../components/cards/FeedTile";
-import BadgesTab from "../components/creator/BadgesTab";
-import ContentMonths from "../components/creator/ContentMonths";
-import { CreateMenuTile, CreateTile } from "../components/creator/CreateTile";
-import CreatorCredits from "../components/creator/CreatorCredits";
+import {
+	ProfileBlockBody,
+	type ProfileBlockData,
+	ProfileBlockGrid,
+} from "../components/creator/ProfileBlocks";
+import ProfileEditor from "../components/creator/ProfileEditor";
+import type { CatalogWork } from "../components/creator/profile-entries";
 import ReportDialog from "../components/ui/ReportDialog";
 import { InlineField } from "../components/work/Editing";
 import { useReportVisit } from "../lib/attention";
 
-/** A Work as the public Catalog listing returns it. */
-type CatalogWork = Work & {
-	creator?: { handle: string; displayName?: string | null; avatar?: string | null };
+type FocusTab = "badges" | "credits" | "posts" | "games" | "videos" | "audio" | "writing";
+
+const FOCUS_TABS: readonly FocusTab[] = [
+	"badges",
+	"credits",
+	"posts",
+	"games",
+	"videos",
+	"audio",
+	"writing",
+];
+
+const FOCUS_LABELS: Record<Exclude<FocusTab, "badges" | "credits">, string> = {
+	posts: "Posts",
+	games: "Games",
+	videos: "Videos",
+	audio: "Audio",
+	writing: "Writing",
 };
 
-/**
- * The FeedTile entry a catalog Work renders — the `kind` tag naming which tile
- * shape the rest of the Work rides. The catalog's user serialization carries
- * everything the tile reads (thumbnail, the access verdict, merch, the rating),
- * so the spread is the whole entry.
- */
-function workEntry(work: CatalogWork): { kind: "release"; id: number } & Record<string, unknown> {
-	return { kind: "release", ...work };
-}
-
-/** The FeedTile entry a listed post renders — same shape rule as a work's. */
-function postEntry(post: PostListItem): { kind: "post"; id: number } & Record<string, unknown> {
-	return { kind: "post", ...post };
-}
-
-/**
- * The FeedTile entry a listed Project renders. A Project has its own tile shape, so it
- * sits in the same grid as the creator's Works and posts rather than breaking the grid
- * with a column card of its own.
- */
-function projectEntry(project: Project): { kind: "project"; id: number } & Record<string, unknown> {
-	return { kind: "project", ...project };
-}
-
-/**
- * One tile in a profile grid, carrying the date its month section groups on. The kind
- * names the tile shape; the date is the one the page has always sorted by — a Work's
- * creator-asserted original release first, a post's publication first — so a month's
- * heading and the sort order agree by construction.
- */
-type ProfileEntry =
-	| { kind: "project"; id: number; date: string; item: Project }
-	| { kind: "post"; id: number; date: string; item: PostListItem }
-	| { kind: "work"; id: number; date: string; item: CatalogWork };
-
-const entryDate = (entry: ProfileEntry): string => entry.date;
-
-/** The tile for one entry — the same switch every content tab renders through. */
-function tileFor(entry: ProfileEntry) {
-	if (entry.kind === "project") {
-		return <FeedTile key={`proj-${entry.id}`} entry={projectEntry(entry.item)} />;
-	}
-	if (entry.kind === "post") {
-		return <FeedTile key={`post-${entry.id}`} entry={postEntry(entry.item)} />;
-	}
-	return <FeedTile key={`work-${entry.id}`} entry={workEntry(entry.item)} />;
-}
-
-type Tab = "all" | "posts" | "games" | "videos" | "audio" | "writing" | "badges" | "credits";
+/** The header heights the layout setting offers; `short` is the default that fixed the old 3:1 banner. */
+const BANNER_HEIGHT_CLASS: Record<ProfileBannerHeight, string> = {
+	short: "h-36 sm:h-48 md:h-60",
+	medium: "h-44 sm:h-64 md:h-80",
+	tall: "h-56 sm:h-80 md:h-[420px]",
+};
 
 function badgeNameFor(id: string): string {
 	if (id === "none" || id === "free" || !id) return "Free";
@@ -123,13 +118,6 @@ function hostLabel(url: string): string {
 /*  Main component                                                     */
 /* ------------------------------------------------------------------ */
 
-const TABS: Tab[] = ["badges", "credits", "all", "posts", "games", "videos", "audio", "writing"];
-
-/** The separator between the tab row's groups — the profile's own surfaces and the content. */
-function TabDivider() {
-	return <span aria-hidden="true" className="mx-1 h-5 w-px self-center bg-base-content/20" />;
-}
-
 export default function CreatorProfilePage() {
 	const { handle: handleParam } = useParams<{ handle: string }>();
 	// The route param carries the `@`; everything below this line — the API calls, the
@@ -147,23 +135,15 @@ export default function CreatorProfilePage() {
 	usePageTitle(creator?.displayName ?? null);
 	const isOwnProfile = currentUser?.handle === handle;
 
-	// ?tab=badges is a real entry point, not a nicety: a locked post's unlock panel sends the
-	// user here to act, and dropping them on the default tab loses the intent they arrived with.
-	//
-	// ⭐ **Everyone lands on All Content** (Parker, 2026-11-06): the Dashboard tab is gone, so
-	// the creator's own profile and a visitor's open on the same timeline. The old
-	// `?tab=dashboard` address is no longer a tab and therefore falls through to the default.
-	const tabParam = searchParams.get("tab") as Tab | null;
-	const defaultTab: Tab = "all";
-	const tab: Tab = tabParam && TABS.includes(tabParam) ? tabParam : defaultTab;
-	// The default tab is the one with no parameter, so the address bar names a choice only
-	// where the viewer has made one.
-	const setTab = (next: Tab) => {
-		const params = new URLSearchParams(searchParams);
-		if (next === defaultTab) params.delete("tab");
-		else params.set("tab", next);
-		setSearchParams(params, { replace: true });
-	};
+	// `?tab=badges` is a real entry point — a locked post's unlock panel sends a user here to
+	// act, and the onboarding checklist links to it — so the old addresses stay working as a
+	// focused view of that surface. The page itself is the creator's block layout; `all` and
+	// unknown/dashboard values fall through to it.
+	const tabParam = searchParams.get("tab");
+	const focusTab: FocusTab | null =
+		tabParam && (FOCUS_TABS as readonly string[]).includes(tabParam)
+			? (tabParam as FocusTab)
+			: null;
 	const [loading, setLoading] = useState(true);
 	const [isFollowing, setIsFollowing] = useState(false);
 	const [followerCount, setFollowerCount] = useState(0);
@@ -174,11 +154,16 @@ export default function CreatorProfilePage() {
 	/** Set once a block succeeds — the profile 404s on reload, so we say so before then. */
 	const [blocked, setBlocked] = useState(false);
 	/**
-	 * The Badges tab's one open editor: a Badge's id, `"new"` for the add card, or null
+	 * The Badges surface's one open editor: a Badge's id, `"new"` for the add card, or null
 	 * with no dialog. The Badge itself is derived from the ladder the page already holds,
 	 * so an art save's refetch moves the mark in place without closing the dialog.
 	 */
 	const [editingBadgeId, setEditingBadgeId] = useState<number | "new" | null>(null);
+	/** The page-layout editor: the draft lives here until Save Changes writes it whole. */
+	const [editing, setEditing] = useState(false);
+	const [draftLayout, setDraftLayout] = useState<ProfileLayoutDocument | null>(null);
+	const [savingLayout, setSavingLayout] = useState(false);
+	const [layoutError, setLayoutError] = useState<string | null>(null);
 
 	// A profile is a single-creator collection — the Catalog and posts render as cards that
 	// link out to WorkPage, where consumption actually happens and the Time Pool claim
@@ -187,9 +172,9 @@ export default function CreatorProfilePage() {
 	useReportVisit({ creatorId: creator?.id ?? null });
 
 	/**
-	 * The one writer behind every pencil: a field saves itself, so there is no page-wide
-	 * save and no draft outliving the field that opened it. A refusal keeps the field
-	 * open with the server's own words in it.
+	 * The one writer behind every pencil and the layout editor: a field saves itself, so
+	 * there is no page-wide save for fields and no draft outliving the field that opened it.
+	 * A refusal keeps the editor open with the server's own words in it.
 	 */
 	const saveProfileField = async (
 		patch: Partial<
@@ -205,6 +190,7 @@ export default function CreatorProfilePage() {
 				| "bannerImageSource"
 				| "avatarCrop"
 				| "bannerImageCrop"
+				| "profileLayout"
 			>
 		>,
 	) => {
@@ -298,7 +284,7 @@ export default function CreatorProfilePage() {
 
 	/**
 	 * The supporter-facing ladder and the account's own status. The Badge Maker edits the
-	 * same rows the tab renders below it, so it calls back here after a save — one edit,
+	 * same rows the Badges block renders, so it calls back here after a save — one edit,
 	 * one screen — rather than leaving the creator to reload to see what they changed.
 	 */
 	const loadCreatorStatus = useCallback(async () => {
@@ -316,6 +302,14 @@ export default function CreatorProfilePage() {
 			if (status) setCreatorStatus(status);
 		});
 	};
+
+	// Leaving for another profile discards an unsaved draft; the editor belongs to one page.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: handle is the trigger — reset when the profile route changes, not on every state change.
+	useEffect(() => {
+		setEditing(false);
+		setDraftLayout(null);
+		setLayoutError(null);
+	}, [handle]);
 
 	useEffect(() => {
 		if (!handle) return;
@@ -345,10 +339,9 @@ export default function CreatorProfilePage() {
 				setFollowerCount(userData.followerCount);
 				setProjects(projectData.projects);
 				// The creator is this page's join: the catalog route attaches no per-work
-				// `creator` and the tiles read one, so the splice PostPage and ProjectPage
-				// make on their cards happens here once, over everything the page renders
-				// — the avatar and the name in every tile's meta row come from the profile
-				// itself.
+				// `creator` and the tiles read one, so the splice happens here once, over
+				// everything the page renders — the avatar and the name in every tile's meta
+				// row come from the profile itself.
 				const creatorOfPage: Creator = {
 					handle: userData.handle,
 					displayName: userData.displayName,
@@ -439,61 +432,70 @@ export default function CreatorProfilePage() {
 		);
 	}
 
-	// The type tabs are views over the CATALOG — they are asking "what has this creator
-	// made?", which is a question about Works, not about announcements. A type the
-	// creator has never released shows no tab at all rather than a "(0)".
-	const gameWorks = works.filter((w) => w.type === "game" || w.type === "software");
-	const videoWorks = works.filter((w) => w.type === "video");
-	// Music and every other kind of audio share a tab: it is the medium a visitor is asking about.
-	const audioWorks = works.filter((w) => isListened(w.type));
-	const textWorks = works.filter((w) => w.type === "text");
-	const typeTabs = (
-		[
-			["games", `Games (${gameWorks.length})`, gameWorks.length > 0],
-			["videos", `Videos (${videoWorks.length})`, videoWorks.length > 0],
-			["audio", `Audio (${audioWorks.length})`, audioWorks.length > 0],
-			["writing", `Writing (${textWorks.length})`, textWorks.length > 0],
-		] as const
-	).filter(([, , nonzero]) => nonzero);
-
-	/** The create tile's sentence on each typed tab: the thing the tab is a list of. */
-	const createLabel: Record<string, string> = {
-		games: "New Game",
-		videos: "New Video",
-		audio: "New Audio",
-		writing: "New Writing",
+	const savedLayout = normalizeProfileLayout(creator.profileLayout);
+	const layout = editing && draftLayout ? draftLayout : savedLayout;
+	const creatorName = creator.displayName || creator.handle;
+	const blockData: ProfileBlockData = {
+		creator,
+		works,
+		projects,
+		posts,
+		creatorStatus,
+		isAuthenticated: isAuthenticated === true,
+		isOwnProfile,
+		onEditBadge: (badge) => setEditingBadgeId(badge.id),
+		onAddBadge: () => setEditingBadgeId("new"),
 	};
+	const focusBlock: ProfileBlock | null = focusTab
+		? focusTab === "badges"
+			? { id: "focus", type: "badges", span: 12, height: 6 }
+			: focusTab === "credits"
+				? { id: "focus", type: "credits", span: 12, height: 6 }
+				: {
+						id: "focus",
+						type: "content",
+						span: 12,
+						height: 6,
+						source: focusTab as ProfileContentSource,
+					}
+		: null;
+	const focusLabel = focusTab
+		? focusTab === "badges"
+			? "Badges"
+			: focusTab === "credits"
+				? "Credits"
+				: FOCUS_LABELS[focusTab]
+		: "";
 
-	// Every content tab renders through one entry shape — the tile to draw plus the date
-	// its month section groups on — so the mixed timeline and each type tab sort, group
-	// and space identically. The "All" tab is the timeline: everything this creator has
-	// put out, Posts included, newest first whichever kind it is.
-	const workEntryOf = (work: CatalogWork): ProfileEntry => ({
-		kind: "work",
-		id: work.id,
-		date: work.originallyReleased ?? work.releasedAt ?? work.createdAt ?? "",
-		item: work,
-	});
-	const workEntries = works.map(workEntryOf);
-	const projectEntries: ProfileEntry[] = projects.map((project) => ({
-		kind: "project",
-		id: project.id,
-		date: project.createdAt,
-		item: project,
-	}));
-	const postEntries: ProfileEntry[] = posts.map((post) => ({
-		kind: "post",
-		id: post.id,
-		// A post's when is when it was published; `createdAt` is only the fallback for an
-		// unpublished straggler, which the creator-scoped listing already filters out.
-		date: post.publishedAt ?? post.createdAt,
-		item: post,
-	}));
-	const allEntries = [...projectEntries, ...workEntries, ...postEntries];
-	const gameEntries = gameWorks.map(workEntryOf);
-	const videoEntries = videoWorks.map(workEntryOf);
-	const audioEntries = audioWorks.map(workEntryOf);
-	const textEntries = textWorks.map(workEntryOf);
+	const startEditing = () => {
+		setDraftLayout(savedLayout);
+		setLayoutError(null);
+		setEditing(true);
+		if (focusTab) {
+			const params = new URLSearchParams(searchParams);
+			params.delete("tab");
+			setSearchParams(params, { replace: true });
+		}
+	};
+	const cancelEditing = () => {
+		setEditing(false);
+		setDraftLayout(null);
+		setLayoutError(null);
+	};
+	const saveLayout = async () => {
+		if (!draftLayout) return;
+		setSavingLayout(true);
+		setLayoutError(null);
+		try {
+			await saveProfileField({ profileLayout: draftLayout });
+			setEditing(false);
+			setDraftLayout(null);
+		} catch (err) {
+			setLayoutError(err instanceof Error ? err.message : "Couldn't save your page layout.");
+		} finally {
+			setSavingLayout(false);
+		}
+	};
 
 	// The read half of each inline field, shared by the owner's pencil and the visitor's
 	// plain rendering: a visitor meets exactly what the creator reads, minus the pencils.
@@ -534,7 +536,7 @@ export default function CreatorProfilePage() {
 			<span className="italic text-base-content/40">Add a location</span>
 		) : null;
 
-	// The Badges tab's editor, resolved from the ladder this page already holds.
+	// The Badges surface's editor, resolved from the ladder this page already holds.
 	const ladder = creatorStatus?.badges ?? [];
 	const editingBadge =
 		editingBadgeId !== null && editingBadgeId !== "new"
@@ -545,6 +547,7 @@ export default function CreatorProfilePage() {
 	const editingIndex =
 		editingBadgeId === "new" ? ladder.length : editingBadge ? ladder.indexOf(editingBadge) : 0;
 	const editorOpen = editingBadgeId === "new" || editingBadge !== null;
+	const showFocus = focusTab !== null && !editing;
 
 	return (
 		// `relative z-30` lifts the whole page above the logged-out shell's decorative
@@ -552,13 +555,16 @@ export default function CreatorProfilePage() {
 		// the bees read as a background, hidden behind the banner and the cards
 		// rather than painted across them. The logged-in layout has no decorative layer.
 		<div className="relative z-30">
-			{/* Banner. 🚨 Inside the container's width, at a 3:1 ratio — that is
-			    the banner-size convention (Bluesky: 3:1, recommended 1500×500; YouTube
-			    similar), and full-bleed read as a second, wider site than the one the
-			    rest of this page belongs to. The pencil is the only edit affordance:
-			    a creator and a visitor meet the same banner. */}
+			{/* Banner. Inside the container's width, with a compact default height so the page's
+			    content arrives quickly — the old 3:1 frame ate most of the first screen. The
+			    creator can pick Short, Medium or Tall in the page editor. The pencil is the only
+			    edit affordance: a creator and a visitor meet the same banner. */}
 			<div className="container mx-auto px-4">
-				<div className="relative w-full aspect-[3/1] bg-base-300">
+				<div
+					data-testid="profile-banner"
+					data-banner-height={layout.bannerHeight}
+					className={`relative w-full overflow-hidden rounded-box bg-base-300 ${BANNER_HEIGHT_CLASS[layout.bannerHeight]}`}
+				>
 					{creator.bannerImage && (
 						<img src={creator.bannerImage} alt="Banner" className="w-full h-full object-cover" />
 					)}
@@ -593,17 +599,17 @@ export default function CreatorProfilePage() {
 				{/* Profile info. Every editable field is the page's own read rendering with
 				    a pencil beside it; there is no separate edit view and no page-wide save. */}
 				{imageError && <p className="mt-2 text-xs text-error">{imageError}</p>}
-				<div className="flex flex-col sm:flex-row items-start gap-4 -mt-12 mb-6">
-					<div className="relative">
+				<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
+					<div className="relative -mt-10 shrink-0">
 						{creator.avatar ? (
 							<img
 								src={creator.avatar}
-								alt={creator.displayName || creator.handle}
-								className="w-24 h-24 rounded-full object-cover border-4 border-base-100"
+								alt={creatorName}
+								className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-4 border-base-100"
 							/>
 						) : (
-							<div className="w-24 h-24 rounded-full bg-base-300 border-4 border-base-100 flex items-center justify-center text-3xl font-bold text-base-content/40">
-								{(creator.displayName || creator.handle).charAt(0).toUpperCase()}
+							<div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-base-300 border-4 border-base-100 flex items-center justify-center text-3xl font-bold text-base-content/40">
+								{creatorName.charAt(0).toUpperCase()}
 							</div>
 						)}
 						{isAuthenticated && isOwnProfile && (
@@ -631,7 +637,7 @@ export default function CreatorProfilePage() {
 							</>
 						)}
 					</div>
-					<div className="flex-1 pt-4 sm:pt-14">
+					<div className="min-w-0 flex-1 sm:pt-1">
 						{isOwnProfile ? (
 							<InlineField<string>
 								label="display name"
@@ -654,17 +660,23 @@ export default function CreatorProfilePage() {
 						)}
 						{/* The actions belong to the person named on this line, so they sit on it
 						    rather than in a column of their own across the page — a visitor's
-						    Follow and more-actions answer "who is this", which is what the handle
-						    and follower count are already answering. */}
-						<div className="flex flex-wrap items-center gap-3">
+						    Follow and more-actions answer "who is this", and the owner's Edit Page
+						    opens the whole-page editor from the same place. */}
+						<div className="mt-1 flex flex-wrap items-center gap-2">
 							<p className="text-base-content/60">
 								@{creator.handle} · {followerCount} followers
 							</p>
+							{isAuthenticated && isOwnProfile && !editing && (
+								<button type="button" className="btn btn-outline btn-sm" onClick={startEditing}>
+									<PencilSquareIcon className="h-4 w-4" aria-hidden="true" />
+									Edit Page
+								</button>
+							)}
 							{isAuthenticated && !isOwnProfile && (
 								<div className="flex items-center gap-2">
 									<button
 										type="button"
-										className={`btn ${isFollowing ? "btn-outline" : "btn-primary"}`}
+										className={`btn btn-sm ${isFollowing ? "btn-outline" : "btn-primary"}`}
 										onClick={handleFollow}
 										// Unfollowing is never blocked; following writes a record.
 										disabled={!isFollowing && followPermissionMissing}
@@ -686,7 +698,7 @@ export default function CreatorProfilePage() {
 										<button
 											type="button"
 											tabIndex={0}
-											className="btn btn-ghost btn-square"
+											className="btn btn-ghost btn-sm btn-square"
 											aria-label={`More options for ${creator.handle}`}
 										>
 											<EllipsisHorizontalIcon className="w-5 h-5" />
@@ -729,7 +741,7 @@ export default function CreatorProfilePage() {
 						) : (
 							creator.bio && <div className="mt-2">{bioRead()}</div>
 						)}
-						<div className="mt-2 flex flex-wrap items-center gap-4 text-sm text-base-content/60">
+						<div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-base-content/60">
 							{isOwnProfile ? (
 								<InlineField<string>
 									label="website"
@@ -785,7 +797,7 @@ export default function CreatorProfilePage() {
 					{/* The user's Anthers Badge, and the rung held here. A status chip rather than
 					    an action, so it keeps the column the buttons have left. */}
 					{isAuthenticated && !isOwnProfile && creatorStatus && creatorStatus.badge !== "free" && (
-						<div className="flex items-center gap-2 text-xs pt-4 sm:pt-14">
+						<div className="flex items-center gap-2 text-xs sm:pt-2">
 							<span className="badge badge-sm badge-outline">
 								{badgeNameFor(creatorStatus.badge)}
 							</span>
@@ -798,198 +810,43 @@ export default function CreatorProfilePage() {
 					)}
 				</div>
 
-				{/* Tabs in two groups, divided by the bare rule between them (Parker, 2026-11-06).
-				    The first is the profile's own surfaces (Badges and Credits); the second is
-				    everything the creator has put out — the timeline (All Content, Posts) and then
-				    a view per Work type the creator has actually released, so a profile with no
-				    audio shows no Audio tab rather than "Audio (0)". The divider is visual only:
-				    nothing about the grouping changes how a tab behaves. */}
-				<div className="tabs tabs-bordered mb-6 overflow-x-auto">
-					<button
-						type="button"
-						className={`tab whitespace-nowrap ${tab === "badges" ? "tab-active" : ""}`}
-						onClick={() => setTab("badges")}
-					>
-						Badges
-					</button>
-					<button
-						type="button"
-						className={`tab whitespace-nowrap ${tab === "credits" ? "tab-active" : ""}`}
-						onClick={() => setTab("credits")}
-					>
-						Credits
-					</button>
-					<TabDivider />
-					<button
-						type="button"
-						className={`tab whitespace-nowrap ${tab === "all" ? "tab-active" : ""}`}
-						onClick={() => setTab("all")}
-					>
-						All Content
-					</button>
-					<button
-						type="button"
-						className={`tab whitespace-nowrap ${tab === "posts" ? "tab-active" : ""}`}
-						onClick={() => setTab("posts")}
-					>
-						Posts
-					</button>
-					{typeTabs.map(([key, label]) => (
-						<button
-							type="button"
-							key={key}
-							className={`tab whitespace-nowrap ${tab === key ? "tab-active" : ""}`}
-							onClick={() => setTab(key)}
-						>
-							{label}
-						</button>
-					))}
-				</div>
-
-				{/* Tab content */}
-				<div className="pb-8">
-					{tab === "all" &&
-						(allEntries.length > 0 || isOwnProfile ? (
-							// The same uniform tile grid the feed renders, split into the
-							// months the creator's work came out in. A Project uses the
-							// tile's own album shape, so all three kinds sit in one grid.
-							// The owner's create tile leads the first month.
-							<ContentMonths
-								items={allEntries}
-								dateOf={entryDate}
-								renderItem={tileFor}
-								leading={isOwnProfile ? <CreateMenuTile /> : undefined}
-							/>
-						) : (
-							<EmptyState
-								title="No content yet"
-								description={`${creator.displayName || creator.handle} hasn't published anything yet.`}
-							/>
-						))}
-
-					{tab === "posts" &&
-						(postEntries.length > 0 || isOwnProfile ? (
-							<ContentMonths
-								items={postEntries}
-								dateOf={entryDate}
-								renderItem={tileFor}
-								leading={
-									isOwnProfile ? (
-										<CreateTile href={studioNewPostUrl()} label="New Post" />
-									) : undefined
-								}
-							/>
-						) : (
-							<EmptyState
-								title="No posts yet"
-								description={`${creator.displayName || creator.handle} hasn't published any posts yet.`}
-							/>
-						))}
-
-					{tab === "games" &&
-						(gameEntries.length > 0 ? (
-							<ContentMonths
-								items={gameEntries}
-								dateOf={entryDate}
-								renderItem={tileFor}
-								leading={
-									isOwnProfile ? (
-										<CreateTile href={studioNewWorkUrl()} label={createLabel.games} />
-									) : undefined
-								}
-							/>
-						) : (
-							<EmptyState
-								title="No games yet"
-								description={`${creator.displayName || creator.handle} hasn't released any games.`}
-							/>
-						))}
-
-					{tab === "videos" &&
-						(videoEntries.length > 0 ? (
-							<ContentMonths
-								items={videoEntries}
-								dateOf={entryDate}
-								renderItem={tileFor}
-								leading={
-									isOwnProfile ? (
-										<CreateTile href={studioNewWorkUrl()} label={createLabel.videos} />
-									) : undefined
-								}
-							/>
-						) : (
-							<EmptyState
-								title="No videos yet"
-								description={`${creator.displayName || creator.handle} hasn't released any videos.`}
-							/>
-						))}
-
-					{tab === "audio" &&
-						(audioEntries.length > 0 ? (
-							<ContentMonths
-								items={audioEntries}
-								dateOf={entryDate}
-								renderItem={tileFor}
-								leading={
-									isOwnProfile ? (
-										<CreateTile href={studioNewWorkUrl()} label={createLabel.audio} />
-									) : undefined
-								}
-							/>
-						) : (
-							<EmptyState
-								title="No audio yet"
-								description={`${creator.displayName || creator.handle} hasn't released any audio.`}
-							/>
-						))}
-
-					{tab === "writing" &&
-						(textEntries.length > 0 ? (
-							<ContentMonths
-								items={textEntries}
-								dateOf={entryDate}
-								renderItem={tileFor}
-								leading={
-									isOwnProfile ? (
-										<CreateTile href={studioNewWorkUrl()} label={createLabel.writing} />
-									) : undefined
-								}
-							/>
-						) : (
-							<EmptyState
-								title="No writing yet"
-								description={`${creator.displayName || creator.handle} hasn't released any articles.`}
-							/>
-						))}
-
-					{tab === "badges" && (
-						// One surface, read the same way by both people: the creator's pencil
-						// opens the Badge Maker for that card, and a save refetches this ladder.
-						<BadgesTab
-							rungs={creatorStatus?.badges ?? []}
-							unlockedBadges={creatorStatus?.unlockedBadges ?? []}
-							heldAmount={creatorStatus?.badgeAmount ?? "0.00"}
-							creatorName={creator.displayName || creator.handle}
-							canBuy={!isOwnProfile}
-							authenticated={isAuthenticated === true}
-							isOwner={isOwnProfile}
-							profileCreatorId={creatorStatus?.creatorId}
-							heldByPublisher={creatorStatus?.heldByPublisher}
-							onEdit={(badge) => setEditingBadgeId(badge.id)}
-							onAdd={() => setEditingBadgeId("new")}
+				<div className="mt-3 pb-8">
+					{showFocus && focusBlock ? (
+						<div data-testid="profile-focus-view">
+							<div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-base-300 pb-2">
+								<h2 className="text-lg font-bold">{focusLabel}</h2>
+								<Link to={profileUrl(creator.handle)} className="btn btn-ghost btn-sm">
+									Full Profile
+								</Link>
+							</div>
+							<ProfileBlockBody block={focusBlock} data={blockData} />
+						</div>
+					) : editing && draftLayout ? (
+						<ProfileEditor
+							layout={draftLayout}
+							data={blockData}
+							saving={savingLayout}
+							error={layoutError}
+							onChange={setDraftLayout}
+							onSave={() => void saveLayout()}
+							onCancel={cancelEditing}
+							onReset={() => setDraftLayout(defaultProfileLayout())}
 						/>
-					)}
-
-					{tab === "credits" && (
-						<CreatorCredits
-							handle={creator.handle}
-							creatorName={creator.displayName || creator.handle}
-							isOwner={isOwnProfile}
-						/>
+					) : savedLayout.blocks.length === 0 ? (
+						isOwnProfile ? (
+							<div
+								data-testid="profile-empty-layout"
+								className="rounded-box border border-dashed border-base-content/20 bg-base-200/40 px-6 py-10 text-center text-sm text-base-content/60"
+							>
+								Your page has no blocks yet. Choose Edit Page to add some.
+							</div>
+						) : null
+					) : (
+						<ProfileBlockGrid layout={savedLayout} data={blockData} />
 					)}
 
 					{blocked && (
-						<div className="alert alert-info mb-4">
+						<div className="alert alert-info mt-4">
 							<span>
 								You've blocked @{creator.handle}. Neither of you will see the other around Anthers,
 								and you're no longer following each other. You can undo this in Settings.

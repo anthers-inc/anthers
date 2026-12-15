@@ -57,7 +57,8 @@
 		"./growth": "./src/growth.ts",
 		"./time-pool-fund": "./src/time-pool-fund.ts",
 		"./financial-plan": "./src/financial-plan.ts",
-		"./sale": "./src/sale.ts"
+		"./sale": "./src/sale.ts",
+		"./profile-layout": "./src/profile-layout.ts"
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit",

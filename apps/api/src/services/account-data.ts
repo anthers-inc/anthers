@@ -163,6 +163,7 @@ export async function buildAccountExport(userId: number): Promise<AccountExport 
 			bannerImage: user.bannerImage,
 			websiteUrl: user.websiteUrl,
 			location: user.location,
+			profileLayout: user.profileLayout ?? null,
 			creatorMode: user.creatorMode,
 			emailVerified: user.emailVerified,
 			createdAt: user.createdAt,

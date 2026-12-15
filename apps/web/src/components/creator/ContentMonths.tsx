@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// A content listing split into the months it came out in — the creator profile's
-// All Content, Posts and per-medium tabs. The grouping itself, including the rule that
+// A content listing split into the months it came out in — the content blocks on a
+// creator profile (All Content, Posts and each per-medium filter). The grouping, including the rule that
 // an empty month gains no heading and a stretch of empty months becomes one spacer,
 // lives in `../../lib/month-sections`; this file draws what that returns.
 //
