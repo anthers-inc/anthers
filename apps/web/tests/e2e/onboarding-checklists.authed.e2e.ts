@@ -180,4 +180,31 @@ test.describe("the onboarding checklists", () => {
 		await page.reload();
 		await expect(page.getByRole("region", { name: "Creator First Steps" })).toHaveCount(0);
 	});
+
+	test("a phone meets the checklist folded, and the drawer clears it", async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		const reader = await makeAccount(`e2e_phone_orientation_${stamp}`);
+		created.push(reader.id);
+		await signInAs(page, reader.id, "anthers e2e phone orientation");
+
+		await page.goto("/discovery");
+		const card = page.getByRole("region", { name: "Getting Around Anthers" });
+		// A phone starts with the card folded to its corner button rather than under a 20rem
+		// card that covers most of the page.
+		await expect(card).toHaveCount(0);
+		const pill = page.getByRole("button", { name: "Open the Getting Around Anthers: 0 of 4 done" });
+		await expect(pill).toBeVisible();
+
+		await pill.click();
+		await expect(card).toBeVisible();
+
+		// The drawer takes over the screen it opens over; the checklist does not paint above it.
+		await page.getByRole("button", { name: "Toggle sidebar" }).click();
+		await expect(page.getByRole("button", { name: "Close sidebar" })).toBeVisible();
+		await expect(card).toHaveCount(0);
+		await page
+			.getByRole("button", { name: "Close sidebar" })
+			.click({ position: { x: 350, y: 300 } });
+		await expect(card).toBeVisible();
+	});
 });

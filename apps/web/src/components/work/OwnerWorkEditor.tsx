@@ -2112,8 +2112,10 @@ export default function OwnerWorkEditor({
 					// And, for the kinds whose deliverable is a picked-up file, the
 					// dropper rides IN the box (the dropper task, 2026-10-17) — the act
 					// of filling the Work happens where the Work will be. It goes quiet
-					// itself while an upload climbs; the note and the aside say so.
-					<WorkMediaFrame>
+					// itself while an upload climbs; the note and the aside say so. The
+					// creator's intake grows taller than 16:9 on a phone (`tallOnPhone`),
+					// because the dropper and the facts card together do not fit a slit.
+					<WorkMediaFrame tallOnPhone={Boolean(deliverableIntake)}>
 						{writing && <WorkDescription work={asRead} />}
 						<WorkPlaceholder
 							type={current.type}

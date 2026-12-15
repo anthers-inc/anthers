@@ -6,8 +6,10 @@
  * ⭐ **One component behind every checklist in the app.** The Work's own release gate, the
  * creator's account setup, the creator's first steps and the user's orientation are the
  * same object in the same corner, so a person meets one vocabulary rather than four
- * designs. The card starts open and collapses to a round button that keeps the completed
- * count.
+ * designs. On a wide window the card starts open and collapses to a round button that
+ * keeps the completed count; on a phone it starts collapsed, because the 20rem card is
+ * most of the screen, and it stays out of the way while the sidebar drawer is open over
+ * the page.
  *
  * 🚨 **The items are the rule's own conditions, never a second definition of ready.** The
  * caller derives them from the same predicates the server reads, so the card cannot say a
@@ -31,6 +33,7 @@ import {
 import { type ReactNode, useState } from "react";
 import { useChangePulse } from "../../lib/motion";
 import { Link } from "../../lib/router";
+import { useSidebar, useSidebarBeside } from "../../lib/sidebar";
 import Appear from "./Appear";
 
 /** One condition on a setup checklist, as the card draws it. */
@@ -162,7 +165,13 @@ export default function SetupChecklist({
 	/** What the dismiss control says, when the caller has a better word for the act. */
 	dismissLabel?: string;
 }) {
-	const [open, setOpen] = useState(true);
+	const beside = useSidebarBeside();
+	const { sidebarOpen } = useSidebar();
+	const [open, setOpen] = useState(beside);
+	// Below the beside breakpoint the sidebar is a drawer over the page, and the floating
+	// card must not paint above the navigation the drawer just opened. A desktop rail is
+	// not a drawer, so `beside` keeps the card up while the sidebar is collapsed.
+	if (!beside && sidebarOpen) return null;
 	const done = items.filter((item) => item.state === "done").length;
 	const total = items.length;
 	const allSet = done === total;
@@ -215,7 +224,7 @@ export default function SetupChecklist({
 			<Appear show={open} distance={4} className="absolute bottom-0 right-0">
 				<section
 					aria-label={title}
-					className="w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-base-300 bg-base-100/95 shadow-xl backdrop-blur"
+					className="w-[min(20rem,calc(100vw-2rem))] max-h-[calc(100dvh-9rem)] overflow-y-auto rounded-xl border border-base-300 bg-base-100/95 shadow-xl backdrop-blur"
 				>
 					<div className="flex items-start gap-2 px-3 pb-2 pt-3">
 						<div className="min-w-0 flex-1">

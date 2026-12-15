@@ -48,7 +48,7 @@ export default function WorkMediaManager({
 	const current = tabs.find((tab) => tab.key === active) ?? tabs[0];
 	if (!current) return null;
 	return (
-		<WorkMediaFrame>
+		<WorkMediaFrame tallOnPhone>
 			<div className="flex min-h-full flex-col gap-3">
 				<div className="sticky top-0 z-10 -mx-1 flex items-center justify-between gap-3 bg-base-200/95 px-1 pb-2 backdrop-blur">
 					<h2 className="text-sm font-semibold">{title}</h2>

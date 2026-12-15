@@ -340,8 +340,11 @@ describe("analytics survive the prune", () => {
 		).json();
 
 		const days = (series.timeseries as { date: string }[]).map((r) => r.date);
-		// No duplicate dates, and the rolled-up days are present.
+		// No duplicate dates, every day is the same full `YYYY-MM-DD` shape the rolled rows
+		// use (a two-digit-year raw key split shared days into two rows and rendered as
+		// `26-12-15`), and the rolled-up days are present.
 		expect(new Set(days).size).toBe(days.length);
+		expect(days.every((day) => /^\d{4}-\d{2}-\d{2}$/.test(day))).toBe(true);
 		expect(days).toContain(OLD_DAY);
 		expect(days).toContain(OLDER_DAY);
 	});

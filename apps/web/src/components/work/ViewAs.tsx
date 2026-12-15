@@ -7,7 +7,9 @@
  * It lives in the **top bar's center**, where the search bar sits in user mode, and a
  * page registers it through the layout's top-bar slot. That is the same place on every
  * subject page, so a creator moving from a Work to a Project to a post to their profile
- * finds the control where it was rather than learning a new corner each time.
+ * finds the control where it was rather than learning a new corner each time. On a phone
+ * the slot is a row under the bar instead of the hidden center, and the control fills that
+ * row (`w-full sm:w-[min(46vw,640px)]`) so its four choices fit the width.
  *
  * 🚨 **The mode lives in the URL, not in this component** (the preview's standing rule):
  * a preview survives a refresh, can be linked to, and is visible. While a preview is
@@ -76,7 +78,7 @@ export function ViewAsControl({ subject = "Work" }: { subject?: string }) {
 		// redundancy); the legend hides. The trough — an inset-bordered box rather than the
 		// button-join the page's tab bars carry — keeps this a segmented single-choice
 		// control that does not read as a second tab strip.
-		<fieldset className="m-0 w-[min(46vw,640px)] min-w-0 border-0 p-0">
+		<fieldset className="m-0 w-full min-w-0 border-0 p-0 sm:w-[min(46vw,640px)]">
 			<legend className="sr-only">View this {subject} as</legend>
 			<div className="flex w-full items-center justify-center gap-2">
 				<span
