@@ -14,7 +14,7 @@
  * no media query can pre-empt.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /** Durations in milliseconds, matching `--transition-duration-*` in `theme.css`. */
 export const MOTION = {
@@ -48,6 +48,25 @@ export function readReducedMotion(
 export function prefersReducedMotion(): boolean {
 	if (typeof window === "undefined") return false;
 	return readReducedMotion((query) => window.matchMedia?.(query));
+}
+
+/**
+ * A one-shot beat after a value changes — the acknowledgment an action gives when it
+ * lands. A control keys its animated node on `key` so a CSS animation token like
+ * `animate-pop` restarts on every change, and applies the class only while `pulsing`,
+ * so a surface that mounts already in its new state does not animate on arrival.
+ */
+export function useChangePulse<T>(value: T): { key: number; pulsing: boolean } {
+	const previous = useRef(value);
+	const [pulse, setPulse] = useState({ key: 0, pulsing: false });
+
+	useLayoutEffect(() => {
+		if (Object.is(previous.current, value)) return;
+		previous.current = value;
+		setPulse((current) => ({ key: current.key + 1, pulsing: true }));
+	}, [value]);
+
+	return pulse;
 }
 
 /** The same read, kept live across a change to the system setting. */

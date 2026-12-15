@@ -416,6 +416,36 @@
 			transform: scaleX(1);
 		}
 	}
+
+	/* A one-shot scale for an icon or count that just changed — the saved bookmark, a
+	   cast vote, a badge whose count moved. It peaks quickly and ends still; reduced
+	   motion lands it at rest through the blanket rule below. */
+	--animate-pop: pop 0.28s var(--ease-settle) both;
+	@keyframes pop {
+		0% {
+			transform: scale(1);
+		}
+		40% {
+			transform: scale(1.18);
+		}
+		100% {
+			transform: scale(1);
+		}
+	}
+
+	/* A small rise-and-fade for a number or label that just moved — a vote count, the
+	   Follow label. It changes no box size, so the row around it does not jump. */
+	--animate-tick: tick 0.2s var(--ease-settle) both;
+	@keyframes tick {
+		from {
+			opacity: 0.55;
+			transform: translateY(0.15rem);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
+	}
 }
 
 /* Crisp separation for a sticky top navbar: a hairline plus a short, soft drop so
