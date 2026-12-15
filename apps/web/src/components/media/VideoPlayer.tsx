@@ -734,6 +734,7 @@ export default function VideoPlayer({
 					<video
 						ref={videoRef}
 						poster={poster}
+						autoPlay={autoPlay}
 						playsInline
 						// Clicking the picture plays/pauses AND focuses the container, which is
 						// what makes the keyboard shortcuts reachable without a visible hint.

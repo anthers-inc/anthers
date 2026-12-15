@@ -18,6 +18,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import { posts } from "@anthers/db/schema";
+import { defaultProfileLayout } from "@anthers/shared/profile-layout";
 import app from "../index";
 import { ensureFollow } from "../services/follows";
 import { saveOwnWork, savePost, saveWork } from "../services/library";
@@ -64,6 +65,7 @@ describe("the onboarding facts", () => {
 			releasedWorks: 0,
 			posts: 0,
 			badges: 0,
+			profilePage: false,
 		});
 	});
 
@@ -77,6 +79,22 @@ describe("the onboarding facts", () => {
 		expect(answered.following).toBe(1);
 		expect(answered.saved).toBe(1);
 		expect(answered.works).toBe(0);
+	});
+
+	it("marks the profile page done once the account saves a layout", async () => {
+		const creator = await createAccount(`pagemaker${Date.now().toString(36)}`);
+		expect((await facts(creator.cookie)).profilePage).toBe(false);
+		const res = await req("/api/accounts/me", {
+			method: "PATCH",
+			headers: {
+				"Content-Type": "application/json",
+				Origin: ORIGIN,
+				Cookie: creator.cookie,
+			},
+			body: JSON.stringify({ profileLayout: defaultProfileLayout() }),
+		});
+		expect(res.status).toBe(200);
+		expect((await facts(creator.cookie)).profilePage).toBe(true);
 	});
 
 	// The subtle one. A creator's own Work arrives in their Library on creation, so the

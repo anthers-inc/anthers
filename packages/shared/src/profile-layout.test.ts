@@ -10,6 +10,7 @@ import {
 	clampProfileHeight,
 	clampProfileSpan,
 	createProfileBlock,
+	defaultProfileBackground,
 	defaultProfileLayout,
 	exportProfileLayout,
 	importProfileLayout,
@@ -18,14 +19,18 @@ import {
 	moveProfileBlockBy,
 	moveProfileBlockOver,
 	normalizeProfileLayout,
+	PROFILE_BACKGROUND_MAX_BLUR,
 	PROFILE_BLOCK_MAX_HEIGHT,
 	PROFILE_BLOCK_MAX_SPAN,
 	PROFILE_BLOCK_MIN_HEIGHT,
 	PROFILE_BLOCK_MIN_SPAN,
 	PROFILE_MANDATORY_BLOCK_TYPES,
+	PROFILE_TEXT_MAX_LENGTH,
+	profileAutoplayCount,
 	profileBlockLabel,
 	profileLayoutSchema,
 	removeProfileBlock,
+	updateProfileBackground,
 	updateProfileBlock,
 	withBadgesPresence,
 } from "./profile-layout";
@@ -39,6 +44,7 @@ describe("the default page", () => {
 	test("is header, avatar, identity and one compact full-width All Content block", () => {
 		const layout = defaultProfileLayout();
 		expect(layout.version).toBe(1);
+		expect(layout.background).toEqual(defaultProfileBackground());
 		expect(layout.blocks).toEqual([
 			{ id: "header", type: "header", span: 12, height: 5 },
 			{ id: "avatar", type: "avatar", span: 3, height: 4 },
@@ -143,7 +149,7 @@ describe("the data-driven Badges block", () => {
 		let layout = defaultProfileLayout();
 		const toAdd = MAX_PROFILE_BLOCKS - layout.blocks.length;
 		for (let i = 0; i < toAdd; i++) {
-			layout = addProfileBlock(layout, createProfileBlock("media", `m${i}`, { workId: i + 1 }));
+			layout = addProfileBlock(layout, createProfileBlock("workEmbed", `m${i}`, { workId: i + 1 }));
 		}
 		expect(layout.blocks).toHaveLength(MAX_PROFILE_BLOCKS);
 		const withBadges = withBadgesPresence(layout, true);
@@ -203,7 +209,17 @@ describe("normalizeProfileLayout", () => {
 					height: 8,
 				},
 				{ id: "b2", type: "badges", span: 6, height: 8 },
-				{ id: "c", type: "media", span: 6, height: 7, workId: 12, autoplay: true, loop: false },
+				{ id: "c", type: "workEmbed", span: 6, height: 7, workId: 12, autoplay: true },
+				// The retired Media Player type is not part of the vocabulary and is dropped.
+				{
+					id: "old-media",
+					type: "media",
+					span: 6,
+					height: 7,
+					workId: 12,
+					autoplay: true,
+					loop: true,
+				},
 			],
 		});
 		expect(layout.blocks.map((block) => block.id)).toEqual([
@@ -303,21 +319,76 @@ describe("the trust boundary", () => {
 					...mandatoryOnly(),
 					{
 						id: "m",
-						type: "media",
+						type: "workEmbed",
 						span: 6,
 						height: 7,
 						workId: 3,
 						autoplay: "yes",
-						loop: true,
 					},
+				],
+			}).success,
+		).toBe(false);
+		expect(
+			profileLayoutSchema.safeParse({
+				version: 1,
+				blocks: [
+					...mandatoryOnly(),
+					{ id: "m", type: "media", span: 6, height: 7, workId: 3, autoplay: true, loop: true },
 				],
 			}).success,
 		).toBe(false);
 	});
 
-	test("the top-level document refuses extra keys", () => {
+	test("refuses extra keys on the document and on the background", () => {
 		expect(
 			profileLayoutSchema.safeParse({ ...defaultProfileLayout(), theme: "<style>" }).success,
+		).toBe(false);
+		expect(
+			profileLayoutSchema.safeParse({
+				...defaultProfileLayout(),
+				background: { ...defaultProfileBackground(), css: "body{display:none}" },
+			}).success,
+		).toBe(false);
+	});
+
+	test("refuses background modes, colors and filters outside their bounds", () => {
+		const base = defaultProfileLayout();
+		for (const background of [
+			{ ...base.background, mode: "cover" },
+			{ ...base.background, overlayColor: "black" },
+			{ ...base.background, overlayColor: "#fff" },
+			{ ...base.background, overlayColor: "url(javascript:alert(1))" },
+			{ ...base.background, overlayOpacity: 101 },
+			{ ...base.background, overlayOpacity: -1 },
+			{ ...base.background, opacity: 101 },
+			{ ...base.background, blur: PROFILE_BACKGROUND_MAX_BLUR + 1 },
+			{ ...base.background, blur: 2.5 },
+		]) {
+			expect(
+				profileLayoutSchema.safeParse({ ...base, background }).success,
+				JSON.stringify(background),
+			).toBe(false);
+		}
+		for (const mode of ["fill", "fit", "stretch", "tile"]) {
+			expect(
+				profileLayoutSchema.safeParse({
+					...base,
+					background: { ...base.background, mode },
+				}).success,
+			).toBe(true);
+		}
+	});
+
+	test("bounds a Text block body by its length limit", () => {
+		const block = createProfileBlock("text", "t", { body: "x".repeat(PROFILE_TEXT_MAX_LENGTH) });
+		expect(
+			profileLayoutSchema.safeParse({ version: 1, blocks: [...mandatoryOnly(), block] }).success,
+		).toBe(true);
+		expect(
+			profileLayoutSchema.safeParse({
+				version: 1,
+				blocks: [...mandatoryOnly(), { ...block, body: "x".repeat(PROFILE_TEXT_MAX_LENGTH + 1) }],
+			}).success,
 		).toBe(false);
 	});
 });
@@ -340,12 +411,16 @@ describe("block creation and geometry", () => {
 			height: 5,
 			projectId: null,
 		});
-		expect(createProfileBlock("media", "m")).toMatchObject({
+		expect(createProfileBlock("text", "t")).toMatchObject({
+			span: 6,
+			height: 5,
+			body: "",
+		});
+		expect(createProfileBlock("workEmbed", "e")).toMatchObject({
 			span: 6,
 			height: 7,
 			workId: null,
-			autoplay: true,
-			loop: true,
+			autoplay: false,
 		});
 	});
 
@@ -362,7 +437,8 @@ describe("block creation and geometry", () => {
 		expect(profileBlockLabel(createProfileBlock("content", "c", { source: "posts" }))).toBe(
 			"Posts",
 		);
-		expect(profileBlockLabel(createProfileBlock("media", "m"))).toBe("Media Player");
+		expect(profileBlockLabel(createProfileBlock("workEmbed", "e"))).toBe("Work Embed");
+		expect(profileBlockLabel(createProfileBlock("text", "t"))).toBe("Text");
 		expect(profileBlockLabel(createProfileBlock("header", "h"))).toBe("Header Image");
 	});
 });
@@ -407,14 +483,74 @@ describe("editor operations", () => {
 		});
 	});
 
-	test("update refuses a media work id that is not a positive integer", () => {
-		const layout = addProfileBlock(defaultProfileLayout(), createProfileBlock("media", "m"));
-		const updated = updateProfileBlock(layout, "m", { workId: -4, autoplay: false, loop: false });
-		expect(updated.blocks.find((block) => block.id === "m")).toMatchObject({
+	test("update refuses a Work Embed id that is not a positive integer and updates autoplay", () => {
+		const layout = addProfileBlock(
+			defaultProfileLayout(),
+			createProfileBlock("workEmbed", "e", { workId: 4, autoplay: true }),
+		);
+		const updated = updateProfileBlock(layout, "e", { workId: -4, autoplay: false });
+		expect(updated.blocks.find((block) => block.id === "e")).toMatchObject({
 			workId: null,
 			autoplay: false,
-			loop: false,
 		});
+	});
+
+	test("update writes a Text block body and clamps it to the schema length", () => {
+		const layout = addProfileBlock(defaultProfileLayout(), createProfileBlock("text", "t"));
+		const updated = updateProfileBlock(layout, "t", { body: "Hello **world**" });
+		expect(updated.blocks.find((block) => block.id === "t")).toMatchObject({
+			body: "Hello **world**",
+		});
+		const tooLong = updateProfileBlock(updated, "t", {
+			body: "x".repeat(PROFILE_TEXT_MAX_LENGTH + 10),
+		});
+		expect((tooLong.blocks.find((block) => block.id === "t") as { body: string }).body.length).toBe(
+			PROFILE_TEXT_MAX_LENGTH,
+		);
+	});
+
+	test("counts Work Embeds with autoplay on for the multiple-autoplay warning", () => {
+		let layout = defaultProfileLayout();
+		expect(profileAutoplayCount(layout)).toBe(0);
+		layout = addProfileBlock(
+			layout,
+			createProfileBlock("workEmbed", "one", { workId: 1, autoplay: true }),
+		);
+		layout = addProfileBlock(
+			layout,
+			createProfileBlock("workEmbed", "two", { workId: 2, autoplay: true }),
+		);
+		layout = addProfileBlock(layout, createProfileBlock("workEmbed", "three", { workId: 3 }));
+		expect(profileAutoplayCount(layout)).toBe(2);
+		layout = updateProfileBlock(layout, "two", { autoplay: false });
+		expect(profileAutoplayCount(layout)).toBe(1);
+	});
+
+	test("background updates clamp numbers and ignore invalid colors or modes", () => {
+		const layout = updateProfileBackground(defaultProfileLayout(), {
+			image: "creators/1/backgrounds/x.webp",
+			mode: "tile",
+			overlayColor: "#11AAEE",
+			overlayOpacity: 999,
+			blur: -5,
+			opacity: 40,
+		});
+		expect(layout.background).toEqual({
+			image: "creators/1/backgrounds/x.webp",
+			mode: "tile",
+			overlayColor: "#11aaee",
+			overlayOpacity: 100,
+			blur: 0,
+			opacity: 40,
+		});
+		expect(updateProfileBackground(layout, { image: "" }).background.image).toBeNull();
+		const ignored = updateProfileBackground(layout, {
+			mode: "cover" as never,
+			overlayColor: "red",
+		});
+		expect(ignored.background.mode).toBe("tile");
+		expect(ignored.background.overlayColor).toBe("#11aaee");
+		expect(profileLayoutSchema.safeParse(layout).success).toBe(true);
 	});
 
 	test("move by one stops at the ends", () => {
@@ -465,10 +601,19 @@ describe("editor operations", () => {
 describe("preset export and import", () => {
 	test("round-trips a layout through JSON text", () => {
 		let layout = defaultProfileLayout();
+		layout = updateProfileBackground(layout, {
+			image: "creators/1/backgrounds/sky.webp",
+			mode: "fit",
+			overlayColor: "#203040",
+			overlayOpacity: 35,
+			blur: 4,
+			opacity: 80,
+		});
 		layout = addProfileBlock(
 			layout,
-			createProfileBlock("media", "m", { workId: 7, autoplay: false, loop: true }),
+			createProfileBlock("workEmbed", "e", { workId: 7, autoplay: true }),
 		);
+		layout = addProfileBlock(layout, createProfileBlock("text", "t", { body: "Hello **world**" }));
 		const imported = importProfileLayout(exportProfileLayout(layout));
 		expect(imported).toEqual({ ok: true, layout });
 	});
@@ -501,5 +646,12 @@ describe("preset export and import", () => {
 	test("refuses a version this build does not know", () => {
 		const future = importProfileLayout(JSON.stringify({ ...defaultProfileLayout(), version: 2 }));
 		expect(future.ok).toBe(false);
+	});
+
+	test("fills the default background into a preset that predates backgrounds", () => {
+		const { background: _background, ...older } = defaultProfileLayout();
+		const imported = importProfileLayout(JSON.stringify(older));
+		expect(imported.ok).toBe(true);
+		if (imported.ok) expect(imported.layout.background).toEqual(defaultProfileBackground());
 	});
 });

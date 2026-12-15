@@ -6,14 +6,15 @@
  * ⭐ **The document says what; this file owns how.** Every block type renders the same
  * component the rest of the app already uses — the mandatory header, avatar and identity
  * blocks, `FeedTile` for Work and Project previews, `ContentMonths` for a content list,
- * `BadgesTab`, `CreatorCredits`, and the media player — so a creator's customized page
- * never grows a parallel card family.
+ * `BadgesTab`, `CreatorCredits`, the post renderer for Text blocks, and the Work page's
+ * own `WorkDeliverable` for Work Embeds — so a creator's customized page never grows a
+ * parallel card family.
  *
  * The grid is responsive by construction: twelve columns at `md` and up, with each block
  * taking its own `md:col-span-N`; every block stacks full-width on a small screen. Height
- * is measured in 48 px units: the visual blocks (header image, avatar image and media
- * players) take it as an exact height, while the flowing blocks use it as a minimum and
- * grow with their content.
+ * is measured in 48 px units: the visual blocks (header image and avatar image) take it
+ * as an exact height, while the flowing blocks use it as a minimum and grow with their
+ * content.
  */
 import { isListened } from "@anthers/shared/content";
 import {
@@ -36,6 +37,7 @@ import type {
 import EmptyState from "@anthers/web-shared/ui/EmptyState";
 import type { ReactNode } from "react";
 import FeedTile from "../cards/FeedTile";
+import PostBody from "../post/PostBody";
 import BadgesTab from "./BadgesTab";
 import ContentMonths from "./ContentMonths";
 import { CreateMenuTile, CreateTile } from "./CreateTile";
@@ -46,7 +48,7 @@ import {
 	ProfileHeaderBlock,
 	ProfileIdentityBlock,
 } from "./ProfileIdentityBlocks";
-import ProfileMediaBlock from "./ProfileMediaBlock";
+import ProfileWorkEmbedBlock from "./ProfileWorkEmbedBlock";
 import {
 	type CatalogWork,
 	entryDate,
@@ -109,7 +111,7 @@ export const PROFILE_FIXED_HEIGHT_CLASS: Record<number, string> = {
 };
 
 function fixedHeightBlockType(type: ProfileBlockType): boolean {
-	return type === "header" || type === "avatar" || type === "media";
+	return type === "header" || type === "avatar";
 }
 
 export function profileSpanClass(span: number): string {
@@ -168,9 +170,9 @@ export function profileBlockDisplayLabel(
 			: null;
 		return project?.title ? `Project: ${project.title}` : "Project Preview";
 	}
-	if (block.type === "media") {
+	if (block.type === "workEmbed") {
 		const work = block.workId ? data.works.find((item) => item.id === block.workId) : null;
-		return work?.title ? `Media: ${work.title}` : "Media Player";
+		return work?.title ? `Work Embed: ${work.title}` : "Work Embed";
 	}
 	return PROFILE_BLOCK_TYPE_LABELS[block.type];
 }
@@ -192,10 +194,9 @@ export function profileBlockAvailable(block: ProfileBlock, data: ProfileBlockDat
 			block.projectId !== null && data.projects.some((project) => project.id === block.projectId)
 		);
 	}
-	if (block.type === "media") {
-		if (block.workId === null) return false;
-		const work = data.works.find((item) => item.id === block.workId);
-		return Boolean(work && (work.type === "video" || isListened(work.type)));
+	if (block.type === "text") return block.body.trim().length > 0;
+	if (block.type === "workEmbed") {
+		return block.workId !== null && data.works.some((work) => work.id === block.workId);
 	}
 	return true;
 }
@@ -394,6 +395,30 @@ export function ProfileBlockBody({
 					/>
 				</div>
 			);
+		case "text":
+			if (!block.body.trim()) {
+				return editing ? (
+					<BlockPlaceholder text="Write your text in this block's settings." />
+				) : null;
+			}
+			return (
+				<div className="w-full" data-testid="profile-text-block">
+					<PostBody markdown={block.body} />
+				</div>
+			);
+		case "workEmbed": {
+			const work = block.workId ? data.works.find((item) => item.id === block.workId) : null;
+			return (
+				<div className="flex h-full min-h-0 flex-1 flex-col" data-testid="profile-work-embed-block">
+					<ProfileWorkEmbedBlock
+						workId={block.workId}
+						autoplay={block.autoplay}
+						editing={editing}
+						preview={work ?? null}
+					/>
+				</div>
+			);
+		}
 		case "work": {
 			const work = block.workId ? data.works.find((item) => item.id === block.workId) : null;
 			if (!work) {
@@ -417,28 +442,6 @@ export function ProfileBlockBody({
 			return (
 				<div className="w-full max-w-md" data-testid="profile-project-preview">
 					<FeedTile entry={projectEntry(project)} />
-				</div>
-			);
-		}
-		case "media": {
-			const work = block.workId ? data.works.find((item) => item.id === block.workId) : null;
-			if (!work) {
-				return editing ? <BlockPlaceholder text="Pick a video or audio Work in settings." /> : null;
-			}
-			if (work.type !== "video" && !isListened(work.type)) {
-				return editing ? (
-					<BlockPlaceholder text="Choose a video or audio Work in settings." />
-				) : null;
-			}
-			return (
-				<div className="flex h-full min-h-0 flex-1 flex-col">
-					<ProfileMediaBlock
-						work={work}
-						creatorId={data.creator.id}
-						autoplay={block.autoplay}
-						loop={block.loop}
-						editing={editing}
-					/>
 				</div>
 			);
 		}

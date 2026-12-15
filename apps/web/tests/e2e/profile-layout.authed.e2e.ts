@@ -213,7 +213,7 @@ test("a creator can share a preset and import a shared one into the draft", asyn
 	await importer.getByRole("button", { name: "Close", exact: true }).click();
 });
 
-test("Work, Project and autoplaying media preview blocks render for a visitor", async ({
+test("Text, Work, Project and autoplaying Work Embed blocks render for a visitor", async ({
 	page,
 }) => {
 	test.setTimeout(60_000);
@@ -244,45 +244,168 @@ test("Work, Project and autoplaying media preview blocks render for a visitor", 
 		const data = (await response.json()) as { user: { profileLayout?: unknown } };
 		data.user.profileLayout = {
 			version: 1,
+			background: {
+				image: "/content/creators/1/backgrounds/sky.webp",
+				mode: "fill",
+				overlayColor: "#000000",
+				overlayOpacity: 25,
+				blur: 2,
+				opacity: 80,
+			},
 			blocks: [
 				...mandatoryBlocks(),
+				{ id: "words", type: "text", span: 6, height: 5, body: "Hello **profile**" },
 				{ id: "video-preview", type: "work", span: 4, height: 5, workId: video?.id },
 				{ id: "project-preview", type: "project", span: 4, height: 5, projectId: project?.id },
 				{
-					id: "video-media",
-					type: "media",
+					id: "video-embed",
+					type: "workEmbed",
 					span: 6,
 					height: 7,
 					workId: video?.id,
 					autoplay: true,
-					loop: true,
 				},
 			],
 		};
 		return route.fulfill({ response, json: data });
 	});
 
+	// The viewer's feed preview setting is off; a creator's Work Embed autoplay must be
+	// independent of it.
+	await page.addInitScript(() => {
+		localStorage.setItem("anthers_tile_previews", "0");
+	});
 	await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}`);
+	await expect(page.getByTestId("profile-background")).toBeVisible();
+	const textBlock = page.locator('[data-testid="profile-block"][data-block-type="text"]');
+	await expect(textBlock.getByTestId("profile-text-block")).toContainText("Hello profile");
+	await expect(textBlock.locator("strong")).toHaveText("profile");
 	await expect(page.getByTestId("profile-work-preview")).toBeVisible();
 	await expect(page.getByTestId("profile-project-preview")).toBeVisible();
-	const mediaBlock = page.locator('[data-testid="profile-block"][data-block-type="media"]');
-	await expect(mediaBlock).toBeVisible();
-	await expect(mediaBlock).toHaveClass(/h-\[336px\]/);
-	const videoEl = mediaBlock.locator("video");
+	const embedBlock = page.locator('[data-testid="profile-block"][data-block-type="workEmbed"]');
+	await expect(embedBlock).toBeVisible();
+	await expect(embedBlock.getByTestId("profile-work-embed")).toHaveAttribute(
+		"data-autoplay",
+		"true",
+	);
+	const videoEl = embedBlock.locator("video");
 	await expect(videoEl).toBeVisible();
-	await page.waitForTimeout(800);
-	await expect(videoEl, "the media block fell back to its failure state").toBeVisible();
-	expect(
-		await videoEl.evaluate((el) => {
-			const media = el as HTMLVideoElement;
-			return {
-				muted: media.muted,
-				loop: media.loop,
-				autoplay: media.autoplay,
-				controls: media.controls,
+	await expect(videoEl).toHaveJSProperty("autoplay", true);
+	await page.waitForTimeout(600);
+	await expect(videoEl, "the Work Embed fell back to an unavailable card").toBeVisible();
+});
+
+test("the owner can set a background, add text and is warned about multiple autoplaying embeds", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	const handle = await gauntletHandle(API_URL, GAUNTLET_WALKER_USERNAME);
+	let savedLayout: {
+		version: number;
+		background?: Record<string, unknown>;
+		blocks: Array<Record<string, unknown>>;
+	} | null = null;
+	await page.route("**/api/accounts/me", async (route) => {
+		if (route.request().method() !== "PATCH") return route.continue();
+		const body = route.request().postDataJSON() as {
+			profileLayout?: {
+				version: number;
+				background?: Record<string, unknown>;
+				blocks: Array<Record<string, unknown>>;
 			};
+		};
+		if (!body?.profileLayout) return route.continue();
+		savedLayout = body.profileLayout;
+		return route.fulfill({
+			status: 200,
+			contentType: "application/json",
+			body: JSON.stringify({ user: { profileLayout: body.profileLayout } }),
+		});
+	});
+	await page.route("**/api/content/media-upload/direct", (route) =>
+		route.fulfill({
+			status: 201,
+			contentType: "application/json",
+			body: JSON.stringify({
+				key: "creators/1/backgrounds/bg.webp",
+				url: "/content/creators/1/backgrounds/bg.webp",
+			}),
 		}),
-	).toEqual({ muted: true, loop: true, autoplay: true, controls: true });
+	);
+
+	await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}`);
+	await page.getByRole("button", { name: "Edit Page", exact: true }).click();
+	await expect(page.getByTestId("profile-editor")).toBeVisible();
+
+	// The old hand-rolled Media Player is gone from the palette.
+	await page.getByRole("button", { name: "Add Block", exact: true }).click();
+	const addDialog = page.getByRole("dialog", { name: "Add Block" });
+	await expect(addDialog.getByRole("button", { name: /^Media Player/ })).toHaveCount(0);
+	await addDialog.getByRole("button", { name: /^Text/ }).click();
+	await expect(page.getByTestId("profile-editor-block")).toHaveCount(5);
+	const textBlock = page.locator('[data-testid="profile-editor-block"][data-block-type="text"]');
+	await textBlock.locator(".tiptap").fill("Hello from the page");
+	await expect(textBlock.getByTestId("profile-text-block")).toContainText("Hello from the page");
+
+	// Two Work Embeds with autoplay on raise the multiple-autoplay warning.
+	for (let index = 0; index < 2; index++) {
+		await page.getByRole("button", { name: "Add Block", exact: true }).click();
+		await page
+			.getByRole("dialog", { name: "Add Block" })
+			.getByRole("button", { name: /^Work Embed/ })
+			.click();
+		const embed = page
+			.locator('[data-testid="profile-editor-block"][data-block-type="workEmbed"]')
+			.last();
+		await embed.getByLabel("Autoplay").check();
+	}
+	const blocksAfterEmbeds = await page.getByTestId("profile-editor-block").count();
+	expect(blocksAfterEmbeds).toBe(7);
+	await expect(page.getByTestId("profile-autoplay-warning")).toContainText("2 blocks");
+
+	// Page Background dialog: upload an image and tune the fit and filters.
+	await page.getByRole("button", { name: "Page Background", exact: true }).click();
+	const backgroundDialog = page.getByRole("dialog", { name: "Page Background" });
+	await expect(backgroundDialog).toBeVisible();
+	await backgroundDialog.getByLabel("Upload background image").setInputFiles({
+		name: "bg.png",
+		mimeType: "image/png",
+		buffer: Buffer.from("fake image"),
+	});
+	await backgroundDialog.getByLabel("Image Fit").selectOption("tile");
+	async function setInputValue(label: string, value: string) {
+		await backgroundDialog.getByLabel(label).evaluate((el, next) => {
+			const input = el as HTMLInputElement;
+			const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+			setter?.call(input, next);
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+			input.dispatchEvent(new Event("change", { bubbles: true }));
+		}, value);
+	}
+	await setInputValue("Overlay Color", "#112233");
+	await setInputValue("Overlay Opacity", "35");
+	await setInputValue("Blur", "6");
+	await setInputValue("Image Opacity", "75");
+	await backgroundDialog.getByRole("button", { name: "Done", exact: true }).click();
+	await expect(backgroundDialog).toHaveCount(0);
+
+	await page.getByRole("button", { name: "Save Changes", exact: true }).click();
+	await expect(page.getByTestId("profile-editor")).toHaveCount(0);
+	expect(savedLayout).not.toBeNull();
+	expect(savedLayout?.background).toMatchObject({
+		image: "/content/creators/1/backgrounds/bg.webp",
+		mode: "tile",
+		overlayColor: "#112233",
+		overlayOpacity: 35,
+		blur: 6,
+		opacity: 75,
+	});
+	const savedText = savedLayout?.blocks.find((block) => block.type === "text");
+	expect(savedText?.body).toContain("Hello from the page");
+	const savedEmbeds = savedLayout?.blocks.filter((block) => block.type === "workEmbed") ?? [];
+	expect(savedEmbeds).toHaveLength(2);
+	expect(savedEmbeds.every((block) => block.autoplay === true)).toBe(true);
+	await expect(page.getByTestId("profile-background")).toBeVisible();
 });
 
 const ONE_BADGE = {

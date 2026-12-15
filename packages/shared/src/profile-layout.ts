@@ -23,15 +23,17 @@
  * ⚠️ **The closed vocabulary is the trust boundary.** A layout can be copied, exported
  * and imported as a preset — including one authored by somebody else — so an unknown
  * key, a free-form string where an enum belongs, or a script-shaped field is refused
- * rather than stored. There is no CSS, HTML or executable content in the format, and
- * `profileLayoutSchema` is strict at every object.
+ * rather than stored. There is no CSS, scripts or executable content in the format, and
+ * `profileLayoutSchema` is strict at every object. A Text block carries markdown, which
+ * the API normalizes through the same sanitize-and-round-trip boundary as a post body
+ * before it is stored and the page renders through the post renderer.
  *
  * Geometry is flow-ordered: `span` is how many of twelve desktop columns a block takes
  * (the small viewport stacks every block full-width), and `height` is measured in
- * `PROFILE_LAYOUT_UNIT_PX` units. Visual blocks — header image, avatar image and media
- * players — use it as an exact height so resizing changes the image or player box;
- * flowing blocks (identity, content, Badges, Credits and previews) use it as a minimum
- * height and grow with their content.
+ * `PROFILE_LAYOUT_UNIT_PX` units. Visual blocks — header image and avatar image — use it
+ * as an exact height so resizing changes the image box; flowing blocks (identity, content,
+ * text, Work Embed, Badges, Credits and previews) use it as a minimum height and grow with
+ * their content.
  */
 import { z } from "zod";
 
@@ -44,6 +46,10 @@ export const PROFILE_BLOCK_MAX_SPAN = 12;
 export const PROFILE_BLOCK_MIN_HEIGHT = 2;
 export const PROFILE_BLOCK_MAX_HEIGHT = 16;
 export const MAX_PROFILE_BLOCKS = 24;
+export const PROFILE_TEXT_MAX_LENGTH = 50_000;
+export const PROFILE_BACKGROUND_MAX_BLUR = 40;
+export const PROFILE_BACKGROUND_MIN_OPACITY = 0;
+export const PROFILE_BACKGROUND_MAX_OPACITY = 100;
 
 /** The blocks every page must carry exactly one of. */
 export const PROFILE_MANDATORY_BLOCK_TYPES = ["header", "avatar", "identity"] as const;
@@ -52,11 +58,12 @@ export type ProfileMandatoryBlockType = (typeof PROFILE_MANDATORY_BLOCK_TYPES)[n
 /** All other block kinds are optional; Badges is special-cased by `withBadgesPresence`. */
 export const PROFILE_OPTIONAL_BLOCK_TYPES = [
 	"content",
+	"text",
+	"workEmbed",
 	"badges",
 	"credits",
 	"work",
 	"project",
-	"media",
 ] as const;
 export type ProfileOptionalBlockType = (typeof PROFILE_OPTIONAL_BLOCK_TYPES)[number];
 
@@ -90,12 +97,46 @@ export const PROFILE_BLOCK_TYPE_LABELS: Record<ProfileBlockType, string> = {
 	avatar: "Avatar Image",
 	identity: "Identity",
 	content: "Content List",
+	text: "Text",
+	workEmbed: "Work Embed",
 	badges: "Badges",
 	credits: "Credits",
 	work: "Work Preview",
 	project: "Project Preview",
-	media: "Media Player",
 };
+
+export const PROFILE_BACKGROUND_MODES = ["fill", "fit", "stretch", "tile"] as const;
+export type ProfileBackgroundMode = (typeof PROFILE_BACKGROUND_MODES)[number];
+
+export const PROFILE_BACKGROUND_MODE_LABELS: Record<ProfileBackgroundMode, string> = {
+	fill: "Fill",
+	fit: "Fit",
+	stretch: "Stretch",
+	tile: "Tile",
+};
+
+export interface ProfileBackgroundConfig {
+	/** The stored background image reference, or null for no background. */
+	image: string | null;
+	mode: ProfileBackgroundMode;
+	/** A `#rrggbb` overlay color laid over the image. */
+	overlayColor: string;
+	/** 0–100: how opaque the overlay color is. */
+	overlayOpacity: number;
+	/** 0–40 px: how far the image is blurred. */
+	blur: number;
+	/** 0–100: how opaque the image itself is. */
+	opacity: number;
+}
+
+export interface ProfileBackgroundPatch {
+	image?: string | null;
+	mode?: ProfileBackgroundMode;
+	overlayColor?: string;
+	overlayOpacity?: number;
+	blur?: number;
+	opacity?: number;
+}
 
 const blockIdSchema = z
 	.string()
@@ -181,15 +222,29 @@ const projectBlockSchema = z
 	})
 	.strict();
 
-const mediaBlockSchema = z
+const textBlockSchema = z
 	.object({
 		id: blockIdSchema,
-		type: z.literal("media"),
+		type: z.literal("text"),
+		span: spanSchema,
+		height: heightSchema,
+		/**
+		 * The block's text in the post body's stored form (markdown). The editor writes it
+		 * through the Post editor and the API normalizes it through the post sanitizer, so
+		 * a pasted preset cannot smuggle markup the post allowlist refuses.
+		 */
+		body: z.string().max(PROFILE_TEXT_MAX_LENGTH),
+	})
+	.strict();
+
+const workEmbedBlockSchema = z
+	.object({
+		id: blockIdSchema,
+		type: z.literal("workEmbed"),
 		span: spanSchema,
 		height: heightSchema,
 		workId: referenceIdSchema,
 		autoplay: z.boolean(),
-		loop: z.boolean(),
 	})
 	.strict();
 
@@ -198,32 +253,35 @@ export const profileBlockSchema = z.discriminatedUnion("type", [
 	avatarBlockSchema,
 	identityBlockSchema,
 	contentBlockSchema,
+	textBlockSchema,
+	workEmbedBlockSchema,
 	badgesBlockSchema,
 	creditsBlockSchema,
 	workBlockSchema,
 	projectBlockSchema,
-	mediaBlockSchema,
 ]);
 
 export type ProfileHeaderBlock = z.infer<typeof headerBlockSchema>;
 export type ProfileAvatarBlock = z.infer<typeof avatarBlockSchema>;
 export type ProfileIdentityBlock = z.infer<typeof identityBlockSchema>;
 export type ProfileContentBlock = z.infer<typeof contentBlockSchema>;
+export type ProfileTextBlock = z.infer<typeof textBlockSchema>;
+export type ProfileWorkEmbedBlock = z.infer<typeof workEmbedBlockSchema>;
 export type ProfileBadgesBlock = z.infer<typeof badgesBlockSchema>;
 export type ProfileCreditsBlock = z.infer<typeof creditsBlockSchema>;
 export type ProfileWorkBlock = z.infer<typeof workBlockSchema>;
 export type ProfileProjectBlock = z.infer<typeof projectBlockSchema>;
-export type ProfileMediaBlock = z.infer<typeof mediaBlockSchema>;
 export type ProfileBlock =
 	| ProfileHeaderBlock
 	| ProfileAvatarBlock
 	| ProfileIdentityBlock
 	| ProfileContentBlock
+	| ProfileTextBlock
+	| ProfileWorkEmbedBlock
 	| ProfileBadgesBlock
 	| ProfileCreditsBlock
 	| ProfileWorkBlock
-	| ProfileProjectBlock
-	| ProfileMediaBlock;
+	| ProfileProjectBlock;
 
 function validateProfileBlocks(blocks: ProfileBlock[], ctx: z.RefinementCtx): void {
 	const ids = new Set<string>();
@@ -253,9 +311,42 @@ function validateProfileBlocks(blocks: ProfileBlock[], ctx: z.RefinementCtx): vo
 	}
 }
 
+const backgroundColorSchema = z
+	.string()
+	.regex(/^#[0-9a-fA-F]{6}$/, "Overlay colors are six-digit hex values.");
+const backgroundOpacitySchema = z
+	.number()
+	.int()
+	.min(PROFILE_BACKGROUND_MIN_OPACITY)
+	.max(PROFILE_BACKGROUND_MAX_OPACITY);
+const backgroundBlurSchema = z.number().int().min(0).max(PROFILE_BACKGROUND_MAX_BLUR);
+
+export const profileBackgroundSchema = z
+	.object({
+		image: z.string().max(500).nullable(),
+		mode: z.enum(PROFILE_BACKGROUND_MODES),
+		overlayColor: backgroundColorSchema,
+		overlayOpacity: backgroundOpacitySchema,
+		blur: backgroundBlurSchema,
+		opacity: backgroundOpacitySchema,
+	})
+	.strict();
+
+export function defaultProfileBackground(): ProfileBackgroundConfig {
+	return {
+		image: null,
+		mode: "fill",
+		overlayColor: "#000000",
+		overlayOpacity: 0,
+		blur: 0,
+		opacity: 100,
+	};
+}
+
 export const profileLayoutSchema = z
 	.object({
 		version: z.literal(PROFILE_LAYOUT_VERSION),
+		background: profileBackgroundSchema.default(() => defaultProfileBackground()),
 		blocks: z.array(profileBlockSchema).max(MAX_PROFILE_BLOCKS).superRefine(validateProfileBlocks),
 	})
 	.strict();
@@ -290,6 +381,7 @@ export function isProfileBlockType(value: unknown): value is ProfileBlockType {
 export function defaultProfileLayout(): ProfileLayoutDocument {
 	return {
 		version: PROFILE_LAYOUT_VERSION,
+		background: defaultProfileBackground(),
 		blocks: [
 			{ id: "header", type: "header", span: PROFILE_BLOCK_MAX_SPAN, height: 5 },
 			{ id: "avatar", type: "avatar", span: 3, height: 4 },
@@ -369,10 +461,72 @@ export function normalizeProfileLayout(raw: unknown): ProfileLayoutDocument {
 	}
 	// A non-empty list where nothing parsed is a corrupt or foreign layout, not an empty page.
 	if (candidate.blocks.length > 0 && blocks.length === 0) return defaultProfileLayout();
+	const parsedBackground = profileBackgroundSchema.safeParse(candidate.background);
 	return {
 		version: PROFILE_LAYOUT_VERSION,
+		background: parsedBackground.success ? parsedBackground.data : defaultProfileBackground(),
 		blocks: withMandatoryBlocks(blocks),
 	};
+}
+
+/** Normalize a background object without throwing; absent or invalid is the default. */
+export function normalizeProfileBackground(raw: unknown): ProfileBackgroundConfig {
+	const parsed = profileBackgroundSchema.safeParse(raw);
+	return parsed.success ? parsed.data : defaultProfileBackground();
+}
+
+function clampBackgroundInt(value: number, min: number, max: number): number {
+	if (!Number.isFinite(value)) return min;
+	return Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
+/** Apply a background settings change, clamping every number and leaving unknown keys out. */
+export function updateProfileBackground(
+	layout: ProfileLayoutDocument,
+	patch: ProfileBackgroundPatch,
+): ProfileLayoutDocument {
+	const current = layout.background;
+	const next: ProfileBackgroundConfig = { ...current };
+	if (patch.image !== undefined) {
+		next.image =
+			typeof patch.image === "string" && patch.image.trim() !== "" ? patch.image.trim() : null;
+	}
+	if (
+		patch.mode !== undefined &&
+		(PROFILE_BACKGROUND_MODES as readonly string[]).includes(patch.mode)
+	) {
+		next.mode = patch.mode;
+	}
+	if (patch.overlayColor !== undefined && /^#[0-9a-fA-F]{6}$/.test(patch.overlayColor)) {
+		next.overlayColor = patch.overlayColor.toLowerCase();
+	}
+	if (patch.overlayOpacity !== undefined) {
+		next.overlayOpacity = clampBackgroundInt(
+			patch.overlayOpacity,
+			PROFILE_BACKGROUND_MIN_OPACITY,
+			PROFILE_BACKGROUND_MAX_OPACITY,
+		);
+	}
+	if (patch.blur !== undefined) {
+		next.blur = clampBackgroundInt(patch.blur, 0, PROFILE_BACKGROUND_MAX_BLUR);
+	}
+	if (patch.opacity !== undefined) {
+		next.opacity = clampBackgroundInt(
+			patch.opacity,
+			PROFILE_BACKGROUND_MIN_OPACITY,
+			PROFILE_BACKGROUND_MAX_OPACITY,
+		);
+	}
+	return { ...layout, background: next };
+}
+
+/** How many blocks on a page are set to autoplay — the editor's multiple-autoplay warning. */
+export function profileAutoplayCount(layout: ProfileLayoutDocument): number {
+	let count = 0;
+	for (const block of layout.blocks) {
+		if (block.type === "workEmbed" && block.autoplay) count++;
+	}
+	return count;
 }
 
 /**
@@ -437,10 +591,10 @@ export interface NewProfileBlockInit {
 	span?: number;
 	height?: number;
 	source?: ProfileContentSource;
+	body?: string;
 	workId?: number | null;
 	projectId?: number | null;
 	autoplay?: boolean;
-	loop?: boolean;
 }
 
 /** The default geometry each kind of block arrives with in the editor. */
@@ -449,11 +603,12 @@ export const PROFILE_BLOCK_DEFAULTS: Record<ProfileBlockType, { span: number; he
 	avatar: { span: 3, height: 4 },
 	identity: { span: 9, height: 4 },
 	content: { span: 12, height: 6 },
+	text: { span: 6, height: 5 },
+	workEmbed: { span: 6, height: 7 },
 	badges: { span: 12, height: 8 },
 	credits: { span: 6, height: 6 },
 	work: { span: 4, height: 5 },
 	project: { span: 4, height: 5 },
-	media: { span: 6, height: 7 },
 };
 
 export function createProfileBlock(
@@ -476,22 +631,30 @@ export function createProfileBlock(
 		case "content":
 			block = { id, type, span, height, source: init.source ?? "all" };
 			break;
-		case "work":
-			block = { id, type, span, height, workId: referenceId(init.workId) };
+		case "text":
+			block = {
+				id,
+				type,
+				span,
+				height,
+				body: (init.body ?? "").slice(0, PROFILE_TEXT_MAX_LENGTH),
+			};
 			break;
-		case "project":
-			block = { id, type, span, height, projectId: referenceId(init.projectId) };
-			break;
-		case "media":
+		case "workEmbed":
 			block = {
 				id,
 				type,
 				span,
 				height,
 				workId: referenceId(init.workId),
-				autoplay: init.autoplay ?? true,
-				loop: init.loop ?? true,
+				autoplay: init.autoplay ?? false,
 			};
+			break;
+		case "work":
+			block = { id, type, span, height, workId: referenceId(init.workId) };
+			break;
+		case "project":
+			block = { id, type, span, height, projectId: referenceId(init.projectId) };
 			break;
 	}
 	return profileBlockSchema.parse(block);
@@ -526,10 +689,10 @@ export interface ProfileBlockPatch {
 	span?: number;
 	height?: number;
 	source?: ProfileContentSource;
+	body?: string;
 	workId?: number | null;
 	projectId?: number | null;
 	autoplay?: boolean;
-	loop?: boolean;
 }
 
 /**
@@ -560,6 +723,17 @@ export function updateProfileBlock(
 						: block.source,
 			};
 			break;
+		case "text":
+			next = {
+				...block,
+				span,
+				height,
+				body:
+					patch.body !== undefined
+						? String(patch.body).slice(0, PROFILE_TEXT_MAX_LENGTH)
+						: block.body,
+			};
+			break;
 		case "work":
 			next = {
 				...block,
@@ -576,14 +750,13 @@ export function updateProfileBlock(
 				projectId: patch.projectId !== undefined ? referenceId(patch.projectId) : block.projectId,
 			};
 			break;
-		case "media":
+		case "workEmbed":
 			next = {
 				...block,
 				span,
 				height,
 				workId: patch.workId !== undefined ? referenceId(patch.workId) : block.workId,
 				autoplay: patch.autoplay !== undefined ? Boolean(patch.autoplay) : block.autoplay,
-				loop: patch.loop !== undefined ? Boolean(patch.loop) : block.loop,
 			};
 			break;
 		default:

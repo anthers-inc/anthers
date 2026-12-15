@@ -48,6 +48,7 @@ import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import { PencilSquareIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import ProfileBackground from "../components/creator/ProfileBackground";
 import {
 	ProfileBlockBody,
 	type ProfileBlockData,
@@ -108,6 +109,7 @@ export default function CreatorProfilePage() {
 		tabParam && (FOCUS_TABS as readonly string[]).includes(tabParam)
 			? (tabParam as FocusTab)
 			: null;
+	const editParam = searchParams.get("edit") === "1";
 	const [loading, setLoading] = useState(true);
 	const [isFollowing, setIsFollowing] = useState(false);
 	const [followerCount, setFollowerCount] = useState(0);
@@ -274,6 +276,30 @@ export default function CreatorProfilePage() {
 		setDraftLayout(null);
 		setLayoutError(null);
 	}, [handle]);
+
+	// `?edit=1` opens the editor directly — the onboarding checklist's profile page row
+	// lands here, so setting the page up is one click rather than hunting for Edit Page.
+	useEffect(() => {
+		if (loading || !creator || !isOwnProfile || !editParam || editing) return;
+		const saved = normalizeProfileLayout(creator.profileLayout);
+		const has = (creatorStatus?.badges.length ?? 0) > 0;
+		setDraftLayout(has ? withBadgesPresence(saved, true) : saved);
+		setLayoutError(null);
+		setEditing(true);
+		const params = new URLSearchParams(searchParams);
+		params.delete("edit");
+		params.delete("tab");
+		setSearchParams(params, { replace: true });
+	}, [
+		loading,
+		creator,
+		isOwnProfile,
+		editParam,
+		editing,
+		creatorStatus,
+		searchParams,
+		setSearchParams,
+	]);
 
 	useEffect(() => {
 		if (!handle) return;
@@ -444,6 +470,7 @@ export default function CreatorProfilePage() {
 		: "";
 	const focusLayout: ProfileLayoutDocument = {
 		version: 1,
+		background: resolvedSavedLayout.background,
 		blocks: resolvedSavedLayout.blocks.filter((block) => isMandatoryProfileBlockType(block.type)),
 	};
 
@@ -452,9 +479,10 @@ export default function CreatorProfilePage() {
 		setDraftLayout(initialDraftLayout);
 		setLayoutError(null);
 		setEditing(true);
-		if (focusTab) {
+		if (focusTab || editParam) {
 			const params = new URLSearchParams(searchParams);
 			params.delete("tab");
+			params.delete("edit");
 			setSearchParams(params, { replace: true });
 		}
 	};
@@ -491,9 +519,12 @@ export default function CreatorProfilePage() {
 	const editorOpen = editingBadgeId === "new" || editingBadge !== null;
 	const showFocus = focusTab !== null && !editing;
 
+	const activeLayout = editing && draftLayout ? draftLayout : resolvedSavedLayout;
+
 	return (
-		<div className="relative z-30">
-			<div className="container mx-auto px-4 pt-4 pb-8">
+		<div className="relative isolate z-30">
+			<ProfileBackground background={activeLayout.background} />
+			<div className="relative z-10 container mx-auto px-4 pt-4 pb-8">
 				<input
 					ref={bannerInput}
 					type="file"

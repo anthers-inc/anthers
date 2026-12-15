@@ -23,6 +23,7 @@ const NO_FACTS: OnboardingFacts = {
 	releasedWorks: 0,
 	posts: 0,
 	badges: 0,
+	profilePage: false,
 };
 
 const ALL_FACTS: OnboardingFacts = {
@@ -32,6 +33,7 @@ const ALL_FACTS: OnboardingFacts = {
 	releasedWorks: 1,
 	posts: 1,
 	badges: 2,
+	profilePage: true,
 };
 
 const BARE = { avatar: null, bio: null, creatorMode: null, handle: "newcomer" };
@@ -113,6 +115,7 @@ describe("creatorChecklistItems", () => {
 		const items = creatorChecklistItems(NO_FACTS, BARE);
 		expect(states(items)).toEqual({
 			profile: "todo",
+			profilePage: "todo",
 			work: "todo",
 			release: "todo",
 			post: "todo",
@@ -130,18 +133,26 @@ describe("creatorChecklistItems", () => {
 		expect(states(released).release).toBe("done");
 	});
 
-	it("counts a written post and an owned Badge rung", () => {
-		const items = creatorChecklistItems({ ...NO_FACTS, posts: 1, badges: 1 }, FILLED);
+	it("counts a written post, an owned Badge rung and a saved profile page", () => {
+		const items = creatorChecklistItems(
+			{ ...NO_FACTS, posts: 1, badges: 1, profilePage: true },
+			FILLED,
+		);
 		expect(states(items).post).toBe("done");
 		expect(states(items).badges).toBe("done");
+		expect(states(items).profilePage).toBe("done");
 	});
 
 	it("is complete once the catalog, the post and the ladder exist", () => {
 		expect(checklistComplete(creatorChecklistItems(ALL_FACTS, FILLED))).toBe(true);
 	});
 
-	it("opens the creator's own profile's Badges tab for the ladder", () => {
-		const badges = creatorChecklistItems(NO_FACTS, BARE).find((item) => item.key === "badges");
+	it("opens the creator's own profile page for setup and its Badges tab for the ladder", () => {
+		const items = creatorChecklistItems(NO_FACTS, BARE);
+		const profilePage = items.find((item) => item.key === "profilePage");
+		expect(profilePage?.href).toBe("/@newcomer?edit=1");
+		const badges = items.find((item) => item.key === "badges");
 		expect(badges?.href).toBe("/@newcomer?tab=badges");
+		expect(badges?.label).toContain("monthly support tiers");
 	});
 });

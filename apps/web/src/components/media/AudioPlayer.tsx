@@ -93,6 +93,8 @@ interface AudioPlayerProps {
 	chapters?: WorkChapter[];
 	/** Where the Work opens — the `?t` a timestamp link put in the address. */
 	startSeconds?: number | null;
+	/** Start playing as soon as the element is ready (a creator's Work Embed autoplay). */
+	autoPlay?: boolean;
 }
 
 export default function AudioPlayer({
@@ -105,6 +107,7 @@ export default function AudioPlayer({
 	publicAccess = false,
 	chapters,
 	startSeconds = null,
+	autoPlay = false,
 }: AudioPlayerProps) {
 	const audioRef = useRef<HTMLAudioElement>(null);
 	useExclusivePlayback(audioRef);
@@ -209,6 +212,15 @@ export default function AudioPlayer({
 		audio.volume = effectiveVolume;
 		audio.muted = volume.muted;
 	}, [effectiveVolume, volume.muted]);
+
+	// A creator's Work Embed can ask the player to start on its own. The attempt is
+	// best-effort: a browser refusing autoplay without a gesture leaves the transport
+	// right there for the viewer to press.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a different src is a fresh element and gets a fresh autoplay attempt even though the effect only reads `autoPlay`.
+	useEffect(() => {
+		if (!autoPlay || persistent) return;
+		void audioRef.current?.play().catch(() => {});
+	}, [autoPlay, persistent, src]);
 
 	const togglePlay = useCallback(() => {
 		const track = trackRef.current;

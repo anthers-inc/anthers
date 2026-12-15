@@ -29,11 +29,13 @@ function req(path: string, options?: RequestInit) {
 const RUN = `profilelayout${Date.now().toString(36)}`;
 let cookie = "";
 let handle = "";
+let userId = 0;
 
 beforeAll(async () => {
 	const account = await createAccount(RUN);
 	cookie = account.cookie;
 	handle = account.handle;
+	userId = account.userId;
 });
 
 afterAll(() => {
@@ -82,13 +84,16 @@ describe("a creator page layout", () => {
 		layout = addProfileBlock(layout, createProfileBlock("badges", "badges-1"));
 		layout = addProfileBlock(
 			layout,
-			createProfileBlock("media", "media-1", {
+			createProfileBlock("workEmbed", "embed-1", {
 				workId: 42,
 				autoplay: false,
-				loop: true,
 				span: 8,
 				height: 9,
 			}),
+		);
+		layout = addProfileBlock(
+			layout,
+			createProfileBlock("text", "text-1", { body: "Hello **world**" }),
 		);
 		layout = addProfileBlock(layout, createProfileBlock("work", "work-1", { workId: 7 }));
 
@@ -145,13 +150,31 @@ describe("a creator page layout", () => {
 					...mandatory,
 					{
 						id: "m",
-						type: "media",
+						type: "workEmbed",
 						span: 6,
 						height: 7,
 						workId: 1,
 						autoplay: "yes",
-						loop: true,
 					},
+				],
+			},
+			{
+				...defaultProfileLayout(),
+				background: { ...defaultProfileLayout().background, mode: "cover" },
+			},
+			{
+				...defaultProfileLayout(),
+				background: { ...defaultProfileLayout().background, overlayColor: "url(javascript:1)" },
+			},
+			{
+				...defaultProfileLayout(),
+				background: { ...defaultProfileLayout().background, blur: 99 },
+			},
+			{
+				...defaultProfileLayout(),
+				blocks: [
+					...mandatory,
+					{ id: "old", type: "media", span: 6, height: 7, workId: 1, autoplay: true, loop: true },
 				],
 			},
 			{
@@ -195,6 +218,7 @@ describe("a creator page layout", () => {
 	it("accepts a page of only the mandatory blocks, moved and resized", async () => {
 		const only = {
 			version: 1,
+			background: defaultProfileLayout().background,
 			blocks: [
 				{ id: "id", type: "identity", span: 12, height: 6 },
 				{ id: "pic", type: "avatar", span: 4, height: 7 },
@@ -204,5 +228,60 @@ describe("a creator page layout", () => {
 		expect((await patchMe({ profileLayout: only })).status).toBe(200);
 		expect((await privateUser()).profileLayout).toEqual(only);
 		expect((await publicUser()).profileLayout).toEqual(only);
+	});
+
+	it("normalizes a Text block through the post body's sanitizer on write", async () => {
+		const layout = {
+			...defaultProfileLayout(),
+			blocks: [
+				...mandatoryBlocks(),
+				{
+					id: "words",
+					type: "text",
+					span: 6,
+					height: 5,
+					body: 'Hello **world** <script>alert(1)</script> <img src="x" onerror="alert(2)">',
+				},
+			],
+		};
+		const res = await patchMe({ profileLayout: layout });
+		expect(res.status).toBe(200);
+		const stored = (await privateUser()).profileLayout;
+		const text = stored.blocks.find((block: { id: string }) => block.id === "words");
+		expect(text?.body).toContain("Hello **world**");
+		expect(text?.body).not.toContain("script");
+		expect(text?.body).not.toContain("onerror");
+		expect(text?.body).not.toContain("alert(2)");
+		expect((await publicUser()).profileLayout).toEqual(stored);
+	});
+
+	it("persists a custom background and refuses another account's image", async () => {
+		const own = `creators/${userId}/backgrounds/own-bg.webp`;
+		const layout = {
+			...defaultProfileLayout(),
+			background: {
+				image: own,
+				mode: "tile",
+				overlayColor: "#112233",
+				overlayOpacity: 40,
+				blur: 6,
+				opacity: 75,
+			},
+		};
+		const res = await patchMe({ profileLayout: layout });
+		expect(res.status).toBe(200);
+		expect((await privateUser()).profileLayout).toEqual(layout);
+		expect((await publicUser()).profileLayout).toEqual(layout);
+
+		const kept = (await privateUser()).profileLayout;
+		const foreign = await patchMe({
+			profileLayout: {
+				...layout,
+				background: { ...layout.background, image: "creators/999999999/backgrounds/theirs.webp" },
+			},
+		});
+		expect(foreign.status).toBe(400);
+		expect((await foreign.json()).code).toBe("foreign_file");
+		expect((await privateUser()).profileLayout).toEqual(kept);
 	});
 });

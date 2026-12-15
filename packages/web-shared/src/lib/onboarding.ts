@@ -12,9 +12,10 @@
  *
  * ⭐ **The user's checklist is orientation and the creator's is momentum.** The user's
  * four rows each name a part of the app and open it, and none of them gates anything;
- * the creator's five follow the publishing gate and stop at the point a catalog exists.
- * Neither is a conversion surface: nothing here asks for money, and the creator's Badge
- * row is about their own support ladder rather than about supporting Anthers.
+ * the creator's six follow the publishing gate, point at the profile page they arrange
+ * and the Badges that let fans support them monthly, and stop at the point a catalog
+ * exists. Neither is a conversion surface: nothing here asks for money, and the creator's
+ * Badge row is about their own support ladder rather than about supporting Anthers.
  */
 
 import { useEffect, useState } from "react";
@@ -32,6 +33,7 @@ export interface OnboardingFacts {
 	releasedWorks: number;
 	posts: number;
 	badges: number;
+	profilePage: boolean;
 }
 
 /** Which checklist the dismissal applies to. */
@@ -155,6 +157,12 @@ export function creatorChecklistItems(
 			href: "/settings?tab=account",
 		},
 		{
+			key: "profilePage",
+			label: "Set up your profile page",
+			state: facts.profilePage ? "done" : "todo",
+			href: `${profileUrl(user.handle)}?edit=1`,
+		},
+		{
 			key: "work",
 			label: "Create your first Work",
 			state: facts.works > 0 ? "done" : "todo",
@@ -174,7 +182,7 @@ export function creatorChecklistItems(
 		},
 		{
 			key: "badges",
-			label: "Set up your Badges so people can support you monthly",
+			label: "Set up Badges as monthly support tiers for your fans",
 			state: facts.badges > 0 ? "done" : "todo",
 			href: `${profileUrl(user.handle)}?tab=badges`,
 		},

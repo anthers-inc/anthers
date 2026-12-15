@@ -13,7 +13,7 @@
  * the editor by clicking a card; the frame's own controls are real buttons with accessible
  * names, and the arrow buttons make reordering available without a pointer.
  */
-import { isListened } from "@anthers/shared/content";
+import { editorHtmlToPostMarkdown } from "@anthers/shared/post-markdown";
 import {
 	addProfileBlock,
 	clampProfileHeight,
@@ -33,9 +33,12 @@ import {
 	type ProfileBlockType,
 	type ProfileContentSource,
 	type ProfileLayoutDocument,
+	profileAutoplayCount,
 	removeProfileBlock,
 	updateProfileBlock,
 } from "@anthers/shared/profile-layout";
+import RichTextEditor from "@anthers/web-shared/editor/RichTextEditor";
+import { markdownToEditorHtml } from "@anthers/web-shared/post-body";
 import {
 	ArrowDownIcon,
 	ArrowDownTrayIcon,
@@ -44,9 +47,12 @@ import {
 	ArrowUpIcon,
 	Bars3Icon,
 	Cog6ToothIcon,
+	DocumentTextIcon,
+	ExclamationTriangleIcon,
 	FilmIcon,
 	FolderIcon,
 	IdentificationIcon,
+	PhotoIcon,
 	PlayCircleIcon,
 	PlusIcon,
 	ShareIcon,
@@ -56,6 +62,7 @@ import {
 } from "@heroicons/react/24/outline";
 import { type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import ProfileBackgroundSettings from "./ProfileBackgroundSettings";
 import {
 	ProfileBlockBody,
 	type ProfileBlockData,
@@ -105,22 +112,28 @@ const ADDABLE_BLOCKS: Array<{
 		Icon: IdentificationIcon,
 	},
 	{
+		type: "text",
+		title: "Text",
+		description: "A rich text block written with the post editor.",
+		Icon: DocumentTextIcon,
+	},
+	{
 		type: "work",
 		title: "Work Preview",
 		description: "One Work as a tile that opens its page.",
 		Icon: FilmIcon,
 	},
 	{
+		type: "workEmbed",
+		title: "Work Embed",
+		description: "A Work embedded with its player, optionally autoplaying.",
+		Icon: PlayCircleIcon,
+	},
+	{
 		type: "project",
 		title: "Project Preview",
 		description: "One Project as a tile that opens it.",
 		Icon: FolderIcon,
-	},
-	{
-		type: "media",
-		title: "Media Player",
-		description: "A video or audio Work that can autoplay on your page.",
-		Icon: PlayCircleIcon,
 	},
 ];
 
@@ -235,29 +248,40 @@ function BlockSettings({
 		);
 	}
 
-	if (block.type === "media") {
-		const playableWorks = data.works.filter(
-			(work) => work.type === "video" || isListened(work.type),
+	if (block.type === "text") {
+		return (
+			<div className="grid gap-3 border-t border-base-300 bg-base-200/50 p-3 sm:grid-cols-2">
+				<div className="flex flex-col gap-1 text-xs font-semibold text-base-content/70 sm:col-span-2">
+					<span>Text</span>
+					<RichTextEditor
+						key={block.id}
+						content={markdownToEditorHtml(block.body)}
+						onChange={(html) => update({ body: editorHtmlToPostMarkdown(html) })}
+						placeholder="Write something for your page..."
+					/>
+				</div>
+				<SizeSettings block={block} onChange={update} />
+			</div>
 		);
-		const currentInList =
-			block.workId !== null && playableWorks.some((work) => work.id === block.workId);
+	}
+
+	if (block.type === "workEmbed") {
+		const autoplayCount = profileAutoplayCount(layout);
 		return (
 			<div className="grid gap-3 border-t border-base-300 bg-base-200/50 p-3 sm:grid-cols-2">
 				<label className="flex flex-col gap-1 text-xs font-semibold text-base-content/70">
 					Work
 					<select
 						className="select select-sm w-full"
-						value={currentInList && block.workId !== null ? block.workId : ""}
+						value={block.workId ?? ""}
 						onChange={(event) =>
 							update({ workId: event.target.value === "" ? null : Number(event.target.value) })
 						}
 					>
 						<option value="">
-							{playableWorks.length
-								? "Choose a Video or Audio Work"
-								: "No Video or Audio Works Yet"}
+							{data.works.length ? "Choose a Work" : "No Works Available Yet"}
 						</option>
-						{playableWorks.map((work) => (
+						{data.works.map((work) => (
 							<option key={work.id} value={work.id}>
 								{work.title || "Untitled Work"}
 							</option>
@@ -265,7 +289,7 @@ function BlockSettings({
 					</select>
 				</label>
 				<SizeSettings block={block} onChange={update} />
-				<div className="flex flex-col gap-2 sm:col-span-2 sm:flex-row sm:items-center sm:gap-6">
+				<div className="flex flex-col gap-2 sm:col-span-2">
 					<label className="flex items-center justify-between gap-3 text-xs font-semibold text-base-content/70 sm:justify-start">
 						Autoplay
 						<input
@@ -275,15 +299,16 @@ function BlockSettings({
 							onChange={(event) => update({ autoplay: event.target.checked })}
 						/>
 					</label>
-					<label className="flex items-center justify-between gap-3 text-xs font-semibold text-base-content/70 sm:justify-start">
-						Loop
-						<input
-							type="checkbox"
-							className="toggle toggle-sm"
-							checked={block.loop}
-							onChange={(event) => update({ loop: event.target.checked })}
-						/>
-					</label>
+					<p className="text-xs text-base-content/60">
+						Plays with the Work's own player. This autoplay is set per block and is separate from
+						the viewer's feed preview setting.
+					</p>
+					{block.autoplay && autoplayCount > 1 && (
+						<p className="text-xs text-warning">
+							Autoplay is on for {autoplayCount} blocks on this page. Visitors may have several
+							playing at once.
+						</p>
+					)}
 				</div>
 			</div>
 		);
@@ -360,6 +385,7 @@ export default function ProfileEditor({
 	const [shareOpen, setShareOpen] = useState(false);
 	const [shareNotice, setShareNotice] = useState<string | null>(null);
 	const [importOpen, setImportOpen] = useState(false);
+	const [backgroundOpen, setBackgroundOpen] = useState(false);
 	const [importText, setImportText] = useState("");
 	const [importError, setImportError] = useState<string | null>(null);
 	const shareOutputRef = useRef<HTMLTextAreaElement>(null);
@@ -372,22 +398,22 @@ export default function ProfileEditor({
 	const layoutRef = useRef(layout);
 	layoutRef.current = layout;
 	const atMax = layout.blocks.length >= MAX_PROFILE_BLOCKS;
+	const autoplayCount = profileAutoplayCount(layout);
 
 	const handleAdd = (type: ProfileBlockType) => {
 		const id = nextBlockId(layout);
 		const init: NewProfileBlockInit = {};
 		if (type === "work") init.workId = data.works[0]?.id ?? null;
 		if (type === "project") init.projectId = data.projects[0]?.id ?? null;
-		if (type === "media") {
-			init.workId =
-				data.works.find((work) => work.type === "video" || isListened(work.type))?.id ?? null;
-		}
+		if (type === "workEmbed") init.workId = data.works[0]?.id ?? null;
 		const block = createProfileBlock(type, id, init);
 		onChange(addProfileBlock(layout, block));
 		setAddOpen(false);
-		// Preview, project and media blocks need a target chosen before they show anything,
+		// Preview, embed and text blocks need a target or words before they show anything,
 		// so their settings open immediately; the others are ready as soon as they land.
-		if (type === "work" || type === "project" || type === "media") setSettingsId(id);
+		if (type === "work" || type === "project" || type === "workEmbed" || type === "text") {
+			setSettingsId(id);
+		}
 	};
 
 	const copyLayout = async () => {
@@ -478,6 +504,14 @@ export default function ProfileEditor({
 							<button
 								type="button"
 								className="btn btn-ghost btn-sm"
+								onClick={() => setBackgroundOpen(true)}
+							>
+								<PhotoIcon className="h-4 w-4" aria-hidden="true" />
+								Page Background
+							</button>
+							<button
+								type="button"
+								className="btn btn-ghost btn-sm"
 								onClick={() => {
 									setShareNotice(null);
 									setShareOpen(true);
@@ -535,6 +569,19 @@ export default function ProfileEditor({
 							</p>
 						)}
 					</div>
+					{autoplayCount > 1 && (
+						<div
+							role="alert"
+							data-testid="profile-autoplay-warning"
+							className="alert alert-warning text-sm"
+						>
+							<ExclamationTriangleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
+							<span>
+								Autoplay is on for {autoplayCount} blocks on this page. Consider keeping it on for
+								one so visitors aren't met with several at once.
+							</span>
+						</div>
+					)}
 				</div>
 			</section>
 
@@ -702,6 +749,37 @@ export default function ProfileEditor({
 					</div>
 				)}
 			</div>
+
+			{backgroundOpen &&
+				createPortal(
+					<dialog open className="modal modal-open" aria-label="Page Background">
+						<div className="modal-box max-w-2xl">
+							<h2 className="text-lg font-bold">Page Background</h2>
+							<p className="mt-1 text-sm text-base-content/60">
+								Add an image behind the blocks and tune how it sits behind your page.
+							</p>
+							<div className="mt-4">
+								<ProfileBackgroundSettings layout={layout} onChange={onChange} />
+							</div>
+							<div className="modal-action">
+								<button
+									type="button"
+									className="btn btn-sm"
+									onClick={() => setBackgroundOpen(false)}
+								>
+									Done
+								</button>
+							</div>
+						</div>
+						<button
+							type="button"
+							className="modal-backdrop"
+							aria-label="Close Page Background"
+							onClick={() => setBackgroundOpen(false)}
+						/>
+					</dialog>,
+					document.body,
+				)}
 
 			{addOpen &&
 				createPortal(

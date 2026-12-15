@@ -373,6 +373,9 @@ const uploadsRoutes = new Hono()
 				case "header":
 					key = `${prefix}/banners/${uuid}.${ext}`;
 					break;
+				case "background":
+					key = `${prefix}/backgrounds/${uuid}.${ext}`;
+					break;
 				case "cover":
 					key = `${prefix}/covers/${entityId ?? "unknown"}/${uuid}.${ext}`;
 					break;
@@ -403,9 +406,11 @@ const uploadsRoutes = new Hono()
 				const folder =
 					mediaType === "banner" || mediaType === "header"
 						? "banners"
-						: mediaType === "avatar"
-							? "avatars"
-							: "thumbnails";
+						: mediaType === "background"
+							? "backgrounds"
+							: mediaType === "avatar"
+								? "avatars"
+								: "thumbnails";
 				key = `${prefix}/sources/${folder}/${uuid}.${ext}`;
 			}
 			const acl = purpose === "source" && isImage ? "private" : aclForMediaType(mediaType);

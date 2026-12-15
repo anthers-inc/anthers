@@ -385,12 +385,28 @@ describe("deletion never reaches another account's file", () => {
 				bannerImage: keyFor(attacker.id, "banners/own.png"),
 				avatarSource: keyFor(attacker.id, "avatars/source.png"),
 				bannerImageSource: keyFor(victim.id, "banners/foreign-source.png"),
+				profileLayout: {
+					background: {
+						image: keyFor(attacker.id, "backgrounds/own-bg.webp"),
+					},
+				},
 			},
 		);
 		expect([...collected.keys]).toEqual([
 			keyFor(attacker.id, "banners/own.png"),
 			keyFor(attacker.id, "avatars/source.png"),
+			keyFor(attacker.id, "backgrounds/own-bg.webp"),
 		]);
+		const foreignBackground = addUserImages(
+			{ keys: new Set(), prefixes: new Set() },
+			{
+				id: attacker.id,
+				profileLayout: {
+					background: { image: keyFor(victim.id, "backgrounds/foreign-bg.webp") },
+				},
+			},
+		);
+		expect([...foreignBackground.keys]).toEqual([]);
 	});
 
 	it("collects a Work's own framing source and never a foreign one", async () => {
