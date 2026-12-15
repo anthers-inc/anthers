@@ -412,7 +412,7 @@ export default function PostPage() {
 			    one pair for the post's state — Publish/Unpublish and Pin/Unpin — where the
 			    page used to scatter a publish button, an unpublish link, a delete link and
 			    two toggles across three rows. Delete lives in the Studio's Posts table. */}
-			<div className="flex items-start justify-between gap-4">
+			<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
 				<div className="min-w-0">
 					{isOwner ? (
 						titleField

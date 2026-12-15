@@ -3,16 +3,24 @@
 import { matchesChord, resolveKeyboardShortcuts } from "@anthers/shared/keybindings";
 import { useAuth } from "@anthers/web-shared/auth";
 import { MeadowBackdrop } from "@anthers/web-shared/decor/MeadowBackdrop";
+import { useMediaQuery } from "@anthers/web-shared/media-query";
 import { useChangePulse } from "@anthers/web-shared/motion";
 import CreatorChecklist from "@anthers/web-shared/onboarding/CreatorChecklist";
 import { displayHandle, profileUrl } from "@anthers/web-shared/profile";
 import { Link, NavLink, Outlet, useLocation } from "@anthers/web-shared/router";
-import { useSidebar } from "@anthers/web-shared/sidebar";
+import { useSidebar, useSidebarBeside } from "@anthers/web-shared/sidebar";
 import { activeMenuRowClass } from "@anthers/web-shared/sidebar-row-class";
 import Logo from "@anthers/web-shared/ui/Logo";
 import ThemeSelect from "@anthers/web-shared/ui/ThemeSelect";
-import { ChevronLeftIcon, Cog6ToothIcon, ShoppingCartIcon } from "@heroicons/react/24/outline";
-import { useEffect, useMemo } from "react";
+import {
+	Bars3Icon,
+	ChevronLeftIcon,
+	Cog6ToothIcon,
+	MagnifyingGlassIcon,
+	ShoppingCartIcon,
+	XMarkIcon,
+} from "@heroicons/react/24/outline";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useCart } from "../../lib/cart";
 import { useMediaPlayer } from "../../lib/media-player";
 import { isApplePlatform } from "../../lib/platform";
@@ -70,10 +78,14 @@ const navChildClass = (active: boolean, rail: boolean) =>
 	`flex items-center ${rail ? "justify-center px-2" : "gap-3 pl-9 pr-3"} py-2 rounded-lg text-sm transition-colors ${navRowTone(active)}`;
 
 /**
- * The switch between the two modes, in the header beside the logo, shown only to an account
- * with creator mode on (Parker, 2026-09-17; moved here 2026-10-23). The sides name the person
- * rather than the product — User|Creator (Parker, 2026-10-16) — and each side goes to its
- * mode's home, since the mode of the page on screen is decided by where it is (`app-mode.ts`).
+ * The switch between the two modes, in the header beside the logo on a wide window and at
+ * the top of the drawer on a phone, shown only to an account with creator mode on (Parker,
+ * 2026-09-17; moved to the header 2026-10-23). ⚠️ **On a phone it belongs in the drawer, not
+ * the header:** the header has to hold the menu button, the brand, search and the account's
+ * controls in 390px, and the pair beside the logo crushed the brand to a sliver (2026-12-15).
+ * The drawer is already the place the phone keeps the sidebar's chrome. The sides name the
+ * person rather than the product — User|Creator (Parker, 2026-10-16) — and each side goes to
+ * its mode's home, since the mode of the page on screen is decided by where it is (`app-mode.ts`).
  * The user home is the account's starting tab, the same rule `RootRedirect` follows, and the
  * creator home is the Studio's root, which forwards to the Dashboard tab on the creator's own
  * profile — the place that replaced the Studio's old Dashboard tab.
@@ -293,6 +305,23 @@ export default function LoggedInLayout() {
 	const { sidebarOpen, toggleSidebar, closeSidebar, pageContent, sharedContent, topBarContent } =
 		useSidebar();
 	const { pathname, search } = useLocation();
+	/** The sidebar is beside the page from Tailwind's `md` up; below that it is a drawer. */
+	const beside = useSidebarBeside();
+	/** The phone header — below Tailwind's `sm` — moves search and the View As slot to rows. */
+	const compactHeader = useMediaQuery("(max-width: 39.999rem)");
+	const [phoneSearchOpen, setPhoneSearchOpen] = useState(false);
+	// A navigation from a search result (or anywhere else) folds the phone's search row away.
+	const lastPath = useRef(pathname);
+	useEffect(() => {
+		if (lastPath.current === pathname) return;
+		lastPath.current = pathname;
+		setPhoneSearchOpen(false);
+	}, [pathname]);
+	// Leaving the compact header closes the phone's search row rather than leaving it
+	// waiting to reappear on the next narrow window.
+	useEffect(() => {
+		if (!compactHeader) setPhoneSearchOpen(false);
+	}, [compactHeader]);
 	const { count: cartCount } = useCart();
 	const cartPulse = useChangePulse(cartCount);
 	const creatorMode = Boolean(user?.creatorMode);
@@ -420,30 +449,63 @@ export default function LoggedInLayout() {
 				{/* Top bar: brand and the mode switch on the left, search in the middle, the
 		    user's own controls on the right. It is the one header in both modes; studio
 		    mode leaves out search, the notifications and the cart, which belong to user mode,
-		    and keeps the theme picker, which belongs to the whole app. The sidebar's
-		    own toggle used to live here too and moved onto the sidebar's edge (2026-10-16),
-		    and the account menu left on 2026-10-26 — the sidebar is the door to Settings and
-		    Badges and Purchases live in the account pages' sidebar rows.
+		    and keeps the theme picker, which belongs to the whole app. The account menu left
+		    on 2026-10-26 — the sidebar is the door to Settings and Badges and Purchases live
+		    in the account pages' sidebar rows.
+
+		    ⚠️ **The phone is a different shape, not the desktop bar narrowed.** Below `md` the
+		    drawer's toggle is a menu button at the start of this bar rather than a circle
+		    floating over the page, the mode pair moves to the top of the drawer so the brand
+		    keeps its width, and the search bar (hidden below `sm`) becomes an icon that opens
+		    a full-width row under the bar. On a width that still has the search field in the
+		    center, that field stays there. The View As slot follows the search: in the center
+		    where there is one, and in its own row under the bar on a phone.
 
 		    ⚠️ **The safe-area strip is no longer this header's.** It moved to the top of the
 		    shell when the alpha notice was placed above the bar (2026-11-13): an inset inside
 		    the header would leave the notice under the status bar. */}
 				<header className="nav-edge bg-base-200/50 backdrop-blur-md sticky top-0 z-40">
-					<div className="navbar px-4 h-14 min-h-0">
-						<div className="navbar-start gap-3">
+					<div className="navbar px-2 sm:px-4 h-14 min-h-0 gap-1 sm:gap-3">
+						{/* daisyUI gives both ends `width: 50%`; a phone header needs the start to
+						    take what its controls ask for and the end to keep its icons' width, so
+						    the two widths are set inline where they always beat the sheet. */}
+						<div
+							className="navbar-start w-auto flex-1 min-w-0 gap-1 sm:gap-3"
+							style={{ width: "auto" }}
+						>
+							{!beside && (
+								<button
+									type="button"
+									onClick={toggleSidebar}
+									aria-label="Toggle sidebar"
+									aria-expanded={sidebarOpen}
+									aria-controls="app-sidebar"
+									aria-hidden={chromeHidden || undefined}
+									tabIndex={chromeHidden ? -1 : undefined}
+									className={`btn btn-ghost btn-sm btn-circle shrink-0 ${
+										chromeHidden ? "invisible pointer-events-none" : ""
+									}`}
+								>
+									{sidebarOpen ? (
+										<XMarkIcon className="w-5 h-5" />
+									) : (
+										<Bars3Icon className="w-5 h-5" />
+									)}
+								</button>
+							)}
 							{/* A plain flex link rather than a `btn`, for the same reason as the brand link in
 					    LoggedOutLayout: the ghost button's hover background draws a rectangle the trimmed
 					    logo artwork doesn't fill. */}
 							<Link
 								to={studio ? creatorHome : userHome}
-								className="flex items-center gap-2 pl-2 pr-1"
+								className="flex shrink-0 items-center gap-2 pl-1 pr-1 sm:pl-2 sm:pr-1"
 							>
-								<Logo variant="oneline" className="h-9" />
+								<Logo variant="oneline" className="h-8 sm:h-9" />
 							</Link>
-							{/* The mode switch sits beside the logo rather than at the top of the sidebar: it names
-						    the two halves of the whole app, so it belongs to the one header both halves share,
-						    and the sidebar's first row is free for where the creator actually is. */}
-							{creatorMode && !chromeHidden && (
+							{/* The mode switch sits beside the logo on a wide window rather than at the top of
+						    the sidebar: it names the two halves of the whole app, so it belongs to the one
+						    header both halves share. Below `md` the drawer carries it instead. */}
+							{creatorMode && !chromeHidden && beside && (
 								<ModeSwitch
 									mode={mode}
 									userHome={userHome}
@@ -453,7 +515,7 @@ export default function LoggedInLayout() {
 							)}
 						</div>
 
-						<div className="navbar-center flex-1 px-4 hidden sm:flex justify-center">
+						<div className="navbar-center hidden sm:flex min-w-0 flex-1 justify-center px-4">
 							{/* The page's own header content — today the owner's View As control —
 							    takes the search bar's place, so the same control lands in the same
 							    spot on every subject page that registers one. Studio mode has no
@@ -461,7 +523,7 @@ export default function LoggedInLayout() {
 							{topBarContent ?? (!studio ? <SearchBar /> : null)}
 						</div>
 
-						<div className="navbar-end gap-1">
+						<div className="navbar-end w-auto flex-none gap-0.5 sm:gap-1" style={{ width: "auto" }}>
 							{/* Theme, notifications, cart and Help — in that order, left to right
 					    (Parker, 2026-11-13; Help added 2026-12-04). All four hold their place;
 					    only a count badge is conditional, because a permanent "0" is noise and
@@ -473,6 +535,21 @@ export default function LoggedInLayout() {
 					    Creator mode leaves out the bell and the cart: creator chrome, not
 					    reader chrome. Help stays in both modes, because the wiki is the
 					    creator's documentation as much as the user's. */}
+							{compactHeader && !studio && (
+								<button
+									type="button"
+									aria-label={phoneSearchOpen ? "Close search" : "Open search"}
+									aria-expanded={phoneSearchOpen}
+									onClick={() => setPhoneSearchOpen((open) => !open)}
+									className="btn btn-ghost btn-sm btn-circle"
+								>
+									{phoneSearchOpen ? (
+										<XMarkIcon className="w-5 h-5" />
+									) : (
+										<MagnifyingGlassIcon className="w-5 h-5" />
+									)}
+								</button>
+							)}
 							<ThemeSelect />
 							{!studio && <NotificationBell />}
 							{!studio && (
@@ -503,6 +580,27 @@ export default function LoggedInLayout() {
 							<AccountMenu />
 						</div>
 					</div>
+
+					{compactHeader && !studio && phoneSearchOpen && (
+						<div className="border-t border-base-300/50 px-3 py-2">
+							<div className="flex items-start gap-2">
+								<div className="min-w-0 flex-1">
+									<SearchBar fullWidth autoFocus onDismiss={() => setPhoneSearchOpen(false)} />
+								</div>
+								<button
+									type="button"
+									className="btn btn-ghost btn-sm shrink-0"
+									onClick={() => setPhoneSearchOpen(false)}
+								>
+									Cancel
+								</button>
+							</div>
+						</div>
+					)}
+
+					{compactHeader && topBarContent && (
+						<div className="border-t border-base-300/50 px-3 py-1.5">{topBarContent}</div>
+					)}
 				</header>
 
 				<PublishingPermissionBanner />
@@ -510,36 +608,36 @@ export default function LoggedInLayout() {
 
 				{/* Body: sidebar + main content */}
 				<div className="relative flex flex-1 overflow-hidden">
-					{/* The sidebar's own toggle, riding its right edge level with the mode pair
-				    (Parker, 2026-10-16): chevron-left over the edge collapses the sidebar, and
-				    when it is closed the button sits on the page's left edge as chevron-right.
-				    ONE button in ONE DOM position across the whole life of the layout — kept
-				    MOUNTED through the auth load as invisible rather than removed from the
-				    tree, because a button that appears after auth resolves remounts the
-				    drawer-closed state over the one the provider already opened. Its old
-				    header home had this same treatment; `sidebar-phone.authed.e2e.ts` is the
-				    guard — it measures the sidebar's width, and the remount's signature there
-				    is a closed sidebar on a desktop that should have started open. */}
-					<button
-						type="button"
-						onClick={toggleSidebar}
-						aria-label="Toggle sidebar"
-						aria-hidden={chromeHidden || undefined}
-						tabIndex={chromeHidden ? -1 : undefined}
-						// ⚠️ **On a phone the toggle sits at the RIGHT edge.** At the left it floated
-						// over the page's first letters — the Settings heading at 390px — so it moved
-						// to the edge no page title occupies. From `md` up it returns to the sidebar's
-						// edge, where it is level with the mode pair.
-						className={`btn btn-sm btn-circle border-base-300/60 bg-base-100 shadow-md absolute top-4 z-40 transition-all duration-base ease-in-out ${
-							sidebarOpen
-								? "right-3 left-auto translate-x-0 md:left-64 md:right-auto md:-translate-x-1/2"
-								: "right-3 left-auto translate-x-0 md:left-16 md:right-auto md:-translate-x-1/2"
-						} ${chromeHidden ? "invisible pointer-events-none" : ""}`}
-					>
-						<ChevronLeftIcon
-							className={`w-4 h-4 transition-transform duration-base ${sidebarOpen ? "" : "rotate-180"}`}
-						/>
-					</button>
+					{/* The desktop sidebar's own toggle, riding its right edge level with the mode
+				    pair (Parker, 2026-10-16): chevron-left over the edge collapses the sidebar,
+				    and when it is closed the button sits on the rail's edge as chevron-right.
+				    ⚠️ **It is desktop-only now.** On a drawer-shaped sidebar the same control is
+				    the header's menu button above: a circle floating at the content's top-right
+				    covered the page's own actions — New Work, the Analytics select, Edit Page —
+				    and whatever sat under it as the page scrolled. Below `md` this element is not
+				    rendered, so there is still exactly ONE button named "Toggle sidebar".
+				    On a desktop it is kept MOUNTED through the auth load as invisible rather
+				    than removed from the tree, because a button that appears after auth resolves
+				    remounts the drawer-closed state over the one the provider already opened;
+				    `sidebar-phone.authed.e2e.ts` is the guard. */}
+					{beside && (
+						<button
+							type="button"
+							onClick={toggleSidebar}
+							aria-label="Toggle sidebar"
+							aria-expanded={sidebarOpen}
+							aria-controls="app-sidebar"
+							aria-hidden={chromeHidden || undefined}
+							tabIndex={chromeHidden ? -1 : undefined}
+							className={`btn btn-sm btn-circle border-base-300/60 bg-base-100 shadow-md absolute top-4 z-40 transition-all duration-base ease-in-out ${
+								sidebarOpen ? "left-64" : "left-16"
+							} -translate-x-1/2 ${chromeHidden ? "invisible pointer-events-none" : ""}`}
+						>
+							<ChevronLeftIcon
+								className={`w-4 h-4 transition-transform duration-base ${sidebarOpen ? "" : "rotate-180"}`}
+							/>
+						</button>
+					)}
 					{/* Persistent sidebar. From `md` up it sits beside the page; below that it is
 				    lifted out of the flex row and laid over the page, so opening it on a phone
 				    never squeezes what it covers. The breakpoint is `SIDEBAR_BESIDE_QUERY`'s, which
@@ -552,9 +650,23 @@ export default function LoggedInLayout() {
 				    illegibility this rule exists to prevent. The rail and the desktop column
 				    keep the tint; the phone gets the solid `base-200` panel. */}
 					<aside
+						id="app-sidebar"
 						className={`${!chromeHidden && sidebarOpen ? "w-64 border-r" : chromeHidden ? "w-0" : "w-0 md:w-16 md:border-r"} absolute inset-y-0 left-0 z-30 md:static md:z-auto shrink-0 transition-all duration-base overflow-hidden border-base-300/50 bg-base-200 md:bg-base-200/60`}
 					>
 						<div className={`${rail ? "w-16" : "w-64"} h-full flex flex-col overflow-y-auto`}>
+							{/* On a drawer-shaped sidebar the mode pair leads the drawer, above whichever
+							    nav is drawn: the phone header has no room for it beside the brand. On a
+							    wide window this branch is not rendered and the header carries it. */}
+							{!beside && creatorMode && !chromeHidden && (
+								<div className="border-b border-base-300/50 px-3 py-3">
+									<ModeSwitch
+										mode={mode}
+										userHome={userHome}
+										creatorHome={creatorHome}
+										pathname={pathname}
+									/>
+								</div>
+							)}
 							{/* Each mode's own nav, and never both: the Studio's places used to be tabs
 						    under a second header inside this layout, beside a sidebar still offering
 						    Library and Discovery. Each nav is named, so a user (and a spec) can

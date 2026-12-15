@@ -8,8 +8,9 @@
  * backdrop stayed over the content that had just been selected.
  *
  * ⚠️ **The rail carries no labels**, so the sidebar list it holds is not a usable selector
- * there; the in-content selector is what remains visible at that width. The floating toggle
- * used to sit over the page's first letters at 390px, and now sits at the right edge.
+ * there; the in-content selector is what remains visible at that width. On a phone the
+ * drawer's toggle is the header's menu button, above the page rather than a circle floating
+ * over its content.
  */
 import { expect, signInAsCreator, test } from "./fixtures";
 
@@ -27,17 +28,18 @@ test("a phone gets a labeled section selector, and choosing one closes the drawe
 	await expect(settingsSelect(page)).toBeVisible();
 	await expect(settingsSelect(page)).toHaveValue("account");
 
-	// The toggle at the right edge does not cover the title's text.
+	// The toggle is the header's menu button, above the page content rather than covering
+	// the title's text (it used to float at the content's top-right edge).
 	const toggle = page.getByRole("button", { name: "Toggle sidebar" });
 	const title = page.getByRole("heading", { name: "Settings", exact: true });
-	const titleRight = await title.evaluate((element) => {
-		const range = document.createRange();
-		range.selectNodeContents(element);
-		return range.getBoundingClientRect().right;
-	});
-	const toggleBox = await toggle.boundingBox();
-	expect(toggleBox).not.toBeNull();
-	expect(toggleBox?.x ?? 0).toBeGreaterThan(titleRight);
+	await expect(page.getByRole("banner").locator('button[aria-label="Toggle sidebar"]')).toHaveCount(
+		1,
+	);
+	const headerBox = await page.getByRole("banner").boundingBox();
+	const titleBox = await title.boundingBox();
+	expect(headerBox).not.toBeNull();
+	expect(titleBox).not.toBeNull();
+	expect(headerBox!.y + headerBox!.height).toBeLessThanOrEqual(titleBox!.y);
 
 	// Open the drawer and choose a section from the sidebar list.
 	await toggle.click();

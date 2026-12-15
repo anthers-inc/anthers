@@ -32,6 +32,7 @@
 		"./web-build-uploads": "./src/lib/web-build-uploads.ts",
 		"./fonts": "./src/styles/fonts.ts",
 		"./sidebar": "./src/lib/sidebar.tsx",
+		"./media-query": "./src/lib/media-query.ts",
 		"./sidebar-row-class": "./src/lib/sidebar-row-class.ts",
 		"./motion": "./src/lib/motion.ts",
 		"./flip": "./src/lib/flip.ts",

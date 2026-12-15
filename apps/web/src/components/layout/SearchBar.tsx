@@ -41,7 +41,18 @@ const FILTER_ORDER: SearchFilter[] = [
 	"setting",
 ];
 
-export default function SearchBar() {
+export default function SearchBar({
+	fullWidth = false,
+	autoFocus = false,
+	onDismiss,
+}: {
+	/** Fill the container instead of the header's centered measure — the phone row. */
+	fullWidth?: boolean;
+	/** Focus the input when mounted — the phone row is opened by a deliberate tap. */
+	autoFocus?: boolean;
+	/** Called when Escape closes the bar, so a phone row can fold itself away too. */
+	onDismiss?: () => void;
+} = {}) {
 	const { user } = useAuth();
 	const navigate = useNavigate();
 	const location = useLocation();
@@ -128,6 +139,13 @@ export default function SearchBar() {
 		[filterableView, writeFilterParam],
 	);
 
+	// Focus on mount when the phone's search row opens it. A programmatic focus rather
+	// than the `autoFocus` attribute so the linter's a11y rule stays quiet and the focus
+	// runs after the row is in the tree.
+	useEffect(() => {
+		if (autoFocus) inputRef.current?.focus();
+	}, [autoFocus]);
+
 	// The hotkeys. Ctrl+K is skipped while typing somewhere other than the bar, because
 	// it is an editing command in the composer; Ctrl+F is allowed from a text field,
 	// because it is find-in-view rather than editing.
@@ -206,7 +224,8 @@ export default function SearchBar() {
 		setActive(-1);
 		writeFilterParam("");
 		inputRef.current?.blur();
-	}, [writeFilterParam]);
+		onDismiss?.();
+	}, [writeFilterParam, onDismiss]);
 
 	const cycleFilter = useCallback((direction: 1 | -1) => {
 		setFilter((current) => {
@@ -255,7 +274,10 @@ export default function SearchBar() {
 	const iconColor = mode === "search" ? "text-primary" : "text-secondary";
 
 	return (
-		<div ref={containerRef} className="relative w-[min(46vw,680px)]">
+		<div
+			ref={containerRef}
+			className={`relative max-w-full ${fullWidth ? "w-full" : "w-[min(46vw,680px)]"}`}
+		>
 			<div
 				className={`flex items-center gap-1 rounded-lg border-2 px-2 transition-colors ${border}`}
 			>
@@ -307,7 +329,9 @@ export default function SearchBar() {
 						onClick={() => activate("search")}
 					>
 						Search
-						<kbd className="kbd kbd-xs">{formatChord(shortcuts.search, apple)}</kbd>
+						<kbd className="kbd kbd-xs hidden md:inline-flex">
+							{formatChord(shortcuts.search, apple)}
+						</kbd>
 					</button>
 					<button
 						type="button"
@@ -321,7 +345,9 @@ export default function SearchBar() {
 						onClick={() => activate("filter")}
 					>
 						Filter
-						<kbd className="kbd kbd-xs">{formatChord(shortcuts.filter, apple)}</kbd>
+						<kbd className="kbd kbd-xs hidden md:inline-flex">
+							{formatChord(shortcuts.filter, apple)}
+						</kbd>
 					</button>
 				</div>
 			</div>

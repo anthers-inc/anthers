@@ -441,9 +441,13 @@ const integrationRoutes = new Hono()
 		const { since, days: period } = analyticsWindow(c.req.query("period"));
 
 		// Group attention events by the UTC day the time was SPENT, not recorded.
-		const rawSeries = await creatorAnalyticsRanges(user.id, since, (r) => r.day as `d:${string}`);
+		const rawSeries = await creatorAnalyticsRanges(user.id, since, (r) => r.day);
 		const timeseries = rawSeries.map((g) => ({
-			date: g.key.slice(2),
+			// Both halves key a day as the full UTC `YYYY-MM-DD`: `attention_daily.day`
+			// already does, and the raw series' key is the same date. Slicing the raw key
+			// (`slice(2)` here once) cut the year to `26`, splitting every shared day into
+			// two rows and printing the chart's last label as `26-12-15`.
+			date: g.key,
 			views: 0,
 			plays: 0,
 			watches: 0,
