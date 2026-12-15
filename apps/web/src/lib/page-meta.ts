@@ -39,7 +39,7 @@ const PAGES: Record<string, PageMeta> = {
 	"/for-creators": {
 		title: "For Creators",
 		description:
-			"Publish games, videos, music, and writing under one identity, with no platform cut on what your audience gives you.",
+			"Publish games, videos, music, writing, comics, software, and more under one identity, with no platform cut on what your audience gives you.",
 	},
 	"/compare/itch-io": {
 		title: "Compared to itch.io",
