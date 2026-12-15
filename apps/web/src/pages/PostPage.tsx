@@ -31,8 +31,8 @@ import { Link, useLocation, useNavigate, useParams } from "@anthers/web-shared/r
 import { client } from "@anthers/web-shared/rpc";
 import { studioUrl } from "@anthers/web-shared/studio";
 import type { Post, PostListItem } from "@anthers/web-shared/types";
-import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import Modal from "@anthers/web-shared/ui/Modal";
+import Skeleton, { SkeletonText } from "@anthers/web-shared/ui/Skeleton";
 import { XMarkIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useRef, useState } from "react";
 import WorkCard from "../components/cards/WorkCard";
@@ -49,6 +49,40 @@ const SCHEDULE_FALLBACK = "Couldn't save this just now.";
 
 /** A post PATCH's wire shape: the row's own fields plus the editor's `bodyHtml`. */
 type PostPatch = Partial<Post> & { bodyHtml?: string };
+
+function PostPageSkeleton() {
+	return (
+		<div role="status" aria-live="polite" className="container mx-auto px-4 py-8 max-w-3xl">
+			<span className="sr-only">Loading…</span>
+			<div aria-hidden="true">
+				<div className="mb-4 flex items-center gap-3">
+					<Skeleton className="size-10 rounded-full" />
+					<Skeleton className="h-4 w-32" />
+				</div>
+				<div className="mb-6">
+					<Skeleton className="mb-3 h-9 w-3/4" />
+					<Skeleton className="h-4 w-48" />
+				</div>
+				<div className="mb-8 rounded-xl border border-base-300 bg-base-100 p-6 sm:p-8">
+					<div className="flex flex-col gap-5">
+						<SkeletonText lines={4} />
+						<SkeletonText lines={3} />
+						<SkeletonText lines={2} />
+					</div>
+				</div>
+				<div className="flex flex-wrap items-center gap-3">
+					<Skeleton className="h-8 w-24" />
+					<Skeleton className="h-8 w-24" />
+					<Skeleton className="h-8 w-24" />
+					<div className="ml-auto flex items-center gap-1">
+						<Skeleton className="size-8" />
+						<Skeleton className="h-8 w-20" />
+					</div>
+				</div>
+			</div>
+		</div>
+	);
+}
 
 export default function PostPage() {
 	const { slug } = useParams<{ slug: string }>();
@@ -135,13 +169,7 @@ export default function PostPage() {
 	// No transcode poller and no Time Pool claim here, deliberately. A post owns no media
 	// and earns nothing — both belong to the Work, and both live on WorkPage now.
 
-	if (loading) {
-		return (
-			<div className="flex justify-center items-center min-h-[60vh]">
-				<LoadingSpinner size="lg" />
-			</div>
-		);
-	}
+	if (loading) return <PostPageSkeleton />;
 
 	if (!post) {
 		return (
