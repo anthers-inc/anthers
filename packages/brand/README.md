@@ -4,6 +4,7 @@ The Anthers brand assets that **ship**: the official logo, and recolor-ready ico
 
 ```
 logo/             The official logo — PSDs, their exports, and the generated web cuts
+fonts/            The brand's web faces (latin + latin-ext cuts) for server-rendered images
 svg/              The source art for every curated icon — Noun Project SVGs
 src/              The public API + generated icon markup
 scripts/          The codegen
@@ -72,6 +73,13 @@ icons.bee;                                    // { viewBox, inner } — build yo
 - **Recolor without inlining:** `iconDataUri(name)` as a CSS `mask-image` on a `<span>` with `background-color: currentColor` — the icon's alpha is the mask, so it takes whatever color you give it.
 - **Compose into a generated SVG background** (the tiled vines, the meadow floor): splice `iconGroup(...)` into the SVG string. `decor.ts` builds on this.
 - **Email decor**: `emailVineTileDataUri` / `emailGrassFloorDataUri` are the compact variants email HTML can carry — each a few KB encoded against Gmail's ~102 KB clip, and no off-origin request when embedded, which is the rule Anthers' email is held to. The page-scale builders are far too large for a message. `packages/brand/src/email-decor.test.ts` pins those budgets.
+
+
+# Fonts
+
+`fonts/` carries the four cuts the server-rendered creator card draws: the latin and latin-ext WOFF2 subsets of Fraunces and Nunito Sans. They are copies of the same files in `apps/web/public/fonts/` (kept there for the browser's unicode-range split), bundled here so the API image needs no browser font loader and no system fonts. The card resolves them through `@anthers/brand/fonts/*` and lays out glyph paths with fontkit.
+
+They are under the SIL Open Font License 1.1, not the package's Apache-2.0 license — see `fonts/THIRD-PARTY.md` and `fonts/OFL-1.1.txt` beside them.
 
 
 # The Logo
