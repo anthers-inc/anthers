@@ -68,6 +68,7 @@ test("the owner can add, configure, move and save blocks from Edit Page", async 
 	await badges.getByLabel("Height").selectOption("10");
 	await expect(badges).toHaveClass(/md:col-span-4/);
 	await expect(badges).toHaveClass(/min-h-\[480px\]/);
+	await page.screenshot({ path: ".screenshots/profile-editor.png" });
 
 	// Reorder with the keyboard-accessible arrow buttons.
 	await badges.getByRole("button", { name: "Move Badges up" }).click();
@@ -119,6 +120,51 @@ test("Cancel throws the draft away without writing", async ({ page }) => {
 	expect(patches).toBe(0);
 });
 
+test("a creator can share a preset and import a shared one into the draft", async ({ page }) => {
+	test.setTimeout(60_000);
+	const handle = await gauntletHandle(API_URL, GAUNTLET_WALKER_USERNAME);
+	await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}`);
+	await page.getByRole("button", { name: "Edit Page", exact: true }).click();
+
+	await page.getByRole("button", { name: "Share Preset", exact: true }).click();
+	const share = page.getByRole("dialog", { name: "Share Preset" });
+	await expect(share).toBeVisible();
+	expect(await share.getByLabel("Layout JSON").inputValue()).toContain("default-content");
+	await share.getByRole("button", { name: "Close", exact: true }).click();
+	await expect(share).toHaveCount(0);
+
+	await page.getByRole("button", { name: "Import Preset", exact: true }).click();
+	const importer = page.getByRole("dialog", { name: "Import Preset" });
+	await expect(importer).toBeVisible();
+	const sharedLayout = {
+		version: 1,
+		bannerHeight: "tall",
+		blocks: [
+			{ id: "shared-badges", type: "badges", span: 6, height: 8 },
+			{ id: "shared-content", type: "content", span: 6, height: 6, source: "posts" },
+		],
+	};
+	await importer.getByLabel("Preset JSON").fill(JSON.stringify(sharedLayout));
+	await importer.getByRole("button", { name: "Import Layout", exact: true }).click();
+	await expect(importer).toHaveCount(0);
+	await expect(page.getByTestId("profile-editor-block")).toHaveCount(2);
+	await expect(page.getByTestId("profile-banner")).toHaveAttribute("data-banner-height", "tall");
+
+	// A preset with an unknown block type is refused in the dialog with the schema's reason.
+	await page.getByRole("button", { name: "Import Preset", exact: true }).click();
+	await importer.getByLabel("Preset JSON").fill(
+		JSON.stringify({
+			version: 1,
+			bannerHeight: "short",
+			blocks: [{ id: "x", type: "script", span: 6, height: 4 }],
+		}),
+	);
+	await importer.getByRole("button", { name: "Import Layout", exact: true }).click();
+	await expect(importer.getByRole("alert")).toBeVisible();
+	await expect(importer).toBeVisible();
+	await importer.getByRole("button", { name: "Close", exact: true }).click();
+});
+
 test("a saved layout renders block widths and the chosen banner height for a visitor", async ({
 	page,
 }) => {
@@ -153,4 +199,35 @@ test("a saved layout renders block widths and the chosen banner height for a vis
 	await expect(blocks.nth(2)).toHaveAttribute("data-block-type", "credits");
 	await expect(blocks.nth(2)).toHaveClass(/md:col-span-12/);
 	await expect(page.getByRole("button", { name: "Edit Page", exact: true })).toHaveCount(0);
+	await page.screenshot({ path: ".screenshots/profile-layout-visitor.png" });
+});
+
+test("the layout stacks full-width on a phone without horizontal overflow", async ({ page }) => {
+	test.setTimeout(60_000);
+	await page.setViewportSize({ width: 390, height: 844 });
+	const handle = await gauntletHandle(API_URL, GAUNTLET_CREATOR_USERNAME);
+	await page.route("**/api/accounts/users/*", async (route) => {
+		if (route.request().method() !== "GET") return route.continue();
+		const response = await route.fetch();
+		const data = (await response.json()) as { user: { profileLayout?: unknown } };
+		data.user.profileLayout = {
+			version: 1,
+			bannerHeight: "short",
+			blocks: [
+				{ id: "content-posts", type: "content", span: 6, height: 5, source: "posts" },
+				{ id: "badges", type: "badges", span: 6, height: 8 },
+			],
+		};
+		return route.fulfill({ response, json: data });
+	});
+
+	await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}`);
+	const blocks = page.getByTestId("profile-block");
+	await expect(blocks).toHaveCount(2);
+	const first = await blocks.first().boundingBox();
+	expect(first?.width ?? 0).toBeGreaterThan(300);
+	const overflow = await page.evaluate(
+		() => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+	);
+	expect(overflow).toBeLessThanOrEqual(1);
 });

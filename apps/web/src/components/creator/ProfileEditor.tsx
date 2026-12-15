@@ -17,6 +17,8 @@ import {
 	clampProfileHeight,
 	clampProfileSpan,
 	createProfileBlock,
+	exportProfileLayout,
+	importProfileLayout,
 	MAX_PROFILE_BLOCKS,
 	moveProfileBlock,
 	moveProfileBlockBy,
@@ -38,6 +40,7 @@ import {
 import Modal from "@anthers/web-shared/ui/Modal";
 import {
 	ArrowDownIcon,
+	ArrowDownTrayIcon,
 	ArrowPathIcon,
 	ArrowsPointingOutIcon,
 	ArrowUpIcon,
@@ -48,6 +51,7 @@ import {
 	IdentificationIcon,
 	PlayCircleIcon,
 	PlusIcon,
+	ShareIcon,
 	Squares2X2Icon,
 	TrashIcon,
 	TrophyIcon,
@@ -343,6 +347,12 @@ export default function ProfileEditor({
 	onReset: () => void;
 }) {
 	const [addOpen, setAddOpen] = useState(false);
+	const [shareOpen, setShareOpen] = useState(false);
+	const [shareNotice, setShareNotice] = useState<string | null>(null);
+	const [importOpen, setImportOpen] = useState(false);
+	const [importText, setImportText] = useState("");
+	const [importError, setImportError] = useState<string | null>(null);
+	const shareOutputRef = useRef<HTMLTextAreaElement>(null);
 	const [settingsId, setSettingsId] = useState<string | null>(null);
 	const [draggingId, setDraggingId] = useState<string | null>(null);
 	const [dropTarget, setDropTarget] = useState<{ id: string; place: "before" | "after" } | null>(
@@ -368,6 +378,27 @@ export default function ProfileEditor({
 		// Preview, project and media blocks need a target chosen before they show anything,
 		// so their settings open immediately; the others are ready as soon as they land.
 		if (type === "work" || type === "project" || type === "media") setSettingsId(id);
+	};
+
+	const copyLayout = async () => {
+		try {
+			await navigator.clipboard.writeText(exportProfileLayout(layout));
+			setShareNotice("Copied!");
+		} catch {
+			shareOutputRef.current?.select();
+			setShareNotice("Select the text and copy it.");
+		}
+	};
+
+	const applyImport = () => {
+		const result = importProfileLayout(importText);
+		if (!result.ok) {
+			setImportError(result.error);
+			return;
+		}
+		onChange(result.layout);
+		setSettingsId(null);
+		setImportOpen(false);
 	};
 
 	const startResize = (event: ReactPointerEvent<HTMLButtonElement>, block: ProfileBlock) => {
@@ -433,6 +464,29 @@ export default function ProfileEditor({
 							>
 								<PlusIcon className="h-4 w-4" aria-hidden="true" />
 								Add Block
+							</button>
+							<button
+								type="button"
+								className="btn btn-ghost btn-sm"
+								onClick={() => {
+									setShareNotice(null);
+									setShareOpen(true);
+								}}
+							>
+								<ShareIcon className="h-4 w-4" aria-hidden="true" />
+								Share Preset
+							</button>
+							<button
+								type="button"
+								className="btn btn-ghost btn-sm"
+								onClick={() => {
+									setImportText("");
+									setImportError(null);
+									setImportOpen(true);
+								}}
+							>
+								<ArrowDownTrayIcon className="h-4 w-4" aria-hidden="true" />
+								Import Preset
 							</button>
 							<button type="button" className="btn btn-ghost btn-sm" onClick={onReset}>
 								<ArrowPathIcon className="h-4 w-4" aria-hidden="true" />
@@ -681,6 +735,82 @@ export default function ProfileEditor({
 					className="modal-backdrop"
 					aria-label="Close"
 					onClick={() => setAddOpen(false)}
+				/>
+			</Modal>
+
+			<Modal open={shareOpen} label="Share Preset">
+				<div className="modal-box max-w-2xl">
+					<h2 className="text-lg font-bold">Share Preset</h2>
+					<p className="mt-1 text-sm text-base-content/60">
+						Copy this layout and send it to another creator. They can import it with Import Preset
+						and then customize it.
+					</p>
+					<textarea
+						ref={shareOutputRef}
+						aria-label="Layout JSON"
+						readOnly
+						value={exportProfileLayout(layout)}
+						className="textarea textarea-bordered mt-3 h-64 w-full font-mono text-xs"
+					/>
+					<div className="modal-action">
+						{shareNotice && (
+							<span role="status" className="self-center text-sm text-base-content/60">
+								{shareNotice}
+							</span>
+						)}
+						<button
+							type="button"
+							className="btn btn-primary btn-sm"
+							onClick={() => void copyLayout()}
+						>
+							Copy Layout
+						</button>
+						<button type="button" className="btn btn-sm" onClick={() => setShareOpen(false)}>
+							Close
+						</button>
+					</div>
+				</div>
+				<button
+					type="button"
+					className="modal-backdrop"
+					aria-label="Close"
+					onClick={() => setShareOpen(false)}
+				/>
+			</Modal>
+
+			<Modal open={importOpen} label="Import Preset">
+				<div className="modal-box max-w-2xl">
+					<h2 className="text-lg font-bold">Import Preset</h2>
+					<p className="mt-1 text-sm text-base-content/60">
+						Paste a shared layout. Importing replaces the blocks in this draft; nothing is saved
+						until Save Changes.
+					</p>
+					<textarea
+						aria-label="Preset JSON"
+						value={importText}
+						onChange={(event) => setImportText(event.target.value)}
+						placeholder='{"version":1,"bannerHeight":"short","blocks":[]}'
+						className="textarea textarea-bordered mt-3 h-64 w-full font-mono text-xs"
+					/>
+					{importError && (
+						<p role="alert" className="mt-2 text-sm text-error">
+							{importError}
+						</p>
+					)}
+					<div className="modal-action">
+						<button type="button" className="btn btn-primary btn-sm" onClick={applyImport}>
+							Import Layout
+						</button>
+						<button type="button" className="btn btn-sm" onClick={() => setImportOpen(false)}>
+							Close
+						</button>
+					</div>
+				</div>
+				<button
+					type="button"
+					className="modal-backdrop"
+					aria-label="Close"
+					onClick={() => setImportOpen(false)}
 				/>
 			</Modal>
 		</>
