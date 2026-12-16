@@ -587,7 +587,7 @@ export default function LoggedInLayout() {
 				    and when it is closed the button sits on the rail's edge as chevron-right.
 				    ⚠️ **It is desktop-only now.** On a drawer-shaped sidebar the same control is
 				    the header's menu button above: a circle floating at the content's top-right
-				    covered the page's own actions — New Work, the Analytics select, Edit Page —
+				    covered the page's own actions — New Work, the Analytics select, Customize Layout —
 				    and whatever sat under it as the page scrolled. Below `md` this element is not
 				    rendered, so there is still exactly ONE button named "Toggle sidebar".
 				    On a desktop it is kept MOUNTED through the auth load as invisible rather

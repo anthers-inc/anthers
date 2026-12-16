@@ -25,6 +25,157 @@ const mandatoryBlocks = () => [
 	{ id: "identity", type: "identity", span: 9, height: 4 },
 ];
 
+/** Open the owner's layout editor over a known saved layout, writing nothing. */
+async function openEditorWithLayout(
+	page: import("@playwright/test").Page,
+	handle: string,
+	blocks: unknown[],
+) {
+	await page.route("**/api/accounts/users/*", async (route) => {
+		if (route.request().method() !== "GET") return route.continue();
+		const response = await route.fetch();
+		const data = (await response.json()) as { user: { profileLayout?: unknown } };
+		data.user.profileLayout = { version: 1, blocks };
+		return route.fulfill({ response, json: data });
+	});
+	await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}`);
+	await page.getByRole("button", { name: "Customize Layout", exact: true }).click();
+	await expect(page.getByTestId("profile-editor")).toBeVisible();
+}
+
+/** Carry one editor block onto a drop target with the browser's own drag events. */
+async function dragOnto(
+	page: import("@playwright/test").Page,
+	source: import("@playwright/test").Locator,
+	target: import("@playwright/test").Locator,
+	point?: { x: number; y: number },
+) {
+	const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+	await source.dispatchEvent("dragstart", { dataTransfer });
+	const init = point ? { dataTransfer, clientX: point.x, clientY: point.y } : { dataTransfer };
+	await target.dispatchEvent("dragover", init);
+	await target.dispatchEvent("drop", init);
+}
+
+const gapRowBlocks = () => [
+	{ id: "header", type: "header", span: 12, height: 5 },
+	{ id: "avatar", type: "avatar", span: 3, height: 4 },
+	{ id: "identity", type: "identity", span: 5, height: 4 },
+	{ id: "content", type: "content", span: 12, height: 6, source: "all" },
+];
+
+test("an empty grid row offers a place to add a block beside its blocks", async ({ page }) => {
+	test.setTimeout(60_000);
+	const handle = await gauntletHandle(API_URL, GAUNTLET_WALKER_USERNAME);
+	await openEditorWithLayout(page, handle, gapRowBlocks());
+
+	const slot = page.locator(
+		'[data-testid="profile-editor-empty-slot"][data-after-block-id="identity"]',
+	);
+	await expect(slot).toBeVisible();
+	const identity = page.locator('[data-testid="profile-editor-block"][data-block-type="identity"]');
+	const identityBox = await identity.boundingBox();
+	const slotBox = await slot.boundingBox();
+	expect(identityBox).not.toBeNull();
+	expect(slotBox).not.toBeNull();
+	expect(slotBox!.x).toBeGreaterThan(identityBox!.x + identityBox!.width - 1);
+	await page.screenshot({ path: ".screenshots/profile-editor-empty-slot.png" });
+
+	const addBeside = slot.getByRole("button", { name: "Add a block after Identity", exact: true });
+	await expect(addBeside).toBeVisible();
+	await addBeside.click();
+	const dialog = page.getByRole("dialog", { name: "Add Block" });
+	await expect(dialog).toBeVisible();
+	await dialog.getByRole("button", { name: /^Credits/ }).click();
+	await expect(dialog).toHaveCount(0);
+
+	const blocks = page.getByTestId("profile-editor-block");
+	await expect(blocks).toHaveCount(5);
+	expect(
+		await blocks.evaluateAll((elements) =>
+			elements.map((element) => element.getAttribute("data-block-type")),
+		),
+	).toEqual(["header", "avatar", "identity", "credits", "content"]);
+	const credits = page.locator('[data-testid="profile-editor-block"][data-block-type="credits"]');
+	await expect(credits).toHaveClass(/md:col-span-4/);
+	const creditsBox = await credits.boundingBox();
+	expect(creditsBox).not.toBeNull();
+	expect(creditsBox!.x).toBeGreaterThan(identityBox!.x);
+	expect(Math.abs(creditsBox!.y - identityBox!.y)).toBeLessThan(4);
+	await page.screenshot({ path: ".screenshots/profile-editor-empty-slot-added.png" });
+
+	// The end-of-page empty area carries its own add button too.
+	await expect(
+		page.getByRole("button", { name: "Add a block at the end", exact: true }),
+	).toBeVisible();
+});
+
+test("dragging a block into an empty grid space places it beside that row", async ({ page }) => {
+	test.setTimeout(60_000);
+	const handle = await gauntletHandle(API_URL, GAUNTLET_WALKER_USERNAME);
+	await openEditorWithLayout(page, handle, [
+		...gapRowBlocks(),
+		{ id: "project-preview", type: "project", span: 4, height: 5, projectId: null },
+	]);
+
+	const project = page.locator('[data-testid="profile-editor-block"][data-block-type="project"]');
+	const identity = page.locator('[data-testid="profile-editor-block"][data-block-type="identity"]');
+	const slot = page.locator(
+		'[data-testid="profile-editor-empty-slot"][data-after-block-id="identity"]',
+	);
+	await dragOnto(
+		page,
+		project.getByRole("button", { name: "Drag to move Project Preview", exact: true }),
+		slot,
+	);
+
+	const blocks = page.getByTestId("profile-editor-block");
+	await expect(blocks).toHaveCount(5);
+	expect(
+		await blocks.evaluateAll((elements) =>
+			elements.map((element) => element.getAttribute("data-block-type")),
+		),
+	).toEqual(["header", "avatar", "identity", "project", "content"]);
+	const identityBox = await identity.boundingBox();
+	const projectBox = await project.boundingBox();
+	expect(identityBox).not.toBeNull();
+	expect(projectBox).not.toBeNull();
+	expect(projectBox!.x).toBeGreaterThan(identityBox!.x);
+	expect(Math.abs(projectBox!.y - identityBox!.y)).toBeLessThan(4);
+});
+
+test("dragging a block onto a block's right side places it beside that block", async ({ page }) => {
+	test.setTimeout(60_000);
+	const handle = await gauntletHandle(API_URL, GAUNTLET_WALKER_USERNAME);
+	await openEditorWithLayout(page, handle, [
+		...gapRowBlocks(),
+		{ id: "project-preview", type: "project", span: 4, height: 5, projectId: null },
+	]);
+
+	const project = page.locator('[data-testid="profile-editor-block"][data-block-type="project"]');
+	const identity = page.locator('[data-testid="profile-editor-block"][data-block-type="identity"]');
+	const identityBox = await identity.boundingBox();
+	expect(identityBox).not.toBeNull();
+	await dragOnto(
+		page,
+		project.getByRole("button", { name: "Drag to move Project Preview", exact: true }),
+		identity,
+		{ x: identityBox!.x + identityBox!.width - 6, y: identityBox!.y + identityBox!.height / 2 },
+	);
+
+	const blocks = page.getByTestId("profile-editor-block");
+	await expect(blocks).toHaveCount(5);
+	expect(
+		await blocks.evaluateAll((elements) =>
+			elements.map((element) => element.getAttribute("data-block-type")),
+		),
+	).toEqual(["header", "avatar", "identity", "project", "content"]);
+	const projectBox = await project.boundingBox();
+	expect(projectBox).not.toBeNull();
+	expect(projectBox!.x).toBeGreaterThan(identityBox!.x);
+	expect(Math.abs(projectBox!.y - identityBox!.y)).toBeLessThan(4);
+});
+
 test("the owner can move, resize, configure and save mandatory and optional blocks", async ({
 	page,
 }) => {
@@ -53,7 +204,7 @@ test("the owner can move, resize, configure and save mandatory and optional bloc
 	const pageHeader = page.locator('[data-testid="profile-block"][data-block-type="header"]');
 	await expect(pageHeader).toHaveClass(/h-\[240px\]/);
 
-	await page.getByRole("button", { name: "Edit Page", exact: true }).click();
+	await page.getByRole("button", { name: "Customize Layout", exact: true }).click();
 	const editor = page.getByTestId("profile-editor");
 	await expect(editor).toBeVisible();
 	await expect(page.getByTestId("profile-editor-block")).toHaveCount(4);
@@ -140,7 +291,7 @@ test("Cancel throws the draft away without writing", async ({ page }) => {
 	});
 
 	await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}`);
-	await page.getByRole("button", { name: "Edit Page", exact: true }).click();
+	await page.getByRole("button", { name: "Customize Layout", exact: true }).click();
 	await page.getByRole("button", { name: "Add Block", exact: true }).click();
 	await page
 		.getByRole("dialog", { name: "Add Block" })
@@ -160,7 +311,7 @@ test("a creator can share a preset and import a shared one into the draft", asyn
 	test.setTimeout(60_000);
 	const handle = await gauntletHandle(API_URL, GAUNTLET_WALKER_USERNAME);
 	await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}`);
-	await page.getByRole("button", { name: "Edit Page", exact: true }).click();
+	await page.getByRole("button", { name: "Customize Layout", exact: true }).click();
 
 	await page.getByRole("button", { name: "Share Preset", exact: true }).click();
 	const share = page.getByRole("dialog", { name: "Share Preset" });
@@ -334,7 +485,7 @@ test("the owner can set a background, add text and is warned about multiple auto
 	);
 
 	await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}`);
-	await page.getByRole("button", { name: "Edit Page", exact: true }).click();
+	await page.getByRole("button", { name: "Customize Layout", exact: true }).click();
 	await expect(page.getByTestId("profile-editor")).toBeVisible();
 
 	// The old hand-rolled Media Player is gone from the palette.
@@ -477,7 +628,7 @@ test("a saved layout renders mandatory and optional block widths for a visitor",
 	await expect(blocks.nth(4)).toHaveClass(/md:col-span-6/);
 	await expect(blocks.nth(5)).toHaveAttribute("data-block-type", "credits");
 	await expect(blocks.nth(5)).toHaveClass(/md:col-span-12/);
-	await expect(page.getByRole("button", { name: "Edit Page", exact: true })).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "Customize Layout", exact: true })).toHaveCount(0);
 	await page.screenshot({ path: ".screenshots/profile-layout-visitor.png" });
 });
 
