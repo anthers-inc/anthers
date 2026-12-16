@@ -370,6 +370,15 @@ envs:
   - key: ATPROTO_CLIENT_JWK
     scope: RUN_TIME
     type: SECRET
+  # The app's P-256 key for OAuth client authentication: private half only; the public half is
+  # published alongside the attestation key in /api/atproto/client-metadata.json and the client
+  # authenticates with private_key_jwt. Separate from ATPROTO_CLIENT_JWK so rotating one does
+  # not invalidate the other. A confidential client's OAuth sessions last up to two years
+  # instead of the two weeks bsky.social gives a public client. Filed in Bitwarden Secrets
+  # ("Anthers Prod") and dashboard-set here, like the other app-level secrets.
+  - key: ATPROTO_OAUTH_CLIENT_JWK
+    scope: RUN_TIME
+    type: SECRET
   # The key Anthers signs access receipts and delivery grants with: private half only, since
   # the public JWKS is derived and served at /api/content/access/issuer.json. A deployment
   # without it signs no receipt (the job records why) and mints no grant, rather than
