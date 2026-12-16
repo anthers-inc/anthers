@@ -105,10 +105,10 @@ test("the permission banner stays on the tabs that do not state the condition", 
 	});
 
 	await page.goto("/studio/settings?tab=general");
-	await expect(page.getByText(/Anthers doesn't have your permission to write to/i)).toBeVisible();
+	await expect(page.getByText(/has expired or lost its write permission/i)).toBeVisible();
 
 	await page.goto("/studio/settings?tab=atproto");
-	await expect(page.getByText(/Anthers doesn't have your permission to write to/i)).toHaveCount(0);
+	await expect(page.getByText(/has expired or lost its write permission/i)).toHaveCount(0);
 	await expect(page.getByRole("button", { name: "Give Permission" })).toBeVisible();
 });
 

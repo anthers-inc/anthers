@@ -25,7 +25,7 @@ const ORIGIN = `http://127.0.0.1:${process.env.PREVIEW_PORT ?? 4173}`;
 const API = `http://127.0.0.1:${process.env.API_PORT ?? 8000}`;
 const REPO_ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
 
-const BANNER_TEXT = "doesn't have your permission to write";
+const BANNER_TEXT = "has expired or lost its write permission";
 
 /** The stand-in's own authorization pages: signing in when it asks, then the consent. */
 async function atConsent(page: Page, password: string): Promise<void> {
