@@ -26,7 +26,7 @@
  */
 import { db } from "@anthers/db";
 import { users } from "@anthers/db/schema";
-import { TokenInvalidError, TokenRevokedError } from "@atproto/oauth-client";
+import { TokenInvalidError, TokenRefreshError, TokenRevokedError } from "@atproto/oauth-client";
 import { eq } from "drizzle-orm";
 import { atprotoWriteRefusal, warnRefusalOnce } from "../lib/atproto-network.js";
 import { getAtprotoClient, grantedScopeFor, recordGrantedScope } from "./atproto-client.js";
@@ -89,11 +89,11 @@ export async function oauthWriterFor(
 	try {
 		session = await getAtprotoClient().restore(did);
 	} catch (err) {
-		// 🚨 **Two failures that look alike and mean opposite things.** A revoked or invalid
-		// token is the creator having taken the permission back, which no amount of retrying
+		// 🚨 **Two failures that look alike and mean opposite things.** An expired or revoked
+		// session, or an invalid token, is a grant that is gone, which no amount of retrying
 		// will undo; anything else is somebody's server having a bad moment, and clearing the
 		// grant over one would make an outage look like a withdrawal.
-		if (err instanceof TokenRevokedError || err instanceof TokenInvalidError) {
+		if (isLostSessionError(err)) {
 			await recordGrantedScope(did, null);
 			return { writer: null, reason: "grant_lost" };
 		}
@@ -146,6 +146,24 @@ export async function oauthWriterFor(
 	return { writer: writerOver(session) };
 }
 
+/**
+ * Whether an error from restoring a session means the stored grant is gone.
+ *
+ * 🚨 **`TokenRefreshError` belongs here even though its name sounds transient.** The SDK
+ * raises it when the authorization server refuses a refresh with `invalid_grant` — a session
+ * past its maximum lifespan ("Session expired"), a refresh token past its inactivity window,
+ * or a grant the user revoked — and deletes the stored session before throwing. Treating it
+ * as a server having a bad moment would log an expected ending as a failed recheck and leave
+ * a dead grant on file where the SDK has already removed the session.
+ */
+function isLostSessionError(err: unknown): boolean {
+	return (
+		err instanceof TokenRefreshError ||
+		err instanceof TokenRevokedError ||
+		err instanceof TokenInvalidError
+	);
+}
+
 /** How long one grant's answer stands before `recheckPublishingGrant` asks again. */
 export const GRANT_RECHECK_MS = 15 * 60 * 1000;
 
@@ -189,9 +207,10 @@ export async function recheckPublishingGrant(did: string, now = Date.now()): Pro
 		if (granted !== undefined) await recordGrantedScope(did, granted);
 		return false;
 	} catch (err) {
-		if (err instanceof TokenRevokedError || err instanceof TokenInvalidError) {
+		if (isLostSessionError(err)) {
 			await recordGrantedScope(did, null);
-			console.log(`[oauth-repo-writer] ${did}: the grant is gone, so publishing is off`);
+			const detail = err instanceof Error && err.message ? `: ${err.message}` : "";
+			console.log(`[oauth-repo-writer] ${did}: the session is gone${detail}, so publishing is off`);
 			return true;
 		}
 		console.warn(
