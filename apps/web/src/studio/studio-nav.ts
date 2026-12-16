@@ -2,78 +2,73 @@
 /**
  * The Studio's nav, which is the sidebar in studio mode (`components/layout/app-mode.ts`).
  *
- * 🚨 **These are PLACES, one object per tab, arranged as the tree a creator works down.**
- * Projects, Works and Posts are the three objects; Admin gathers the operational surfaces a
- * creator consults rather than writes (Payments, Orders, Analytics); Settings closes the tree
- * with the creator-operational sections. Keep the New buttons on each index rather than
- * bringing one back up here. "Catalog" survives as the noun for a creator's whole body of
- * work (the wiki's *How Anthers Talks About Itself*), never as a tab.
+ * 🚨 **These are the creator's TOP-LEVEL pages, one object per page.** Projects, Works and
+ * Posts are the three objects; Admin gathers the operational pages a creator consults rather
+ * than writes (Payments, Orders, Analytics); Settings closes the list with the
+ * creator-operational sections. Keep the New buttons on each index rather than bringing one
+ * back up here. "Catalog" survives as the noun for a creator's whole body of work (the wiki's
+ * *How Anthers Talks About Itself*), never as a tab.
  *
- * ⭐ **A place may own a page-provided sublevel, and the tree is shaped for that.** Projects,
- * Works, Posts and Settings each register their own rows through
- * `useSidebar().setPageContent`, and `LoggedInLayout` draws those rows immediately under the
- * place that registered them — the listing filters under the listing, the creator-settings
- * sections under Settings. That is why this module describes entries rather than a flat list
- * of links: the sidebar's second level belongs to the page, so the nav has to say which row
- * a registered sublevel hangs from.
- *
- * ⚠️ **`Admin` is a group, not a place.** It has no route of its own: it is the heading the
- * three operational surfaces sit under, and its children are ordinary entries whose `owns`
- * paths carry the active state. Settings is the mirror shape — a place with a route whose
- * children arrive from the page — which is why it stays a {@link StudioNavPlace} here.
+ * ⭐ **A page's subpages, tabs and options live below the sidebar's divider, never under the
+ * selected row.** The structure is the user sidebar's: top-level pages above a persistent
+ * divider, and the current page's own rows below it. Projects, Works, Posts and Settings
+ * register theirs through `useSidebar().setPageContent`; Admin's three operational pages are
+ * listed in {@link STUDIO_ADMIN_PAGES} and registered by `StudioAdminLayout` while one of
+ * them is open. No entry here owns nested rows, so the top level always reads as peers.
  *
  * ⭐ **The profile row above all of this is not in the list, and cannot be** (2026-10-23). The
  * creator's own profile leads the nav, carrying their thumbnail and name, and it lives in
  * `LoggedInLayout.tsx` because its label is the signed-in account's rather than a constant.
- * The Dashboard went with it, onto that profile — so a creator's home and the worklist that
- * tells them what needs them are the same surface, and `/studio` is a redirect to it.
+ * `/studio` is a redirect to the Works page, the creator's front door.
  *
  * Every path comes from `studioUrl`, the one place the `/studio` prefix is written.
  */
 
 import { studioUrl } from "@anthers/web-shared/studio";
 import {
-	ChartBarIcon,
+	BriefcaseIcon,
 	Cog6ToothIcon,
-	CreditCardIcon,
 	PencilSquareIcon,
 	RectangleStackIcon,
 	Square3Stack3DIcon,
-	TruckIcon,
 } from "@heroicons/react/24/outline";
 import type { ComponentType } from "react";
 
-/** One place in the Studio: a route, the label and glyph the sidebar draws, and what it owns. */
-export interface StudioNavPlace {
+/** One destination in the Studio's sidebar: a route, its label, and the paths it owns. */
+export interface StudioNavDestination {
 	to: string;
 	label: string;
-	icon: ComponentType<{ className?: string }>;
-	/**
-	 * The paths this item is the place for. An object's own pages count as its tab's, so a
-	 * Work's Edit page shows the Works tab as where the creator is rather than showing nothing.
-	 */
 	owns: readonly string[];
 }
 
-/**
- * A heading over related places that share no route of their own, such as Admin. The label is
- * the group's accessible name — the layout points `aria-labelledby` at it — so it is written
- * for a reader rather than abbreviated for space.
- */
-export interface StudioNavGroup {
-	/** Stable slug for the heading's `id`, which names the group for a screen reader. */
-	id: string;
-	label: string;
-	places: readonly StudioNavPlace[];
+/** One top-level page in the Studio, with the glyph the sidebar draws beside its label. */
+export interface StudioNavPlace extends StudioNavDestination {
+	icon: ComponentType<{ className?: string }>;
 }
 
-export type StudioNavEntry = StudioNavPlace | StudioNavGroup;
+/**
+ * Admin's subpages, in the order the sidebar draws them below the divider. Payments is the
+ * money surface, Orders is fulfillment, and Analytics is what the body of work did.
+ */
+export const STUDIO_ADMIN_PAGES: readonly StudioNavDestination[] = [
+	{
+		to: studioUrl("/payments"),
+		label: "Payments",
+		owns: [studioUrl("/payments")],
+	},
+	{
+		to: studioUrl("/orders"),
+		label: "Orders",
+		owns: [studioUrl("/orders")],
+	},
+	{
+		to: studioUrl("/analytics"),
+		label: "Analytics",
+		owns: [studioUrl("/analytics")],
+	},
+];
 
-/** Whether an entry heads a group rather than naming a route. */
-export const isStudioNavGroup = (entry: StudioNavEntry): entry is StudioNavGroup =>
-	"places" in entry;
-
-export const STUDIO_NAV: readonly StudioNavEntry[] = [
+export const STUDIO_NAV: readonly StudioNavPlace[] = [
 	// A Project groups the Works, so it reads first — the same order the old
 	// Catalog page's sections kept.
 	{
@@ -98,34 +93,14 @@ export const STUDIO_NAV: readonly StudioNavEntry[] = [
 		icon: PencilSquareIcon,
 		owns: [studioUrl("/posts")],
 	},
-	// The operational half of the Studio, under one heading: each of these is a surface a
-	// creator checks rather than a place they author in. Payments stays the money surface
-	// (payout setup, the connected account's Stripe view, the balance and the transfer record,
-	// where Connect's own return legs land); Orders is fulfillment — a creator packs a parcel
-	// and records what the carrier gave them; Analytics is what the body of work did.
+	// Admin is a top-level page whose own address forwards to Payments; its three
+	// operational pages appear below the divider while any of them is open. Own all four
+	// paths so the Admin row stays selected on each subpage.
 	{
-		id: "admin",
+		to: studioUrl("/admin"),
 		label: "Admin",
-		places: [
-			{
-				to: studioUrl("/payments"),
-				label: "Payments",
-				icon: CreditCardIcon,
-				owns: [studioUrl("/payments")],
-			},
-			{
-				to: studioUrl("/orders"),
-				label: "Orders",
-				icon: TruckIcon,
-				owns: [studioUrl("/orders")],
-			},
-			{
-				to: studioUrl("/analytics"),
-				label: "Analytics",
-				icon: ChartBarIcon,
-				owns: [studioUrl("/analytics")],
-			},
-		],
+		icon: BriefcaseIcon,
+		owns: [studioUrl("/admin"), ...STUDIO_ADMIN_PAGES.flatMap((page) => page.owns)],
 	},
 	// Settings keeps account-operational things, and its own sections (ATProto,
 	// Communications, Collabs) are registered by the page rather than listed here.
@@ -140,12 +115,7 @@ export const STUDIO_NAV: readonly StudioNavEntry[] = [
 	},
 ];
 
-/** Every place in the tree with groups flattened, in visible order. */
-export const STUDIO_NAV_PLACES: readonly StudioNavPlace[] = STUDIO_NAV.flatMap((entry) =>
-	isStudioNavGroup(entry) ? entry.places : [entry],
-);
-
-/** Is `item` where `pathname` is? A tab owns its own root and everything beneath it. */
-export function isStudioNavActive(item: StudioNavPlace, pathname: string): boolean {
+/** Is `item` where `pathname` is? A page owns its own root and everything beneath it. */
+export function isStudioNavActive(item: StudioNavDestination, pathname: string): boolean {
 	return item.owns.some((root) => pathname === root || pathname.startsWith(`${root}/`));
 }

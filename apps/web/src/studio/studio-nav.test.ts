@@ -1,45 +1,40 @@
 // SPDX-License-Identifier: Apache-2.0
-/** Which Studio tab a page belongs to, and the tree the sidebar draws, so the sidebar says where the creator is. */
+/** Which Studio tab a page belongs to, and the top-level pages the sidebar draws, so the sidebar says where the creator is. */
 import { describe, expect, it } from "bun:test";
-import { isStudioNavActive, isStudioNavGroup, STUDIO_NAV, STUDIO_NAV_PLACES } from "./studio-nav";
+import { isStudioNavActive, STUDIO_ADMIN_PAGES, STUDIO_NAV } from "./studio-nav";
 
 const active = (pathname: string) =>
-	STUDIO_NAV_PLACES.filter((item) => isStudioNavActive(item, pathname)).map((item) => item.label);
+	STUDIO_NAV.filter((item) => isStudioNavActive(item, pathname)).map((item) => item.label);
 
 describe("STUDIO_NAV", () => {
-	it("is the creator tree, in the sidebar's order", () => {
-		// The roots and the groups, read exactly as the sidebar draws them: three objects, the
-		// Admin heading over the operational places, then Settings last.
-		expect(
-			STUDIO_NAV.map((entry) =>
-				isStudioNavGroup(entry)
-					? `${entry.label}: ${entry.places.map((place) => place.label).join(", ")}`
-					: entry.label,
-			),
-		).toEqual(["Projects", "Works", "Posts", "Admin: Payments, Orders, Analytics", "Settings"]);
-	});
-
-	it("flattens to every place once, so an active-state test sees all of them", () => {
-		expect(STUDIO_NAV_PLACES.map((place) => place.label)).toEqual([
+	it("is the creator's top-level pages, in the sidebar's order", () => {
+		expect(STUDIO_NAV.map((place) => place.label)).toEqual([
 			"Projects",
 			"Works",
 			"Posts",
+			"Admin",
+			"Settings",
+		]);
+	});
+
+	it("lists Admin's three operational pages in the order the sidebar draws them below the divider", () => {
+		expect(STUDIO_ADMIN_PAGES.map((page) => page.label)).toEqual([
 			"Payments",
 			"Orders",
 			"Analytics",
-			"Settings",
 		]);
 	});
 });
 
 describe("isStudioNavActive", () => {
-	it("marks exactly one tab on each Studio page", () => {
+	it("marks exactly one top-level page on each Studio page", () => {
 		expect(active("/studio/projects")).toEqual(["Projects"]);
 		expect(active("/studio/works")).toEqual(["Works"]);
 		expect(active("/studio/posts")).toEqual(["Posts"]);
-		expect(active("/studio/analytics")).toEqual(["Analytics"]);
-		expect(active("/studio/orders")).toEqual(["Orders"]);
-		expect(active("/studio/payments")).toEqual(["Payments"]);
+		expect(active("/studio/admin")).toEqual(["Admin"]);
+		expect(active("/studio/analytics")).toEqual(["Admin"]);
+		expect(active("/studio/orders")).toEqual(["Admin"]);
+		expect(active("/studio/payments")).toEqual(["Admin"]);
 		expect(active("/studio/settings")).toEqual(["Settings"]);
 	});
 

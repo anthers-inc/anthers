@@ -502,8 +502,8 @@ function isStudioSettingsTab(value: string | null): value is StudioSettingsTab {
 /**
  * The Creator Settings section list, registered in the sidebar rather than drawn as a
  * second horizontal nav over the page — the same rule the account settings page follows.
- * The Studio layout nests these rows under the Settings place in the creator tree; this
- * page owns only the rows.
+ * The layout draws these rows below the creator sidebar's divider while Settings is open;
+ * this page owns only the rows.
  */
 function StudioSettingsSidebar({
 	active,
@@ -622,8 +622,8 @@ export default function StudioSettingsPage() {
 		[setSearchParams, closeDrawer, focusSection],
 	);
 
-	// The section list is what the creator sidebar draws under the Settings place — the same
-	// `pageContent` slot the account settings page uses.
+	// The section list is what the creator sidebar draws below its divider while Settings is
+	// open — the same `pageContent` slot the account settings page uses.
 	useEffect(() => {
 		setPageContent(
 			<StudioSettingsSidebar active={activeTab} onSelect={selectTab} pending={inbox.pending} />,

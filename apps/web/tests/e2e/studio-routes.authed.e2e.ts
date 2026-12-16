@@ -199,12 +199,16 @@ test("an account without creator mode has no Studio to switch to", async ({ page
 	await expect(page.getByRole("navigation", { name: "User or Creator" })).toHaveCount(0);
 });
 
-test("every Studio tab lands on its own route", async ({ page, context }) => {
+test("every Studio top-level page and Admin subpage lands on its own route", async ({
+	page,
+	context,
+}) => {
 	await signInAsCreator(context);
 
 	// ⭐ **The nav is places, not actions, as of 2026-09-11,** and one object per tab as of
 	// 2026-10-10: the Catalog tab that owned Projects and Works split in two, so each of
-	// Anthers' three objects points at its own listing.
+	// Anthers' three objects points at its own listing. Admin is a top-level page whose own
+	// address forwards to Payments; its three subpages sit below the sidebar divider.
 	//
 	// The profile row leads them and is checked separately, because its label is the account's
 	// name rather than a tab name (2026-10-23). "Import" is absent because the itch.io import
@@ -214,8 +218,7 @@ test("every Studio tab lands on its own route", async ({ page, context }) => {
 		{ name: "Projects", url: /\/studio\/projects$/ },
 		{ name: "Works", url: /\/studio\/works$/ },
 		{ name: "Posts", url: /\/studio\/posts$/ },
-		{ name: "Analytics", url: /\/studio\/analytics$/ },
-		{ name: "Payments", url: /\/studio\/payments$/ },
+		{ name: "Admin", url: /\/studio\/payments$/ },
 		{ name: "Settings", url: /\/studio\/settings$/ },
 	];
 
@@ -230,9 +233,23 @@ test("every Studio tab lands on its own route", async ({ page, context }) => {
 	await expect(studioNav(page), "the profile row left the Studio shell").toBeVisible();
 
 	for (const { name, url } of tabs) {
-		await page.getByRole("navigation").getByRole("link", { name, exact: true }).click();
-		await expect(page, `the "${name}" tab did not land on its route`).toHaveURL(url);
-		await expect(studioNav(page), `the "${name}" tab left the Studio shell`).toBeVisible();
+		await studioNav(page).getByRole("link", { name, exact: true }).click();
+		await expect(page, `the "${name}" page did not land on its route`).toHaveURL(url);
+		await expect(studioNav(page), `the "${name}" page left the Studio shell`).toBeVisible();
+	}
+
+	// Admin's subpages sit below the divider while an Admin page is open.
+	await page.goto("/studio/payments");
+	const adminSections = page.locator("aside").getByRole("navigation", { name: "Admin sections" });
+	const subpages = [
+		{ name: "Payments", url: /\/studio\/payments$/ },
+		{ name: "Orders", url: /\/studio\/orders$/ },
+		{ name: "Analytics", url: /\/studio\/analytics$/ },
+	];
+	for (const { name, url } of subpages) {
+		await adminSections.getByRole("link", { name, exact: true }).click();
+		await expect(page, `the "${name}" subpage did not land on its route`).toHaveURL(url);
+		await expect(studioNav(page), `the "${name}" subpage left the Studio shell`).toBeVisible();
 	}
 });
 
