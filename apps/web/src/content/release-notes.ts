@@ -71,6 +71,17 @@ export interface ReleaseNotesEntry {
  */
 export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 	{
+		version: "2026.12.7",
+		date: "2026-12-16",
+		lede: "ATProto connections now last longer and return to sign-in when they end, while creator profile editing and the Creator side's navigation became simpler.",
+		entries: [
+			"Anthers now authenticates its ATProto connection to the identity server with a key of its own, so an account can stay connected for up to two years instead of signing in again every two weeks. Existing connections sign in once more after this release as the connection switches to the new key.",
+			"When an account's ATProto session expires or the identity server revokes a permission, Anthers now signs the account out so the next visit goes through sign-in and asks for the permission again. The warning banner remains for a grant that does not cover what Anthers writes while the session itself is still valid.",
+			"A creator's profile identity block opens display name, bio, website, and location together from one pencil beside the display name and saves only the fields that changed. The profile layout button is now Customize Layout, plus buttons in empty grid rows and trailing space add a block in that space, and blocks drag above, below, or onto either side of another block or into an empty slot.",
+			"The Creator side's sidebar lists Profile, Projects, Works, Posts, Admin, and Settings as peers above a persistent divider, matching the User side, and each page's subpages, filters, and settings sections appear below it. Admin is a top-level page that opens Payments, with Payments, Orders, and Analytics shown below the divider while an Admin page is open.",
+		],
+	},
+	{
 		version: "2026.12.6",
 		date: "2026-12-15",
 		lede: "A creator's profile page became a layout the creator arranges from Anthers blocks, and the signed-in site gained a phone layout and a visual pass.",
