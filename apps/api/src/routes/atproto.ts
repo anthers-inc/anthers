@@ -853,7 +853,15 @@ const atprotoRoutes = new Hono()
 	// reaches a refusal. See `recheckPublishingGrant`.
 	.get("/publishing", requireAuth, async (c) => {
 		const user = c.get("user");
-		return c.json(await publishingStateFor(user.id, { recheck: true }));
+		const state = await publishingStateFor(user.id, { recheck: true });
+		// A recheck that found the identity's OAuth session expired or revoked ended this
+		// account's Anthers sessions. Answer as signed out and clear the cookie so the page
+		// does not render the permission banner for a session that is already gone.
+		if (!(await validateSession(c.get("sessionToken")))) {
+			clearSecureCookie(c, "session");
+			return c.json({ error: "Session expired. Sign in again." }, 401);
+		}
+		return c.json(state);
 	})
 
 	// ── Stop publishing ──────────────────────────────────────────────────────

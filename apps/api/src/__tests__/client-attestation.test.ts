@@ -17,10 +17,12 @@ import {
 	clientSigningKey,
 	resetClientSigningKeyForTesting,
 } from "../services/client-attestation.js";
+import { resetOAuthClientKeyForTesting } from "../services/oauth-client-key.js";
 
 const SAVED = {
 	ATPROTO_CLIENT_ID: process.env.ATPROTO_CLIENT_ID,
 	ATPROTO_CLIENT_JWK: process.env.ATPROTO_CLIENT_JWK,
+	ATPROTO_OAUTH_CLIENT_JWK: process.env.ATPROTO_OAUTH_CLIENT_JWK,
 	BASE_URL: process.env.BASE_URL,
 	FRONTEND_URL: process.env.FRONTEND_URL,
 };
@@ -40,10 +42,12 @@ function privateJwk(kid: string): Record<string, string> {
 
 beforeEach(() => {
 	process.env.ATPROTO_CLIENT_JWK = JSON.stringify(privateJwk("anthers-spaces-test"));
+	process.env.ATPROTO_OAUTH_CLIENT_JWK = JSON.stringify(privateJwk("anthers-oauth-test"));
 	process.env.ATPROTO_CLIENT_ID = "https://anthers.org/api/atproto/client-metadata.json";
 	delete process.env.FRONTEND_URL;
 	delete process.env.BASE_URL;
 	resetClientSigningKeyForTesting();
+	resetOAuthClientKeyForTesting();
 });
 
 afterEach(() => {
@@ -52,6 +56,7 @@ afterEach(() => {
 		else process.env[key] = value;
 	}
 	resetClientSigningKeyForTesting();
+	resetOAuthClientKeyForTesting();
 });
 
 describe("the app's attestation key", () => {
@@ -68,19 +73,32 @@ describe("the app's attestation key", () => {
 	});
 
 	it("publishes the JWKS in the discoverable client metadata", () => {
-		const metadata = buildClientMetadata() as { client_id: string; jwks?: { keys: unknown[] } };
+		const metadata = buildClientMetadata() as {
+			client_id: string;
+			jwks?: { keys: { kid?: string }[] };
+			token_endpoint_auth_method?: string;
+		};
 		expect(metadata.client_id).toBe("https://anthers.org/api/atproto/client-metadata.json");
-		expect(metadata.jwks?.keys).toHaveLength(1);
+		expect(metadata.jwks?.keys.map((key) => key.kid)).toEqual(
+			expect.arrayContaining(["anthers-spaces-test", "anthers-oauth-test"]),
+		);
 		expect(clientJwks()?.keys[0]?.kid).toBe("anthers-spaces-test");
+		expect(metadata.token_endpoint_auth_method).toBe("private_key_jwt");
 	});
 
 	it("publishes no JWKS and refuses to attest without a key in a deployment", () => {
 		delete process.env.ATPROTO_CLIENT_JWK;
+		delete process.env.ATPROTO_OAUTH_CLIENT_JWK;
 		process.env.FRONTEND_URL = "https://anthers.org";
 		resetClientSigningKeyForTesting();
+		resetOAuthClientKeyForTesting();
 		expect(clientSigningKey()).toBeNull();
-		const metadata = buildClientMetadata() as { jwks?: unknown };
+		const metadata = buildClientMetadata() as {
+			jwks?: unknown;
+			token_endpoint_auth_method?: string;
+		};
 		expect(metadata.jwks).toBeUndefined();
+		expect(metadata.token_endpoint_auth_method).toBe("none");
 	});
 });
 
