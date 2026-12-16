@@ -21,7 +21,7 @@ import {
 	workCreditDecisions,
 	works,
 } from "@anthers/db/schema";
-import { TokenRevokedError } from "@atproto/oauth-client";
+import { TokenRefreshError, TokenRevokedError } from "@atproto/oauth-client";
 import { and, eq, inArray } from "drizzle-orm";
 import app from "../index";
 import { publishScheduled } from "../jobs/publish-scheduled";
@@ -35,7 +35,12 @@ import {
 	USER_SCOPE_EXPANDED,
 } from "../services/atproto-client";
 
-import { GRANT_RECHECK_MS, recheckPublishingGrant } from "../services/oauth-repo-writer";
+import { WORK_COLLECTION } from "../services/atproto-repo";
+import {
+	GRANT_RECHECK_MS,
+	oauthWriterFor,
+	recheckPublishingGrant,
+} from "../services/oauth-repo-writer";
 import { publishRefusal } from "../services/publish-refusal";
 import { createAccount } from "./account-fixture";
 import { purgeAccountsCreatedHere } from "./cleanup";
@@ -361,6 +366,28 @@ describe("noticing a grant taken back somewhere else", () => {
 		expect(await recheckPublishingGrant(granted.did, later())).toBe(true);
 		expect(await grantedScopeFor(granted.did)).toBeNull();
 		expect((await publishingStateFor(granted.id)).route).toBe("ungranted");
+	});
+
+	it("forgets a grant when the session has expired", async () => {
+		// Bluesky answers a refresh at a public client's two-week maximum with
+		// `invalid_grant: Session expired`, which the SDK raises as TokenRefreshError.
+		restore = async (did) => {
+			throw new TokenRefreshError(did, "Session expired");
+		};
+		expect(await recheckPublishingGrant(granted.did, later())).toBe(true);
+		expect(await grantedScopeFor(granted.did)).toBeNull();
+		expect((await publishingStateFor(granted.id)).route).toBe("ungranted");
+	});
+
+	it("treats an expired session as a lost grant when a writer opens", async () => {
+		restore = async (did) => {
+			throw new TokenRefreshError(did, "Session expired");
+		};
+		expect(await oauthWriterFor(granted.id, [WORK_COLLECTION])).toEqual({
+			writer: null,
+			reason: "grant_lost",
+		});
+		expect(await grantedScopeFor(granted.did)).toBeNull();
 	});
 
 	// 🚨 The other half, and the one that would lock creators out for somebody else's outage.
