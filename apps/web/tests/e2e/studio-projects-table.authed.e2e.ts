@@ -2,8 +2,8 @@
 /**
  * The Studio's Projects table, walked in a browser: tall rows carrying the project block
  * (header image, title, description) and a grid of the works it holds, with the filters
- * registered under the Projects row of the creator sidebar's tree — the Works table's walk's
- * twin (`studio-works-table.authed.e2e.ts`).
+ * registered below the creator sidebar's divider — the Works table's walk's twin
+ * (`studio-works-table.authed.e2e.ts`).
  *
  * What only a browser can prove is the join the page depends on: the works grid reads
  * `worksSummary`, which rides the owner listing and only the owner listing — the server
@@ -71,7 +71,7 @@ test("the Projects table renders tall rows that carry the project block and its 
 	await expect(publishedRow).toContainText("No Works in this Project yet.");
 });
 
-test("the Projects filters hang under the Projects row and move the rows", async ({
+test("the Projects filters sit below the sidebar divider and move the rows", async ({
 	page,
 	context,
 }) => {
@@ -80,23 +80,24 @@ test("the Projects filters hang under the Projects row and move the rows", async
 
 	const aside = page.locator("aside");
 	const nav = aside.getByRole("navigation", { name: "Creator", exact: true });
-	// In the tree, under the Projects row — positioned, not merely present. The filters are
-	// the page-provided second level of the place that registered them, so they render inside
-	// the Creator nav beneath the row rather than in a detached section after it.
-	await expect(nav.getByRole("heading", { name: "Search" })).toBeVisible();
-	await expect(nav.getByRole("heading", { name: "Status" })).toBeVisible();
-	await expect(nav.getByRole("heading", { name: "Types" })).toBeVisible();
-	const rowBox = await nav.getByRole("link", { name: "Projects", exact: true }).boundingBox();
-	const filtersBox = await nav.getByRole("heading", { name: "Search" }).boundingBox();
-	const worksBox = await nav.getByRole("link", { name: "Works", exact: true }).boundingBox();
-	expect(rowBox, "the Projects row is drawn").not.toBeNull();
+	// Below the persistent divider and every top-level page row — positioned, not merely
+	// present. The filters are the page's own lower section, not nested rows inside the
+	// Creator nav beneath Projects.
+	await expect(aside.getByRole("heading", { name: "Search" })).toBeVisible();
+	await expect(aside.getByRole("heading", { name: "Status" })).toBeVisible();
+	await expect(aside.getByRole("heading", { name: "Types" })).toBeVisible();
+	await expect(nav.getByRole("heading", { name: "Search" })).toHaveCount(0);
+	const settingsBox = await nav.getByRole("link", { name: "Settings", exact: true }).boundingBox();
+	const dividerBox = await aside.locator("div.divider").first().boundingBox();
+	const filtersBox = await aside.getByRole("heading", { name: "Search" }).boundingBox();
+	expect(settingsBox, "the Settings row is drawn").not.toBeNull();
+	expect(dividerBox, "the sidebar divider is drawn").not.toBeNull();
 	expect(filtersBox, "the filter section is drawn").not.toBeNull();
-	expect(worksBox, "the Works row is drawn").not.toBeNull();
-	expect(filtersBox!.y, "the filters render under the Projects row").toBeGreaterThanOrEqual(
-		rowBox!.y + rowBox!.height,
+	expect(filtersBox!.y, "the filters render below every top-level page row").toBeGreaterThanOrEqual(
+		settingsBox!.y + settingsBox!.height,
 	);
-	expect(worksBox!.y, "the Works row follows the whole Projects sublevel").toBeGreaterThan(
-		filtersBox!.y,
+	expect(filtersBox!.y, "the filters render below the divider").toBeGreaterThanOrEqual(
+		dividerBox!.y + dividerBox!.height,
 	);
 
 	// Status narrows to the published row; the draft's row disappears with it.

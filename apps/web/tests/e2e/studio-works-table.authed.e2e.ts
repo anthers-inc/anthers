@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Studio's Works table, walked in a browser: the table renders, the creator sidebar's
- * tree carries its filters under the Works row, and the filters and the sort both move the
- * rows.
+ * The Studio's Works table, walked in a browser: the table renders, the creator sidebar
+ * carries its filters below the divider, and the filters and the sort both move the rows.
  *
  * What the walk owns is the join no unit test sees: the filter sections are registered into
  * the signed-in layout's sidebar by a page inside the web-shared package, so a broken
  * registration renders the old layout silently — everything works except the place the
- * filters live. The tree's position (inside the Creator nav, under the row that registered
- * them) is asserted rather than assumed, and URL-carried params are read back, since the URL
- * is the shareable state a filtered view produces.
+ * filters live. The filters' position (below the persistent divider, after every top-level
+ * page row) is asserted rather than assumed, and URL-carried params are read back, since the
+ * URL is the shareable state a filtered view produces.
  *
  * Runs on `media_fixture`, which has Works of several kinds and nothing else reset.
  */
@@ -75,7 +74,10 @@ async function createWork(title: string, type: string): Promise<void> {
 	expect(created.status).toBe(201);
 }
 
-test("the Works table renders with its filters under the Works row", async ({ page, context }) => {
+test("the Works table renders with its filters below the sidebar divider", async ({
+	page,
+	context,
+}) => {
 	session = await signInAsMediaFixture(context);
 	await sweep();
 
@@ -85,24 +87,25 @@ test("the Works table renders with its filters under the Works row", async ({ pa
 	await page.goto("/studio/works");
 	const aside = page.locator("aside");
 	const nav = aside.getByRole("navigation", { name: "Creator", exact: true });
-	await expect(nav.getByRole("heading", { name: "Search" })).toBeVisible();
-	await expect(nav.getByRole("heading", { name: "Visibility" })).toBeVisible();
-	await expect(nav.getByRole("heading", { name: "Types" })).toBeVisible();
+	await expect(aside.getByRole("heading", { name: "Search" })).toBeVisible();
+	await expect(aside.getByRole("heading", { name: "Visibility" })).toBeVisible();
+	await expect(aside.getByRole("heading", { name: "Types" })).toBeVisible();
 
-	// In the tree under the Works row, not above it and not detached after the nav: the
-	// section is the page-provided second level of the place that registered it, so a
-	// registration that rendered somewhere else is what this catches.
-	const rowBox = await nav.getByRole("link", { name: "Works", exact: true }).boundingBox();
-	const filtersBox = await nav.getByRole("heading", { name: "Search" }).boundingBox();
-	const postsBox = await nav.getByRole("link", { name: "Posts", exact: true }).boundingBox();
-	expect(rowBox, "the Works row is drawn").not.toBeNull();
+	// Below the persistent divider and every top-level page row, not nested inside the
+	// Creator nav under Works: a registration that rendered in the old place is what this
+	// catches.
+	await expect(nav.getByRole("heading", { name: "Search" })).toHaveCount(0);
+	const settingsBox = await nav.getByRole("link", { name: "Settings", exact: true }).boundingBox();
+	const dividerBox = await aside.locator("div.divider").first().boundingBox();
+	const filtersBox = await aside.getByRole("heading", { name: "Search" }).boundingBox();
+	expect(settingsBox, "the Settings row is drawn").not.toBeNull();
+	expect(dividerBox, "the sidebar divider is drawn").not.toBeNull();
 	expect(filtersBox, "the filter section is drawn").not.toBeNull();
-	expect(postsBox, "the Posts row is drawn").not.toBeNull();
-	expect(filtersBox!.y, "the filters render under the Works row").toBeGreaterThanOrEqual(
-		rowBox!.y + rowBox!.height,
+	expect(filtersBox!.y, "the filters render below every top-level page row").toBeGreaterThanOrEqual(
+		settingsBox!.y + settingsBox!.height,
 	);
-	expect(postsBox!.y, "the Posts row follows the whole Works sublevel").toBeGreaterThan(
-		filtersBox!.y,
+	expect(filtersBox!.y, "the filters render below the divider").toBeGreaterThanOrEqual(
+		dividerBox!.y + dividerBox!.height,
 	);
 
 	await expect(page.locator("tbody tr")).not.toHaveCount(0);

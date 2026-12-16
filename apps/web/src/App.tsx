@@ -15,6 +15,7 @@ import StudioHomeRedirect from "./components/ui/StudioHomeRedirect";
 import StudioRedirect from "./components/ui/StudioRedirect";
 import { installBrowserErrorCapture } from "./lib/error-beacon";
 import { useTrafficBeacon } from "./lib/traffic";
+import StudioAdminLayout from "./studio/StudioAdminLayout";
 
 /**
  * The Studio — the creator authoring surface, merged in from `apps/studio-web` on
@@ -498,7 +499,6 @@ export default function App() {
 						<Route path="library" element={<Navigate to="/studio/works" replace />} />
 						<Route path="projects" element={<ProjectsPage />} />
 						<Route path="works" element={<WorksPage />} />
-						<Route path="analytics" element={<AnalyticsDashboardPage />} />
 						<Route path="posts" element={<PostsPage />} />
 						<Route path="posts/new" element={<PostFormPage />} />
 						{/* A redirect: the post's own page is its editing surface now (see
@@ -517,8 +517,15 @@ export default function App() {
 					    games as draft Projects. */}
 						{/* <Route path="import" element={<ImportPage />} /> */}
 						<Route path="settings" element={<StudioSettingsPage />} />
-						<Route path="orders" element={<OrdersPage />} />
-						<Route path="payments" element={<StudioPaymentsPage />} />
+						{/* Admin is a top-level page whose three operational pages sit below the
+						    sidebar divider while one is open. `/studio/admin` is Admin's own
+						    address and forwards to Payments, its first subpage. */}
+						<Route element={<StudioAdminLayout />}>
+							<Route path="admin" element={<Navigate to="/studio/payments" replace />} />
+							<Route path="payments" element={<StudioPaymentsPage />} />
+							<Route path="orders" element={<OrdersPage />} />
+							<Route path="analytics" element={<AnalyticsDashboardPage />} />
+						</Route>
 					</Route>
 
 					{/* Creator site routes. `/@name` is a person, `/name` is a page, and the two

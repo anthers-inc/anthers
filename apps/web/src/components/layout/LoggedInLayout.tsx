@@ -27,13 +27,7 @@ import { isApplePlatform } from "../../lib/platform";
 import { studioUrl } from "../../lib/studio";
 import { USER_TABS, userTabPath } from "../../lib/user-tabs";
 import { CREATOR_GUIDE_URL } from "../../lib/wiki";
-import {
-	isStudioNavActive,
-	isStudioNavGroup,
-	STUDIO_NAV,
-	STUDIO_NAV_PLACES,
-	type StudioNavPlace,
-} from "../../studio/studio-nav";
+import { isStudioNavActive, STUDIO_NAV, type StudioNavPlace } from "../../studio/studio-nav";
 import PlayerBar from "../media/PlayerBar";
 import AccountMenu from "./AccountMenu";
 import AlphaNotice from "./AlphaNotice";
@@ -66,16 +60,6 @@ const navItemClass = (active: boolean, rail: boolean, dense = false) =>
 	`flex items-center ${rail ? "justify-center px-2" : "gap-3 px-3"} ${
 		dense && !rail ? "py-1.5" : "py-2"
 	} rounded-lg text-sm transition-colors ${navRowTone(active)}`;
-
-/**
- * A row one level down the creator tree. The indent is the whole signal that the row belongs
- * to the place above it — there is no accordion to open, so every destination in the tree
- * stays one click away — which puts the icon under the parent's *label* rather than under its
- * icon. The rail has no room for an indent, so a collapsed sidebar centres the glyph like
- * every other row on that column.
- */
-const navChildClass = (active: boolean, rail: boolean) =>
-	`flex items-center ${rail ? "justify-center px-2" : "gap-3 pl-9 pr-3"} py-2 rounded-lg text-sm transition-colors ${navRowTone(active)}`;
 
 /**
  * The switch between the two modes, in the header beside the logo on a wide window and at
@@ -197,9 +181,8 @@ function ProfileRow({ rail, active }: { rail: boolean; active: boolean }) {
 }
 
 /**
- * One place in the creator tree: its glyph, its label, and `aria-current` when the page on
- * screen is the place or lives beneath it (a Work's Edit page belongs to Works). `nested`
- * draws the row a level in, which is how a group's children read as belonging to its heading.
+ * One top-level page in the creator sidebar: its glyph, its label, and `aria-current` when
+ * the page on screen is the place or lives beneath it (a Work's Edit page belongs to Works).
  *
  * ⚠️ **The rail still carries every placeholder**, because the collapsed sidebar is a
  * navigation column rather than a set of decorative glyphs: the label moves into an `sr-only`
@@ -209,12 +192,10 @@ function StudioPlaceRow({
 	place,
 	active,
 	rail,
-	nested = false,
 }: {
 	place: StudioNavPlace;
 	active: boolean;
 	rail: boolean;
-	nested?: boolean;
 }) {
 	const Icon = place.icon;
 	return (
@@ -222,7 +203,7 @@ function StudioPlaceRow({
 			to={place.to}
 			aria-current={active ? "page" : undefined}
 			title={rail ? place.label : undefined}
-			className={nested ? navChildClass(active, rail) : navItemClass(active, rail)}
+			className={navItemClass(active, rail)}
 		>
 			<Icon className="w-5 h-5 shrink-0" />
 			{rail ? <span className="sr-only">{place.label}</span> : place.label}
@@ -387,13 +368,6 @@ export default function LoggedInLayout() {
 	 */
 	const menuRowClass = ({ isActive }: { isActive: boolean }) =>
 		isActive ? activeMenuRowClass : "";
-
-	/**
-	 * Whether any place in the creator tree owns the current path. The tree itself does not
-	 * need it (each row tests its own `owns`), but the page-content fallback below does: when
-	 * no place is on screen there is no row to hang a page's registered rows from.
-	 */
-	const studioPlaceActive = STUDIO_NAV_PLACES.some((place) => isStudioNavActive(place, pathname));
 
 	/**
 	 * The sidebar's own key, bound from the same account map the Settings card edits
@@ -672,72 +646,26 @@ export default function LoggedInLayout() {
 						    Library and Discovery. Each nav is named, so a user (and a spec) can
 						    tell which one is on screen.
 
-						    ⭐ **The Studio's nav is a TREE, and its second level is the page's.** Projects,
-						    Works, Posts and Settings each register their own rows through the sidebar's
-						    `pageContent` slot, and each set is drawn under the place that registered it —
-						    the listing filters under their listing, the creator-settings sections under
-						    Settings. Admin is a static heading over three places that share no route. */}
+						    ⭐ **The Studio's nav is its top-level pages, and a page's second level is
+						    the page's own rows below the divider.** Projects, Works, Posts and
+						    Settings register their rows through the sidebar's `pageContent` slot;
+						    `StudioAdminLayout` registers Admin's three operational pages while one of
+						    them is open. That is the same shape as the user sidebar, so the top level
+						    reads as peers and a page's options sit together in the lower section. */}
 							{studio ? (
 								<nav aria-label="Creator" className="p-3 flex flex-col gap-0.5">
 									{/* The creator's own profile, where the Dashboard lives now. It leads the nav
 									    because it is the creator's home, and it carries their face rather than an
 									    icon — the one row here that names a person instead of a place in the app. */}
 									<ProfileRow rail={rail} active={pathname === profileUrl(user?.handle ?? "")} />
-									{STUDIO_NAV.map((entry) => {
-										/**
-										 * A heading over related places with no route of their own: a named list
-										 * rather than a link, because there is nowhere for "Admin" itself to go.
-										 * The rail keeps the label for a screen reader while dropping it from the
-										 * column, and the children keep their own labels and hover titles there.
-										 */
-										if (isStudioNavGroup(entry)) {
-											return (
-												<div key={entry.id} className="mt-2 mb-2 border-t border-base-300/50 pt-2">
-													<span
-														id={`studio-nav-${entry.id}`}
-														className={
-															rail
-																? "sr-only"
-																: "block px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-base-content/50"
-														}
-													>
-														{entry.label}
-													</span>
-													<ul
-														aria-labelledby={`studio-nav-${entry.id}`}
-														className="m-0 flex list-none flex-col gap-0.5 p-0"
-													>
-														{entry.places.map((place) => (
-															<li key={place.to}>
-																<StudioPlaceRow
-																	place={place}
-																	active={isStudioNavActive(place, pathname)}
-																	rail={rail}
-																	nested
-																/>
-															</li>
-														))}
-													</ul>
-												</div>
-											);
-										}
-										const active = isStudioNavActive(entry, pathname);
-										return (
-											<div key={entry.to}>
-												<StudioPlaceRow place={entry} active={active} rail={rail} />
-												{/* The page's own rows, under the place that registered them. The
-												    guide line is what makes the sublevel read as belonging to the row
-												    above rather than as the next place in the list; there is no
-												    accordion, so a place's sections are visible exactly while its
-												    page is the one on screen. */}
-												{active && !rail && pageContent && (
-													<div className="mt-1 mb-2 ml-3 border-l border-base-300/60 pl-2">
-														{pageContent}
-													</div>
-												)}
-											</div>
-										);
-									})}
+									{STUDIO_NAV.map((place) => (
+										<StudioPlaceRow
+											key={place.to}
+											place={place}
+											active={isStudioNavActive(place, pathname)}
+											rail={rail}
+										/>
+									))}
 								</nav>
 							) : (
 								<nav aria-label="Anthers" className="p-3">
@@ -788,7 +716,7 @@ export default function LoggedInLayout() {
 									{/* The divider below the nav is PERSISTENT (Parker, 2026-10-11): it
 								    stands whether or not anything is registered below it, so the
 								    sidebar's shape — tabs above, sections below — never depends on
-								    the page. Studio mode is out of this structure's scope. */}
+								    the page. */}
 									<div className="divider my-0 mx-3" />
 									{/* The lower region: the page's middle section, then the tab-shared
 								    filters behind one more divider (rendered only when both exist —
@@ -802,14 +730,15 @@ export default function LoggedInLayout() {
 									</div>
 								</>
 							)}
-							{/* The fallback for a Studio page that belongs to no place in the tree: every
-							page that registers sidebar rows is one of those places today, so this
-							normally renders nothing, and a page added later must not lose its
-							sections silently. */}
-							{studio && !rail && pageContent && !studioPlaceActive && (
+							{/* Studio shares the user sidebar's structure: the same persistent divider
+						    below the top-level pages, and the open page's own rows — listing filters,
+						    settings sections or Admin's subpages — in the scroll region beneath it. */}
+							{studio && !rail && (
 								<>
 									<div className="divider my-0 mx-3" />
-									<div className="flex-1 p-3 overflow-y-auto">{pageContent}</div>
+									<div className="flex-1 min-h-0 overflow-y-auto">
+										{pageContent && <div className="p-3 pb-1">{pageContent}</div>}
+									</div>
 								</>
 							)}
 						</div>
