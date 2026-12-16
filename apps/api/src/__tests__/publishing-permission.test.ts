@@ -359,35 +359,50 @@ describe("noticing a grant taken back somewhere else", () => {
 		return clock;
 	};
 
-	it("forgets a grant the creator's server says was revoked", async () => {
+	it("forgets a grant the creator's server says was revoked and signs the account out", async () => {
 		restore = async (did) => {
 			throw new TokenRevokedError(did);
 		};
-		expect(await recheckPublishingGrant(granted.did, later())).toBe(true);
-		expect(await grantedScopeFor(granted.did)).toBeNull();
-		expect((await publishingStateFor(granted.id)).route).toBe("ungranted");
+		const creator = await makeCreator("revoke", "brought");
+		await holdGrant(creator.did, creator.id, GRANTED);
+		expect(await recheckPublishingGrant(creator.did, later())).toBe(true);
+		expect(await grantedScopeFor(creator.did)).toBeNull();
+		expect((await publishingStateFor(creator.id)).route).toBe("ungranted");
+		expect(await (await call("GET", "/api/auth/me", creator.cookie)).json()).toEqual({
+			user: null,
+		});
 	});
 
-	it("forgets a grant when the session has expired", async () => {
+	it("forgets a grant when the session has expired and signs the account out", async () => {
 		// Bluesky answers a refresh at a public client's two-week maximum with
 		// `invalid_grant: Session expired`, which the SDK raises as TokenRefreshError.
 		restore = async (did) => {
 			throw new TokenRefreshError(did, "Session expired");
 		};
-		expect(await recheckPublishingGrant(granted.did, later())).toBe(true);
-		expect(await grantedScopeFor(granted.did)).toBeNull();
-		expect((await publishingStateFor(granted.id)).route).toBe("ungranted");
+		const creator = await makeCreator("expire", "brought");
+		await holdGrant(creator.did, creator.id, GRANTED);
+		expect(await recheckPublishingGrant(creator.did, later())).toBe(true);
+		expect(await grantedScopeFor(creator.did)).toBeNull();
+		expect((await publishingStateFor(creator.id)).route).toBe("ungranted");
+		expect(await (await call("GET", "/api/auth/me", creator.cookie)).json()).toEqual({
+			user: null,
+		});
 	});
 
 	it("treats an expired session as a lost grant when a writer opens", async () => {
 		restore = async (did) => {
 			throw new TokenRefreshError(did, "Session expired");
 		};
-		expect(await oauthWriterFor(granted.id, [WORK_COLLECTION])).toEqual({
+		const creator = await makeCreator("writer", "brought");
+		await holdGrant(creator.did, creator.id, GRANTED);
+		expect(await oauthWriterFor(creator.id, [WORK_COLLECTION])).toEqual({
 			writer: null,
 			reason: "grant_lost",
 		});
-		expect(await grantedScopeFor(granted.did)).toBeNull();
+		expect(await grantedScopeFor(creator.did)).toBeNull();
+		expect(await (await call("GET", "/api/auth/me", creator.cookie)).json()).toEqual({
+			user: null,
+		});
 	});
 
 	// 🚨 The other half, and the one that would lock creators out for somebody else's outage.
@@ -413,17 +428,22 @@ describe("noticing a grant taken back somewhere else", () => {
 		expect(asked).toBe(2);
 	});
 
-	it("reports the lapse through the state the banner reads", async () => {
+	it("signs the person out on the publishing read instead of showing the banner", async () => {
 		restore = async (did) => {
-			throw new TokenRevokedError(did);
+			throw new TokenRefreshError(did, "Session expired");
 		};
 		// A DID this process has never rechecked, so the window cannot be what answers.
 		const fresh = await makeCreator("fresh", "brought");
 		await holdGrant(fresh.did, fresh.id, GRANTED);
 		try {
 			const res = await call("GET", "/api/atproto/publishing", fresh.cookie);
-			expect(res.status).toBe(200);
-			expect((await res.json()).route).toBe("ungranted");
+			expect(res.status).toBe(401);
+			expect((await res.json()).error).toContain("Session expired");
+			expect(res.headers.get("set-cookie") ?? "").toContain("session=");
+			expect(await grantedScopeFor(fresh.did)).toBeNull();
+			expect(await (await call("GET", "/api/auth/me", fresh.cookie)).json()).toEqual({
+				user: null,
+			});
 		} finally {
 			await db.delete(atprotoSessions).where(eq(atprotoSessions.did, fresh.did));
 		}
