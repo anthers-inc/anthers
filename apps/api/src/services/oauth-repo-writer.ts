@@ -32,6 +32,7 @@ import { atprotoWriteRefusal, warnRefusalOnce } from "../lib/atproto-network.js"
 import { getAtprotoClient, grantedScopeFor, recordGrantedScope } from "./atproto-client.js";
 import { type RecordRef, RepoAuthError, type RepoWriter } from "./atproto-repo.js";
 import { missingRepoActions, scopeCoversCollection } from "./atproto-scope.js";
+import { endSessionsForAtprotoDid } from "./auth.js";
 
 /** Why no writer could be made over a creator's own grant. */
 export type NoOauthWriterReason =
@@ -94,7 +95,7 @@ export async function oauthWriterFor(
 		// will undo; anything else is somebody's server having a bad moment, and clearing the
 		// grant over one would make an outage look like a withdrawal.
 		if (isLostSessionError(err)) {
-			await recordGrantedScope(did, null);
+			await forgetLostSession(did);
 			return { writer: null, reason: "grant_lost" };
 		}
 		console.error(
@@ -164,6 +165,20 @@ function isLostSessionError(err: unknown): boolean {
 	);
 }
 
+/**
+ * Forget a grant whose OAuth session is gone and sign the person out of Anthers.
+ *
+ * ⭐ **The natural re-authentication path is the login flow, not the permission banner.** The
+ * banner reads as an unexpected failure, while being signed out sends the next browser
+ * visit through OAuth again and gives the grant back in the same round trip. All sessions
+ * for the account end because the one OAuth session is shared across its browsers and
+ * desktop bearer tokens, and any of them would otherwise land on the same stale state.
+ */
+async function forgetLostSession(did: string): Promise<void> {
+	await recordGrantedScope(did, null);
+	await endSessionsForAtprotoDid(did);
+}
+
 /** How long one grant's answer stands before `recheckPublishingGrant` asks again. */
 export const GRANT_RECHECK_MS = 15 * 60 * 1000;
 
@@ -208,9 +223,11 @@ export async function recheckPublishingGrant(did: string, now = Date.now()): Pro
 		return false;
 	} catch (err) {
 		if (isLostSessionError(err)) {
-			await recordGrantedScope(did, null);
+			await forgetLostSession(did);
 			const detail = err instanceof Error && err.message ? `: ${err.message}` : "";
-			console.log(`[oauth-repo-writer] ${did}: the session is gone${detail}, so publishing is off`);
+			console.log(
+				`[oauth-repo-writer] ${did}: the session is gone${detail}, signing the account out`,
+			);
 			return true;
 		}
 		console.warn(
