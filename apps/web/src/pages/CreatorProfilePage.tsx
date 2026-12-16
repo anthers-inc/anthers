@@ -10,7 +10,7 @@
  * block by definition (inserted when the saved layout lacks one) and a creator without
  * badges does not carry one on a visitor's view.
  *
- * The owner's Edit Page button opens the in-place editor; visitors see the same saved
+ * The owner's Customize Layout button opens the in-place editor; visitors see the same saved
  * blocks with no edit affordances. The old `?tab=` addresses stay working as focused
  * views below the mandatory blocks.
  */
@@ -278,7 +278,7 @@ export default function CreatorProfilePage() {
 	}, [handle]);
 
 	// `?edit=1` opens the editor directly — the onboarding checklist's profile page row
-	// lands here, so setting the page up is one click rather than hunting for Edit Page.
+	// lands here, so setting the page up is one click rather than hunting for Customize Layout.
 	useEffect(() => {
 		if (loading || !creator || !isOwnProfile || !editParam || editing) return;
 		const saved = normalizeProfileLayout(creator.profileLayout);
@@ -554,7 +554,7 @@ export default function CreatorProfilePage() {
 					<div className="mb-3 flex justify-end">
 						<button type="button" className="btn btn-outline btn-sm" onClick={startEditing}>
 							<PencilSquareIcon className="h-4 w-4" aria-hidden="true" />
-							Edit Page
+							Customize Layout
 						</button>
 					</div>
 				)}

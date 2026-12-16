@@ -3,7 +3,7 @@
  * The creator profile's block layout and its legacy `?tab=` addresses.
  *
  * ⭐ **The profile is a creator-arranged block page now** (2026-12-14): the old tab row is
- * gone, the owner gets an Edit Page button, and a visitor opens the same saved page with no
+ * gone, the owner gets a Customize Layout button, and a visitor opens the same saved page with no
  * edit affordance. The old addresses stay useful as focused views — `?tab=badges` is what a
  * locked post's unlock panel and the onboarding checklist link to — while `?tab=all` and
  * unknown values (the retired `dashboard`) fall through to the page itself.
@@ -19,7 +19,7 @@ import {
 import { profileUrl } from "@anthers/web-shared/profile";
 import { API_URL, expect, test, WEB_ORIGIN } from "./fixtures";
 
-test("the creator's own profile renders their block layout with an Edit Page button", async ({
+test("the creator's own profile renders their block layout with a Customize Layout button", async ({
 	page,
 }) => {
 	test.setTimeout(60_000);
@@ -30,8 +30,8 @@ test("the creator's own profile renders their block layout with an Edit Page but
 	await expect(grid).toBeVisible();
 	await expect(grid.getByTestId("profile-block").first()).toBeVisible();
 	await expect(
-		page.getByRole("button", { name: "Edit Page", exact: true }),
-		"the owner has no Edit Page door",
+		page.getByRole("button", { name: "Customize Layout", exact: true }),
+		"the owner has no Customize Layout door",
 	).toBeVisible();
 
 	// The old tab row is gone; the layout is the page, and the retired Dashboard tab has no
@@ -50,7 +50,7 @@ test("a visitor opens the same layout without edit controls, and old tab address
 
 	await expect(page.getByTestId("profile-grid")).toBeVisible();
 	await expect(
-		page.getByRole("button", { name: "Edit Page", exact: true }),
+		page.getByRole("button", { name: "Customize Layout", exact: true }),
 		"a visitor is offered the page editor",
 	).toHaveCount(0);
 	await expect(page.locator(".tabs.tabs-bordered")).toHaveCount(0);

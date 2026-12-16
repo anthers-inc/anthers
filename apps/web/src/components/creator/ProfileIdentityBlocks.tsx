@@ -5,10 +5,11 @@
  * ⭐ **They are mandatory to have and free to place.** Every profile carries exactly one
  * of each — the header, avatar and identity facts are read elsewhere on the site (the
  * shared creator card, listings and link previews) — but on the profile page each is an
- * ordinary block the creator moves and resizes in the editor. The identity block keeps
- * all the in-place pencils: display name, bio, website and location save field by field
- * through the page's one `onSaveField` writer, and the visitor sees the same facts minus
- * the pencils, with the Follow and more-actions controls on the identity line.
+ * ordinary block the creator moves and resizes in the editor. The identity block opens
+ * display name, bio, website and location together from one pencil beside the display
+ * name, saves only the changed fields through the page's one `onSaveField` writer, and
+ * the visitor sees the same facts minus the pencil, with the Follow and more-actions
+ * controls on the identity line.
  */
 import { amountLabel } from "@anthers/shared/constants";
 import { INTERACTION_PERMISSION_HINT } from "@anthers/web-shared/publishing";
@@ -22,7 +23,7 @@ import {
 	NoSymbolIcon,
 } from "@heroicons/react/24/outline";
 import type { CSSProperties } from "react";
-import { InlineField } from "../work/Editing";
+import { useSectionEdit } from "../work/Editing";
 
 export type ProfileFieldPatch = Partial<
 	Pick<
@@ -40,6 +41,13 @@ export type ProfileFieldPatch = Partial<
 		| "profileLayout"
 	>
 >;
+
+type IdentityDraft = {
+	displayName: string;
+	bio: string;
+	websiteUrl: string;
+	location: string;
+};
 
 function badgeNameFor(id: string): string {
 	if (id === "none" || id === "free" || !id) return "Free";
@@ -168,8 +176,34 @@ export function ProfileIdentityBlock({
 	onSaveField: (patch: ProfileFieldPatch) => Promise<void>;
 }) {
 	const editable = isOwnProfile && !readOnly;
+	const identityEdit = useSectionEdit<IdentityDraft>({
+		label: "profile",
+		saved: {
+			displayName: creator.displayName ?? "",
+			bio: creator.bio ?? "",
+			websiteUrl: creator.websiteUrl ?? "",
+			location: creator.location ?? "",
+		},
+		save: async (draft) => {
+			const patch: ProfileFieldPatch = {};
+			const displayName = draft.displayName.trim();
+			const bio = draft.bio.trim();
+			const websiteUrl = draft.websiteUrl.trim();
+			const location = draft.location.trim();
+			if (displayName !== (creator.displayName ?? "").trim()) patch.displayName = displayName;
+			if (bio !== (creator.bio ?? "").trim()) patch.bio = bio;
+			if (websiteUrl !== (creator.websiteUrl ?? "").trim()) patch.websiteUrl = websiteUrl;
+			if (location !== (creator.location ?? "").trim()) patch.location = location;
+			if (Object.keys(patch).length === 0) return;
+			await onSaveField(patch);
+		},
+	});
+	const editing = editable && identityEdit.editing;
+
 	const displayNameRead = () => (
-		<h1 className="text-2xl font-bold">{creator.displayName || creator.handle}</h1>
+		<h1 className="min-w-0 break-words text-2xl font-bold">
+			{creator.displayName || creator.handle}
+		</h1>
 	);
 
 	const bioRead = () =>
@@ -211,26 +245,24 @@ export function ProfileIdentityBlock({
 			data-testid="profile-identity-block"
 			className="flex h-full w-full min-w-0 flex-col justify-center"
 		>
-			{editable ? (
-				<InlineField<string>
-					label="display name"
-					saved={creator.displayName ?? ""}
-					renderRead={displayNameRead}
-					renderEdit={(draft, setDraft) => (
-						<input
-							type="text"
-							aria-label="Display name"
-							className="input w-full max-w-md"
-							value={draft}
-							onChange={(e) => setDraft(e.target.value)}
-							maxLength={150}
-						/>
-					)}
-					save={(draft) => onSaveField({ displayName: draft.trim() })}
-				/>
-			) : (
-				displayNameRead()
-			)}
+			<div className="flex flex-wrap items-center gap-2">
+				{editing ? (
+					<input
+						type="text"
+						aria-label="Display name"
+						className="input min-w-0 max-w-md flex-1"
+						value={identityEdit.draft.displayName}
+						onChange={(e) =>
+							identityEdit.setDraft({ ...identityEdit.draft, displayName: e.target.value })
+						}
+						placeholder="Display name"
+						maxLength={150}
+					/>
+				) : (
+					displayNameRead()
+				)}
+				{editable && identityEdit.actions}
+			</div>
 
 			{/* The actions belong to the person named on this line, so they sit on it
 			    rather than in a column of their own across the page — a visitor's Follow and
@@ -323,70 +355,53 @@ export function ProfileIdentityBlock({
 				)}
 			</div>
 
-			{editable ? (
-				<InlineField<string>
-					label="bio"
-					saved={creator.bio ?? ""}
-					className="mt-2"
-					renderRead={bioRead}
-					renderEdit={(draft, setDraft) => (
-						<textarea
-							aria-label="Bio"
-							className="textarea w-full max-w-2xl"
-							rows={4}
-							value={draft}
-							onChange={(e) => setDraft(e.target.value)}
-							maxLength={5000}
-						/>
-					)}
-					save={(draft) => onSaveField({ bio: draft.trim() })}
-				/>
-			) : (
-				creator.bio && <div className="mt-2">{bioRead()}</div>
-			)}
+			{editing ? (
+				<div className="mt-2">
+					<textarea
+						aria-label="Bio"
+						className="textarea w-full max-w-2xl"
+						rows={4}
+						value={identityEdit.draft.bio}
+						onChange={(e) => identityEdit.setDraft({ ...identityEdit.draft, bio: e.target.value })}
+						placeholder="Add a bio"
+						maxLength={5000}
+					/>
+				</div>
+			) : creator.bio || editable ? (
+				<div className="mt-2">{bioRead()}</div>
+			) : null}
 
 			<div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-base-content/60">
-				{editable ? (
-					<InlineField<string>
-						label="website"
-						saved={creator.websiteUrl ?? ""}
-						renderRead={websiteRead}
-						renderEdit={(draft, setDraft) => (
-							<input
-								type="url"
-								aria-label="Website URL"
-								className="input input-sm w-72"
-								value={draft}
-								onChange={(e) => setDraft(e.target.value)}
-								placeholder="https://example.com"
-								maxLength={500}
-							/>
-						)}
-						save={(draft) => onSaveField({ websiteUrl: draft.trim() })}
-					/>
+				{editing ? (
+					<>
+						<input
+							type="url"
+							aria-label="Website URL"
+							className="input input-sm w-72"
+							value={identityEdit.draft.websiteUrl}
+							onChange={(e) =>
+								identityEdit.setDraft({ ...identityEdit.draft, websiteUrl: e.target.value })
+							}
+							placeholder="https://example.com"
+							maxLength={500}
+						/>
+						<input
+							type="text"
+							aria-label="Location"
+							className="input input-sm w-56"
+							value={identityEdit.draft.location}
+							onChange={(e) =>
+								identityEdit.setDraft({ ...identityEdit.draft, location: e.target.value })
+							}
+							placeholder="City, country"
+							maxLength={100}
+						/>
+					</>
 				) : (
-					websiteRead()
-				)}
-				{editable ? (
-					<InlineField<string>
-						label="location"
-						saved={creator.location ?? ""}
-						renderRead={locationRead}
-						renderEdit={(draft, setDraft) => (
-							<input
-								type="text"
-								aria-label="Location"
-								className="input input-sm w-56"
-								value={draft}
-								onChange={(e) => setDraft(e.target.value)}
-								placeholder="City, country"
-								maxLength={100}
-							/>
-						)}
-						save={(draft) => onSaveField({ location: draft.trim() })}
-					/>
-				) : (
-					locationRead()
+					<>
+						{websiteRead()}
+						{locationRead()}
+					</>
 				)}
 				<span className="flex items-center gap-1">
 					<CalendarDaysIcon className="w-4 h-4" />
@@ -397,6 +412,9 @@ export function ProfileIdentityBlock({
 					})}
 				</span>
 			</div>
+			{editable && identityEdit.error && (
+				<p className="mt-2 text-xs text-error">{identityEdit.error}</p>
+			)}
 		</div>
 	);
 }

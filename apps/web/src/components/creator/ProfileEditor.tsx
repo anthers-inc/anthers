@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The creator page editor: the in-place mode the Edit Page button opens.
+ * The creator page editor: the in-place mode the Customize Layout button opens.
  *
  * Every block on the canvas can be moved (drag its handle or the arrow buttons), resized
  * (drag the corner handle or pick a width and height in Settings) and configured. Optional
- * blocks can also be removed and new ones added from the Add Block dialog; the mandatory
- * header, avatar and identity blocks (and the data-driven Badges block when the creator
- * has a ladder) stay on the page. Edits live in a draft held by the page until Save
- * Changes; Cancel throws the draft away, and nothing is written until Save.
+ * blocks can also be removed and new ones added from the Add Block dialog or from the
+ * plus button in any empty area of the grid, which adds the block in that space; dragging
+ * can drop a block above, below, or beside another block, or into an empty area. The
+ * mandatory header, avatar and identity blocks (and the data-driven Badges block when the
+ * creator has a ladder) stay on the page. Edits live in a draft held by the page until
+ * Save Changes; Cancel throws the draft away, and nothing is written until Save.
  *
  * The preview inside each editing frame is inert so a creator cannot navigate away from
  * the editor by clicking a card; the frame's own controls are real buttons with accessible
@@ -22,12 +24,14 @@ import {
 	exportProfileLayout,
 	importProfileLayout,
 	MAX_PROFILE_BLOCKS,
-	moveProfileBlock,
 	moveProfileBlockBy,
 	moveProfileBlockOver,
 	type NewProfileBlockInit,
+	PROFILE_BLOCK_DEFAULTS,
+	PROFILE_BLOCK_MIN_SPAN,
 	PROFILE_CONTENT_SOURCE_LABELS,
 	PROFILE_CONTENT_SOURCES,
+	PROFILE_LAYOUT_COLUMNS,
 	PROFILE_LAYOUT_UNIT_PX,
 	type ProfileBlock,
 	type ProfileBlockType,
@@ -60,7 +64,7 @@ import {
 	TrashIcon,
 	TrophyIcon,
 } from "@heroicons/react/24/outline";
-import { type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
+import { Fragment, type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import ProfileBackgroundSettings from "./ProfileBackgroundSettings";
 import {
@@ -69,6 +73,7 @@ import {
 	profileBlockCellClass,
 	profileBlockDisplayLabel,
 	profileBlockRequired,
+	profileSpanClass,
 } from "./ProfileBlocks";
 
 const WIDTH_LABELS: Record<number, string> = {
@@ -146,6 +151,71 @@ function editorBlockClass(block: ProfileBlock, dragging: boolean, resizing: bool
 	]
 		.filter(Boolean)
 		.join(" ");
+}
+
+type DropTarget =
+	| {
+			kind: "block";
+			id: string;
+			place: "before" | "after";
+			edge: "horizontal" | "vertical";
+	  }
+	| { kind: "gap"; afterId: string }
+	| { kind: "end" };
+
+interface EditorLayoutRow {
+	items: Array<{ block: ProfileBlock; index: number }>;
+	/** Empty desktop columns after this row's blocks; 0 for a full row. */
+	gap: number;
+}
+
+/**
+ * Pack blocks into the same rows CSS grid auto-placement will make, so the editor can
+ * place an empty slot in the space a row leaves over and accept a block there.
+ */
+function editorLayoutRows(blocks: ProfileBlock[]): EditorLayoutRow[] {
+	const rows: EditorLayoutRow[] = [];
+	let row: EditorLayoutRow | null = null;
+	let used = 0;
+	blocks.forEach((block, index) => {
+		if (!row || used + block.span > PROFILE_LAYOUT_COLUMNS) {
+			row = { items: [], gap: 0 };
+			rows.push(row);
+			used = 0;
+		}
+		row.items.push({ block, index });
+		used += block.span;
+		row.gap = PROFILE_LAYOUT_COLUMNS - used;
+	});
+	return rows;
+}
+
+/** Which side of a block the pointer is asking to insert on. */
+function blockDropTarget(
+	event: { clientX: number; clientY: number },
+	rect: { left: number; top: number; width: number; height: number },
+): { place: "before" | "after"; edge: "horizontal" | "vertical" } {
+	const x = event.clientX - rect.left;
+	const y = event.clientY - rect.top;
+	const sideZone = Math.min(56, rect.width * 0.25);
+	if (x < sideZone || x > rect.width - sideZone) {
+		return { place: x < rect.width / 2 ? "before" : "after", edge: "vertical" };
+	}
+	return { place: y < rect.height / 2 ? "before" : "after", edge: "horizontal" };
+}
+
+function blockDropIndicatorClass(
+	place: "before" | "after",
+	edge: "horizontal" | "vertical",
+): string {
+	if (edge === "vertical") {
+		return place === "before"
+			? "pointer-events-none absolute inset-y-0 -left-2 z-20 w-1 rounded-full bg-primary"
+			: "pointer-events-none absolute inset-y-0 -right-2 z-20 w-1 rounded-full bg-primary";
+	}
+	return place === "before"
+		? "pointer-events-none absolute inset-x-0 -top-2 z-20 h-1 rounded-full bg-primary"
+		: "pointer-events-none absolute inset-x-0 -bottom-2 z-20 h-1 rounded-full bg-primary";
 }
 
 function nextBlockId(layout: ProfileLayoutDocument): string {
@@ -382,6 +452,7 @@ export default function ProfileEditor({
 	onReset: () => void;
 }) {
 	const [addOpen, setAddOpen] = useState(false);
+	const [addPlacement, setAddPlacement] = useState<{ afterId: string; gap: number } | null>(null);
 	const [shareOpen, setShareOpen] = useState(false);
 	const [shareNotice, setShareNotice] = useState<string | null>(null);
 	const [importOpen, setImportOpen] = useState(false);
@@ -391,14 +462,24 @@ export default function ProfileEditor({
 	const shareOutputRef = useRef<HTMLTextAreaElement>(null);
 	const [settingsId, setSettingsId] = useState<string | null>(null);
 	const [draggingId, setDraggingId] = useState<string | null>(null);
-	const [dropTarget, setDropTarget] = useState<{ id: string; place: "before" | "after" } | null>(
-		null,
-	);
+	const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
 	const [resizingId, setResizingId] = useState<string | null>(null);
 	const layoutRef = useRef(layout);
 	layoutRef.current = layout;
 	const atMax = layout.blocks.length >= MAX_PROFILE_BLOCKS;
 	const autoplayCount = profileAutoplayCount(layout);
+	const rows = editorLayoutRows(layout.blocks);
+	const lastBlock = layout.blocks[layout.blocks.length - 1] ?? null;
+
+	const openAdd = (placement: { afterId: string; gap: number } | null = null) => {
+		setAddPlacement(placement);
+		setAddOpen(true);
+	};
+
+	const closeAdd = () => {
+		setAddOpen(false);
+		setAddPlacement(null);
+	};
 
 	const handleAdd = (type: ProfileBlockType) => {
 		const id = nextBlockId(layout);
@@ -406,9 +487,18 @@ export default function ProfileEditor({
 		if (type === "work") init.workId = data.works[0]?.id ?? null;
 		if (type === "project") init.projectId = data.projects[0]?.id ?? null;
 		if (type === "workEmbed") init.workId = data.works[0]?.id ?? null;
+		// A block added from a row's empty slot fits the space it was asked for, so it
+		// lands beside that row rather than wrapping under it.
+		if (addPlacement) {
+			init.span = Math.min(PROFILE_BLOCK_DEFAULTS[type].span, addPlacement.gap);
+		}
 		const block = createProfileBlock(type, id, init);
-		onChange(addProfileBlock(layout, block));
-		setAddOpen(false);
+		let next = addProfileBlock(layout, block);
+		if (addPlacement) {
+			next = moveProfileBlockOver(next, id, addPlacement.afterId, "after");
+		}
+		onChange(next);
+		closeAdd();
 		// Preview, embed and text blocks need a target or words before they show anything,
 		// so their settings open immediately; the others are ready as soon as they land.
 		if (type === "work" || type === "project" || type === "workEmbed" || type === "text") {
@@ -494,7 +584,7 @@ export default function ProfileEditor({
 							<button
 								type="button"
 								className="btn btn-sm"
-								onClick={() => setAddOpen(true)}
+								onClick={() => openAdd()}
 								disabled={atMax}
 								title={atMax ? `A page holds at most ${MAX_PROFILE_BLOCKS} blocks.` : undefined}
 							>
@@ -590,162 +680,256 @@ export default function ProfileEditor({
 				data-testid="profile-editor-grid"
 				data-profile-grid
 			>
-				{layout.blocks.map((block, index) => {
-					const label = profileBlockDisplayLabel(block, data);
-					const required = profileBlockRequired(block, data.hasBadges);
-					const settingsOpen = settingsId === block.id;
-					const isDropTarget = dropTarget?.id === block.id && draggingId !== block.id;
+				{rows.map((row) => {
+					const lastOfRow = row.items[row.items.length - 1]?.block ?? null;
 					return (
-						// biome-ignore lint/a11y/noStaticElementInteractions: the block frame is a drop target for dragging; the arrow buttons are the keyboard move path.
-						<div
-							key={block.id}
-							data-testid="profile-editor-block"
-							data-block-id={block.id}
-							data-block-type={block.type}
-							onDragOver={(event) => {
-								if (!draggingId || draggingId === block.id) return;
-								event.preventDefault();
-								event.dataTransfer.dropEffect = "move";
-								const rect = event.currentTarget.getBoundingClientRect();
-								const place = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
-								setDropTarget({ id: block.id, place });
-							}}
-							onDrop={(event) => {
-								event.preventDefault();
-								if (!draggingId || draggingId === block.id) return;
-								const place = dropTarget?.id === block.id ? dropTarget.place : "before";
-								onChange(moveProfileBlockOver(layoutRef.current, draggingId, block.id, place));
-								setDraggingId(null);
-								setDropTarget(null);
-							}}
-							className={editorBlockClass(block, draggingId === block.id, resizingId === block.id)}
-						>
-							{isDropTarget && (
-								<span
-									aria-hidden="true"
-									className={
-										dropTarget?.place === "before"
-											? "pointer-events-none absolute inset-x-0 -top-2 z-20 h-1 rounded-full bg-primary"
-											: "pointer-events-none absolute inset-x-0 -bottom-2 z-20 h-1 rounded-full bg-primary"
-									}
-								/>
-							)}
-							<div className="flex items-center gap-1 rounded-t-box border-b border-base-300 bg-base-200/70 px-2 py-1.5">
-								<button
-									type="button"
-									draggable
-									aria-label={`Drag to move ${label}`}
-									title="Drag to move"
-									className="btn btn-ghost btn-square btn-xs cursor-grab active:cursor-grabbing"
-									onDragStart={(event) => {
-										event.dataTransfer.effectAllowed = "move";
-										event.dataTransfer.setData("text/plain", block.id);
-										setDraggingId(block.id);
+						<Fragment key={row.items[0]?.block.id ?? "row"}>
+							{row.items.map(({ block, index }) => {
+								const label = profileBlockDisplayLabel(block, data);
+								const required = profileBlockRequired(block, data.hasBadges);
+								const settingsOpen = settingsId === block.id;
+								const blockDrop =
+									dropTarget?.kind === "block" &&
+									dropTarget.id === block.id &&
+									draggingId !== block.id
+										? dropTarget
+										: null;
+								return (
+									// biome-ignore lint/a11y/noStaticElementInteractions: the block frame is a drop target for dragging; the arrow buttons are the keyboard move path.
+									<div
+										key={block.id}
+										data-testid="profile-editor-block"
+										data-block-id={block.id}
+										data-block-type={block.type}
+										onDragOver={(event) => {
+											if (!draggingId || draggingId === block.id) return;
+											event.preventDefault();
+											event.dataTransfer.dropEffect = "move";
+											const rect = event.currentTarget.getBoundingClientRect();
+											setDropTarget({
+												kind: "block",
+												id: block.id,
+												...blockDropTarget(event, rect),
+											});
+										}}
+										onDrop={(event) => {
+											event.preventDefault();
+											if (!draggingId || draggingId === block.id) return;
+											const rect = event.currentTarget.getBoundingClientRect();
+											const place =
+												dropTarget?.kind === "block" && dropTarget.id === block.id
+													? dropTarget.place
+													: blockDropTarget(event, rect).place;
+											onChange(
+												moveProfileBlockOver(layoutRef.current, draggingId, block.id, place),
+											);
+											setDraggingId(null);
+											setDropTarget(null);
+										}}
+										className={editorBlockClass(
+											block,
+											draggingId === block.id,
+											resizingId === block.id,
+										)}
+									>
+										{blockDrop && (
+											<span
+												aria-hidden="true"
+												className={blockDropIndicatorClass(blockDrop.place, blockDrop.edge)}
+											/>
+										)}
+										<div className="flex items-center gap-1 rounded-t-box border-b border-base-300 bg-base-200/70 px-2 py-1.5">
+											<button
+												type="button"
+												draggable
+												aria-label={`Drag to move ${label}`}
+												title="Drag to move"
+												className="btn btn-ghost btn-square btn-xs cursor-grab active:cursor-grabbing"
+												onDragStart={(event) => {
+													event.dataTransfer.effectAllowed = "move";
+													event.dataTransfer.setData("text/plain", block.id);
+													setDraggingId(block.id);
+												}}
+												onDragEnd={() => {
+													setDraggingId(null);
+													setDropTarget(null);
+												}}
+											>
+												<Bars3Icon className="h-4 w-4" aria-hidden="true" />
+											</button>
+											<span className="min-w-0 flex-1 truncate text-xs font-semibold text-base-content/80">
+												{label}
+											</span>
+											{required && (
+												<span
+													className="badge badge-xs badge-ghost shrink-0"
+													title="This block stays on the page"
+												>
+													Required
+												</span>
+											)}
+											<button
+												type="button"
+												className="btn btn-ghost btn-square btn-xs"
+												aria-label={`Move ${label} up`}
+												title="Move up"
+												disabled={index === 0}
+												onClick={() => onChange(moveProfileBlockBy(layout, block.id, -1))}
+											>
+												<ArrowUpIcon className="h-4 w-4" aria-hidden="true" />
+											</button>
+											<button
+												type="button"
+												className="btn btn-ghost btn-square btn-xs"
+												aria-label={`Move ${label} down`}
+												title="Move down"
+												disabled={index === layout.blocks.length - 1}
+												onClick={() => onChange(moveProfileBlockBy(layout, block.id, 1))}
+											>
+												<ArrowDownIcon className="h-4 w-4" aria-hidden="true" />
+											</button>
+											<button
+												type="button"
+												className="btn btn-ghost btn-xs"
+												aria-label={`${settingsOpen ? "Close" : "Open"} ${label} settings`}
+												aria-expanded={settingsOpen}
+												onClick={() => setSettingsId(settingsOpen ? null : block.id)}
+											>
+												<Cog6ToothIcon className="h-4 w-4" aria-hidden="true" />
+												<span className="hidden sm:inline">Settings</span>
+											</button>
+											{!required && (
+												<button
+													type="button"
+													className="btn btn-ghost btn-square btn-xs text-error"
+													aria-label={`Remove ${label}`}
+													title="Remove block"
+													onClick={() => {
+														onChange(removeProfileBlock(layout, block.id));
+														if (settingsId === block.id) setSettingsId(null);
+													}}
+												>
+													<TrashIcon className="h-4 w-4" aria-hidden="true" />
+												</button>
+											)}
+										</div>
+										{settingsOpen && (
+											<BlockSettings
+												block={block}
+												layout={layout}
+												data={data}
+												onChange={onChange}
+											/>
+										)}
+										<div className="flex min-h-0 flex-1 flex-col p-3" inert={true}>
+											<ProfileBlockBody block={block} data={data} editing />
+										</div>
+										<button
+											type="button"
+											aria-label={`Resize ${label}`}
+											title="Drag to resize"
+											onPointerDown={(event) => startResize(event, block)}
+											className="absolute -bottom-2 -right-2 z-10 flex h-7 w-7 touch-none cursor-nwse-resize items-center justify-center rounded-full border border-base-300 bg-base-100 text-base-content/70 shadow-sm hover:bg-base-200"
+										>
+											<ArrowsPointingOutIcon className="h-4 w-4" aria-hidden="true" />
+										</button>
+									</div>
+								);
+							})}
+							{lastOfRow && row.gap >= PROFILE_BLOCK_MIN_SPAN && (
+								// biome-ignore lint/a11y/noStaticElementInteractions: the empty slot is a drop target for dragging; the plus button is the add-block path.
+								<div
+									data-testid="profile-editor-empty-slot"
+									data-after-block-id={lastOfRow.id}
+									className={[
+										"hidden min-h-16 items-center justify-center rounded-box border-2 border-dashed bg-base-200/20 transition-colors md:flex",
+										profileSpanClass(row.gap),
+										dropTarget?.kind === "gap" && dropTarget.afterId === lastOfRow.id
+											? "border-primary bg-primary/10"
+											: "border-base-300",
+									].join(" ")}
+									onDragOver={(event) => {
+										if (!draggingId) return;
+										event.preventDefault();
+										event.dataTransfer.dropEffect = "move";
+										setDropTarget({ kind: "gap", afterId: lastOfRow.id });
 									}}
-									onDragEnd={() => {
+									onDrop={(event) => {
+										event.preventDefault();
+										if (!draggingId) return;
+										onChange(
+											moveProfileBlockOver(layoutRef.current, draggingId, lastOfRow.id, "after"),
+										);
 										setDraggingId(null);
 										setDropTarget(null);
 									}}
 								>
-									<Bars3Icon className="h-4 w-4" aria-hidden="true" />
-								</button>
-								<span className="min-w-0 flex-1 truncate text-xs font-semibold text-base-content/80">
-									{label}
-								</span>
-								{required && (
-									<span
-										className="badge badge-xs badge-ghost shrink-0"
-										title="This block stays on the page"
-									>
-										Required
-									</span>
-								)}
-								<button
-									type="button"
-									className="btn btn-ghost btn-square btn-xs"
-									aria-label={`Move ${label} up`}
-									title="Move up"
-									disabled={index === 0}
-									onClick={() => onChange(moveProfileBlockBy(layout, block.id, -1))}
-								>
-									<ArrowUpIcon className="h-4 w-4" aria-hidden="true" />
-								</button>
-								<button
-									type="button"
-									className="btn btn-ghost btn-square btn-xs"
-									aria-label={`Move ${label} down`}
-									title="Move down"
-									disabled={index === layout.blocks.length - 1}
-									onClick={() => onChange(moveProfileBlockBy(layout, block.id, 1))}
-								>
-									<ArrowDownIcon className="h-4 w-4" aria-hidden="true" />
-								</button>
-								<button
-									type="button"
-									className="btn btn-ghost btn-xs"
-									aria-label={`${settingsOpen ? "Close" : "Open"} ${label} settings`}
-									aria-expanded={settingsOpen}
-									onClick={() => setSettingsId(settingsOpen ? null : block.id)}
-								>
-									<Cog6ToothIcon className="h-4 w-4" aria-hidden="true" />
-									<span className="hidden sm:inline">Settings</span>
-								</button>
-								{!required && (
-									<button
-										type="button"
-										className="btn btn-ghost btn-square btn-xs text-error"
-										aria-label={`Remove ${label}`}
-										title="Remove block"
-										onClick={() => {
-											onChange(removeProfileBlock(layout, block.id));
-											if (settingsId === block.id) setSettingsId(null);
-										}}
-									>
-										<TrashIcon className="h-4 w-4" aria-hidden="true" />
-									</button>
-								)}
-							</div>
-							{settingsOpen && (
-								<BlockSettings block={block} layout={layout} data={data} onChange={onChange} />
+									{draggingId ? (
+										<span className="text-xs font-semibold text-primary">Drop here</span>
+									) : (
+										<button
+											type="button"
+											aria-label={`Add a block after ${profileBlockDisplayLabel(lastOfRow, data)}`}
+											title={
+												atMax
+													? `A page holds at most ${MAX_PROFILE_BLOCKS} blocks.`
+													: "Add a block here"
+											}
+											disabled={atMax}
+											onClick={() => openAdd({ afterId: lastOfRow.id, gap: row.gap })}
+											className="btn btn-circle border border-base-300 bg-base-200 text-base-content/60 shadow-sm hover:bg-base-300 hover:text-base-content"
+										>
+											<PlusIcon className="h-5 w-5" aria-hidden="true" />
+										</button>
+									)}
+								</div>
 							)}
-							<div className="flex min-h-0 flex-1 flex-col p-3" inert={true}>
-								<ProfileBlockBody block={block} data={data} editing />
-							</div>
-							<button
-								type="button"
-								aria-label={`Resize ${label}`}
-								title="Drag to resize"
-								onPointerDown={(event) => startResize(event, block)}
-								className="absolute -bottom-2 -right-2 z-10 flex h-7 w-7 touch-none cursor-nwse-resize items-center justify-center rounded-full border border-base-300 bg-base-100 text-base-content/70 shadow-sm hover:bg-base-200"
-							>
-								<ArrowsPointingOutIcon className="h-4 w-4" aria-hidden="true" />
-							</button>
-						</div>
+						</Fragment>
 					);
 				})}
-				{draggingId && (
-					// biome-ignore lint/a11y/noStaticElementInteractions: drop zone for the pointer drag; the arrow buttons are the keyboard move path.
+				{(!atMax || draggingId) && (
+					// biome-ignore lint/a11y/noStaticElementInteractions: drop zone for the pointer drag and empty-area add slot; the arrow buttons are the keyboard move path.
 					<div
-						className="col-span-1 flex min-h-16 items-center justify-center rounded-box border-2 border-dashed border-primary/60 bg-primary/5 text-xs font-semibold text-primary md:col-span-12"
+						data-testid="profile-editor-end-slot"
+						className={[
+							"col-span-1 flex min-h-24 items-center justify-center rounded-box border-2 border-dashed transition-colors md:col-span-12",
+							dropTarget?.kind === "end"
+								? "border-primary bg-primary/10"
+								: "border-base-300 bg-base-200/20",
+						].join(" ")}
 						onDragOver={(event) => {
+							if (!draggingId) return;
 							event.preventDefault();
 							event.dataTransfer.dropEffect = "move";
+							setDropTarget({ kind: "end" });
 						}}
 						onDrop={(event) => {
 							event.preventDefault();
 							if (!draggingId) return;
-							onChange(
-								moveProfileBlock(
-									layoutRef.current,
-									draggingId,
-									layoutRef.current.blocks.length - 1,
-								),
-							);
+							if (lastBlock) {
+								onChange(
+									moveProfileBlockOver(layoutRef.current, draggingId, lastBlock.id, "after"),
+								);
+							}
 							setDraggingId(null);
 							setDropTarget(null);
 						}}
 					>
-						Drop here to move to the end
+						{draggingId ? (
+							<span className="text-xs font-semibold text-primary">
+								Drop here to move to the end
+							</span>
+						) : (
+							<button
+								type="button"
+								aria-label="Add a block at the end"
+								title="Add a block"
+								className="btn btn-circle border border-base-300 bg-base-200 text-base-content/60 shadow-sm hover:bg-base-300 hover:text-base-content"
+								onClick={() => openAdd()}
+							>
+								<PlusIcon className="h-5 w-5" aria-hidden="true" />
+							</button>
+						)}
 					</div>
 				)}
 			</div>
@@ -812,7 +996,7 @@ export default function ProfileEditor({
 								))}
 							</div>
 							<div className="modal-action">
-								<button type="button" className="btn btn-sm" onClick={() => setAddOpen(false)}>
+								<button type="button" className="btn btn-sm" onClick={closeAdd}>
 									Close
 								</button>
 							</div>
@@ -821,7 +1005,7 @@ export default function ProfileEditor({
 							type="button"
 							className="modal-backdrop"
 							aria-label="Close Add Block"
-							onClick={() => setAddOpen(false)}
+							onClick={closeAdd}
 						/>
 					</dialog>,
 					document.body,
