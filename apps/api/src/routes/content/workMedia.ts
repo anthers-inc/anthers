@@ -357,7 +357,7 @@ const workMediaRoutes = new Hono()
 	})
 
 	// ── Transcoding status for a Work ────────────────────────────────────────────
-	.get("/works/:id/transcoding", async (c) => {
+	.get("/works/:id/transcoding", requireReachableWork, async (c) => {
 		const work = await findWorkRow(c.req.param("id"));
 		if (!work) return c.json({ error: "Work not found" }, 404);
 
@@ -652,7 +652,7 @@ const workMediaRoutes = new Hono()
 	// The manifest is metadata: it gates on access and the household limit (chapter titles
 	// are part of the Work), but the meter draws on the units, where attention actually
 	// goes — there is no minute spent opening a table of contents.
-	.get("/works/:id/sections", requireUserOrShareLink, async (c) => {
+	.get("/works/:id/sections", requireReachableWork, requireUserOrShareLink, async (c) => {
 		const work = await findWorkRow(c.req.param("id"));
 		if (!work) return c.json({ error: "Work not found" }, 404);
 
@@ -771,7 +771,7 @@ const workMediaRoutes = new Hono()
 	// request, minted at a moment the same gate ladder the audio and page routes ran was
 	// just checked. *How a File Reaches You*'s rule, carried to creator code; the delivery
 	// module (`routes/build-delivery.ts`) is the serve half.
-	.get("/works/:id/play", requireUserOrShareLink, async (c) => {
+	.get("/works/:id/play", requireReachableWork, requireUserOrShareLink, async (c) => {
 		const work = await findWorkRow(c.req.param("id"));
 		if (!work) return c.json({ error: "Work not found" }, 404);
 
@@ -846,45 +846,51 @@ const workMediaRoutes = new Hono()
 	// only for a Work you can currently reach. Share links do not carry saves: a save
 	// belongs to the player's account, and a link is not an account (the refusal is
 	// `requireAuth`, which is also why this route does not take `requireUserOrShareLink`).
-	.put("/works/:id/save", requireAuth, zValidator("json", saveBlobSchema), async (c) => {
-		const user = c.get("user");
-		const work = await findWorkRow(c.req.param("id"));
-		if (!work) return c.json({ error: "Work not found" }, 404);
+	.put(
+		"/works/:id/save",
+		requireReachableWork,
+		requireAuth,
+		zValidator("json", saveBlobSchema),
+		async (c) => {
+			const user = c.get("user");
+			const work = await findWorkRow(c.req.param("id"));
+			if (!work) return c.json({ error: "Work not found" }, 404);
 
-		const access = await workAccessFor(c, work);
-		if (!access.canAccess) return c.json({ error: "Access required", access }, 403);
+			const access = await workAccessFor(c, work);
+			if (!access.canAccess) return c.json({ error: "Access required", access }, 403);
 
-		// The perk is a held Anthers Badge, read the same way the Badges page reads it.
-		const held = await heldAnthersBadgeAmount(user.id);
-		if (badgeFor(held).badge === null) {
-			return c.json({ error: SAVE_SYNC_PERK_ERROR }, 402);
-		}
+			// The perk is a held Anthers Badge, read the same way the Badges page reads it.
+			const held = await heldAnthersBadgeAmount(user.id);
+			if (badgeFor(held).badge === null) {
+				return c.json({ error: SAVE_SYNC_PERK_ERROR }, 402);
+			}
 
-		const { blob, runtime, note } = c.req.valid("json");
-		const bytes = blob.length; // a base64 string's length bounds the bytes above it
-		if (bytes > SAVE_BLOB_MAX_CHARS) {
-			return c.json({ error: `That save is over the ${SAVE_BLOB_MAX_BYTES_LABEL} limit.` }, 413);
-		}
+			const { blob, runtime, note } = c.req.valid("json");
+			const bytes = blob.length; // a base64 string's length bounds the bytes above it
+			if (bytes > SAVE_BLOB_MAX_CHARS) {
+				return c.json({ error: `That save is over the ${SAVE_BLOB_MAX_BYTES_LABEL} limit.` }, 413);
+			}
 
-		// The upsert IS the newest-write-wins rule: one row, replaced whole.
-		const [save] = await db
-			.insert(workSaves)
-			.values({ userId: user.id, workId: work.id, blob, runtime, note, byteSize: bytes })
-			.onConflictDoUpdate({
-				target: [workSaves.userId, workSaves.workId],
-				set: {
-					blob: sql`excluded.blob`,
-					runtime: sql`excluded.runtime`,
-					note: sql`excluded.note`,
-					byteSize: sql`excluded.byte_size`,
-					updatedAt: new Date(),
-				},
-			})
-			.returning({ id: workSaves.id, updatedAt: workSaves.updatedAt });
-		queueReaderWrite(() => queueWorkSave(user.id, work.id));
-		return c.json({ saved: true as const, updatedAt: save.updatedAt });
-	})
-	.get("/works/:id/save", requireAuth, async (c) => {
+			// The upsert IS the newest-write-wins rule: one row, replaced whole.
+			const [save] = await db
+				.insert(workSaves)
+				.values({ userId: user.id, workId: work.id, blob, runtime, note, byteSize: bytes })
+				.onConflictDoUpdate({
+					target: [workSaves.userId, workSaves.workId],
+					set: {
+						blob: sql`excluded.blob`,
+						runtime: sql`excluded.runtime`,
+						note: sql`excluded.note`,
+						byteSize: sql`excluded.byte_size`,
+						updatedAt: new Date(),
+					},
+				})
+				.returning({ id: workSaves.id, updatedAt: workSaves.updatedAt });
+			queueReaderWrite(() => queueWorkSave(user.id, work.id));
+			return c.json({ saved: true as const, updatedAt: save.updatedAt });
+		},
+	)
+	.get("/works/:id/save", requireReachableWork, requireAuth, async (c) => {
 		const user = c.get("user");
 		const work = await findWorkRow(c.req.param("id"));
 		if (!work) return c.json({ error: "Work not found" }, 404);
@@ -936,7 +942,7 @@ const workMediaRoutes = new Hono()
 	// are enabled *and* confirmed. Everything else comes back as a page with no panels,
 	// which the user treats as a whole page — a comic publishes with no panel work at
 	// all.
-	.get("/works/:id/panels", requireUserOrShareLink, async (c) => {
+	.get("/works/:id/panels", requireReachableWork, requireUserOrShareLink, async (c) => {
 		const work = await findWorkRow(c.req.param("id"));
 		if (!work) return c.json({ error: "Work not found" }, 404);
 
