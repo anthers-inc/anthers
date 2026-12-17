@@ -48,11 +48,21 @@ export interface ComponentHealth {
 	ms?: number;
 }
 
-/** One queue's depth counts, for the alerting and Admin surfaces. Never rendered publicly. */
+/**
+ * One queue's depth counts, for the alerting and Admin surfaces. Never rendered on the
+ * public status page. The component's own state is the 24-hour failure window; the depth
+ * counts are what pg-boss currently holds, which is why a queue can be operational with
+ * old failed rows still retained.
+ */
 export interface QueueDepth {
 	name: string;
-	ready: number;
+	/** Jobs waiting to start (pg-boss `created`). */
+	waiting: number;
+	/** Jobs waiting out a retry backoff (pg-boss `retry`). */
+	retry: number;
+	/** Jobs running now (pg-boss `active`). */
 	active: number;
+	/** Failed jobs pg-boss still retains (pg-boss `failed`). */
 	failed: number;
 }
 
@@ -90,22 +100,58 @@ async function checkDatabase(): Promise<ComponentHealth> {
 	}
 }
 
+/** The queue's state and, when it answered, the depth counts an operator reads. */
+interface QueueInspection {
+	health: ComponentHealth;
+	queueDepths?: QueueDepth[];
+}
+
+/**
+ * Fold pg-boss's per-queue state counts into depths, dropping idle queues — a queue with
+ * nothing in it is zero by definition and the Admin console already knows the full list.
+ */
+export function queueDepthsFromRows(
+	rows: { name: string; state: string; n: number }[],
+): QueueDepth[] {
+	const depths = new Map<string, QueueDepth>();
+	for (const row of rows) {
+		let entry = depths.get(row.name);
+		if (!entry) {
+			entry = { name: row.name, waiting: 0, retry: 0, active: 0, failed: 0 };
+			depths.set(row.name, entry);
+		}
+		if (row.state === "created") entry.waiting = row.n;
+		else if (row.state === "retry") entry.retry = row.n;
+		else if (row.state === "active") entry.active = row.n;
+		else if (row.state === "failed") entry.failed = row.n;
+	}
+	return [...depths.values()]
+		.filter((depth) => depth.waiting + depth.retry + depth.active + depth.failed > 0)
+		.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /**
  * The queue probe: read the `pgboss` schema directly, the way the admin route does —
  * 🚨 **not `queue.getQueues()`**, which requires `boss.start()`, and `start()` is what the
  * worker process calls rather than this one; a process-local answer would read "down" on a
  * healthy deployment whose worker is the one holding the queue. The tables are in the
  * shared database, so a SQL read reflects the queue's actual state to whichever process
- * asks. Queues are seeded from the `QUEUES` constant the same way the admin console seeds
- * them, so an idle-but-healthy queue (its completed jobs pruned to zero rows) still reads.
+ * asks. Only queues with work in them appear in the depths — an idle queue is zero by
+ * definition and the Admin console seeds its full queue list from `QUEUES` itself.
  */
-async function checkQueue(): Promise<ComponentHealth> {
+async function checkQueue(): Promise<QueueInspection> {
 	const started = Date.now();
 	try {
 		const exists = await db.execute(sql`SELECT to_regclass('pgboss.job') IS NOT NULL AS present`);
 		const present = rowsOf<{ present: boolean }>(exists)[0]?.present === true;
 		if (!present)
-			return { state: "down", detail: "The job queue is not answering.", ms: Date.now() - started };
+			return {
+				health: {
+					state: "down",
+					detail: "The job queue is not answering.",
+					ms: Date.now() - started,
+				},
+			};
 		// 🚨 **The failed/retry count is time-boxed to the last 24 hours, on purpose.**
 		// A retry budget exhausted during a rolling deploy's one-minute window (old workers
 		// running code a column migration has just raced) leaves a permanent `failed` row
@@ -114,19 +160,33 @@ async function checkQueue(): Promise<ComponentHealth> {
 		// such row. A *live* recurring failure keeps creating fresh rows and still trips
 		// the check; a superseded one ages out on its own. The window matches the
 		// 24h-resurface rule the error tracker alerts on.
-		const counts = await db.execute(sql`
-			SELECT state::text AS state, count(*)::int AS n
-			FROM pgboss.job
-			WHERE state IN ('failed','retry')
-				AND started_on > now() - interval '24 hours'
-			GROUP BY state
-		`);
+		const [counts, depthRows] = await Promise.all([
+			db.execute(sql`
+				SELECT state::text AS state, count(*)::int AS n
+				FROM pgboss.job
+				WHERE state IN ('failed','retry')
+					AND started_on > now() - interval '24 hours'
+				GROUP BY state
+			`),
+			db.execute(sql`
+				SELECT name, state::text AS state, count(*)::int AS n
+				FROM pgboss.job
+				WHERE state IN ('created','retry','active','failed')
+				GROUP BY name, state
+			`),
+		]);
+		const queueDepths = queueDepthsFromRows(
+			rowsOf<{ name: string; state: string; n: number }>(depthRows),
+		);
+
 		const byState = new Map<string, number>();
 		for (const row of rowsOf<{ state: string; n: number }>(counts)) {
 			byState.set(row.state, row.n);
 		}
 		const failed = (byState.get("failed") ?? 0) + (byState.get("retry") ?? 0);
-		if (failed === 0) return { state: "operational", ms: Date.now() - started };
+		if (failed === 0) {
+			return { health: { state: "operational", ms: Date.now() - started }, queueDepths };
+		}
 		// When the condition began, from the evidence itself: the oldest failure still in
 		// the window. Drives the status page's "for N hours" — a duration a user can
 		// act on, derived from the row rather than invented.
@@ -138,16 +198,21 @@ async function checkQueue(): Promise<ComponentHealth> {
 		`);
 		const since = rowsOf<{ since: string | null }>(oldest)[0]?.since ?? null;
 		return {
-			state: "degraded",
-			detail: "The job queue is holding failed jobs.",
-			...(since ? { since: new Date(since).toISOString() } : {}),
-			ms: Date.now() - started,
+			health: {
+				state: "degraded",
+				detail: "The job queue is holding failed jobs.",
+				...(since ? { since: new Date(since).toISOString() } : {}),
+				ms: Date.now() - started,
+			},
+			queueDepths,
 		};
 	} catch {
 		return {
-			state: "down",
-			detail: "The job queue is not answering.",
-			ms: Date.now() - started,
+			health: {
+				state: "down",
+				detail: "The job queue is not answering.",
+				ms: Date.now() - started,
+			},
 		};
 	}
 }
@@ -162,7 +227,8 @@ async function checkQueue(): Promise<ComponentHealth> {
  * whether Anthers is serving.
  */
 export async function healthReport(): Promise<HealthReport> {
-	const [database, jobQueue] = await Promise.all([checkDatabase(), checkQueue()]);
+	const [database, queue] = await Promise.all([checkDatabase(), checkQueue()]);
+	const jobQueue = queue.health;
 
 	let state: HealthReport["state"] = "operational";
 	if (database.state === "down") state = "down";
@@ -171,6 +237,7 @@ export async function healthReport(): Promise<HealthReport> {
 	return {
 		state,
 		components: { database, jobQueue },
+		...(queue.queueDepths ? { queueDepths: queue.queueDepths } : {}),
 		memory: readMemory(),
 		checkedAt: new Date().toISOString(),
 	};

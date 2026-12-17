@@ -179,6 +179,105 @@ function jobsWithWork() {
 
 const PRESERVATION = { works: 12, bytes: 8 * 1024 ** 3, monthlyCost: 1.5 };
 
+interface HealthFixture {
+	state: string;
+	components: Record<string, { state: string; detail?: string; since?: string; ms?: number }>;
+	queueDepths?: { name: string; waiting: number; retry: number; active: number; failed: number }[];
+	memory: {
+		rssBytes: number;
+		limitBytes: number | null;
+		ratio: number | null;
+		sampledAt: string;
+	};
+	checkedAt: string;
+	memoryAlertRatio: number;
+}
+
+interface ErrorIssuesFixture {
+	issues: Array<{
+		id: number;
+		source: string;
+		message: string;
+		count: number;
+		firstSeenAt: string;
+		lastSeenAt: string;
+		release: string;
+		route: string | null;
+	}>;
+	summary: { total: number; seenLast24h: number; bySource: Record<string, number> };
+	limit: number;
+}
+
+interface StatusRecordFixture {
+	heartbeat: { state: string; lastReportAt: string | null; detail?: string };
+	history: {
+		windowDays: number;
+		since: string | null;
+		components: Array<{
+			component: string;
+			name: string;
+			uptimePct: number | null;
+			days: Array<{ day: string; state: string | null }>;
+		}>;
+		incidents: Array<{
+			id: number;
+			component: string;
+			name: string;
+			severity: string;
+			openedAt: string;
+			resolvedAt: string | null;
+			updates: Array<{ at: string; severity: string; note: string }>;
+		}>;
+		generatedAt: string;
+	};
+}
+
+const HEALTH: HealthFixture = {
+	state: "operational",
+	components: {
+		database: { state: "operational", ms: 12 },
+		jobQueue: { state: "operational", ms: 8 },
+	},
+	queueDepths: [],
+	memory: {
+		rssBytes: 280 * 1024 ** 2,
+		limitBytes: 1024 ** 3,
+		ratio: (280 * 1024 ** 2) / 1024 ** 3,
+		sampledAt: "2026-12-17T12:00:00.000Z",
+	},
+	checkedAt: "2026-12-17T12:00:00.000Z",
+	memoryAlertRatio: 0.85,
+};
+
+const ERROR_ISSUES: ErrorIssuesFixture = {
+	issues: [],
+	summary: { total: 0, seenLast24h: 0, bySource: {} },
+	limit: 100,
+};
+
+function historyComponent(name: string, state: string | null, uptimePct: number | null) {
+	return {
+		component: name.toLowerCase(),
+		name,
+		uptimePct,
+		days: [
+			{ day: "2026-12-16", state },
+			{ day: "2026-12-17", state },
+		],
+	};
+}
+
+const STATUS_RECORD: StatusRecordFixture = {
+	heartbeat: { state: "operational", lastReportAt: "2026-12-17T11:59:00.000Z" },
+	history: {
+		windowDays: 90,
+		since: "2026-12-16",
+		components: [historyComponent("API", "operational", 100)],
+		incidents: [],
+		generatedAt: "2026-12-17T12:00:00.000Z",
+	},
+};
+
 interface ApiState {
 	jobs: unknown;
 	jobsStatus: number;
@@ -186,6 +285,12 @@ interface ApiState {
 	preservationStatus: number;
 	resources: ResourcesFixture;
 	resourcesStatus: number;
+	health: HealthFixture;
+	healthStatus: number;
+	errorIssues: ErrorIssuesFixture;
+	errorIssuesStatus: number;
+	statusRecord: StatusRecordFixture;
+	statusRecordStatus: number;
 }
 
 let api: ApiState;
@@ -242,6 +347,21 @@ function installApi(): void {
 				? jsonResponse(api.resources)
 				: jsonResponse({ error: "The resource service did not answer." }, api.resourcesStatus);
 		}
+		if (path === "/api/admin/infrastructure/health") {
+			return api.healthStatus === 200
+				? jsonResponse(api.health)
+				: jsonResponse({ error: "The health service did not answer." }, api.healthStatus);
+		}
+		if (path === "/api/admin/infrastructure/errors") {
+			return api.errorIssuesStatus === 200
+				? jsonResponse(api.errorIssues)
+				: jsonResponse({ error: "The error tracker did not answer." }, api.errorIssuesStatus);
+		}
+		if (path === "/api/admin/infrastructure/status") {
+			return api.statusRecordStatus === 200
+				? jsonResponse(api.statusRecord)
+				: jsonResponse({ error: "The status service did not answer." }, api.statusRecordStatus);
+		}
 		return new Response("not found", { status: 404 });
 	}) as typeof fetch;
 }
@@ -271,6 +391,12 @@ beforeEach(() => {
 		preservationStatus: 200,
 		resources: resourcesWithSnapshot(),
 		resourcesStatus: 200,
+		health: structuredClone(HEALTH),
+		healthStatus: 200,
+		errorIssues: structuredClone(ERROR_ISSUES),
+		errorIssuesStatus: 200,
+		statusRecord: structuredClone(STATUS_RECORD),
+		statusRecordStatus: 200,
 	};
 	gate = null;
 	installApi();
@@ -296,7 +422,9 @@ describe("the verdict the page leads with", () => {
 		await waitFor(() => pageText().includes("No Problems Detected"), "rendered its verdict");
 
 		expect(pageText()).toContain("Current Health");
-		expect(pageText()).toContain("The queues, media jobs, and resource readings");
+		expect(pageText()).toContain(
+			"The queues, media jobs, resources, health probes, errors, and status record",
+		);
 		// The verdict leads: it is the first section heading on the page.
 		const headings = [...document.querySelectorAll("h2")].map((heading) => heading.textContent);
 		expect(headings[0]).toBe("Current Health");
@@ -318,10 +446,13 @@ describe("the verdict the page leads with", () => {
 		api.jobsStatus = 500;
 		api.preservationStatus = 500;
 		api.resourcesStatus = 500;
+		api.healthStatus = 500;
+		api.errorIssuesStatus = 500;
+		api.statusRecordStatus = 500;
 		await mountAdminPage(<Infrastructure />);
 
 		await waitFor(() => pageText().includes("Health Unavailable"), "reported no readings at all");
-		expect(pageText()).toContain("None of the job, preservation, or resource reads answered.");
+		expect(pageText()).toContain("None of the reads on this page answered.");
 		expect(pageText()).not.toContain("No Problems Detected");
 	});
 
@@ -362,21 +493,22 @@ describe("the verdict the page leads with", () => {
 });
 
 describe("the page's Refresh", () => {
-	test("reloads jobs, preservation and resources together", async () => {
+	test("reloads jobs, preservation, resources, health, errors and status together", async () => {
 		await mountAdminPage(<Infrastructure />);
 		await waitFor(() => pageText().includes("No Problems Detected"), "rendered its verdict");
 
-		const before = {
-			jobs: countRequests("/api/admin/jobs"),
-			preservation: countRequests("/api/admin/preservation"),
-			resources: countRequests("/api/admin/infrastructure/resources"),
-		};
+		const paths = [
+			"/api/admin/jobs",
+			"/api/admin/preservation",
+			"/api/admin/infrastructure/resources",
+			"/api/admin/infrastructure/health",
+			"/api/admin/infrastructure/errors",
+			"/api/admin/infrastructure/status",
+		];
+		const before = Object.fromEntries(paths.map((path) => [path, countRequests(path)]));
 		click(findButton("Refresh"));
 		await waitFor(
-			() =>
-				countRequests("/api/admin/jobs") > before.jobs &&
-				countRequests("/api/admin/preservation") > before.preservation &&
-				countRequests("/api/admin/infrastructure/resources") > before.resources,
+			() => paths.every((path) => countRequests(path) > (before[path] ?? 0)),
 			"reloaded every section",
 		);
 		await waitFor(() => !pageText().includes("Refreshing…"), "finished reloading");
@@ -505,5 +637,179 @@ describe("the resource thresholds", () => {
 			(heading) => heading.textContent?.trim() === "Resources",
 		);
 		expect(headings).toHaveLength(1);
+	});
+});
+
+function healthValue(label: string): string {
+	const term = [...document.querySelectorAll("#system-health dt")].find(
+		(node) => node.textContent?.trim() === label,
+	);
+	return term?.nextElementSibling?.textContent?.trim() ?? "";
+}
+
+describe("the system health, error issues and status record sections", () => {
+	test("renders the health probes, memory reading and queue depth totals", async () => {
+		api.health = {
+			...structuredClone(HEALTH),
+			components: {
+				database: { state: "operational", ms: 14 },
+				jobQueue: { state: "operational", ms: 22 },
+			},
+			queueDepths: [
+				{ name: "render-paged", waiting: 3, retry: 1, active: 2, failed: 0 },
+				{ name: "process-audio", waiting: 0, retry: 0, active: 1, failed: 1 },
+			],
+			memory: {
+				rssBytes: 512 * 1024 ** 2,
+				limitBytes: 1024 ** 3,
+				ratio: 0.5,
+				sampledAt: "2026-12-17T12:00:00.000Z",
+			},
+		};
+		await mountAdminPage(<Infrastructure />);
+		await waitFor(() => pageText().includes("50.0%"), "rendered the memory reading");
+
+		const section = document.getElementById("system-health");
+		if (!section) throw new Error("No system-health section.");
+		const text = section.textContent ?? "";
+		expect(text).toContain("Database");
+		expect(text).toContain("14 ms");
+		expect(text).toContain("Job Queue");
+		expect(text).toContain("22 ms");
+		expect(text).toContain("512.0 MB");
+		expect(text).toContain("1.00 GiB");
+		expect(text).toContain("Across 2 queues holding work.");
+		expect(healthValue("Waiting")).toBe("3");
+		expect(healthValue("Retrying")).toBe("1");
+		expect(healthValue("Active")).toBe("3");
+		expect(healthValue("Failed")).toBe("1");
+	});
+
+	test("names a down database, memory over the alarm line, error issues seen today, and a missing outside report", async () => {
+		api.health = {
+			...structuredClone(HEALTH),
+			state: "down",
+			components: {
+				database: { state: "down", detail: "The database is not answering.", ms: 2000 },
+				jobQueue: { state: "operational", ms: 22 },
+			},
+			memory: {
+				rssBytes: 900 * 1024 ** 2,
+				limitBytes: 1024 ** 3,
+				ratio: 900 / 1024,
+				sampledAt: "2026-12-17T12:00:00.000Z",
+			},
+		};
+		api.errorIssues = {
+			issues: [
+				{
+					id: 3,
+					source: "api",
+					message: "TypeError: cannot read properties of undefined",
+					count: 7,
+					firstSeenAt: "2026-12-16T10:00:00.000Z",
+					lastSeenAt: "2026-12-17T11:30:00.000Z",
+					release: "2026.12.7",
+					route: "/api/works/[id]",
+				},
+			],
+			summary: { total: 3, seenLast24h: 2, bySource: { api: 2, browser: 1 } },
+			limit: 100,
+		};
+		api.statusRecord = {
+			...structuredClone(STATUS_RECORD),
+			heartbeat: { state: "unknown", lastReportAt: null },
+		};
+		await mountAdminPage(<Infrastructure />);
+		await waitFor(() => pageText().includes("Attention Needed"), "raised the verdict");
+
+		expect(pageText()).toContain("The database probe reports down.");
+		expect(pageText()).toContain("API memory is at 87.9% of its container ceiling.");
+		expect(pageText()).toContain("2 error issues seen in the last 24 hours.");
+		expect(pageText()).toContain("The outside check has no fresh report.");
+		expect(pageText()).toContain("2 error issues seen in the last 24 hours.");
+
+		const errors = document.getElementById("error-issues");
+		if (!errors) throw new Error("No error-issues section.");
+		const errorText = errors.textContent ?? "";
+		expect(errorText).toContain("3 issues tracked, 2 seen in the last 24 hours.");
+		expect(errorText).toContain("By source: api 2, browser 1.");
+		expect(errorText).toContain("TypeError: cannot read properties of undefined");
+		expect(errorText).toContain("Release 2026.12.7");
+		expect(errorText).toContain("/api/works/[id]");
+		expect(errors.querySelector("table")?.textContent).toContain("7");
+
+		const status = document.getElementById("status-record");
+		if (!status) throw new Error("No status-record section.");
+		expect(status.textContent).toContain("No Fresh Report");
+		expect(status.textContent).toContain("No report has ever landed.");
+	});
+
+	test("renders the heartbeat, uptime and incident feed", async () => {
+		api.statusRecord = {
+			heartbeat: {
+				state: "degraded",
+				lastReportAt: "2026-12-17T11:55:00.000Z",
+				detail: "the hub answered slowly",
+			},
+			history: {
+				windowDays: 90,
+				since: "2026-12-16",
+				components: [
+					historyComponent("API", "operational", 99.5),
+					historyComponent("Worker", "degraded", 98.25),
+				],
+				incidents: [
+					{
+						id: 7,
+						component: "worker",
+						name: "Worker",
+						severity: "degraded",
+						openedAt: "2026-12-17T10:00:00.000Z",
+						resolvedAt: null,
+						updates: [
+							{
+								at: "2026-12-17T10:00:00.000Z",
+								severity: "degraded",
+								note: "The job queue is holding failed jobs.",
+							},
+						],
+					},
+				],
+				generatedAt: "2026-12-17T12:00:00.000Z",
+			},
+		};
+		await mountAdminPage(<Infrastructure />);
+		await waitFor(() => pageText().includes("99.50% uptime"), "rendered the uptime history");
+
+		const section = document.getElementById("status-record");
+		if (!section) throw new Error("No status-record section.");
+		const text = section.textContent ?? "";
+		expect(text).toContain("Last report");
+		expect(text).toContain("the hub answered slowly");
+		expect(text).toContain("98.25% uptime");
+		expect(text).toContain("Ongoing");
+		expect(text).toContain("The job queue is holding failed jobs.");
+		expect(text).toContain("Opened");
+	});
+
+	test("says the record is empty only after a successful read, and reports a failed new read in the verdict", async () => {
+		await mountAdminPage(<Infrastructure />);
+		await waitFor(
+			() => pageText().includes("The error tracker holds no issues."),
+			"rendered empty issues",
+		);
+		expect(pageText()).toContain("No incidents were recorded in the last 90 days.");
+		expect(pageText()).toContain("100.00% uptime");
+
+		await unmountAll();
+		api.healthStatus = 500;
+		await mountAdminPage(<Infrastructure />);
+		await waitFor(() => pageText().includes("Partial Reading"), "reported the partial reading");
+		expect(pageText()).toContain("Could not read the system health probes");
+		expect(document.getElementById("system-health")?.textContent).toContain(
+			"The health read failed: The health service did not answer.",
+		);
+		expect(pageText()).not.toContain("No Problems Detected");
 	});
 });

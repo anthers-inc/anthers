@@ -91,6 +91,7 @@ import {
 	emailLibrary,
 	emailLibraryEntry,
 } from "../services/email-library.js";
+import { readErrorIssues } from "../services/error-tracker.js";
 import {
 	addPhase,
 	deletePhase,
@@ -99,6 +100,8 @@ import {
 	updatePhase,
 	updatePlanSettings,
 } from "../services/financial-plan.js";
+import { healthReport } from "../services/health.js";
+import { readHeartbeatState } from "../services/heartbeat.js";
 import {
 	ISSUE_QUEUE_LIMIT,
 	ingestIssueReport,
@@ -113,6 +116,7 @@ import {
 	placeHold,
 	preservationExpiry,
 } from "../services/legal-hold.js";
+import { MEMORY_ALERT_RATIO } from "../services/memory.js";
 import {
 	dismissReports,
 	hideSubject,
@@ -153,6 +157,7 @@ import {
 	reopenRecurringInstance,
 	setSalesTaxFrequency,
 } from "../services/recurring.js";
+import { statusPageHistory } from "../services/status-history.js";
 import {
 	rawSessionCount,
 	trafficBySource,
@@ -1908,6 +1913,25 @@ const adminRoutes = new Hono<AdminEnv>()
 			spendNote:
 				"Spend is per account in DigitalOcean's billing, not per component, so the Billing and Usage link is where it lives.",
 		});
+	})
+
+	// ── System health, error issues and the status record ───────────────────────
+	// The operator side of what /api/status renders publicly: the probe timings, memory
+	// reading and queue depths `/health` holds, the error tracker's issues, and the status
+	// sampler's 90-day record with the outside check's heartbeat. All of it is behind the
+	// admin gate — the public page carries only states and sentences, and the numbers stay
+	// here and on `/health` rather than on the public status answer.
+	//
+	// The memory alarm ratio travels with the health read so the screen judges the reading
+	// against the same line `services/memory.ts` alarms on, never a second copy of the number.
+	.get("/infrastructure/health", async (c) => {
+		const report = await healthReport();
+		return c.json({ ...report, memoryAlertRatio: MEMORY_ALERT_RATIO });
+	})
+	.get("/infrastructure/errors", async (c) => c.json(await readErrorIssues()))
+	.get("/infrastructure/status", async (c) => {
+		const [heartbeat, history] = await Promise.all([readHeartbeatState(), statusPageHistory(90)]);
+		return c.json({ heartbeat, history });
 	})
 
 	// ── DMCA ────────────────────────────────────────────────────────────────────

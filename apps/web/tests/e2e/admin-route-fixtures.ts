@@ -371,6 +371,40 @@ const RESOURCES = {
 	spendNote: "",
 };
 
+const HEALTH = {
+	state: "operational",
+	components: {
+		database: { state: "operational", ms: 2 },
+		jobQueue: { state: "operational", ms: 3 },
+	},
+	queueDepths: [],
+	memory: {
+		rssBytes: 200 * 1024 ** 2,
+		limitBytes: null,
+		ratio: null,
+		sampledAt: NOW,
+	},
+	checkedAt: NOW,
+	memoryAlertRatio: 0.85,
+};
+
+const ERROR_ISSUES = {
+	issues: [],
+	summary: { total: 0, seenLast24h: 0, bySource: {} },
+	limit: 100,
+};
+
+const STATUS_RECORD = {
+	heartbeat: { state: "operational", lastReportAt: NOW },
+	history: {
+		windowDays: 90,
+		since: null,
+		components: [],
+		incidents: [],
+		generatedAt: NOW,
+	},
+};
+
 const ATPROTO_DRIFT = {
 	report: {
 		generatedAt: NOW,
@@ -667,6 +701,9 @@ export type AdminReadKey =
 	| "jobs"
 	| "preservation"
 	| "resources"
+	| "health"
+	| "errorIssues"
+	| "statusRecord"
 	| "atprotoDrift"
 	| "failedMail"
 	| "emailLibrary"
@@ -714,6 +751,9 @@ function keyFor(url: URL): AdminReadKey | null {
 	if (path === "/api/admin/jobs") return "jobs";
 	if (path === "/api/admin/preservation") return "preservation";
 	if (path === "/api/admin/infrastructure/resources") return "resources";
+	if (path === "/api/admin/infrastructure/health") return "health";
+	if (path === "/api/admin/infrastructure/errors") return "errorIssues";
+	if (path === "/api/admin/infrastructure/status") return "statusRecord";
 	if (path === "/api/admin/atproto/drift") return "atprotoDrift";
 	if (path === "/api/admin/failed-mail") return "failedMail";
 	if (path === "/api/admin/email-library") return "emailLibrary";
@@ -777,6 +817,12 @@ function defaultFor(key: AdminReadKey, url: URL): AdminReadValue {
 			return PRESERVATION;
 		case "resources":
 			return RESOURCES;
+		case "health":
+			return HEALTH;
+		case "errorIssues":
+			return ERROR_ISSUES;
+		case "statusRecord":
+			return STATUS_RECORD;
 		case "atprotoDrift":
 			return ATPROTO_DRIFT;
 		case "failedMail":

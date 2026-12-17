@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Infrastructure: current job and queue health, media processing, the resource view, and
- * links out to the dashboards where live logs and spend actually live.
+ * Infrastructure: current job and queue health, media processing, the resource view, system
+ * health, error issues, the status record, and links out to the dashboards where live logs and
+ * spend actually live.
  *
  * The links are deliberate rather than a stopgap. DigitalOcean and Cloudflare already show logs,
  * metrics and billing, and an in-app copy of them would be a second picture of the same thing that
@@ -18,8 +19,14 @@
  * (b) the trend across snapshots, which is the operator's actual upgrade signal. Raw current
  * metrics stay in DO's dashboards; this section is the judgment layer over them.
  *
- * The page's Refresh control reloads all three reads — jobs, preservation and resources — so a
- * button labeled Refresh cannot leave two thirds of the page showing an older instant.
+ * **The operator side of the status page lives here too** — the health probes' timings, the
+ * memory reading and queue depths `/health` holds, the error tracker's issues, and the status
+ * sampler's record with the outside check's heartbeat. The public page carries only states and
+ * sentences; the numbers belong behind the admin gate.
+ *
+ * The page's Refresh control reloads every read — jobs, preservation, resources, health, error
+ * issues and the status record — so a button labeled Refresh cannot leave part of the page
+ * showing an older instant.
  */
 
 import {
@@ -101,6 +108,175 @@ interface Resources {
 	howToSnapshot: string;
 	components: ComponentView[];
 	spendNote: string;
+}
+
+type ComponentState = "operational" | "degraded" | "down";
+
+interface HealthProbe {
+	state: ComponentState;
+	detail?: string;
+	since?: string;
+	ms?: number;
+}
+
+interface QueueDepth {
+	name: string;
+	waiting: number;
+	retry: number;
+	active: number;
+	failed: number;
+}
+
+interface SystemHealth {
+	state: ComponentState;
+	components: Record<string, HealthProbe>;
+	queueDepths?: QueueDepth[];
+	memory: {
+		rssBytes: number;
+		limitBytes: number | null;
+		ratio: number | null;
+		sampledAt: string;
+	};
+	checkedAt: string;
+	/** The alarm line `services/memory.ts` uses, carried with the read rather than copied here. */
+	memoryAlertRatio: number;
+}
+
+interface ErrorIssue {
+	id: number;
+	source: string;
+	message: string;
+	count: number;
+	firstSeenAt: string;
+	lastSeenAt: string;
+	release: string;
+	route: string | null;
+}
+
+interface ErrorIssues {
+	issues: ErrorIssue[];
+	summary: { total: number; seenLast24h: number; bySource: Record<string, number> };
+	limit: number;
+}
+
+interface StatusHeartbeat {
+	state: "operational" | "degraded" | "down" | "unknown";
+	lastReportAt: string | null;
+	detail?: string;
+}
+
+interface StatusHistoryComponent {
+	component: string;
+	name: string;
+	uptimePct: number | null;
+	days: { day: string; state: ComponentState | null }[];
+}
+
+interface StatusIncident {
+	id: number;
+	component: string;
+	name: string;
+	severity: "degraded" | "down";
+	openedAt: string;
+	resolvedAt: string | null;
+	updates: { at: string; severity: ComponentState; note: string }[];
+}
+
+interface StatusRecord {
+	heartbeat: StatusHeartbeat;
+	history: {
+		windowDays: number;
+		since: string | null;
+		components: StatusHistoryComponent[];
+		incidents: StatusIncident[];
+		generatedAt: string;
+	};
+}
+
+/** The state word beside a health badge — the color is never the only signal. */
+const COMPONENT_STATE_LABEL: Record<ComponentState, string> = {
+	operational: "Operational",
+	degraded: "Degraded",
+	down: "Down",
+};
+
+const COMPONENT_STATE_BADGE: Record<ComponentState, string> = {
+	operational: "badge badge-sm badge-success",
+	degraded: "badge badge-sm badge-warning",
+	down: "badge badge-sm badge-error",
+};
+
+/** The two probes `/health` answers, named for an operator rather than by their JSON keys. */
+const PROBE_LABELS: Record<string, string> = {
+	database: "Database",
+	jobQueue: "Job Queue",
+};
+
+const HEARTBEAT_LABEL: Record<StatusHeartbeat["state"], string> = {
+	operational: "Operational",
+	degraded: "Degraded",
+	down: "Down",
+	unknown: "No Fresh Report",
+};
+
+const HEARTBEAT_BADGE: Record<StatusHeartbeat["state"], string> = {
+	operational: "badge badge-sm badge-success",
+	degraded: "badge badge-sm badge-warning",
+	down: "badge badge-sm badge-error",
+	unknown: "badge badge-sm badge-ghost",
+};
+
+const FINDING_DOT_CLASS: Record<"bad" | "warn", string> = {
+	bad: "mt-1.5 h-2 w-2 shrink-0 rounded-full bg-error",
+	warn: "mt-1.5 h-2 w-2 shrink-0 rounded-full bg-warning",
+};
+
+const MEMORY_STATE_VIEW: Record<"none" | "alarm" | "ok", { label: string; badgeClass: string }> = {
+	none: { label: "No Ceiling", badgeClass: "badge badge-sm badge-ghost" },
+	alarm: { label: "Above Alarm Line", badgeClass: "badge badge-sm badge-warning" },
+	ok: { label: "Within Ceiling", badgeClass: "badge badge-sm badge-success" },
+};
+
+const DAY_STATE_CLASS: Record<ComponentState | "none", string> = {
+	operational: "h-3 min-w-0 flex-1 rounded-[1px] bg-success",
+	degraded: "h-3 min-w-0 flex-1 rounded-[1px] bg-warning",
+	down: "h-3 min-w-0 flex-1 rounded-[1px] bg-error",
+	none: "h-3 min-w-0 flex-1 rounded-[1px] bg-base-content/10",
+};
+
+const INCIDENT_SEVERITY_BADGE: Record<"degraded" | "down", string> = {
+	degraded: "badge badge-sm badge-warning",
+	down: "badge badge-sm badge-error",
+};
+
+const MEDIA_STATUS_BADGE: Record<string, string> = {
+	failed: "badge badge-error",
+	completed: "badge badge-success",
+};
+
+const MEDIA_PROBLEM_BADGE: Record<"stuck" | "failed", string> = {
+	stuck: "badge badge-sm badge-warning",
+	failed: "badge badge-sm badge-error",
+};
+
+/** A timestamp an operator reads in their own locale; an unparseable value is left as sent. */
+function formatWhen(iso: string): string {
+	const date = new Date(iso);
+	if (Number.isNaN(date.getTime())) return iso;
+	return date.toLocaleString(undefined, {
+		year: "numeric",
+		month: "short",
+		day: "numeric",
+		hour: "numeric",
+		minute: "2-digit",
+	});
+}
+
+/** Bytes as a reading's own unit: GiB for a ceiling, MB for the resident figure. */
+function formatBytes(bytes: number): string {
+	if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GiB`;
+	if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+	return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
 /** The label each signal reads as on a card, title-case per the interface conventions. */
@@ -192,15 +368,37 @@ function healthReading(input: {
 	preservationError: string | null;
 	resources: Resources | null;
 	resourcesError: string | null;
+	health: SystemHealth | null;
+	healthError: string | null;
+	errorIssues: ErrorIssues | null;
+	errorIssuesError: string | null;
+	statusRecord: StatusRecord | null;
+	statusRecordError: string | null;
 	/** True only while the page is still waiting on its first answer from any section. */
 	firstLoad: boolean;
 }): HealthReading {
-	const { jobs, jobsError, preservationError, resources, resourcesError, firstLoad } = input;
+	const {
+		jobs,
+		jobsError,
+		preservationError,
+		resources,
+		resourcesError,
+		health,
+		healthError,
+		errorIssues,
+		errorIssuesError,
+		statusRecord,
+		statusRecordError,
+		firstLoad,
+	} = input;
 	const findings: HealthFinding[] = [];
 	const unread: string[] = [];
 	if (jobsError) unread.push("the job queues");
 	if (preservationError) unread.push("the preservation inventory");
 	if (resourcesError) unread.push("the resource readings");
+	if (healthError) unread.push("the system health probes");
+	if (errorIssuesError) unread.push("the error tracker");
+	if (statusRecordError) unread.push("the status record");
 
 	if (jobs) {
 		const failed = jobs.pgboss.queues.reduce((n, q) => n + q.failed, 0);
@@ -301,11 +499,61 @@ function healthReading(input: {
 		}
 	}
 
+	if (health) {
+		const database = health.components.database;
+		if (database && database.state !== "operational") {
+			findings.push({
+				tone: database.state === "down" ? "bad" : "warn",
+				href: "#system-health",
+				text: `The database probe reports ${COMPONENT_STATE_LABEL[database.state].toLowerCase()}.`,
+			});
+		}
+		if (health.memory.ratio !== null && health.memory.ratio >= health.memoryAlertRatio) {
+			findings.push({
+				tone: "warn",
+				href: "#system-health",
+				text: `API memory is at ${(health.memory.ratio * 100).toFixed(1)}% of its container ceiling.`,
+			});
+		}
+	}
+
+	if (errorIssues && errorIssues.summary.seenLast24h > 0) {
+		findings.push({
+			tone: "warn",
+			href: "#error-issues",
+			text: `${countLabel(errorIssues.summary.seenLast24h, "error issue")} seen in the last 24 hours.`,
+		});
+	}
+
+	if (statusRecord) {
+		const heartbeat = statusRecord.heartbeat;
+		if (heartbeat.state === "down") {
+			findings.push({
+				tone: "bad",
+				href: "#status-record",
+				text: "The outside check reports the site is down.",
+			});
+		} else if (heartbeat.state === "degraded") {
+			findings.push({
+				tone: "warn",
+				href: "#status-record",
+				text: "The outside check reports degraded performance.",
+			});
+		} else if (heartbeat.state === "unknown") {
+			findings.push({
+				tone: "warn",
+				href: "#status-record",
+				text: "The outside check has no fresh report.",
+			});
+		}
+	}
+
 	if (firstLoad) {
 		return {
 			tone: "unknown",
 			label: "Reading Current Health",
-			summary: "Reading the queues, media jobs, and resource snapshots.",
+			summary:
+				"Reading the queues, media jobs, resource snapshots, health probes, errors, and status record.",
 			findings: [],
 		};
 	}
@@ -320,11 +568,11 @@ function healthReading(input: {
 		};
 	}
 	if (unread.length > 0) {
-		if (!jobs && !resources) {
+		if (!jobs && !resources && !health && !errorIssues && !statusRecord) {
 			return {
 				tone: "unknown",
 				label: "Health Unavailable",
-				summary: "None of the job, preservation, or resource reads answered. Try Refresh.",
+				summary: "None of the reads on this page answered. Try Refresh.",
 				findings,
 			};
 		}
@@ -350,17 +598,17 @@ function healthReading(input: {
 		tone: "ok",
 		label: "No Problems Detected",
 		summary:
-			"The queues, media jobs, and resource readings this page covers are inside their thresholds.",
+			"The queues, media jobs, resources, health probes, errors, and status record this page covers are within their thresholds.",
 		findings: [],
 	};
 }
 
 /** The badge class for a verdict tone. */
 const HEALTH_BADGE: Record<HealthTone, string> = {
-	bad: "badge-error",
-	warn: "badge-warning",
-	ok: "badge-success",
-	unknown: "badge-ghost",
+	bad: "badge badge-error",
+	warn: "badge badge-warning",
+	ok: "badge badge-success",
+	unknown: "badge badge-ghost",
 };
 
 /** The verdict card at the top of the page: what is wrong now, and where to read about it. */
@@ -370,6 +618,12 @@ function CurrentHealth({
 	preservationError,
 	resources,
 	resourcesError,
+	health,
+	healthError,
+	errorIssues,
+	errorIssuesError,
+	statusRecord,
+	statusRecordError,
 	firstLoad,
 	loading,
 }: {
@@ -378,15 +632,27 @@ function CurrentHealth({
 	preservationError: string | null;
 	resources: Resources | null;
 	resourcesError: string | null;
+	health: SystemHealth | null;
+	healthError: string | null;
+	errorIssues: ErrorIssues | null;
+	errorIssuesError: string | null;
+	statusRecord: StatusRecord | null;
+	statusRecordError: string | null;
 	firstLoad: boolean;
 	loading: boolean;
 }) {
-	const health = healthReading({
+	const reading = healthReading({
 		jobs,
 		jobsError,
 		preservationError,
 		resources,
 		resourcesError,
+		health,
+		healthError,
+		errorIssues,
+		errorIssuesError,
+		statusRecord,
+		statusRecordError,
 		firstLoad,
 	});
 
@@ -397,22 +663,19 @@ function CurrentHealth({
 					<h2 id="current-health" className="text-lg font-semibold">
 						Current Health
 					</h2>
-					<span className={`badge ${HEALTH_BADGE[health.tone]}`}>{health.label}</span>
-					{loading && health.tone !== "unknown" && (
+					<span className={HEALTH_BADGE[reading.tone]}>{reading.label}</span>
+					{loading && reading.tone !== "unknown" && (
 						<span className="text-xs text-base-content/60" role="status">
 							Refreshing…
 						</span>
 					)}
 				</div>
-				<p className="mt-2 text-sm text-base-content/70">{health.summary}</p>
-				{health.findings.length > 0 && (
+				<p className="mt-2 text-sm text-base-content/70">{reading.summary}</p>
+				{reading.findings.length > 0 && (
 					<ul className="mt-3 space-y-1 text-sm">
-						{health.findings.map((finding) => (
+						{reading.findings.map((finding) => (
 							<li key={finding.text} className="flex gap-2">
-								<span
-									className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${finding.tone === "bad" ? "bg-error" : "bg-warning"}`}
-									aria-hidden="true"
-								/>
+								<span className={FINDING_DOT_CLASS[finding.tone]} aria-hidden="true" />
 								<span>
 									{finding.text}{" "}
 									<a href={finding.href} className="link">
@@ -799,18 +1062,414 @@ function QueueTable({ rows }: { rows: QueueRow[] }) {
 	);
 }
 
+/** The `/health` probes: state, how long each took, and anything the probe has to say. */
+function ProbesCard({ health }: { health: SystemHealth }) {
+	const probes = Object.entries(health.components);
+	return (
+		<div className="min-w-0 rounded-box border border-base-300 bg-base-100 p-4">
+			<div className="text-xs uppercase tracking-wide text-base-content/50">Probes</div>
+			{probes.length === 0 ? (
+				<p className="mt-2 text-sm text-base-content/60">The health check named no probes.</p>
+			) : (
+				<ul className="mt-2 space-y-3">
+					{probes.map(([key, probe]) => (
+						<li key={key} className="flex items-start justify-between gap-3">
+							<div className="min-w-0">
+								<div className="font-medium">{PROBE_LABELS[key] ?? key}</div>
+								{(probe.detail || probe.since) && (
+									<p className="mt-0.5 text-xs text-base-content/70">
+										{probe.detail}
+										{probe.since ? ` Since ${formatWhen(probe.since)}.` : ""}
+									</p>
+								)}
+							</div>
+							<div className="shrink-0 text-right">
+								<span className={COMPONENT_STATE_BADGE[probe.state]}>
+									{COMPONENT_STATE_LABEL[probe.state]}
+								</span>
+								{probe.ms !== undefined && (
+									<div className="mt-1 text-xs text-base-content/60 tabular-nums">
+										{probe.ms} ms
+									</div>
+								)}
+							</div>
+						</li>
+					))}
+				</ul>
+			)}
+		</div>
+	);
+}
+
+/** The API process's memory reading against the container ceiling — the alarm line travels with it. */
+function MemoryCard({ health }: { health: SystemHealth }) {
+	const { memory } = health;
+	const overAlarm = memory.ratio !== null && memory.ratio >= health.memoryAlertRatio;
+	const memoryState = memory.ratio === null ? "none" : overAlarm ? "alarm" : "ok";
+	const view = MEMORY_STATE_VIEW[memoryState];
+	return (
+		<div className="min-w-0 rounded-box border border-base-300 bg-base-100 p-4">
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<div className="text-xs uppercase tracking-wide text-base-content/50">API Memory</div>
+				<span className={view.badgeClass}>{view.label}</span>
+			</div>
+			{memory.ratio === null || memory.limitBytes === null ? (
+				<p className="mt-2 text-sm text-base-content/70">
+					{formatBytes(memory.rssBytes)} resident; this process reports no container memory ceiling.
+				</p>
+			) : (
+				<>
+					<p className="mt-2 text-2xl font-semibold tabular-nums">
+						{(memory.ratio * 100).toFixed(1)}%
+					</p>
+					<p className="mt-0.5 text-xs text-base-content/70">
+						{formatBytes(memory.rssBytes)} resident of {formatBytes(memory.limitBytes)} ceiling
+					</p>
+				</>
+			)}
+			<p className="mt-2 text-xs text-base-content/60">
+				Sampled {formatWhen(memory.sampledAt)}; the alarm line is{" "}
+				{Math.round(health.memoryAlertRatio * 100)}%.
+			</p>
+		</div>
+	);
+}
+
+/** The queue depth sums the health read carries; the per-queue detail is the Job Queues section. */
+function QueueDepthCard({ health }: { health: SystemHealth }) {
+	const depths = health.queueDepths;
+	const totals = (depths ?? []).reduce(
+		(sum, depth) => ({
+			waiting: sum.waiting + depth.waiting,
+			retry: sum.retry + depth.retry,
+			active: sum.active + depth.active,
+			failed: sum.failed + depth.failed,
+		}),
+		{ waiting: 0, retry: 0, active: 0, failed: 0 },
+	);
+	return (
+		<div className="min-w-0 rounded-box border border-base-300 bg-base-100 p-4">
+			<div className="text-xs uppercase tracking-wide text-base-content/50">Queue Depth</div>
+			{depths === undefined ? (
+				<p className="mt-2 text-sm text-base-content/70">
+					The job queue did not answer, so there is no depth reading.
+				</p>
+			) : depths.length === 0 ? (
+				<p className="mt-2 text-sm text-base-content/70">
+					No queue holds waiting, retrying, active, or failed jobs.
+				</p>
+			) : (
+				<>
+					<dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2">
+						<div>
+							<dt className="text-xs text-base-content/60">Waiting</dt>
+							<dd className="text-xl font-semibold tabular-nums">{totals.waiting}</dd>
+						</div>
+						<div>
+							<dt className="text-xs text-base-content/60">Retrying</dt>
+							<dd className="text-xl font-semibold tabular-nums">{totals.retry}</dd>
+						</div>
+						<div>
+							<dt className="text-xs text-base-content/60">Active</dt>
+							<dd className="text-xl font-semibold tabular-nums">{totals.active}</dd>
+						</div>
+						<div>
+							<dt className="text-xs text-base-content/60">Failed</dt>
+							<dd className="text-xl font-semibold tabular-nums">{totals.failed}</dd>
+						</div>
+					</dl>
+					<p className="mt-2 text-xs text-base-content/60">
+						Across {countLabel(depths.length, "queue")} holding work. Per-queue detail is in Job
+						Queues below.
+					</p>
+				</>
+			)}
+		</div>
+	);
+}
+
+function SystemHealthSection({
+	data,
+	loading,
+	error,
+}: {
+	data: SystemHealth | null;
+	loading: boolean;
+	error: string | null;
+}) {
+	return (
+		<section id="system-health" className="mt-10 scroll-mt-6">
+			<SectionHeading>System Health</SectionHeading>
+			{error && (
+				<ErrorAlert>
+					The health read failed: {error}
+					{data ? " The probes below are from the last successful read." : ""}
+				</ErrorAlert>
+			)}
+			{loading && !data ? (
+				<Loading />
+			) : data ? (
+				<>
+					<div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+						<ProbesCard health={data} />
+						<MemoryCard health={data} />
+						<QueueDepthCard health={data} />
+					</div>
+					<p className="mt-2 text-xs text-base-content/60">
+						Checked at {formatWhen(data.checkedAt)}.
+					</p>
+				</>
+			) : null}
+		</section>
+	);
+}
+
+function ErrorIssuesSection({
+	data,
+	loading,
+	error,
+}: {
+	data: ErrorIssues | null;
+	loading: boolean;
+	error: string | null;
+}) {
+	const sourceSummary =
+		data && Object.keys(data.summary.bySource).length > 0
+			? Object.entries(data.summary.bySource)
+					.map(([source, n]) => `${source} ${n}`)
+					.join(", ")
+			: null;
+	return (
+		<section id="error-issues" className="mt-10 scroll-mt-6">
+			<SectionHeading>Error Issues</SectionHeading>
+			{error && (
+				<ErrorAlert>
+					The error tracker read failed: {error}
+					{data ? " The issues below are from the last successful read." : ""}
+				</ErrorAlert>
+			)}
+			{loading && !data ? (
+				<Loading />
+			) : data ? (
+				<>
+					<p className="mb-3 text-sm text-base-content/70">
+						{data.summary.total === 0
+							? "The error tracker holds no issues."
+							: `${countLabel(data.summary.total, "issue")} tracked, ${data.summary.seenLast24h} seen in the last 24 hours.`}
+						{sourceSummary ? ` By source: ${sourceSummary}.` : ""}
+					</p>
+					{data.issues.length > 0 && (
+						<div className="max-w-full overflow-x-auto rounded-box border border-base-300 bg-base-100">
+							<table className="table table-sm">
+								<thead>
+									<tr>
+										<th>Source</th>
+										<th>Issue</th>
+										<th className="text-right">Count</th>
+										<th>First Seen</th>
+										<th>Last Seen</th>
+										<th>Route</th>
+									</tr>
+								</thead>
+								<tbody>
+									{data.issues.map((issue) => (
+										<tr key={issue.id}>
+											<td>
+												<span className="badge badge-ghost badge-sm">{issue.source}</span>
+											</td>
+											<td className="max-w-md min-w-0">
+												<div className="font-medium break-words whitespace-normal">
+													{issue.message}
+												</div>
+												{issue.release && (
+													<div className="text-xs text-base-content/50">
+														Release {issue.release}
+													</div>
+												)}
+											</td>
+											<td className="text-right tabular-nums">{issue.count}</td>
+											<td className="text-xs whitespace-nowrap">{formatWhen(issue.firstSeenAt)}</td>
+											<td className="text-xs whitespace-nowrap">{formatWhen(issue.lastSeenAt)}</td>
+											<td className="font-mono text-xs">{issue.route ?? "—"}</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					)}
+					{data.summary.total > data.issues.length && (
+						<p className="mt-2 text-xs text-base-content/60">
+							Showing the newest {data.issues.length} of {data.summary.total} issues.
+						</p>
+					)}
+				</>
+			) : null}
+		</section>
+	);
+}
+
+function UptimeRow({ entry }: { entry: StatusHistoryComponent }) {
+	return (
+		<li>
+			<div className="flex flex-wrap items-baseline justify-between gap-2">
+				<span className="font-medium">{entry.name}</span>
+				<span className="text-sm text-base-content/70 tabular-nums">
+					{entry.uptimePct === null ? "No data yet" : `${entry.uptimePct.toFixed(2)}% uptime`}
+				</span>
+			</div>
+			<div
+				className="mt-1 flex h-3 gap-px"
+				role="img"
+				aria-label={`${entry.name} uptime over the last ${entry.days.length} days`}
+			>
+				{entry.days.map((cell) => (
+					<div
+						key={cell.day}
+						title={`${cell.day}: ${cell.state ? COMPONENT_STATE_LABEL[cell.state] : "no data"}`}
+						className={DAY_STATE_CLASS[cell.state ?? "none"]}
+					/>
+				))}
+			</div>
+		</li>
+	);
+}
+
+function StatusRecordSection({
+	data,
+	loading,
+	error,
+}: {
+	data: StatusRecord | null;
+	loading: boolean;
+	error: string | null;
+}) {
+	return (
+		<section id="status-record" className="mt-10 scroll-mt-6">
+			<SectionHeading>Status Record</SectionHeading>
+			{error && (
+				<ErrorAlert>
+					The status read failed: {error}
+					{data ? " The record below is from the last successful read." : ""}
+				</ErrorAlert>
+			)}
+			{loading && !data ? (
+				<Loading />
+			) : data ? (
+				<>
+					<div className="rounded-box border border-base-300 bg-base-100 p-4">
+						<div className="flex flex-wrap items-center justify-between gap-2">
+							<div className="text-xs uppercase tracking-wide text-base-content/50">
+								Outside Check
+							</div>
+							<span className={HEARTBEAT_BADGE[data.heartbeat.state]}>
+								{HEARTBEAT_LABEL[data.heartbeat.state]}
+							</span>
+						</div>
+						<p className="mt-2 text-sm text-base-content/70">
+							{data.heartbeat.lastReportAt
+								? `Last report ${formatWhen(data.heartbeat.lastReportAt)}.`
+								: "No report has ever landed."}
+							{data.heartbeat.detail ? ` ${data.heartbeat.detail}` : ""}
+						</p>
+					</div>
+					<div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+						<div className="min-w-0 rounded-box border border-base-300 bg-base-100 p-4">
+							<div className="text-xs uppercase tracking-wide text-base-content/50">
+								Uptime · Last {data.history.windowDays} Days
+							</div>
+							{data.history.components.length === 0 ? (
+								<p className="mt-2 text-sm text-base-content/60">No status history recorded yet.</p>
+							) : (
+								<ul className="mt-2 space-y-3">
+									{data.history.components.map((entry) => (
+										<UptimeRow key={entry.component} entry={entry} />
+									))}
+								</ul>
+							)}
+						</div>
+						<div className="min-w-0 rounded-box border border-base-300 bg-base-100 p-4">
+							<div className="text-xs uppercase tracking-wide text-base-content/50">
+								Incidents · Last {data.history.windowDays} Days
+							</div>
+							{data.history.incidents.length === 0 ? (
+								<p className="mt-2 text-sm text-base-content/60">
+									No incidents were recorded in the last {data.history.windowDays} days.
+								</p>
+							) : (
+								<ul className="mt-2 space-y-3">
+									{data.history.incidents.map((incident) => (
+										<li key={incident.id}>
+											<div className="flex flex-wrap items-center gap-2">
+												<span className={INCIDENT_SEVERITY_BADGE[incident.severity]}>
+													{incident.severity === "down" ? "Down" : "Degraded"}
+												</span>
+												<span className="font-medium">{incident.name}</span>
+												<span className="text-xs text-base-content/60">
+													{incident.resolvedAt
+														? `Resolved ${formatWhen(incident.resolvedAt)}`
+														: "Ongoing"}
+												</span>
+											</div>
+											<p className="mt-0.5 text-xs text-base-content/60">
+												Opened {formatWhen(incident.openedAt)}
+											</p>
+											{incident.updates.some((update) => update.note) && (
+												<ul className="mt-1 space-y-0.5">
+													{incident.updates
+														.filter((update) => update.note)
+														.map((update) => (
+															<li
+																key={`${incident.id}-${update.at}-${update.severity}-${update.note}`}
+																className="text-xs text-base-content/70"
+															>
+																{update.note}
+															</li>
+														))}
+												</ul>
+											)}
+										</li>
+									))}
+								</ul>
+							)}
+						</div>
+					</div>
+				</>
+			) : null}
+		</section>
+	);
+}
+
 export default function Infrastructure() {
 	const jobs = useAdminData<Jobs>("/api/admin/jobs");
 	const preservation = useAdminData<Preservation>("/api/admin/preservation");
 	const resources = useAdminData<Resources>("/api/admin/infrastructure/resources");
+	const health = useAdminData<SystemHealth>("/api/admin/infrastructure/health");
+	const errorIssues = useAdminData<ErrorIssues>("/api/admin/infrastructure/errors");
+	const statusRecord = useAdminData<StatusRecord>("/api/admin/infrastructure/status");
 
 	const reloadAll = useCallback(() => {
 		void jobs.reload();
 		void preservation.reload();
 		void resources.reload();
-	}, [jobs.reload, preservation.reload, resources.reload]);
+		void health.reload();
+		void errorIssues.reload();
+		void statusRecord.reload();
+	}, [
+		jobs.reload,
+		preservation.reload,
+		resources.reload,
+		health.reload,
+		errorIssues.reload,
+		statusRecord.reload,
+	]);
 
-	const loading = jobs.loading || preservation.loading || resources.loading;
+	const loading =
+		jobs.loading ||
+		preservation.loading ||
+		resources.loading ||
+		health.loading ||
+		errorIssues.loading ||
+		statusRecord.loading;
 	const queueRows = jobs.data?.pgboss.queues ?? [];
 	const actionableQueues = queueRows.filter(
 		(q) => q.active > 0 || q.created > 0 || q.retry > 0 || q.failed > 0,
@@ -823,7 +1482,7 @@ export default function Infrastructure() {
 		<div>
 			<PageHeader
 				title="Jobs and Services"
-				description="Background jobs, media processing, and the dashboards for logs and spend."
+				description="Background jobs, media processing, system health, error issues, the status record, and the dashboards for logs and spend."
 				onRefresh={reloadAll}
 				loading={loading}
 			/>
@@ -834,9 +1493,25 @@ export default function Infrastructure() {
 				preservationError={preservation.error}
 				resources={resources.data}
 				resourcesError={resources.error}
-				firstLoad={loading && (!jobs.data || !preservation.data || !resources.data)}
+				health={health.data}
+				healthError={health.error}
+				errorIssues={errorIssues.data}
+				errorIssuesError={errorIssues.error}
+				statusRecord={statusRecord.data}
+				statusRecordError={statusRecord.error}
+				firstLoad={
+					loading &&
+					(!jobs.data ||
+						!preservation.data ||
+						!resources.data ||
+						!health.data ||
+						!errorIssues.data ||
+						!statusRecord.data)
+				}
 				loading={loading}
 			/>
+
+			<SystemHealthSection data={health.data} loading={health.loading} error={health.error} />
 
 			{jobs.error && (
 				<ErrorAlert>
@@ -851,7 +1526,7 @@ export default function Infrastructure() {
 			) : (
 				jobs.data && (
 					<div className="space-y-10">
-						<section id="media-processing" className="scroll-mt-6">
+						<section id="media-processing" className="mt-10 scroll-mt-6">
 							<SectionHeading>Media Processing</SectionHeading>
 							{Object.keys(jobs.data.transcodes.counts).length === 0 ? (
 								<p className="text-sm text-base-content/60">No media job has been recorded yet.</p>
@@ -860,7 +1535,7 @@ export default function Infrastructure() {
 									{Object.entries(jobs.data.transcodes.counts).map(([status, n]) => (
 										<span
 											key={status}
-											className={`badge ${status === "failed" ? "badge-error" : status === "completed" ? "badge-success" : "badge-ghost"}`}
+											className={MEDIA_STATUS_BADGE[status] ?? "badge badge-ghost"}
 										>
 											{status}: {n}
 										</span>
@@ -885,9 +1560,7 @@ export default function Infrastructure() {
 													<td className="tabular-nums">#{p.id}</td>
 													<td>{p.mediaType}</td>
 													<td>
-														<span
-															className={`badge badge-sm ${p.stuck ? "badge-warning" : "badge-error"}`}
-														>
+														<span className={MEDIA_PROBLEM_BADGE[p.stuck ? "stuck" : "failed"]}>
 															{p.stuck ? "stuck" : p.status}
 														</span>
 													</td>
@@ -923,6 +1596,18 @@ export default function Infrastructure() {
 					error={resources.error}
 				/>
 			</section>
+
+			<ErrorIssuesSection
+				data={errorIssues.data}
+				loading={errorIssues.loading}
+				error={errorIssues.error}
+			/>
+
+			<StatusRecordSection
+				data={statusRecord.data}
+				loading={statusRecord.loading}
+				error={statusRecord.error}
+			/>
 
 			<section id="dashboards" className="mt-10 scroll-mt-6">
 				<SectionHeading>Dashboards</SectionHeading>
