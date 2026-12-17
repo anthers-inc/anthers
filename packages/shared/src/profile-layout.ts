@@ -28,17 +28,26 @@
  * the API normalizes through the same sanitize-and-round-trip boundary as a post body
  * before it is stored and the page renders through the post renderer.
  *
- * Geometry is flow-ordered: `span` is how many of twelve desktop columns a block takes
- * (the small viewport stacks every block full-width), and `height` is measured in
- * `PROFILE_LAYOUT_UNIT_PX` units. Visual blocks — header image and avatar image — use it
- * as an exact height so resizing changes the image box; flowing blocks (identity, content,
- * text, Work Embed, Badges, Credits and previews) use it as a minimum height and grow with
- * their content.
+ * Geometry is grid-positioned rather than flow-packed: `row` and `col` are 1-based grid
+ * coordinates in the twelve-column desktop grid (the small viewport stacks every block
+ * full-width), `span` is how many columns a block occupies, and `height` is measured in
+ * `PROFILE_LAYOUT_UNIT_PX` units. Every block sits in one row band at its column start, so
+ * empty space left beside or between blocks stays where the creator put it instead of
+ * being back-filled when another block shrinks. Visual blocks — header image and avatar
+ * image — use `height` as an exact height so resizing changes the image box; flowing
+ * blocks (identity, content, text, Work Embed, Badges, Credits and previews) use it as a
+ * minimum height and grow with their content.
  */
 import { z } from "zod";
 
 export const PROFILE_LAYOUT_VERSION = 1 as const;
 export const PROFILE_LAYOUT_COLUMNS = 12;
+/**
+ * The highest row coordinate a document may name. Stored layouts are compacted so rows
+ * never exceed the block cap; the extra headroom keeps intermediate editor placements
+ * (inserting a row before compacting) inside the schema's bounds.
+ */
+export const PROFILE_LAYOUT_MAX_ROWS = 64;
 /** One height unit, in CSS pixels: the step a block's bottom-edge resize snaps to. */
 export const PROFILE_LAYOUT_UNIT_PX = 48;
 export const PROFILE_BLOCK_MIN_SPAN = 3;
@@ -145,108 +154,101 @@ const blockIdSchema = z
 	.regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, "Block ids are letters, digits, dashes or underscores.");
 const spanSchema = z.number().int().min(PROFILE_BLOCK_MIN_SPAN).max(PROFILE_BLOCK_MAX_SPAN);
 const heightSchema = z.number().int().min(PROFILE_BLOCK_MIN_HEIGHT).max(PROFILE_BLOCK_MAX_HEIGHT);
+const colSchema = z.number().int().min(1).max(PROFILE_LAYOUT_COLUMNS);
+const rowSchema = z.number().int().min(1).max(PROFILE_LAYOUT_MAX_ROWS);
 const referenceIdSchema = z.number().int().positive().nullable();
 
-const headerBlockSchema = z
-	.object({
-		id: blockIdSchema,
-		type: z.literal("header"),
-		span: spanSchema,
-		height: heightSchema,
-	})
-	.strict();
+/**
+ * Build a block's two shapes from one field list: the canonical schema requires its grid
+ * cell, while the raw input schema lets older presets and pre-grid saved layouts arrive
+ * without `row`/`col` so the normalizer can place them by flow.
+ */
+function blockSchemaPair<T extends z.ZodRawShape>(shape: T) {
+	const canonical = z.object({ ...shape, col: colSchema, row: rowSchema }).strict();
+	const raw = z.object({ ...shape, col: colSchema.optional(), row: rowSchema.optional() }).strict();
+	return [canonical, raw] as const;
+}
 
-const avatarBlockSchema = z
-	.object({
-		id: blockIdSchema,
-		type: z.literal("avatar"),
-		span: spanSchema,
-		height: heightSchema,
-	})
-	.strict();
+const [headerBlockSchema, rawHeaderBlockSchema] = blockSchemaPair({
+	id: blockIdSchema,
+	type: z.literal("header"),
+	span: spanSchema,
+	height: heightSchema,
+});
 
-const identityBlockSchema = z
-	.object({
-		id: blockIdSchema,
-		type: z.literal("identity"),
-		span: spanSchema,
-		height: heightSchema,
-	})
-	.strict();
+const [avatarBlockSchema, rawAvatarBlockSchema] = blockSchemaPair({
+	id: blockIdSchema,
+	type: z.literal("avatar"),
+	span: spanSchema,
+	height: heightSchema,
+});
 
-const contentBlockSchema = z
-	.object({
-		id: blockIdSchema,
-		type: z.literal("content"),
-		span: spanSchema,
-		height: heightSchema,
-		source: z.enum(PROFILE_CONTENT_SOURCES),
-	})
-	.strict();
+const [identityBlockSchema, rawIdentityBlockSchema] = blockSchemaPair({
+	id: blockIdSchema,
+	type: z.literal("identity"),
+	span: spanSchema,
+	height: heightSchema,
+});
 
-const badgesBlockSchema = z
-	.object({
-		id: blockIdSchema,
-		type: z.literal("badges"),
-		span: spanSchema,
-		height: heightSchema,
-	})
-	.strict();
+const [contentBlockSchema, rawContentBlockSchema] = blockSchemaPair({
+	id: blockIdSchema,
+	type: z.literal("content"),
+	span: spanSchema,
+	height: heightSchema,
+	source: z.enum(PROFILE_CONTENT_SOURCES),
+});
 
-const creditsBlockSchema = z
-	.object({
-		id: blockIdSchema,
-		type: z.literal("credits"),
-		span: spanSchema,
-		height: heightSchema,
-	})
-	.strict();
+const [badgesBlockSchema, rawBadgesBlockSchema] = blockSchemaPair({
+	id: blockIdSchema,
+	type: z.literal("badges"),
+	span: spanSchema,
+	height: heightSchema,
+});
 
-const workBlockSchema = z
-	.object({
-		id: blockIdSchema,
-		type: z.literal("work"),
-		span: spanSchema,
-		height: heightSchema,
-		workId: referenceIdSchema,
-	})
-	.strict();
+const [creditsBlockSchema, rawCreditsBlockSchema] = blockSchemaPair({
+	id: blockIdSchema,
+	type: z.literal("credits"),
+	span: spanSchema,
+	height: heightSchema,
+});
 
-const projectBlockSchema = z
-	.object({
-		id: blockIdSchema,
-		type: z.literal("project"),
-		span: spanSchema,
-		height: heightSchema,
-		projectId: referenceIdSchema,
-	})
-	.strict();
+const [workBlockSchema, rawWorkBlockSchema] = blockSchemaPair({
+	id: blockIdSchema,
+	type: z.literal("work"),
+	span: spanSchema,
+	height: heightSchema,
+	workId: referenceIdSchema,
+});
 
-const textBlockSchema = z
-	.object({
-		id: blockIdSchema,
-		type: z.literal("text"),
-		span: spanSchema,
-		height: heightSchema,
-		/**
-		 * The block's text in the post body's stored form (markdown). The editor writes it
-		 * through the Post editor and the API normalizes it through the post sanitizer, so
-		 * a pasted preset cannot smuggle markup the post allowlist refuses.
-		 */
-		body: z.string().max(PROFILE_TEXT_MAX_LENGTH),
-	})
-	.strict();
+const [projectBlockSchema, rawProjectBlockSchema] = blockSchemaPair({
+	id: blockIdSchema,
+	type: z.literal("project"),
+	span: spanSchema,
+	height: heightSchema,
+	projectId: referenceIdSchema,
+});
 
-const workEmbedBlockSchema = z
-	.object({
-		id: blockIdSchema,
-		type: z.literal("workEmbed"),
-		span: spanSchema,
-		height: heightSchema,
-		workId: referenceIdSchema,
-		autoplay: z.boolean(),
-	})
-	.strict();
+const [textBlockSchema, rawTextBlockSchema] = blockSchemaPair({
+	id: blockIdSchema,
+	type: z.literal("text"),
+	span: spanSchema,
+	height: heightSchema,
+	/**
+	 * The block's text in the post body's stored form (markdown). The editor writes it
+	 * through the Post editor and the API normalizes it through the post sanitizer, so
+	 * a pasted preset cannot smuggle markup the post allowlist refuses.
+	 */
+	body: z.string().max(PROFILE_TEXT_MAX_LENGTH),
+});
+
+const [workEmbedBlockSchema, rawWorkEmbedBlockSchema] = blockSchemaPair({
+	id: blockIdSchema,
+	type: z.literal("workEmbed"),
+	span: spanSchema,
+	height: heightSchema,
+	workId: referenceIdSchema,
+	autoplay: z.boolean(),
+});
 
 export const profileBlockSchema = z.discriminatedUnion("type", [
 	headerBlockSchema,
@@ -259,6 +261,19 @@ export const profileBlockSchema = z.discriminatedUnion("type", [
 	creditsBlockSchema,
 	workBlockSchema,
 	projectBlockSchema,
+]);
+
+const rawProfileBlockSchema = z.discriminatedUnion("type", [
+	rawHeaderBlockSchema,
+	rawAvatarBlockSchema,
+	rawIdentityBlockSchema,
+	rawContentBlockSchema,
+	rawTextBlockSchema,
+	rawWorkEmbedBlockSchema,
+	rawBadgesBlockSchema,
+	rawCreditsBlockSchema,
+	rawWorkBlockSchema,
+	rawProjectBlockSchema,
 ]);
 
 export type ProfileHeaderBlock = z.infer<typeof headerBlockSchema>;
@@ -282,6 +297,7 @@ export type ProfileBlock =
 	| ProfileCreditsBlock
 	| ProfileWorkBlock
 	| ProfileProjectBlock;
+export type RawProfileBlock = z.infer<typeof rawProfileBlockSchema>;
 
 function validateProfileBlocks(blocks: ProfileBlock[], ctx: z.RefinementCtx): void {
 	const ids = new Set<string>();
@@ -308,6 +324,28 @@ function validateProfileBlocks(blocks: ProfileBlock[], ctx: z.RefinementCtx): vo
 			code: z.ZodIssueCode.custom,
 			message: "A page can hold at most one Badges block.",
 		});
+		return;
+	}
+	for (const block of blocks) {
+		if (block.col + block.span - 1 <= PROFILE_LAYOUT_COLUMNS) continue;
+		ctx.addIssue({
+			code: z.ZodIssueCode.custom,
+			message: `Blocks must stay within the ${PROFILE_LAYOUT_COLUMNS} columns.`,
+		});
+		return;
+	}
+	for (let index = 0; index < blocks.length; index++) {
+		const a = blocks[index]!;
+		for (let other = index + 1; other < blocks.length; other++) {
+			const b = blocks[other]!;
+			if (a.row === b.row && a.col < b.col + b.span && b.col < a.col + a.span) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					message: "Two blocks cannot share the same space.",
+				});
+				return;
+			}
+		}
 	}
 }
 
@@ -351,7 +389,22 @@ export const profileLayoutSchema = z
 	})
 	.strict();
 
+/**
+ * The shape a client sends on write or pastes as an imported preset. The same strict
+ * document and block keys as `profileLayoutSchema`, but a block may omit its grid cell so
+ * an older preset is placed by flow instead of refused; the canonical schema still runs
+ * after positions are assigned.
+ */
+export const profileLayoutInputSchema = z
+	.object({
+		version: z.literal(PROFILE_LAYOUT_VERSION),
+		background: profileBackgroundSchema.default(() => defaultProfileBackground()),
+		blocks: z.array(rawProfileBlockSchema).max(MAX_PROFILE_BLOCKS),
+	})
+	.strict();
+
 export type ProfileLayoutDocument = z.infer<typeof profileLayoutSchema>;
+export type ProfileLayoutInputDocument = z.infer<typeof profileLayoutInputSchema>;
 
 export function isMandatoryProfileBlockType(value: unknown): value is ProfileMandatoryBlockType {
 	return (
@@ -370,6 +423,77 @@ export function isProfileBlockType(value: unknown): value is ProfileBlockType {
 	return typeof value === "string" && (PROFILE_BLOCK_TYPES as readonly string[]).includes(value);
 }
 
+function sortProfileBlocks(blocks: ProfileBlock[]): ProfileBlock[] {
+	return blocks.slice().sort((a, b) => a.row - b.row || a.col - b.col);
+}
+
+/** Renumber non-empty rows consecutively while leaving every block's columns untouched. */
+function compactProfileRows(blocks: ProfileBlock[]): ProfileBlock[] {
+	const sorted = sortProfileBlocks(blocks);
+	const rows = [...new Set(sorted.map((block) => block.row))].sort((a, b) => a - b);
+	const rowNumbers = new Map(rows.map((row, index) => [row, index + 1]));
+	return sorted.map((block) => ({ ...block, row: rowNumbers.get(block.row)! }));
+}
+
+function finalizeProfileBlocks(
+	layout: ProfileLayoutDocument,
+	blocks: ProfileBlock[],
+): ProfileLayoutDocument {
+	return profileLayoutSchema.parse({ ...layout, blocks: compactProfileRows(blocks) });
+}
+
+function hasMissingPositions(blocks: RawProfileBlock[]): boolean {
+	return blocks.some((block) => block.col === undefined || block.row === undefined);
+}
+
+/** Pack raw blocks left-to-right in array order, the way the old flow grid positioned them. */
+function flowPositionRawBlocks(blocks: RawProfileBlock[]): ProfileBlock[] {
+	let row = 1;
+	let col = 1;
+	const positioned: ProfileBlock[] = [];
+	for (const block of blocks) {
+		if (col + block.span - 1 > PROFILE_LAYOUT_COLUMNS) {
+			row += 1;
+			col = 1;
+		}
+		positioned.push(profileBlockSchema.parse({ ...block, row, col }));
+		col += block.span;
+	}
+	return positioned;
+}
+
+function placeInputBlocks(blocks: RawProfileBlock[]): ProfileBlock[] {
+	if (hasMissingPositions(blocks)) return flowPositionRawBlocks(blocks);
+	return blocks.map((block) => profileBlockSchema.parse(block));
+}
+
+function layoutIssueError(error: z.ZodError): string {
+	const issue = error.issues[0];
+	if (issue?.path[0] === "blocks") {
+		return issue.message;
+	}
+	return `That page layout couldn't be read: ${issue?.message ?? "check its fields."}`;
+}
+
+/**
+ * Resolve a strict input document into a canonical grid layout: an older preset that
+ * omits positions flows into place, while a layout that supplies overlapping or
+ * out-of-bounds positions fails validation rather than being silently repaired.
+ */
+export function resolveProfileLayoutInput(
+	layout: ProfileLayoutInputDocument,
+): { ok: true; layout: ProfileLayoutDocument } | { ok: false; error: string } {
+	const blocks = placeInputBlocks(layout.blocks);
+	const parsed = profileLayoutSchema.safeParse({ ...layout, blocks });
+	if (!parsed.success) {
+		return { ok: false, error: layoutIssueError(parsed.error) };
+	}
+	return {
+		ok: true,
+		layout: { ...parsed.data, blocks: sortProfileBlocks(parsed.data.blocks) },
+	};
+}
+
 /**
  * The default page every creator starts with, and the one Reset to Default restores.
  *
@@ -383,12 +507,14 @@ export function defaultProfileLayout(): ProfileLayoutDocument {
 		version: PROFILE_LAYOUT_VERSION,
 		background: defaultProfileBackground(),
 		blocks: [
-			{ id: "header", type: "header", span: PROFILE_BLOCK_MAX_SPAN, height: 5 },
-			{ id: "avatar", type: "avatar", span: 3, height: 4 },
-			{ id: "identity", type: "identity", span: 9, height: 4 },
+			{ id: "header", type: "header", col: 1, row: 1, span: PROFILE_BLOCK_MAX_SPAN, height: 5 },
+			{ id: "avatar", type: "avatar", col: 1, row: 2, span: 3, height: 4 },
+			{ id: "identity", type: "identity", col: 4, row: 2, span: 9, height: 4 },
 			{
 				id: "default-content",
 				type: "content",
+				col: 1,
+				row: 3,
 				span: PROFILE_BLOCK_MAX_SPAN,
 				height: 6,
 				source: "all",
@@ -397,7 +523,7 @@ export function defaultProfileLayout(): ProfileLayoutDocument {
 	};
 }
 
-function uniqueBlockId(base: string, blocks: ProfileBlock[]): string {
+function uniqueBlockId(base: string, blocks: Array<{ id: string }>): string {
 	const taken = new Set(blocks.map((block) => block.id));
 	if (!taken.has(base)) return base;
 	let suffix = 2;
@@ -411,16 +537,16 @@ function uniqueBlockId(base: string, blocks: ProfileBlock[]): string {
  * their default geometry; any duplicate mandatory block is left to the schema, which
  * validation calls out on import and on write.
  */
-function withMandatoryBlocks(blocks: ProfileBlock[]): ProfileBlock[] {
+function withMandatoryBlocks(blocks: RawProfileBlock[]): RawProfileBlock[] {
 	const present = new Set(
 		blocks.filter((block) => isMandatoryProfileBlockType(block.type)).map((block) => block.type),
 	);
-	const missing: ProfileBlock[] = [];
+	const missing: RawProfileBlock[] = [];
 	for (const type of PROFILE_MANDATORY_BLOCK_TYPES) {
 		if (present.has(type)) continue;
 		const defaults = PROFILE_BLOCK_DEFAULTS[type];
 		const id = uniqueBlockId(type, [...blocks, ...missing]);
-		missing.push({ id, type, span: defaults.span, height: defaults.height } as ProfileBlock);
+		missing.push({ id, type, span: defaults.span, height: defaults.height } as RawProfileBlock);
 	}
 	return missing.length > 0 ? [...missing, ...blocks] : blocks;
 }
@@ -430,21 +556,24 @@ function withMandatoryBlocks(blocks: ProfileBlock[]): ProfileBlock[] {
  *
  * A null or unknown-version value is the default page. A layout of the current version
  * keeps its valid blocks, drops the rest and gains any missing mandatory block, so one
- * bad block or an older pre-mandatory document cannot take a creator's page down.
+ * bad block or an older pre-mandatory document cannot take a creator's page down. A
+ * document written before grid coordinates existed flows into rows in array order.
  */
 export function normalizeProfileLayout(raw: unknown): ProfileLayoutDocument {
 	const parsed = profileLayoutSchema.safeParse(raw);
-	if (parsed.success) return parsed.data;
+	if (parsed.success) {
+		return { ...parsed.data, blocks: sortProfileBlocks(parsed.data.blocks) };
+	}
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaultProfileLayout();
 	const candidate = raw as Record<string, unknown>;
 	if (candidate.version !== PROFILE_LAYOUT_VERSION) return defaultProfileLayout();
 	if (!Array.isArray(candidate.blocks)) return defaultProfileLayout();
 
-	const blocks: ProfileBlock[] = [];
+	const blocks: RawProfileBlock[] = [];
 	const seenIds = new Set<string>();
 	for (const entry of candidate.blocks) {
 		if (blocks.length >= MAX_PROFILE_BLOCKS) break;
-		const block = profileBlockSchema.safeParse(entry);
+		const block = rawProfileBlockSchema.safeParse(entry);
 		if (!block.success) continue;
 		if (seenIds.has(block.data.id)) continue;
 		if (
@@ -462,11 +591,29 @@ export function normalizeProfileLayout(raw: unknown): ProfileLayoutDocument {
 	// A non-empty list where nothing parsed is a corrupt or foreign layout, not an empty page.
 	if (candidate.blocks.length > 0 && blocks.length === 0) return defaultProfileLayout();
 	const parsedBackground = profileBackgroundSchema.safeParse(candidate.background);
-	return {
+	const background = parsedBackground.success ? parsedBackground.data : defaultProfileBackground();
+	const withMandatory = withMandatoryBlocks(blocks);
+	if (!hasMissingPositions(withMandatory)) {
+		const candidateLayout = profileLayoutSchema.safeParse({
+			version: PROFILE_LAYOUT_VERSION,
+			background,
+			blocks: withMandatory,
+		});
+		if (candidateLayout.success) {
+			return {
+				...candidateLayout.data,
+				blocks: sortProfileBlocks(candidateLayout.data.blocks),
+			};
+		}
+	}
+	const flowBlocks = flowPositionRawBlocks(withMandatory);
+	const layout = profileLayoutSchema.safeParse({
 		version: PROFILE_LAYOUT_VERSION,
-		background: parsedBackground.success ? parsedBackground.data : defaultProfileBackground(),
-		blocks: withMandatoryBlocks(blocks),
-	};
+		background,
+		blocks: flowBlocks,
+	});
+	if (!layout.success) return defaultProfileLayout();
+	return { ...layout.data, blocks: sortProfileBlocks(layout.data.blocks) };
 }
 
 /** Normalize a background object without throwing; absent or invalid is the default. */
@@ -538,38 +685,39 @@ export function withBadgesPresence(
 	layout: ProfileLayoutDocument,
 	hasBadges: boolean,
 ): ProfileLayoutDocument {
-	const withoutBadges = layout.blocks.filter((block) => block.type !== "badges");
 	if (!hasBadges) {
+		const withoutBadges = layout.blocks.filter((block) => block.type !== "badges");
 		if (withoutBadges.length === layout.blocks.length) return layout;
-		return { ...layout, blocks: withoutBadges };
+		return finalizeProfileBlocks(layout, withoutBadges);
 	}
 	if (layout.blocks.some((block) => block.type === "badges")) return layout;
-	const defaults = PROFILE_BLOCK_DEFAULTS.badges;
-	const id = uniqueBlockId("badges", layout.blocks);
-	const badges: ProfileBadgesBlock = {
-		id,
-		type: "badges",
-		span: defaults.span,
-		height: defaults.height,
-	};
-	const identityIndex = layout.blocks.findIndex((block) => block.type === "identity");
-	const insertAt = identityIndex === -1 ? layout.blocks.length : identityIndex + 1;
-	let blocks = [...layout.blocks];
-	blocks.splice(insertAt, 0, badges);
+	const blocks = sortProfileBlocks(layout.blocks);
 	// At the block cap, the newest data-driven block takes the last optional slot.
-	while (blocks.length > MAX_PROFILE_BLOCKS) {
-		let removable = -1;
+	if (blocks.length >= MAX_PROFILE_BLOCKS) {
 		for (let index = blocks.length - 1; index >= 0; index--) {
 			const candidate = blocks[index]!;
 			if (candidate.type !== "badges" && !isMandatoryProfileBlockType(candidate.type)) {
-				removable = index;
+				blocks.splice(index, 1);
 				break;
 			}
 		}
-		if (removable === -1) break;
-		blocks = blocks.filter((_, index) => index !== removable);
 	}
-	return { ...layout, blocks };
+	const defaults = PROFILE_BLOCK_DEFAULTS.badges;
+	const id = uniqueBlockId("badges", blocks);
+	const identity = blocks.find((block) => block.type === "identity");
+	const identityRow = identity?.row ?? blocks.reduce((max, block) => Math.max(max, block.row), 0);
+	const shifted = blocks.map((block) =>
+		block.row > identityRow ? { ...block, row: block.row + 1 } : block,
+	);
+	const badges: ProfileBadgesBlock = {
+		id,
+		type: "badges",
+		col: 1,
+		row: identityRow + 1,
+		span: defaults.span,
+		height: defaults.height,
+	};
+	return finalizeProfileBlocks(layout, [...shifted, badges]);
 }
 
 export function clampProfileSpan(value: number): number {
@@ -582,14 +730,72 @@ export function clampProfileHeight(value: number): number {
 	return Math.min(PROFILE_BLOCK_MAX_HEIGHT, Math.max(PROFILE_BLOCK_MIN_HEIGHT, Math.trunc(value)));
 }
 
+function clampProfileCol(value: number, span: number): number {
+	const max = PROFILE_LAYOUT_COLUMNS - span + 1;
+	if (!Number.isFinite(value)) return 1;
+	return Math.min(max, Math.max(1, Math.trunc(value)));
+}
+
+function clampProfileRow(value: number): number {
+	if (!Number.isFinite(value)) return 1;
+	return Math.min(PROFILE_LAYOUT_MAX_ROWS, Math.max(1, Math.trunc(value)));
+}
+
 function referenceId(value: number | null | undefined): number | null {
 	if (value === null || value === undefined) return null;
 	return Number.isInteger(value) && value > 0 ? value : null;
 }
 
+interface GridSpan {
+	row: number;
+	col: number;
+	span: number;
+}
+
+function cellFits(col: number, span: number): boolean {
+	return col >= 1 && col + span - 1 <= PROFILE_LAYOUT_COLUMNS;
+}
+
+function cellsOverlap(a: GridSpan, b: GridSpan): boolean {
+	return a.row === b.row && a.col < b.col + b.span && b.col < a.col + a.span;
+}
+
+function isCellFree(
+	blocks: readonly ProfileBlock[],
+	row: number,
+	col: number,
+	span: number,
+	ignoreId?: string,
+): boolean {
+	if (!cellFits(col, span)) return false;
+	const candidate = { row, col, span };
+	for (const block of blocks) {
+		if (block.id === ignoreId) continue;
+		if (cellsOverlap(candidate, block)) return false;
+	}
+	return true;
+}
+
+function findFreeRow(
+	blocks: readonly ProfileBlock[],
+	startRow: number,
+	col: number,
+	span: number,
+	ignoreId?: string,
+): number {
+	let row = Math.max(1, Math.trunc(startRow));
+	for (let attempt = 0; attempt <= PROFILE_LAYOUT_MAX_ROWS + MAX_PROFILE_BLOCKS; attempt++) {
+		if (isCellFree(blocks, row, col, span, ignoreId)) return row;
+		row += 1;
+	}
+	return row;
+}
+
 export interface NewProfileBlockInit {
 	span?: number;
 	height?: number;
+	col?: number;
+	row?: number;
 	source?: ProfileContentSource;
 	body?: string;
 	workId?: number | null;
@@ -619,6 +825,8 @@ export function createProfileBlock(
 	const defaults = PROFILE_BLOCK_DEFAULTS[type];
 	const span = clampProfileSpan(init.span ?? defaults.span);
 	const height = clampProfileHeight(init.height ?? defaults.height);
+	const col = clampProfileCol(init.col ?? 1, span);
+	const row = clampProfileRow(init.row ?? 1);
 	let block: ProfileBlock;
 	switch (type) {
 		case "header":
@@ -626,15 +834,17 @@ export function createProfileBlock(
 		case "identity":
 		case "badges":
 		case "credits":
-			block = { id, type, span, height };
+			block = { id, type, col, row, span, height };
 			break;
 		case "content":
-			block = { id, type, span, height, source: init.source ?? "all" };
+			block = { id, type, col, row, span, height, source: init.source ?? "all" };
 			break;
 		case "text":
 			block = {
 				id,
 				type,
+				col,
+				row,
 				span,
 				height,
 				body: (init.body ?? "").slice(0, PROFILE_TEXT_MAX_LENGTH),
@@ -644,6 +854,8 @@ export function createProfileBlock(
 			block = {
 				id,
 				type,
+				col,
+				row,
 				span,
 				height,
 				workId: referenceId(init.workId),
@@ -651,18 +863,25 @@ export function createProfileBlock(
 			};
 			break;
 		case "work":
-			block = { id, type, span, height, workId: referenceId(init.workId) };
+			block = { id, type, col, row, span, height, workId: referenceId(init.workId) };
 			break;
 		case "project":
-			block = { id, type, span, height, projectId: referenceId(init.projectId) };
+			block = { id, type, col, row, span, height, projectId: referenceId(init.projectId) };
 			break;
 	}
 	return profileBlockSchema.parse(block);
 }
 
+export interface ProfileBlockPlacement {
+	row: number;
+	col: number;
+	span?: number;
+}
+
 export function addProfileBlock(
 	layout: ProfileLayoutDocument,
 	block: ProfileBlock,
+	placement?: ProfileBlockPlacement,
 ): ProfileLayoutDocument {
 	if (layout.blocks.length >= MAX_PROFILE_BLOCKS) return layout;
 	if (layout.blocks.some((existing) => existing.id === block.id)) return layout;
@@ -672,7 +891,31 @@ export function addProfileBlock(
 	if (block.type === "badges" && layout.blocks.some((existing) => existing.type === "badges")) {
 		return layout;
 	}
-	return { ...layout, blocks: [...layout.blocks, block] };
+	const requestedSpan =
+		placement?.span !== undefined ? Math.min(block.span, placement.span) : block.span;
+	const span = clampProfileSpan(requestedSpan);
+	let row: number;
+	let col: number;
+	if (placement) {
+		row = clampProfileRow(placement.row);
+		col = clampProfileCol(placement.col, span);
+		if (!isCellFree(layout.blocks, row, col, span)) {
+			row = findFreeRow(layout.blocks, row, col, span);
+		}
+	} else {
+		const lastRow = layout.blocks.reduce((max, item) => Math.max(max, item.row), 1);
+		const rowBlocks = layout.blocks.filter((item) => item.row === lastRow);
+		const nextCol = rowBlocks.reduce((max, item) => Math.max(max, item.col + item.span), 1);
+		if (nextCol + span - 1 <= PROFILE_LAYOUT_COLUMNS) {
+			row = lastRow;
+			col = nextCol;
+		} else {
+			row = lastRow + 1;
+			col = 1;
+		}
+	}
+	const placed = profileBlockSchema.parse({ ...block, col, row, span });
+	return finalizeProfileBlocks(layout, [...layout.blocks, placed]);
 }
 
 export function removeProfileBlock(
@@ -682,7 +925,10 @@ export function removeProfileBlock(
 	const target = layout.blocks.find((block) => block.id === id);
 	if (!target) return layout;
 	if (isMandatoryProfileBlockType(target.type)) return layout;
-	return { ...layout, blocks: layout.blocks.filter((block) => block.id !== id) };
+	return finalizeProfileBlocks(
+		layout,
+		layout.blocks.filter((block) => block.id !== id),
+	);
 }
 
 export interface ProfileBlockPatch {
@@ -699,6 +945,11 @@ export interface ProfileBlockPatch {
  * Apply a settings or resize change to one block. Fields that do not belong to that
  * block's type are ignored, and geometry is clamped to the schema's bounds, so no UI
  * gesture can produce a document the server would refuse.
+ *
+ * Shrinking a block keeps its row and column, leaving the freed space empty rather than
+ * pulling lower blocks up into it. Growing one pushes any blocks it newly overlaps down
+ * to the next free row at their own columns; a block that no longer fits its row moves
+ * onto a fresh row below.
  */
 export function updateProfileBlock(
 	layout: ProfileLayoutDocument,
@@ -762,9 +1013,69 @@ export function updateProfileBlock(
 		default:
 			next = { ...block, span, height };
 	}
-	const blocks = layout.blocks.slice();
-	blocks[index] = next;
-	return { ...layout, blocks };
+	if (span === block.span) {
+		const blocks = layout.blocks.slice();
+		blocks[index] = next;
+		return { ...layout, blocks };
+	}
+	return resizeProfileBlockInLayout(layout, index, next);
+}
+
+function resizeProfileBlockInLayout(
+	layout: ProfileLayoutDocument,
+	blockIndex: number,
+	next: ProfileBlock,
+): ProfileLayoutDocument {
+	const block = layout.blocks[blockIndex]!;
+	const oldRow = block.row;
+	const oldCol = block.col;
+	const others = layout.blocks
+		.filter((_, index) => index !== blockIndex)
+		.map((item) => ({ ...item }));
+	const target: ProfileBlock = { ...next, row: oldRow, col: oldCol };
+	const span = target.span;
+	if (cellFits(target.col, span) && isCellFree(others, target.row, target.col, span)) {
+		return finalizeProfileBlocks(layout, [...others, target]);
+	}
+	if (!cellFits(target.col, span)) {
+		const rightAligned = PROFILE_LAYOUT_COLUMNS - span + 1;
+		if (rightAligned >= 1 && isCellFree(others, target.row, rightAligned, span)) {
+			return finalizeProfileBlocks(layout, [...others, { ...target, col: rightAligned }]);
+		}
+	}
+	if (cellFits(target.col, span)) {
+		const conflicts = others.filter((item) => cellsOverlap(target, item));
+		if (conflicts.length > 0) {
+			const conflictIds = new Set(conflicts.map((item) => item.id));
+			const placed: ProfileBlock[] = [
+				target,
+				...others.filter((item) => !conflictIds.has(item.id)),
+			];
+			for (const conflict of conflicts.slice().sort((a, b) => a.col - b.col)) {
+				const moved = { ...conflict };
+				moved.row = findFreeRow(placed, oldRow + 1, moved.col, moved.span);
+				placed.push(moved);
+			}
+			return finalizeProfileBlocks(layout, placed);
+		}
+	}
+	const shifted = others.map((item) => (item.row > oldRow ? { ...item, row: item.row + 1 } : item));
+	return finalizeProfileBlocks(layout, [...shifted, { ...target, row: oldRow + 1, col: 1 }]);
+}
+
+/** Reflow blocks in array order; the arrow buttons use this explicit reorder. */
+function flowPackBlockOrder(blocks: ProfileBlock[]): ProfileBlock[] {
+	let row = 1;
+	let col = 1;
+	return blocks.map((block) => {
+		if (col + block.span - 1 > PROFILE_LAYOUT_COLUMNS) {
+			row += 1;
+			col = 1;
+		}
+		const positioned = profileBlockSchema.parse({ ...block, row, col });
+		col += block.span;
+		return positioned;
+	});
 }
 
 /** Move a block to an absolute position in the final list. */
@@ -779,7 +1090,7 @@ export function moveProfileBlock(
 	const [block] = blocks.splice(from, 1);
 	const index = Math.min(blocks.length, Math.max(0, Math.trunc(targetIndex)));
 	blocks.splice(index, 0, block!);
-	return { ...layout, blocks };
+	return { ...layout, blocks: flowPackBlockOrder(blocks) };
 }
 
 /** Move a block one slot up (-1) or down (+1); a no-op at either end. */
@@ -788,11 +1099,18 @@ export function moveProfileBlockBy(
 	id: string,
 	delta: -1 | 1,
 ): ProfileLayoutDocument {
-	const from = layout.blocks.findIndex((block) => block.id === id);
+	const ordered = sortProfileBlocks(layout.blocks);
+	const from = ordered.findIndex((block) => block.id === id);
 	if (from === -1) return layout;
 	const to = from + delta;
-	if (to < 0 || to >= layout.blocks.length) return layout;
-	return moveProfileBlock(layout, id, to);
+	if (to < 0 || to >= ordered.length) return layout;
+	const neighbor = ordered[to]!;
+	return applyProfileBlockDrop(layout, id, {
+		kind: "block",
+		targetId: neighbor.id,
+		place: delta < 0 ? "before" : "after",
+		edge: "vertical",
+	});
 }
 
 /**
@@ -816,7 +1134,234 @@ export function moveProfileBlockOver(
 	if (targetIndex === -1) return layout;
 	const insertAt = targetIndex + (place === "after" ? 1 : 0);
 	remaining.splice(insertAt, 0, dragged);
-	return { ...layout, blocks: remaining };
+	return { ...layout, blocks: flowPackBlockOrder(remaining) };
+}
+
+export interface ProfileLayoutRow {
+	row: number;
+	blocks: ProfileBlock[];
+}
+
+/** Group a layout's blocks into their row bands, sorted in reading order. */
+export function profileLayoutRows(blocks: ProfileBlock[]): ProfileLayoutRow[] {
+	const rows = new Map<number, ProfileBlock[]>();
+	for (const block of blocks) {
+		const list = rows.get(block.row) ?? [];
+		list.push(block);
+		rows.set(block.row, list);
+	}
+	return [...rows.entries()]
+		.sort((a, b) => a[0] - b[0])
+		.map(([row, rowBlocks]) => ({
+			row,
+			blocks: rowBlocks.slice().sort((a, b) => a.col - b.col),
+		}));
+}
+
+export interface ProfileRowGap {
+	row: number;
+	col: number;
+	span: number;
+	/** The block immediately to the left of this gap, or null for a leading gap. */
+	afterId: string | null;
+}
+
+/** Empty column intervals in one row band, in column order. */
+export function profileRowGaps(blocks: ProfileBlock[], row: number): ProfileRowGap[] {
+	const rowBlocks = blocks.filter((block) => block.row === row).sort((a, b) => a.col - b.col);
+	const gaps: ProfileRowGap[] = [];
+	let cursor = 1;
+	let afterId: string | null = null;
+	for (const block of rowBlocks) {
+		if (block.col > cursor) {
+			gaps.push({ row, col: cursor, span: block.col - cursor, afterId });
+		}
+		cursor = Math.max(cursor, block.col + block.span);
+		afterId = block.id;
+	}
+	if (cursor <= PROFILE_LAYOUT_COLUMNS) {
+		gaps.push({ row, col: cursor, span: PROFILE_LAYOUT_COLUMNS + 1 - cursor, afterId });
+	}
+	return gaps;
+}
+
+export type ProfileBlockDrop =
+	| { kind: "gap"; row: number; col: number; span: number }
+	| { kind: "end" }
+	| {
+			kind: "block";
+			targetId: string;
+			place: "before" | "after";
+			edge: "horizontal" | "vertical";
+	  };
+
+function placeRelativeToBlock(
+	baseBlocks: ProfileBlock[],
+	dragged: ProfileBlock,
+	targetId: string,
+	place: "before" | "after",
+	edge: "horizontal" | "vertical",
+): { blocks: ProfileBlock[]; placed: ProfileBlock } | null {
+	const blocks = baseBlocks.map((block) => ({ ...block }));
+	const target = blocks.find((block) => block.id === targetId);
+	if (!target) return null;
+	const targetRow = target.row;
+	const targetCol = target.col;
+	const span = dragged.span;
+	if (edge === "vertical") {
+		const rowBlocks = blocks
+			.filter((block) => block.row === targetRow)
+			.sort((a, b) => a.col - b.col);
+		if (place === "after") {
+			const start = targetCol + target.span;
+			const next = rowBlocks.find((block) => block.col >= start);
+			const limit = next ? next.col : PROFILE_LAYOUT_COLUMNS + 1;
+			const capacity = limit - start;
+			if (capacity >= PROFILE_BLOCK_MIN_SPAN) {
+				const newSpan = Math.min(span, capacity);
+				return {
+					blocks,
+					placed: profileBlockSchema.parse({
+						...dragged,
+						row: targetRow,
+						col: start,
+						span: newSpan,
+					}),
+				};
+			}
+			if (next) {
+				const rightEnd = rowBlocks.reduce(
+					(max, block) => Math.max(max, block.col + block.span),
+					start,
+				);
+				const trailing = PROFILE_LAYOUT_COLUMNS + 1 - rightEnd;
+				const maxFit = capacity + trailing;
+				if (maxFit >= PROFILE_BLOCK_MIN_SPAN) {
+					const newSpan = Math.min(span, maxFit);
+					const shift = newSpan - capacity;
+					const shifted = blocks.map((block) =>
+						block.row === targetRow && block.col >= next.col
+							? { ...block, col: block.col + shift }
+							: block,
+					);
+					return {
+						blocks: shifted,
+						placed: profileBlockSchema.parse({
+							...dragged,
+							row: targetRow,
+							col: start,
+							span: newSpan,
+						}),
+					};
+				}
+			}
+			const shifted = blocks.map((block) =>
+				block.row > targetRow ? { ...block, row: block.row + 1 } : block,
+			);
+			return {
+				blocks: shifted,
+				placed: profileBlockSchema.parse({ ...dragged, row: targetRow + 1, col: 1 }),
+			};
+		}
+		const prev = rowBlocks.filter((block) => block.col + block.span <= targetCol).at(-1);
+		const start = prev ? prev.col + prev.span : 1;
+		const capacity = targetCol - start;
+		if (capacity >= PROFILE_BLOCK_MIN_SPAN) {
+			const newSpan = Math.min(span, capacity);
+			return {
+				blocks,
+				placed: profileBlockSchema.parse({
+					...dragged,
+					row: targetRow,
+					col: start,
+					span: newSpan,
+				}),
+			};
+		}
+		const rightEnd = rowBlocks
+			.filter((block) => block.col >= targetCol)
+			.reduce((max, block) => Math.max(max, block.col + block.span), targetCol + target.span);
+		const trailing = PROFILE_LAYOUT_COLUMNS + 1 - rightEnd;
+		if (trailing >= PROFILE_BLOCK_MIN_SPAN) {
+			const delta = Math.min(span, trailing);
+			const shifted = blocks.map((block) =>
+				block.row === targetRow && block.col >= targetCol
+					? { ...block, col: block.col + delta }
+					: block,
+			);
+			return {
+				blocks: shifted,
+				placed: profileBlockSchema.parse({
+					...dragged,
+					row: targetRow,
+					col: targetCol,
+					span: delta,
+				}),
+			};
+		}
+		const shifted = blocks.map((block) =>
+			block.row >= targetRow ? { ...block, row: block.row + 1 } : block,
+		);
+		return {
+			blocks: shifted,
+			placed: profileBlockSchema.parse({ ...dragged, row: targetRow, col: 1 }),
+		};
+	}
+	if (place === "before") {
+		const shifted = blocks.map((block) =>
+			block.row >= targetRow ? { ...block, row: block.row + 1 } : block,
+		);
+		return {
+			blocks: shifted,
+			placed: profileBlockSchema.parse({ ...dragged, row: targetRow, col: 1 }),
+		};
+	}
+	const shifted = blocks.map((block) =>
+		block.row > targetRow ? { ...block, row: block.row + 1 } : block,
+	);
+	return {
+		blocks: shifted,
+		placed: profileBlockSchema.parse({ ...dragged, row: targetRow + 1, col: 1 }),
+	};
+}
+
+/**
+ * Move a dragged block onto a drop target: an empty gap (shrink-to-fit if the gap is
+ * narrower than the block, as long as the block can be that narrow), the end of the page
+ * (always a fresh row, even when the block would fit in an earlier gap), or above,
+ * below or beside another block.
+ */
+export function applyProfileBlockDrop(
+	layout: ProfileLayoutDocument,
+	draggedId: string,
+	drop: ProfileBlockDrop,
+): ProfileLayoutDocument {
+	const dragged = layout.blocks.find((block) => block.id === draggedId);
+	if (!dragged) return layout;
+	let remaining = layout.blocks
+		.filter((block) => block.id !== draggedId)
+		.map((block) => ({ ...block }));
+	let placed: ProfileBlock;
+	if (drop.kind === "gap") {
+		const available = Number.isFinite(drop.span) ? Math.trunc(drop.span) : 0;
+		if (available < PROFILE_BLOCK_MIN_SPAN) return layout;
+		const span = clampProfileSpan(Math.min(dragged.span, available));
+		const row = clampProfileRow(drop.row);
+		const col = clampProfileCol(drop.col, span);
+		if (!isCellFree(remaining, row, col, span)) return layout;
+		placed = profileBlockSchema.parse({ ...dragged, row, col, span });
+	} else if (drop.kind === "end") {
+		const maxRow = remaining.reduce((max, block) => Math.max(max, block.row), 0);
+		placed = profileBlockSchema.parse({ ...dragged, row: clampProfileRow(maxRow + 1), col: 1 });
+	} else {
+		if (drop.targetId === draggedId) return layout;
+		if (!remaining.some((block) => block.id === drop.targetId)) return layout;
+		const relative = placeRelativeToBlock(remaining, dragged, drop.targetId, drop.place, drop.edge);
+		if (!relative) return layout;
+		remaining = relative.blocks;
+		placed = relative.placed;
+	}
+	return finalizeProfileBlocks(layout, [...remaining, placed]);
 }
 
 export function profileBlockLabel(block: ProfileBlock): string {
@@ -845,14 +1390,27 @@ export function importProfileLayout(text: string): ProfileLayoutImportResult {
 	} catch {
 		return { ok: false, error: "That isn't valid layout JSON." };
 	}
-	const parsed = profileLayoutSchema.safeParse(raw);
-	if (!parsed.success) {
-		const issue = parsed.error.issues[0];
+	const importError = (error: z.ZodError): string => {
+		const issue = error.issues[0];
 		const path = issue?.path.length ? `${issue.path.join(".")}: ` : "";
+		return `That layout couldn't be read. ${path}${issue?.message ?? "Check its fields."}`;
+	};
+	const parsed = profileLayoutSchema.safeParse(raw);
+	if (parsed.success) {
 		return {
-			ok: false,
-			error: `That layout couldn't be read. ${path}${issue?.message ?? "Check its fields."}`,
+			ok: true,
+			layout: { ...parsed.data, blocks: sortProfileBlocks(parsed.data.blocks) },
 		};
 	}
-	return { ok: true, layout: parsed.data };
+	const input = profileLayoutInputSchema.safeParse(raw);
+	if (!input.success) return { ok: false, error: importError(parsed.error) };
+	const positioned = profileLayoutSchema.safeParse({
+		...input.data,
+		blocks: placeInputBlocks(input.data.blocks),
+	});
+	if (!positioned.success) return { ok: false, error: importError(positioned.error) };
+	return {
+		ok: true,
+		layout: { ...positioned.data, blocks: sortProfileBlocks(positioned.data.blocks) },
+	};
 }

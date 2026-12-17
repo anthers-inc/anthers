@@ -91,7 +91,9 @@ import {
 	normalizeProfileLayout,
 	PROFILE_TEXT_MAX_LENGTH,
 	type ProfileLayoutDocument,
-	profileLayoutSchema,
+	type ProfileLayoutInputDocument,
+	profileLayoutInputSchema,
+	resolveProfileLayoutInput,
 } from "@anthers/shared/profile-layout";
 import {
 	isRightsRequestKind,
@@ -568,24 +570,15 @@ const dismissChecklistSchema = z.object({
  * rather than stored.
  */
 function normalizeProfileLayoutForWrite(
-	layout: ProfileLayoutDocument,
+	layout: ProfileLayoutInputDocument,
 ): { ok: true; layout: ProfileLayoutDocument } | { ok: false; error: string } {
 	const blocks = layout.blocks.map((block) => {
 		if (block.type !== "text") return block;
 		return { ...block, body: normalizeStoredMarkdown(block.body) };
 	});
-	const parsed = profileLayoutSchema.safeParse({ ...layout, blocks });
-	if (!parsed.success) {
-		const issue = parsed.error.issues[0];
-		if (issue?.path[0] === "blocks") {
-			return { ok: false, error: issue.message };
-		}
-		return {
-			ok: false,
-			error: `That page layout couldn't be read: ${issue?.message ?? "check its fields."}`,
-		};
-	}
-	for (const block of parsed.data.blocks) {
+	const resolved = resolveProfileLayoutInput({ ...layout, blocks });
+	if (!resolved.ok) return resolved;
+	for (const block of resolved.layout.blocks) {
 		if (block.type === "text" && block.body.length > PROFILE_TEXT_MAX_LENGTH) {
 			return {
 				ok: false,
@@ -593,7 +586,7 @@ function normalizeProfileLayoutForWrite(
 			};
 		}
 	}
-	return { ok: true, layout: parsed.data };
+	return { ok: true, layout: resolved.layout };
 }
 
 const updateProfileSchema = z.object({
@@ -615,7 +608,7 @@ const updateProfileSchema = z.object({
 	 * a preset-shaped document cannot smuggle CSS, HTML or an unknown block type into
 	 * the stored page.
 	 */
-	profileLayout: profileLayoutSchema.optional(),
+	profileLayout: profileLayoutInputSchema.optional(),
 	themePreference: z.enum(THEME_VALUES).optional(),
 	/**
 	 * The tab a signed-in session opens on, one of the nav's ids. Null (never answered)

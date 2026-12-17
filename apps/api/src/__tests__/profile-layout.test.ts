@@ -220,9 +220,9 @@ describe("a creator page layout", () => {
 			version: 1,
 			background: defaultProfileLayout().background,
 			blocks: [
-				{ id: "id", type: "identity", span: 12, height: 6 },
-				{ id: "pic", type: "avatar", span: 4, height: 7 },
-				{ id: "art", type: "header", span: 8, height: 9 },
+				{ id: "id", type: "identity", col: 1, row: 1, span: 12, height: 6 },
+				{ id: "pic", type: "avatar", col: 1, row: 2, span: 4, height: 7 },
+				{ id: "art", type: "header", col: 5, row: 2, span: 8, height: 9 },
 			],
 		};
 		expect((await patchMe({ profileLayout: only })).status).toBe(200);

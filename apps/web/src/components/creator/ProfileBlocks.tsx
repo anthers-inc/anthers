@@ -25,6 +25,7 @@ import {
 	type ProfileBlockType,
 	type ProfileContentSource,
 	type ProfileLayoutDocument,
+	profileLayoutRows,
 } from "@anthers/shared/profile-layout";
 import { studioNewPostUrl, studioNewWorkUrl } from "@anthers/web-shared/studio";
 import type {
@@ -70,6 +71,20 @@ export const PROFILE_SPAN_CLASS: Record<number, string> = {
 	10: "md:col-span-10",
 	11: "md:col-span-11",
 	12: "md:col-span-12",
+};
+
+/** Static column-start classes the Tailwind scanner sees in full. */
+export const PROFILE_COL_START_CLASS: Record<number, string> = {
+	1: "md:col-start-1",
+	2: "md:col-start-2",
+	3: "md:col-start-3",
+	4: "md:col-start-4",
+	5: "md:col-start-5",
+	6: "md:col-start-6",
+	7: "md:col-start-7",
+	8: "md:col-start-8",
+	9: "md:col-start-9",
+	10: "md:col-start-10",
 };
 
 /** Flowing blocks take the height as a minimum floor in 48 px units. */
@@ -118,6 +133,10 @@ export function profileSpanClass(span: number): string {
 	return PROFILE_SPAN_CLASS[span] ?? "md:col-span-12";
 }
 
+export function profileColStartClass(col: number): string {
+	return PROFILE_COL_START_CLASS[col] ?? "md:col-start-1";
+}
+
 export function profileHeightClass(type: ProfileBlockType, height: number): string {
 	if (fixedHeightBlockType(type)) {
 		return PROFILE_FIXED_HEIGHT_CLASS[height] ?? "h-[240px]";
@@ -125,9 +144,13 @@ export function profileHeightClass(type: ProfileBlockType, height: number): stri
 	return PROFILE_HEIGHT_CLASS[height] ?? "min-h-[288px]";
 }
 
-/** The complete cell classes for a block's grid span and height. */
+/** The complete cell classes for a block's grid cell, span and height. */
 export function profileBlockCellClass(block: ProfileBlock): string {
-	return [profileSpanClass(block.span), profileHeightClass(block.type, block.height)].join(" ");
+	return [
+		profileSpanClass(block.span),
+		profileColStartClass(block.col),
+		profileHeightClass(block.type, block.height),
+	].join(" ");
 }
 
 export interface ProfileBlockData {
@@ -457,21 +480,26 @@ export function ProfileBlockGrid({
 	data: ProfileBlockData;
 }) {
 	const blocks = layout.blocks.filter((block) => profileBlockAvailable(block, data));
+	const rows = profileLayoutRows(blocks);
 	return (
-		<div
-			className="grid grid-cols-1 gap-4 md:grid-cols-12"
-			data-testid="profile-grid"
-			data-profile-grid
-		>
-			{blocks.map((block) => (
+		<div className="flex flex-col gap-4" data-testid="profile-grid" data-profile-grid>
+			{rows.map((row) => (
 				<div
-					key={block.id}
-					data-testid="profile-block"
-					data-block-id={block.id}
-					data-block-type={block.type}
-					className={["flex min-w-0 flex-col", profileBlockCellClass(block)].join(" ")}
+					key={row.row}
+					className="grid grid-cols-1 gap-4 md:grid-cols-12"
+					data-testid="profile-row"
 				>
-					<ProfileBlockBody block={block} data={data} />
+					{row.blocks.map((block) => (
+						<div
+							key={block.id}
+							data-testid="profile-block"
+							data-block-id={block.id}
+							data-block-type={block.type}
+							className={["flex min-w-0 flex-col", profileBlockCellClass(block)].join(" ")}
+						>
+							<ProfileBlockBody block={block} data={data} />
+						</div>
+					))}
 				</div>
 			))}
 		</div>

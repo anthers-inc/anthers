@@ -450,12 +450,14 @@ export default function CreatorProfilePage() {
 	};
 	const focusBlock: ProfileBlock | null = focusTab
 		? focusTab === "badges"
-			? { id: "focus", type: "badges", span: 12, height: 6 }
+			? { id: "focus", type: "badges", col: 1, row: 1, span: 12, height: 6 }
 			: focusTab === "credits"
-				? { id: "focus", type: "credits", span: 12, height: 6 }
+				? { id: "focus", type: "credits", col: 1, row: 1, span: 12, height: 6 }
 				: {
 						id: "focus",
 						type: "content",
+						col: 1,
+						row: 1,
 						span: 12,
 						height: 6,
 						source: focusTab as ProfileContentSource,
