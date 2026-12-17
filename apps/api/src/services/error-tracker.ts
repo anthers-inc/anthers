@@ -28,8 +28,9 @@ import { createHash } from "node:crypto";
 import { db } from "@anthers/db/client";
 import { errorEvents } from "@anthers/db/schema";
 import { APP_VERSION } from "@anthers/shared/version";
-import { eq, sql } from "drizzle-orm";
+import { desc, eq, notLike, sql } from "drizzle-orm";
 import { sendOperationalAlert } from "./email.js";
+import { rowsOf } from "./rows.js";
 
 /** Where an error was caught. Browser events arrive through the beacon route, API events through onError, and worker sweeps report their own conditions. */
 export type ErrorSource = "api" | "browser" | "worker";
@@ -309,6 +310,105 @@ export async function alertOperational(
 			mailError instanceof Error ? mailError.message : mailError,
 		);
 	}
+}
+
+/** The operator view's row cap; the summary still carries the whole count when it cuts. */
+export const ERROR_ISSUE_LIMIT = 100;
+
+/** One tracked issue as the Admin console's Error Issues section reads it. */
+export interface ErrorIssue {
+	id: number;
+	source: string;
+	message: string;
+	/** Occurrences folded into this fingerprint. */
+	count: number;
+	firstSeenAt: string;
+	lastSeenAt: string;
+	release: string;
+	/** The redacted route from the newest capture, when one was recorded. */
+	route: string | null;
+}
+
+export interface ErrorIssueList {
+	issues: ErrorIssue[];
+	summary: {
+		/** Every tracked issue, larger than `issues.length` when the row cap cut the list. */
+		total: number;
+		/** Issues seen in the last 24 hours — whether a counted row is still happening. */
+		seenLast24h: number;
+		bySource: Record<string, number>;
+	};
+	limit: number;
+}
+
+/** Pull the redacted route out of the sample context jsonb, or null when none was recorded. */
+function routeOf(sampleContext: unknown): string | null {
+	if (!sampleContext || typeof sampleContext !== "object") return null;
+	const route = (sampleContext as { route?: unknown }).route;
+	return typeof route === "string" && route.length > 0 ? route : null;
+}
+
+/**
+ * The Admin console's read of the error tracker: still-happening issues first, and the
+ * summary that tells the operator whether the row cap cut the list. Heartbeat rows live in
+ * the same table under a `heartbeat:` fingerprint and are not issues — they are the outside
+ * check's one stored state and are read by `services/heartbeat.ts`, never here.
+ */
+export async function readErrorIssues(limit = ERROR_ISSUE_LIMIT): Promise<ErrorIssueList> {
+	const visible = notLike(errorEvents.fingerprint, "heartbeat:%");
+	const [rows, totals, sources] = await Promise.all([
+		db
+			.select({
+				id: errorEvents.id,
+				source: errorEvents.source,
+				message: errorEvents.message,
+				count: errorEvents.count,
+				firstSeenAt: errorEvents.firstSeenAt,
+				lastSeenAt: errorEvents.lastSeenAt,
+				release: errorEvents.release,
+				sampleContext: errorEvents.sampleContext,
+			})
+			.from(errorEvents)
+			.where(visible)
+			.orderBy(desc(errorEvents.lastSeenAt), desc(errorEvents.id))
+			.limit(limit),
+		db.execute(sql`
+			SELECT
+				count(*)::int AS total,
+				count(*) FILTER (WHERE last_seen_at > now() - interval '24 hours')::int AS seen_last_24h
+			FROM error_events
+			WHERE fingerprint NOT LIKE 'heartbeat:%'
+		`),
+		db.execute(sql`
+			SELECT source, count(*)::int AS n
+			FROM error_events
+			WHERE fingerprint NOT LIKE 'heartbeat:%'
+			GROUP BY source
+		`),
+	]);
+	const totalRow = rowsOf<{ total: number; seen_last_24h: number }>(totals)[0];
+	const bySource: Record<string, number> = {};
+	for (const row of rowsOf<{ source: string; n: number }>(sources)) {
+		bySource[row.source] = row.n;
+	}
+	return {
+		issues: rows.map((row) => ({
+			id: row.id,
+			source: row.source,
+			message: row.message,
+			count: row.count,
+			firstSeenAt: row.firstSeenAt.toISOString(),
+			lastSeenAt: row.lastSeenAt.toISOString(),
+			release: row.release,
+			route: routeOf(row.sampleContext),
+		})),
+		summary: {
+			total: totalRow?.total ?? 0,
+			seenLast24h: totalRow?.seen_last_24h ?? 0,
+			bySource,
+		},
+		limit,
+	};
 }
 
 /**
