@@ -48,9 +48,11 @@ import { findPosition, listPositions, upsertPosition } from "../../services/read
 import { workOwnerProfiles } from "../../services/work-owners.js";
 import {
 	allowanceSpent,
+	buildFlagsFromBuilds,
 	deliveryCtx,
 	findWorkRow,
 	loadWorkBundles,
+	parentalTimeGatesForWorks,
 	queueReaderWrite,
 	resolveProjectThumbnails,
 	resolveWorkThumbnail,
@@ -172,6 +174,7 @@ const libraryRoutes = new Hono()
 			allowanceSpent(user.id),
 			permanentWorkIds(user.id),
 		]);
+		const timeLimitedByWork = await parentalTimeGatesForWorks(user.id, workRows, ctx.parental);
 		await Promise.all(workRows.map(resolveWorkThumbnail));
 
 		const workById = new Map(workRows.map((w) => [w.id, w]));
@@ -251,11 +254,12 @@ const libraryRoutes = new Hono()
 										deliveryCtx(c),
 										spent,
 										user.id,
-										pagesByWork.get(w.id) ?? 0,
-										sectionsByWork.get(w.id) ?? 0,
-										(buildsByWork.get(w.id) ?? []).some((b) => b.isPrimary),
-										(buildsByWork.get(w.id) ?? []).find((b) => b.isPrimary)?.requiresIsolation ??
-											false,
+										{
+											pageCount: pagesByWork.get(w.id) ?? 0,
+											sectionCount: sectionsByWork.get(w.id) ?? 0,
+											timeLimited: timeLimitedByWork.get(w.id) ?? false,
+											...buildFlagsFromBuilds(buildsByWork.get(w.id)),
+										},
 									)),
 									creatorHandle: creator?.creatorHandle ?? null,
 									creatorDisplayName: creator?.creatorDisplayName ?? null,

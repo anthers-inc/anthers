@@ -97,6 +97,7 @@ import { isWorkOwner, workOwnerProfiles } from "../../services/work-owners.js";
 import {
 	allowanceSpent,
 	authorUpvote,
+	buildFlagsFromBuilds,
 	type DeliveryCtx,
 	deliveryCtx,
 	findPostRow,
@@ -105,6 +106,7 @@ import {
 	makeUniquePublicId,
 	makeUniqueSlug,
 	NO_VOTES,
+	parentalTimeGatesForWorks,
 	serializeWorkForUser,
 	tooManyVotesFrom,
 	visibleReview,
@@ -1694,6 +1696,11 @@ export async function loadPostWorksFromBody(
 			userId,
 		),
 	]);
+	const timeLimitedByWork = await parentalTimeGatesForWorks(
+		userId,
+		rows.map((r) => worksById.get(r.id)).filter((w) => w != null),
+		ctx.parental,
+	);
 
 	const serialized = await Promise.all(
 		publicIds.map(async (publicId, position) => {
@@ -1711,10 +1718,12 @@ export async function loadPostWorksFromBody(
 						delivery,
 						spent,
 						userId,
-						pagesByWork.get(work.id) ?? 0,
-						sectionsByWork.get(work.id) ?? 0,
-						(buildsByWork.get(work.id) ?? []).some((b) => b.isPrimary),
-						(buildsByWork.get(work.id) ?? []).find((b) => b.isPrimary)?.requiresIsolation ?? false,
+						{
+							pageCount: pagesByWork.get(work.id) ?? 0,
+							sectionCount: sectionsByWork.get(work.id) ?? 0,
+							timeLimited: timeLimitedByWork.get(work.id) ?? false,
+							...buildFlagsFromBuilds(buildsByWork.get(work.id)),
+						},
 					)),
 					owners: ownersByWork.get(work.id) ?? [],
 				},

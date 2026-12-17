@@ -53,9 +53,11 @@ import {
 import { workOwnedBy, workOwnerProfiles } from "../../services/work-owners.js";
 import {
 	allowanceSpent,
+	buildFlagsFromBuilds,
 	contextFor,
 	deliveryCtx,
 	loadWorkBundles,
+	parentalTimeGatesForWorks,
 	previewRequest,
 	resolveProjectThumbnails,
 	resolveWorkThumbnail,
@@ -720,6 +722,11 @@ const projectsRoutes = new Hono()
 			buildAccessContext(userId, { workIds: memberWorkIds }),
 			allowanceSpent(userId),
 		]);
+		const timeLimitedByWork = await parentalTimeGatesForWorks(
+			userId,
+			itemRows.map((m) => m.work),
+			workCtx.parental,
+		);
 		await Promise.all(itemRows.map((r) => resolveWorkThumbnail(r.work)));
 
 		// The thumbnail chosen from a Work is resolved from the list this user already sees:
@@ -749,10 +756,12 @@ const projectsRoutes = new Hono()
 					deliveryCtx(c, null, userId),
 					projectSpent,
 					userId,
-					pagesByWork.get(m.work.id) ?? 0,
-					sectionsByWork.get(m.work.id) ?? 0,
-					(buildsByWork.get(m.work.id) ?? []).some((b) => b.isPrimary),
-					(buildsByWork.get(m.work.id) ?? []).find((b) => b.isPrimary)?.requiresIsolation ?? false,
+					{
+						pageCount: pagesByWork.get(m.work.id) ?? 0,
+						sectionCount: sectionsByWork.get(m.work.id) ?? 0,
+						timeLimited: timeLimitedByWork.get(m.work.id) ?? false,
+						...buildFlagsFromBuilds(buildsByWork.get(m.work.id)),
+					},
 				)),
 				// The owners ride the Work, so a Collab Work card in a Project names all of
 				// them rather than its publisher alone.
