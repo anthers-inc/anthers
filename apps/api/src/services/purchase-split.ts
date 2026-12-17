@@ -211,6 +211,8 @@ export async function splitChargeToCreators(charge: ChargeRef, rows: Purchase[])
 	const byCreator = new Map<number, CreatorChargeShare>();
 	const goods: Array<{ creatorId: number; amount: string; purchase: Purchase }> = [];
 	for (const row of rows) {
+		// A redelivery after this row's creator share moved must not call Stripe again.
+		if (row.stripeTransferId != null) continue;
 		// A co-owned Work's shares were frozen at completion, so a sale always pays the
 		// owners it had then. A solo Work writes no split rows and keeps the purchase
 		// row as its whole record — the path every pre-Collab sale already took.

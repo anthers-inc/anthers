@@ -114,12 +114,15 @@ interface Call {
 function fakeStripe() {
 	const calls: Call[] = [];
 	const responses: Record<string, unknown> = {};
+	const failures: Record<string, string[]> = {};
 	const real = new Stripe(FAKE_KEY);
 
 	const record =
 		(method: string, fallback: (...args: never[]) => unknown) =>
 		(...args: unknown[]) => {
 			calls.push({ method, args });
+			const failure = failures[method]?.shift();
+			if (failure) return Promise.reject(new Error(failure));
 			const canned = responses[method];
 			return Promise.resolve(
 				canned !== undefined ? canned : (fallback as (...a: unknown[]) => unknown)(...args),
@@ -332,6 +335,12 @@ function fakeStripe() {
 		lastAccountCreate: () => lastCreateParams,
 		callsTo: (method: string) => calls.filter((c) => c.method === method),
 		lastCall: (method: string) => calls.filter((c) => c.method === method).at(-1),
+		/** Make the next call to `method` reject once, then fall back to the normal fake. */
+		failNext: (method: string, message = "simulated Stripe failure") => {
+			const queued = failures[method] ?? [];
+			queued.push(message);
+			failures[method] = queued;
+		},
 		reset: () => {
 			calls.length = 0;
 		},
@@ -3481,6 +3490,55 @@ describe("Webhook: the Badge first transaction's completion", () => {
 				and(eq(userBadges.userId, buyer), eq(userBadges.billingCycle, cycleKeyFor(new Date()))),
 			);
 		expect(holdings).toHaveLength(1);
+	});
+
+	it("🚨 finishes Badge completion when a failure leaves the row pending and the webhook is redelivered", async () => {
+		const buyer = await freshBuyer("retry_buyer");
+		const subId = `sub_${uid()}`;
+		await db
+			.insert(stripeCustomers)
+			.values({ userId: buyer, stripeSubscriptionId: subId })
+			.onConflictDoUpdate({ target: stripeCustomers.userId, set: { stripeSubscriptionId: subId } });
+		fake.responses["subscriptions.retrieve"] = subscription({ id: subId, anthers: 3 });
+
+		const { sessionId, event } = completedSession(buyer, { paymentMethod: false });
+		const piId = (event.data.object as { id: string }).id;
+		await pendingBadgeCharge(buyer, sessionId);
+		fake.failNext("subscriptions.update", "simulated recurrence failure");
+
+		// The completion fails after the charge row was read, before the row is latched.
+		expect((await sendWebhook(event)).status).toBe(500);
+		const pending = await db
+			.select({ status: badgeCharges.status })
+			.from(badgeCharges)
+			.where(eq(badgeCharges.buyerId, buyer));
+		expect(pending.map((r) => r.status)).toEqual(["pending"]);
+		expect(
+			await db.select().from(billingReductions).where(eq(billingReductions.userId, buyer)),
+		).toHaveLength(0);
+
+		// Stripe's redelivery finds the pending row and finishes every remaining step.
+		expect((await sendWebhook(event)).status).toBe(200);
+		const [row] = await db
+			.select()
+			.from(badgeCharges)
+			.where(eq(badgeCharges.stripePaymentIntentId, piId));
+		expect(row.status).toBe("completed");
+		const holdings = await db
+			.select()
+			.from(userBadges)
+			.where(
+				and(eq(userBadges.userId, buyer), eq(userBadges.billingCycle, cycleKeyFor(new Date()))),
+			);
+		expect(holdings).toHaveLength(1);
+		const owed = await db
+			.select()
+			.from(billingReductions)
+			.where(eq(billingReductions.userId, buyer));
+		expect(owed).toHaveLength(1);
+		expect(new Decimal(owed[0].amount).toFixed(2)).toBe(reductionFor(6, new Date()).toFixed(2));
+		expect(fake.callsTo("subscriptions.update")).toHaveLength(2);
+		expect(fake.callsTo("transfers.create")).toHaveLength(0);
 	});
 
 	/**
