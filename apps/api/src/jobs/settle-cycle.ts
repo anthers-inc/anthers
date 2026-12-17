@@ -80,6 +80,17 @@ const CENTS = (d: Decimal) => d.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
 /** What a credit is for. */
 export type CreditKind = "support" | "time_pool" | "sticker";
 
+/**
+ * The kinds a supporter-month settles. A physical sale's `sale` credit shares the supporter
+ * and cycle columns but belongs to the release clock, not this settlement, so it is excluded
+ * from both the read and the delta loop.
+ */
+const SETTLEMENT_KINDS: CreditKind[] = ["support", "time_pool", "sticker"];
+
+function isSettlementKind(kind: string): kind is CreditKind {
+	return (SETTLEMENT_KINDS as string[]).includes(kind);
+}
+
 /** Whose money a credit is: a supporter's, passed on, or Anthers' own. */
 export type CreditFunding = "supporter" | "anthers";
 
@@ -355,11 +366,13 @@ async function settleSupporterMonth(
 
 	const entitled: Entitlement = new Map();
 	for (const [creatorId, d] of month$.distributions) {
-		for (const [kind, amount] of [
-			["support", d.badgeAmount],
-			["time_pool", d.poolAmount],
-			["sticker", d.stickerAmount],
-		] as const) {
+		const amounts: Record<CreditKind, Decimal> = {
+			support: d.badgeAmount,
+			time_pool: d.poolAmount,
+			sticker: d.stickerAmount,
+		};
+		for (const kind of SETTLEMENT_KINDS) {
+			const amount = amounts[kind];
 			if (!amount.isZero()) entitled.set(keyOf(creatorId, kind), { creatorId, kind, amount });
 		}
 	}
@@ -407,30 +420,38 @@ async function settleSupporterMonth(
 				total: sql<string>`COALESCE(SUM(${creatorCredits.amount}), 0)`,
 			})
 			.from(creatorCredits)
-			.where(and(eq(creatorCredits.subscriberId, userId), eq(creatorCredits.billingCycle, month)))
+			.where(
+				and(
+					eq(creatorCredits.subscriberId, userId),
+					eq(creatorCredits.billingCycle, month),
+					inArray(creatorCredits.kind, SETTLEMENT_KINDS),
+				),
+			)
 			.groupBy(creatorCredits.creatorId, creatorCredits.kind);
 
 		const credited = new Map<string, Decimal>();
 		for (const row of already) {
-			if (row.creatorId == null) continue;
-			credited.set(keyOf(row.creatorId, row.kind as CreditKind), new Decimal(row.total));
+			if (row.creatorId == null || !isSettlementKind(row.kind)) continue;
+			credited.set(keyOf(row.creatorId, row.kind), new Decimal(row.total));
 		}
 
 		const keys = new Set([...entitled.keys(), ...credited.keys()]);
 		const deltas: (typeof creatorCredits.$inferInsert)[] = [];
 		for (const key of keys) {
+			const [creatorIdText, kind] = key.split(":");
+			if (!isSettlementKind(kind)) continue;
+			const creatorId = Number(creatorIdText);
 			// A suspended creator earns nothing from this month — including a negative
 			// correction against money an earlier run credited them before the suspension.
 			// Reversing that here would be a clawback dressed as a settlement, and the
 			// balance the review may find tainted is exactly what such a reversal would
 			// erase.
-			if (!earnable.get(Number(key.split(":")[0]))) continue;
+			if (!earnable.get(creatorId)) continue;
 			const owed = entitled.get(key)?.amount ?? new Decimal(0);
 			const delta = CENTS(owed.minus(credited.get(key) ?? new Decimal(0)));
 			if (delta.isZero()) continue;
-			const [creatorId, kind] = key.split(":") as [string, CreditKind];
 			deltas.push({
-				creatorId: Number(creatorId),
+				creatorId,
 				subscriberId: userId,
 				billingCycle: month,
 				kind,
