@@ -176,6 +176,77 @@ test("dragging a block onto a block's right side places it beside that block", a
 	expect(Math.abs(projectBox!.y - identityBox!.y)).toBeLessThan(4);
 });
 
+test("dragging a full-width block into a smaller gap shrinks it to fit", async ({ page }) => {
+	test.setTimeout(60_000);
+	const handle = await gauntletHandle(API_URL, GAUNTLET_WALKER_USERNAME);
+	await openEditorWithLayout(page, handle, gapRowBlocks());
+
+	const content = page.locator('[data-testid="profile-editor-block"][data-block-type="content"]');
+	const identity = page.locator('[data-testid="profile-editor-block"][data-block-type="identity"]');
+	const slot = page.locator(
+		'[data-testid="profile-editor-empty-slot"][data-after-block-id="identity"]',
+	);
+	await dragOnto(
+		page,
+		content.getByRole("button", { name: "Drag to move All Content", exact: true }),
+		slot,
+	);
+
+	await expect(content).toHaveClass(/md:col-span-4/);
+	const identityBox = await identity.boundingBox();
+	const contentBox = await content.boundingBox();
+	expect(identityBox).not.toBeNull();
+	expect(contentBox).not.toBeNull();
+	expect(contentBox!.x).toBeGreaterThan(identityBox!.x);
+	expect(Math.abs(contentBox!.y - identityBox!.y)).toBeLessThan(4);
+});
+
+test("dragging the last block from the last row onto the empty end slot starts a new row", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	const handle = await gauntletHandle(API_URL, GAUNTLET_WALKER_USERNAME);
+	await openEditorWithLayout(page, handle, mandatoryBlocks());
+
+	const identity = page.locator('[data-testid="profile-editor-block"][data-block-type="identity"]');
+	const avatar = page.locator('[data-testid="profile-editor-block"][data-block-type="avatar"]');
+	const endSlot = page.getByTestId("profile-editor-end-slot");
+	await dragOnto(
+		page,
+		identity.getByRole("button", { name: "Drag to move Identity", exact: true }),
+		endSlot,
+	);
+
+	const avatarBox = await avatar.boundingBox();
+	const identityBox = await identity.boundingBox();
+	expect(avatarBox).not.toBeNull();
+	expect(identityBox).not.toBeNull();
+	expect(identityBox!.y).toBeGreaterThan(avatarBox!.y + avatarBox!.height / 2);
+});
+
+test("resizing a lower-row block smaller leaves the gap above it empty", async ({ page }) => {
+	test.setTimeout(60_000);
+	const handle = await gauntletHandle(API_URL, GAUNTLET_WALKER_USERNAME);
+	await openEditorWithLayout(page, handle, [
+		{ id: "header", type: "header", span: 12, height: 5 },
+		{ id: "avatar", type: "avatar", span: 3, height: 4 },
+		{ id: "identity", type: "identity", span: 3, height: 4 },
+		{ id: "content", type: "content", span: 12, height: 6, source: "all" },
+	]);
+
+	const content = page.locator('[data-testid="profile-editor-block"][data-block-type="content"]');
+	const identity = page.locator('[data-testid="profile-editor-block"][data-block-type="identity"]');
+	await content.getByRole("button", { name: /Open All Content settings/ }).click();
+	await content.getByLabel("Width").selectOption("6");
+
+	await expect(content).toHaveClass(/md:col-span-6/);
+	const identityBox = await identity.boundingBox();
+	const contentBox = await content.boundingBox();
+	expect(identityBox).not.toBeNull();
+	expect(contentBox).not.toBeNull();
+	expect(contentBox!.y).toBeGreaterThan(identityBox!.y + identityBox!.height / 2);
+});
+
 test("the owner can move, resize, configure and save mandatory and optional blocks", async ({
 	page,
 }) => {

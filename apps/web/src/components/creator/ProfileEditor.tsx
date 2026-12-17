@@ -18,6 +18,7 @@
 import { editorHtmlToPostMarkdown } from "@anthers/shared/post-markdown";
 import {
 	addProfileBlock,
+	applyProfileBlockDrop,
 	clampProfileHeight,
 	clampProfileSpan,
 	createProfileBlock,
@@ -25,7 +26,6 @@ import {
 	importProfileLayout,
 	MAX_PROFILE_BLOCKS,
 	moveProfileBlockBy,
-	moveProfileBlockOver,
 	type NewProfileBlockInit,
 	PROFILE_BLOCK_DEFAULTS,
 	PROFILE_BLOCK_MIN_SPAN,
@@ -38,6 +38,8 @@ import {
 	type ProfileContentSource,
 	type ProfileLayoutDocument,
 	profileAutoplayCount,
+	profileLayoutRows,
+	profileRowGaps,
 	removeProfileBlock,
 	updateProfileBlock,
 } from "@anthers/shared/profile-layout";
@@ -64,7 +66,7 @@ import {
 	TrashIcon,
 	TrophyIcon,
 } from "@heroicons/react/24/outline";
-import { Fragment, type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import ProfileBackgroundSettings from "./ProfileBackgroundSettings";
 import {
@@ -73,6 +75,7 @@ import {
 	profileBlockCellClass,
 	profileBlockDisplayLabel,
 	profileBlockRequired,
+	profileColStartClass,
 	profileSpanClass,
 } from "./ProfileBlocks";
 
@@ -160,34 +163,13 @@ type DropTarget =
 			place: "before" | "after";
 			edge: "horizontal" | "vertical";
 	  }
-	| { kind: "gap"; afterId: string }
+	| { kind: "gap"; row: number; col: number; span: number; afterId: string | null }
 	| { kind: "end" };
 
-interface EditorLayoutRow {
-	items: Array<{ block: ProfileBlock; index: number }>;
-	/** Empty desktop columns after this row's blocks; 0 for a full row. */
-	gap: number;
-}
-
-/**
- * Pack blocks into the same rows CSS grid auto-placement will make, so the editor can
- * place an empty slot in the space a row leaves over and accept a block there.
- */
-function editorLayoutRows(blocks: ProfileBlock[]): EditorLayoutRow[] {
-	const rows: EditorLayoutRow[] = [];
-	let row: EditorLayoutRow | null = null;
-	let used = 0;
-	blocks.forEach((block, index) => {
-		if (!row || used + block.span > PROFILE_LAYOUT_COLUMNS) {
-			row = { items: [], gap: 0 };
-			rows.push(row);
-			used = 0;
-		}
-		row.items.push({ block, index });
-		used += block.span;
-		row.gap = PROFILE_LAYOUT_COLUMNS - used;
-	});
-	return rows;
+interface AddPlacement {
+	row: number;
+	col: number;
+	span: number;
 }
 
 /** Which side of a block the pointer is asking to insert on. */
@@ -452,7 +434,7 @@ export default function ProfileEditor({
 	onReset: () => void;
 }) {
 	const [addOpen, setAddOpen] = useState(false);
-	const [addPlacement, setAddPlacement] = useState<{ afterId: string; gap: number } | null>(null);
+	const [addPlacement, setAddPlacement] = useState<AddPlacement | null>(null);
 	const [shareOpen, setShareOpen] = useState(false);
 	const [shareNotice, setShareNotice] = useState<string | null>(null);
 	const [importOpen, setImportOpen] = useState(false);
@@ -468,10 +450,9 @@ export default function ProfileEditor({
 	layoutRef.current = layout;
 	const atMax = layout.blocks.length >= MAX_PROFILE_BLOCKS;
 	const autoplayCount = profileAutoplayCount(layout);
-	const rows = editorLayoutRows(layout.blocks);
-	const lastBlock = layout.blocks[layout.blocks.length - 1] ?? null;
+	const rows = profileLayoutRows(layout.blocks);
 
-	const openAdd = (placement: { afterId: string; gap: number } | null = null) => {
+	const openAdd = (placement: AddPlacement | null = null) => {
 		setAddPlacement(placement);
 		setAddOpen(true);
 	};
@@ -490,13 +471,16 @@ export default function ProfileEditor({
 		// A block added from a row's empty slot fits the space it was asked for, so it
 		// lands beside that row rather than wrapping under it.
 		if (addPlacement) {
-			init.span = Math.min(PROFILE_BLOCK_DEFAULTS[type].span, addPlacement.gap);
+			init.span = Math.min(PROFILE_BLOCK_DEFAULTS[type].span, addPlacement.span);
 		}
 		const block = createProfileBlock(type, id, init);
-		let next = addProfileBlock(layout, block);
-		if (addPlacement) {
-			next = moveProfileBlockOver(next, id, addPlacement.afterId, "after");
-		}
+		const next = addProfileBlock(
+			layout,
+			block,
+			addPlacement
+				? { row: addPlacement.row, col: addPlacement.col, span: addPlacement.span }
+				: undefined,
+		);
 		onChange(next);
 		closeAdd();
 		// Preview, embed and text blocks need a target or words before they show anything,
@@ -532,13 +516,14 @@ export default function ProfileEditor({
 		event.preventDefault();
 		event.stopPropagation();
 		const grid = event.currentTarget.closest<HTMLElement>("[data-profile-grid]");
-		const colWidth = grid ? grid.getBoundingClientRect().width / 12 : 0;
+		const colWidth = grid ? grid.getBoundingClientRect().width / PROFILE_LAYOUT_COLUMNS : 0;
 		const desktop =
 			typeof window !== "undefined" ? window.matchMedia("(min-width: 768px)").matches : true;
 		const startX = event.clientX;
 		const startY = event.clientY;
 		const startSpan = block.span;
 		const startHeight = block.height;
+		const startLayout = layoutRef.current;
 		setResizingId(block.id);
 
 		const onMove = (moveEvent: PointerEvent) => {
@@ -549,9 +534,9 @@ export default function ProfileEditor({
 					? clampProfileSpan(startSpan + Math.round(dx / colWidth))
 					: startSpan;
 			const height = clampProfileHeight(startHeight + Math.round(dy / PROFILE_LAYOUT_UNIT_PX));
-			const current = layoutRef.current.blocks.find((item) => item.id === block.id);
+			const current = startLayout.blocks.find((item) => item.id === block.id);
 			if (!current || (current.span === span && current.height === height)) return;
-			onChange(updateProfileBlock(layoutRef.current, block.id, { span, height }));
+			onChange(updateProfileBlock(startLayout, block.id, { span, height }));
 		};
 		const finish = () => {
 			window.removeEventListener("pointermove", onMove);
@@ -675,16 +660,19 @@ export default function ProfileEditor({
 				</div>
 			</section>
 
-			<div
-				className="grid grid-cols-1 gap-4 md:grid-cols-12"
-				data-testid="profile-editor-grid"
-				data-profile-grid
-			>
+			<div className="flex flex-col gap-4" data-testid="profile-editor-grid" data-profile-grid>
 				{rows.map((row) => {
-					const lastOfRow = row.items[row.items.length - 1]?.block ?? null;
+					const gaps = profileRowGaps(layout.blocks, row.row).filter(
+						(gap) => gap.span >= PROFILE_BLOCK_MIN_SPAN,
+					);
 					return (
-						<Fragment key={row.items[0]?.block.id ?? "row"}>
-							{row.items.map(({ block, index }) => {
+						<div
+							key={row.row}
+							className="grid grid-cols-1 gap-4 md:grid-cols-12"
+							data-testid="profile-editor-row"
+						>
+							{row.blocks.map((block) => {
+								const index = layout.blocks.findIndex((item) => item.id === block.id);
 								const label = profileBlockDisplayLabel(block, data);
 								const required = profileBlockRequired(block, data.hasBadges);
 								const settingsOpen = settingsId === block.id;
@@ -716,12 +704,18 @@ export default function ProfileEditor({
 											event.preventDefault();
 											if (!draggingId || draggingId === block.id) return;
 											const rect = event.currentTarget.getBoundingClientRect();
-											const place =
+											const fallback = blockDropTarget(event, rect);
+											const target =
 												dropTarget?.kind === "block" && dropTarget.id === block.id
-													? dropTarget.place
-													: blockDropTarget(event, rect).place;
+													? dropTarget
+													: fallback;
 											onChange(
-												moveProfileBlockOver(layoutRef.current, draggingId, block.id, place),
+												applyProfileBlockDrop(layoutRef.current, draggingId, {
+													kind: "block",
+													targetId: block.id,
+													place: target.place,
+													edge: target.edge,
+												}),
 											);
 											setDraggingId(null);
 											setDropTarget(null);
@@ -773,7 +767,7 @@ export default function ProfileEditor({
 												className="btn btn-ghost btn-square btn-xs"
 												aria-label={`Move ${label} up`}
 												title="Move up"
-												disabled={index === 0}
+												disabled={index <= 0}
 												onClick={() => onChange(moveProfileBlockBy(layout, block.id, -1))}
 											>
 												<ArrowUpIcon className="h-4 w-4" aria-hidden="true" />
@@ -783,7 +777,7 @@ export default function ProfileEditor({
 												className="btn btn-ghost btn-square btn-xs"
 												aria-label={`Move ${label} down`}
 												title="Move down"
-												disabled={index === layout.blocks.length - 1}
+												disabled={index === -1 || index === layout.blocks.length - 1}
 												onClick={() => onChange(moveProfileBlockBy(layout, block.id, 1))}
 											>
 												<ArrowDownIcon className="h-4 w-4" aria-hidden="true" />
@@ -836,55 +830,88 @@ export default function ProfileEditor({
 									</div>
 								);
 							})}
-							{lastOfRow && row.gap >= PROFILE_BLOCK_MIN_SPAN && (
-								// biome-ignore lint/a11y/noStaticElementInteractions: the empty slot is a drop target for dragging; the plus button is the add-block path.
-								<div
-									data-testid="profile-editor-empty-slot"
-									data-after-block-id={lastOfRow.id}
-									className={[
-										"hidden min-h-16 items-center justify-center rounded-box border-2 border-dashed bg-base-200/20 transition-colors md:flex",
-										profileSpanClass(row.gap),
-										dropTarget?.kind === "gap" && dropTarget.afterId === lastOfRow.id
-											? "border-primary bg-primary/10"
-											: "border-base-300",
-									].join(" ")}
-									onDragOver={(event) => {
-										if (!draggingId) return;
-										event.preventDefault();
-										event.dataTransfer.dropEffect = "move";
-										setDropTarget({ kind: "gap", afterId: lastOfRow.id });
-									}}
-									onDrop={(event) => {
-										event.preventDefault();
-										if (!draggingId) return;
-										onChange(
-											moveProfileBlockOver(layoutRef.current, draggingId, lastOfRow.id, "after"),
-										);
-										setDraggingId(null);
-										setDropTarget(null);
-									}}
-								>
-									{draggingId ? (
-										<span className="text-xs font-semibold text-primary">Drop here</span>
-									) : (
-										<button
-											type="button"
-											aria-label={`Add a block after ${profileBlockDisplayLabel(lastOfRow, data)}`}
-											title={
-												atMax
-													? `A page holds at most ${MAX_PROFILE_BLOCKS} blocks.`
-													: "Add a block here"
-											}
-											disabled={atMax}
-											onClick={() => openAdd({ afterId: lastOfRow.id, gap: row.gap })}
-											className="btn btn-circle border border-base-300 bg-base-200 text-base-content/60 shadow-sm hover:bg-base-300 hover:text-base-content"
-										>
-											<PlusIcon className="h-5 w-5" aria-hidden="true" />
-										</button>
-									)}
-								</div>
-							)}
-						</Fragment>
+							{gaps.map((gap) => {
+								const gapAfter = gap.afterId
+									? (layout.blocks.find((item) => item.id === gap.afterId) ?? null)
+									: null;
+								const gapLabel = gapAfter
+									? `Add a block after ${profileBlockDisplayLabel(gapAfter, data)}`
+									: row.blocks[0]
+										? `Add a block before ${profileBlockDisplayLabel(row.blocks[0], data)}`
+										: "Add a block here";
+								const active =
+									dropTarget?.kind === "gap" &&
+									dropTarget.row === gap.row &&
+									dropTarget.col === gap.col;
+								return (
+									// biome-ignore lint/a11y/noStaticElementInteractions: the empty slot is a drop target for dragging; the plus button is the add-block path.
+									<div
+										key={`${gap.row}-${gap.col}`}
+										data-testid="profile-editor-empty-slot"
+										data-after-block-id={gap.afterId ?? undefined}
+										data-row={gap.row}
+										data-col={gap.col}
+										className={[
+											"hidden min-h-16 items-center justify-center rounded-box border-2 border-dashed bg-base-200/20 transition-colors md:flex",
+											profileSpanClass(gap.span),
+											profileColStartClass(gap.col),
+											active ? "border-primary bg-primary/10" : "border-base-300",
+										].join(" ")}
+										onDragOver={(event) => {
+											if (!draggingId) return;
+											event.preventDefault();
+											event.dataTransfer.dropEffect = "move";
+											setDropTarget({
+												kind: "gap",
+												row: gap.row,
+												col: gap.col,
+												span: gap.span,
+												afterId: gap.afterId,
+											});
+										}}
+										onDrop={(event) => {
+											event.preventDefault();
+											if (!draggingId) return;
+											onChange(
+												applyProfileBlockDrop(layoutRef.current, draggingId, {
+													kind: "gap",
+													row: gap.row,
+													col: gap.col,
+													span: gap.span,
+												}),
+											);
+											setDraggingId(null);
+											setDropTarget(null);
+										}}
+									>
+										{draggingId ? (
+											<span className="text-xs font-semibold text-primary">Drop here</span>
+										) : (
+											<button
+												type="button"
+												aria-label={gapLabel}
+												title={
+													atMax
+														? `A page holds at most ${MAX_PROFILE_BLOCKS} blocks.`
+														: "Add a block here"
+												}
+												disabled={atMax}
+												onClick={() =>
+													openAdd({
+														row: gap.row,
+														col: gap.col,
+														span: gap.span,
+													})
+												}
+												className="btn btn-circle border border-base-300 bg-base-200 text-base-content/60 shadow-sm hover:bg-base-300 hover:text-base-content"
+											>
+												<PlusIcon className="h-5 w-5" aria-hidden="true" />
+											</button>
+										)}
+									</div>
+								);
+							})}
+						</div>
 					);
 				})}
 				{(!atMax || draggingId) && (
@@ -892,7 +919,7 @@ export default function ProfileEditor({
 					<div
 						data-testid="profile-editor-end-slot"
 						className={[
-							"col-span-1 flex min-h-24 items-center justify-center rounded-box border-2 border-dashed transition-colors md:col-span-12",
+							"flex min-h-24 w-full items-center justify-center rounded-box border-2 border-dashed transition-colors",
 							dropTarget?.kind === "end"
 								? "border-primary bg-primary/10"
 								: "border-base-300 bg-base-200/20",
@@ -906,11 +933,7 @@ export default function ProfileEditor({
 						onDrop={(event) => {
 							event.preventDefault();
 							if (!draggingId) return;
-							if (lastBlock) {
-								onChange(
-									moveProfileBlockOver(layoutRef.current, draggingId, lastBlock.id, "after"),
-								);
-							}
+							onChange(applyProfileBlockDrop(layoutRef.current, draggingId, { kind: "end" }));
 							setDraggingId(null);
 							setDropTarget(null);
 						}}

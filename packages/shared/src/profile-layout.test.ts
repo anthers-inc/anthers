@@ -7,6 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	addProfileBlock,
+	applyProfileBlockDrop,
 	clampProfileHeight,
 	clampProfileSpan,
 	createProfileBlock,
@@ -28,7 +29,9 @@ import {
 	PROFILE_TEXT_MAX_LENGTH,
 	profileAutoplayCount,
 	profileBlockLabel,
+	profileLayoutRows,
 	profileLayoutSchema,
+	profileRowGaps,
 	removeProfileBlock,
 	updateProfileBackground,
 	updateProfileBlock,
@@ -46,12 +49,14 @@ describe("the default page", () => {
 		expect(layout.version).toBe(1);
 		expect(layout.background).toEqual(defaultProfileBackground());
 		expect(layout.blocks).toEqual([
-			{ id: "header", type: "header", span: 12, height: 5 },
-			{ id: "avatar", type: "avatar", span: 3, height: 4 },
-			{ id: "identity", type: "identity", span: 9, height: 4 },
+			{ id: "header", type: "header", col: 1, row: 1, span: 12, height: 5 },
+			{ id: "avatar", type: "avatar", col: 1, row: 2, span: 3, height: 4 },
+			{ id: "identity", type: "identity", col: 4, row: 2, span: 9, height: 4 },
 			{
 				id: "default-content",
 				type: "content",
+				col: 1,
+				row: 3,
 				span: 12,
 				height: 6,
 				source: "all",
@@ -240,6 +245,51 @@ describe("normalizeProfileLayout", () => {
 			}),
 		).toEqual(defaultProfileLayout());
 	});
+
+	test("flows a pre-grid layout into positions and keeps explicit gaps intact", () => {
+		const legacy = normalizeProfileLayout({
+			version: 1,
+			blocks: [
+				{ id: "header", type: "header", span: 12, height: 5 },
+				{ id: "avatar", type: "avatar", span: 3, height: 4 },
+				{ id: "identity", type: "identity", span: 9, height: 4 },
+				{ id: "content", type: "content", span: 12, height: 6, source: "all" },
+			],
+		});
+		expect(legacy.blocks.map((block) => [block.id, block.row, block.col])).toEqual([
+			["header", 1, 1],
+			["avatar", 2, 1],
+			["identity", 2, 4],
+			["content", 3, 1],
+		]);
+
+		const gapped = normalizeProfileLayout({
+			version: 1,
+			blocks: [
+				{ id: "header", type: "header", row: 1, col: 1, span: 12, height: 5 },
+				{ id: "avatar", type: "avatar", row: 2, col: 1, span: 3, height: 4 },
+				{ id: "identity", type: "identity", row: 2, col: 4, span: 3, height: 4 },
+				{
+					id: "content",
+					type: "content",
+					row: 3,
+					col: 1,
+					span: 12,
+					height: 6,
+					source: "all",
+				},
+			],
+		});
+		expect(gapped.blocks.find((block) => block.id === "identity")).toMatchObject({
+			row: 2,
+			col: 4,
+			span: 3,
+		});
+		expect(gapped.blocks.find((block) => block.id === "content")).toMatchObject({
+			row: 3,
+			col: 1,
+		});
+	});
 });
 
 describe("the trust boundary", () => {
@@ -301,6 +351,28 @@ describe("the trust boundary", () => {
 				}).success,
 			).toBe(false);
 		}
+	});
+
+	test("refuses blocks that overlap or extend past the grid edges", () => {
+		const base = defaultProfileLayout();
+		expect(
+			profileLayoutSchema.safeParse({
+				...base,
+				blocks: [
+					...base.blocks,
+					{ id: "overlap", type: "credits", col: 4, row: 2, span: 6, height: 4 },
+				],
+			}).success,
+		).toBe(false);
+		expect(
+			profileLayoutSchema.safeParse({
+				...base,
+				blocks: [
+					...base.blocks,
+					{ id: "past-edge", type: "credits", col: 4, row: 4, span: 12, height: 4 },
+				],
+			}).success,
+		).toBe(false);
 	});
 
 	test("refuses non-positive, fractional or wrongly typed reference ids", () => {
@@ -380,7 +452,11 @@ describe("the trust boundary", () => {
 	});
 
 	test("bounds a Text block body by its length limit", () => {
-		const block = createProfileBlock("text", "t", { body: "x".repeat(PROFILE_TEXT_MAX_LENGTH) });
+		const block = createProfileBlock("text", "t", {
+			body: "x".repeat(PROFILE_TEXT_MAX_LENGTH),
+			row: 3,
+			col: 1,
+		});
 		expect(
 			profileLayoutSchema.safeParse({ version: 1, blocks: [...mandatoryOnly(), block] }).success,
 		).toBe(true);
@@ -472,6 +548,8 @@ describe("editor operations", () => {
 		expect(updated.blocks.find((block) => block.id === "w")).toEqual({
 			id: "w",
 			type: "work",
+			col: 1,
+			row: 4,
 			span: PROFILE_BLOCK_MAX_SPAN,
 			height: PROFILE_BLOCK_MIN_HEIGHT,
 			workId: 9,
@@ -553,6 +631,136 @@ describe("editor operations", () => {
 		expect(profileLayoutSchema.safeParse(layout).success).toBe(true);
 	});
 
+	test("shrinking a block below a gap above keeps it on its own row", () => {
+		const layout = profileLayoutSchema.parse({
+			version: 1,
+			blocks: [
+				{ id: "header", type: "header", col: 1, row: 1, span: 12, height: 5 },
+				{ id: "avatar", type: "avatar", col: 1, row: 2, span: 3, height: 4 },
+				{ id: "identity", type: "identity", col: 4, row: 2, span: 3, height: 4 },
+				{
+					id: "content",
+					type: "content",
+					col: 1,
+					row: 3,
+					span: 12,
+					height: 6,
+					source: "all",
+				},
+			],
+		});
+		const resized = updateProfileBlock(layout, "content", { span: 6 });
+		expect(resized.blocks.find((block) => block.id === "content")).toMatchObject({
+			row: 3,
+			col: 1,
+			span: 6,
+		});
+		expect(resized.blocks.find((block) => block.id === "identity")).toMatchObject({
+			row: 2,
+			col: 4,
+			span: 3,
+		});
+	});
+
+	test("growing a block pushes the blocks it overlaps down and stays in its cell", () => {
+		let layout = defaultProfileLayout();
+		layout = addProfileBlock(layout, createProfileBlock("credits", "credits"));
+		layout = addProfileBlock(layout, createProfileBlock("text", "words"));
+		expect(layout.blocks.find((block) => block.id === "credits")).toMatchObject({
+			row: 4,
+			col: 1,
+			span: 6,
+		});
+		expect(layout.blocks.find((block) => block.id === "words")).toMatchObject({
+			row: 4,
+			col: 7,
+			span: 6,
+		});
+		const grown = updateProfileBlock(layout, "credits", { span: 12 });
+		expect(grown.blocks.find((block) => block.id === "credits")).toMatchObject({
+			row: 4,
+			col: 1,
+			span: 12,
+		});
+		expect(grown.blocks.find((block) => block.id === "words")).toMatchObject({
+			row: 5,
+			col: 7,
+			span: 6,
+		});
+	});
+
+	test("dropping a block into a gap shrinks it to the space when it fits as a block", () => {
+		const layout = profileLayoutSchema.parse({
+			version: 1,
+			blocks: [
+				{ id: "header", type: "header", col: 1, row: 1, span: 12, height: 5 },
+				{ id: "avatar", type: "avatar", col: 1, row: 2, span: 3, height: 4 },
+				{ id: "identity", type: "identity", col: 4, row: 2, span: 5, height: 4 },
+				{
+					id: "content",
+					type: "content",
+					col: 1,
+					row: 3,
+					span: 12,
+					height: 6,
+					source: "all",
+				},
+			],
+		});
+		expect(profileRowGaps(layout.blocks, 2)).toEqual([
+			{ row: 2, col: 9, span: 4, afterId: "identity" },
+		]);
+		const dropped = applyProfileBlockDrop(layout, "content", {
+			kind: "gap",
+			row: 2,
+			col: 9,
+			span: 4,
+		});
+		expect(dropped.blocks.find((block) => block.id === "content")).toMatchObject({
+			row: 2,
+			col: 9,
+			span: 4,
+		});
+		expect(profileLayoutRows(dropped.blocks).map((row) => [row.row, row.blocks.length])).toEqual([
+			[1, 1],
+			[2, 3],
+		]);
+		expect(applyProfileBlockDrop(layout, "content", { kind: "gap", row: 2, col: 9, span: 2 })).toBe(
+			layout,
+		);
+	});
+
+	test("dropping onto the end slot creates a new row instead of reusing a gap above", () => {
+		const layout = profileLayoutSchema.parse({
+			version: 1,
+			blocks: [
+				{ id: "header", type: "header", col: 1, row: 1, span: 12, height: 5 },
+				{ id: "avatar", type: "avatar", col: 1, row: 2, span: 3, height: 4 },
+				{ id: "identity", type: "identity", col: 4, row: 2, span: 5, height: 4 },
+			],
+		});
+		const movedAvatar = applyProfileBlockDrop(layout, "avatar", { kind: "end" });
+		expect(movedAvatar.blocks.find((block) => block.id === "avatar")).toMatchObject({
+			row: 3,
+			col: 1,
+			span: 3,
+		});
+		expect(movedAvatar.blocks.find((block) => block.id === "identity")).toMatchObject({
+			row: 2,
+			col: 4,
+		});
+		const movedLast = applyProfileBlockDrop(layout, "identity", { kind: "end" });
+		expect(movedLast.blocks.find((block) => block.id === "identity")).toMatchObject({
+			row: 3,
+			col: 1,
+			span: 5,
+		});
+		expect(movedLast.blocks.find((block) => block.id === "avatar")).toMatchObject({
+			row: 2,
+			col: 1,
+		});
+	});
+
 	test("move by one stops at the ends", () => {
 		const layout = defaultProfileLayout();
 		expect(moveProfileBlockBy(layout, "header", -1)).toBe(layout);
@@ -616,6 +824,29 @@ describe("preset export and import", () => {
 		layout = addProfileBlock(layout, createProfileBlock("text", "t", { body: "Hello **world**" }));
 		const imported = importProfileLayout(exportProfileLayout(layout));
 		expect(imported).toEqual({ ok: true, layout });
+	});
+
+	test("imports an older preset without grid coordinates by placing its blocks by flow", () => {
+		const imported = importProfileLayout(
+			JSON.stringify({
+				version: 1,
+				blocks: [
+					{ id: "header", type: "header", span: 12, height: 5 },
+					{ id: "avatar", type: "avatar", span: 3, height: 4 },
+					{ id: "identity", type: "identity", span: 9, height: 4 },
+					{ id: "content", type: "content", span: 12, height: 6, source: "all" },
+				],
+			}),
+		);
+		expect(imported.ok).toBe(true);
+		if (imported.ok) {
+			expect(imported.layout.blocks.map((block) => [block.id, block.row, block.col])).toEqual([
+				["header", 1, 1],
+				["avatar", 2, 1],
+				["identity", 2, 4],
+				["content", 3, 1],
+			]);
+		}
 	});
 
 	test("refuses malformed JSON, unknown fields and a preset missing mandatory blocks", () => {
