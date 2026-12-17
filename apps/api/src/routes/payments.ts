@@ -935,9 +935,10 @@ async function hasActiveSupportSubscription(userId: number): Promise<boolean> {
  * and buyer location — retrofitting onto past charges is the expensive direction, which is
  * why the columns are stamped here rather than derived later. `salesTax` was zero at
  * checkout because Anthers' arithmetic cannot know the buyer's location; the session can.
- * Since the Badge purchase rides the same checkout, `badge_charges` rows are stamped by
- * the same latch and share the charge's ONE tax figure (apportioned across the union of
- * everything the charge carried).
+ * Since the Badge purchase rides the same checkout, `badge_charges` rows ride the same final
+ * latch and share the charge's ONE tax figure (apportioned across the union of everything the
+ * charge carried). The final latch commits only after every completion step succeeds, so a
+ * redelivered webhook still finds the pending rows and re-drives the unfinished work.
  *
  * ⚠️ **US billing only, enforced here as the backstop.** The buy surfaces collect the
  * address through Anthers' own US-only form — there is no country field to enter
@@ -1042,35 +1043,12 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 		(e): e is Extract<(typeof stampedUnion)[number], { kind: "badge" }> => e.kind === "badge",
 	);
 
-	for (const { row, share } of stamped) {
-		await db
-			.update(purchases)
-			.set({
-				stripePaymentIntentId: intentId,
-				salesTax: share.toFixed(2),
-				buyerCountry: address.country,
-				buyerState: address.state ?? null,
-				buyerPostalCode: address.postal_code ?? null,
-				buyerAddressLine1: address.line1 ?? null,
-				buyerAddressLine2: address.line2 ?? null,
-				buyerCity: address.city ?? null,
-				updatedAt: new Date(),
-			})
-			.where(and(eq(purchases.id, row.id), eq(purchases.status, "pending")));
-	}
-	for (const { row, share } of stampedBadges) {
-		await db
-			.update(badgeCharges)
-			.set({
-				stripePaymentIntentId: intentId,
-				salesTax: share.toFixed(2),
-				status: "completed",
-				updatedAt: new Date(),
-			})
-			.where(and(eq(badgeCharges.id, row.id), eq(badgeCharges.status, "pending")));
-	}
+	// The rows stay pending and keyed to the Checkout Session until every post-stamp step
+	// below succeeds. The final transaction re-keys them, flips the Badge rows completed and
+	// records their reductions together, so a failure above leaves the whole completion
+	// re-drivable by Stripe's redelivery rather than finding already-completed Badge rows.
 
-	// ── The split, after the rows are keyed to the intent ─────────────────────
+	// ── The split, before the rows are latched to the intent ──────────────────
 	// The platform charge collected everyone's money; now each creator's share moves out,
 	// one transfer per creator funded by the charge. The amounts are the rows' pinned
 	// earnings, so a failure leaves a row unstamped and the retry job the owner of the
@@ -1084,7 +1062,7 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 		stamped.map(({ row }) => row),
 	);
 
-	// ── Link the checkout's Customer, after the rows are stamped ─────────────
+	// ── Link the checkout's Customer, before the rows are latched ────────────
 	// Under the 2026-10-11 posture a session without a saved customer carries one only
 	// when Stripe created it (`if_required`); linking it here is what makes the buyer's
 	// NEXT purchase reuse that one instead of leaving a second customer object behind.
@@ -1146,8 +1124,9 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 	// `applyDirectedSupport`, which rides the follow along), the recurrence line (no
 	// charge today — the checkout carried the first transaction), and the day-exact
 	// missed-days reduction on the next renewal. The money never transfers here; the
-	// cycle's settlement reads these rows beside the invoices. A redelivered event finds
-	// no pending rows and is a no-op by the same latch.
+	// cycle's settlement reads these rows beside the invoices. A redelivered event after
+	// a full completion finds no pending rows and is a no-op by the same latch.
+	const badgeReductions: { creatorId: number; amount: number }[] = [];
 	if (stampedBadges.length > 0 && Number.isFinite(buyerUserId)) {
 		const withIssuer = stampedBadges.filter(({ row }) => row.creatorId != null);
 		const orphans = stampedBadges.length - withIssuer.length;
@@ -1301,24 +1280,56 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 			// next renewal exactly as a subscription-side raise records them. It is one
 			// line per **publisher**, carrying the group's full first transaction; the
 			// owners' shares are settlement, not separate subscription lines.
-			const reductions: { creatorId: number; amount: number }[] = [];
 			for (const [badgeId, group] of byBadge) {
 				const badge = badgeById.get(badgeId);
 				const creatorId = badge?.creatorId ?? (group[0].row.creatorId as number);
-				reductions.push({
+				badgeReductions.push({
 					creatorId,
 					amount: group.reduce((sum, { row }) => sum + Number(row.chargedAmount), 0),
 				});
 			}
 			for (const { row } of loose) {
-				reductions.push({
+				badgeReductions.push({
 					creatorId: row.creatorId as number,
 					amount: Number(row.chargedAmount),
 				});
 			}
-			await recordReductions(buyerUserId, new Date(), reductions);
 		}
 	}
+
+	// ── Latch the completion only once every step has succeeded ──────────────
+	await db.transaction(async (tx) => {
+		for (const { row, share } of stamped) {
+			await tx
+				.update(purchases)
+				.set({
+					stripePaymentIntentId: intentId,
+					salesTax: share.toFixed(2),
+					buyerCountry: address.country,
+					buyerState: address.state ?? null,
+					buyerPostalCode: address.postal_code ?? null,
+					buyerAddressLine1: address.line1 ?? null,
+					buyerAddressLine2: address.line2 ?? null,
+					buyerCity: address.city ?? null,
+					updatedAt: new Date(),
+				})
+				.where(and(eq(purchases.id, row.id), eq(purchases.status, "pending")));
+		}
+		for (const { row, share } of stampedBadges) {
+			await tx
+				.update(badgeCharges)
+				.set({
+					stripePaymentIntentId: intentId,
+					salesTax: share.toFixed(2),
+					status: "completed",
+					updatedAt: new Date(),
+				})
+				.where(and(eq(badgeCharges.id, row.id), eq(badgeCharges.status, "pending")));
+		}
+		if (badgeReductions.length > 0 && Number.isFinite(buyerUserId)) {
+			await recordReductions(buyerUserId, new Date(), badgeReductions, tx);
+		}
+	});
 }
 
 // ─── Cart storage: the shared read the storage routes answer with ─────────

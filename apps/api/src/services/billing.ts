@@ -1630,7 +1630,7 @@ export async function applyBadgeRecurrence(
 		}
 	}
 
-	await createSubscription({
+	const created = await createSubscription({
 		customer: customerId,
 		items: picks.map(lineOf),
 		automatic_tax: { enabled: true },
@@ -1642,4 +1642,13 @@ export async function applyBadgeRecurrence(
 		...(pmId ? { default_payment_method: pmId } : {}),
 		metadata: { userId: String(userId) },
 	});
+	// A webhook redelivery after this creation must update the subscription it just made,
+	// not create a second one. The subscription webhook also fills this row in later; the
+	// id is written here immediately so the retry window is covered too.
+	if (created?.id) {
+		await db
+			.update(stripeCustomers)
+			.set({ stripeSubscriptionId: created.id, updatedAt: new Date() })
+			.where(eq(stripeCustomers.userId, userId));
+	}
 }
