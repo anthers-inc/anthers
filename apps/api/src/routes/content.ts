@@ -49,7 +49,13 @@ import {
 	supportsPreviewMedia,
 } from "@anthers/shared/content";
 import { requiresAdultVerification } from "@anthers/shared/content-rating";
-import { dailyCapFor, type LimitWindow, spentWindow } from "@anthers/shared/parental-controls";
+import {
+	type ConsumedSeconds,
+	dailyCapFor,
+	type LimitWindow,
+	type ParentalPolicy,
+	spentWindow,
+} from "@anthers/shared/parental-controls";
 import type { PublicAccessBudget } from "@anthers/shared/public-access";
 import {
 	isVoteDirection,
@@ -1264,15 +1270,22 @@ export async function publicAccessGate(
  *
  * Returns null when delivery may proceed, or the 403 body when the window is spent.
  */
-export async function parentalTimeGate(
-	userId: number | null,
-	work: WorkRow,
-): Promise<{ error: string; code: string; window: LimitWindow } | null> {
-	if (userId == null) return null;
-	const policy = await parentalPolicyFor(userId);
-	if (!policy.enabled) return null;
+function parentalTimeRefusal(window: LimitWindow) {
+	return {
+		error:
+			window === "day"
+				? "That's the time set for today. There'll be more tomorrow."
+				: `That's the time set for this ${window}.`,
+		code: "parental_time_limit",
+		window,
+	};
+}
 
-	const subject = { creatorId: work.creatorId, workType: work.type };
+async function timeLimitWindowFor(
+	policy: ParentalPolicy,
+	subject: { creatorId: number | null; workType: string | null },
+	consumedFor: () => Promise<ConsumedSeconds>,
+): Promise<LimitWindow | null> {
 	const cap = dailyCapFor(policy, subject);
 	// Nothing to measure against — skip the query entirely, which is the common case for every
 	// account that has a pin but no limits.
@@ -1284,16 +1297,133 @@ export async function parentalTimeGate(
 	) {
 		return null;
 	}
+	return spentWindow(policy, await consumedFor(), cap);
+}
 
-	const window = spentWindow(policy, await consumedSeconds(userId, subject), cap);
-	if (!window) return null;
+export async function parentalTimeGate(
+	userId: number | null,
+	work: WorkRow,
+): Promise<{ error: string; code: string; window: LimitWindow } | null> {
+	if (userId == null) return null;
+	const policy = await parentalPolicyFor(userId);
+	if (!policy.enabled) return null;
+
+	const subject = { creatorId: work.creatorId, workType: work.type };
+	const window = await timeLimitWindowFor(policy, subject, () => consumedSeconds(userId, subject));
+	return window ? parentalTimeRefusal(window) : null;
+}
+
+/**
+ * Whether a guardian's time limit is spent for each Work in a listing response.
+ *
+ * The listing routes already hold the viewer's policy on `AccessContext.parental`, so the
+ * batch helper takes it rather than reading the account again per Work. Consumption is
+ * cached per creator/type scope, which keeps an ordinary Catalog page at one measurement
+ * rather than one per card.
+ */
+export async function parentalTimeGatesForWorks(
+	userId: number | null,
+	works: Pick<WorkRow, "id" | "creatorId" | "type">[],
+	policy?: ParentalPolicy,
+): Promise<Map<number, boolean>> {
+	const limited = new Map<number, boolean>();
+	if (userId == null || works.length === 0) return limited;
+	const effectivePolicy = policy ?? (await parentalPolicyFor(userId));
+	if (!effectivePolicy.enabled) return limited;
+
+	const consumedByScope = new Map<string, Promise<ConsumedSeconds>>();
+	await Promise.all(
+		works.map(async (work) => {
+			const subject = { creatorId: work.creatorId, workType: work.type };
+			const key = `${subject.creatorId ?? ""}|${subject.workType ?? ""}`;
+			const window = await timeLimitWindowFor(effectivePolicy, subject, () => {
+				let consumed = consumedByScope.get(key);
+				if (!consumed) {
+					consumed = consumedSeconds(userId, subject);
+					consumedByScope.set(key, consumed);
+				}
+				return consumed;
+			});
+			if (window) limited.set(work.id, true);
+		}),
+	);
+	return limited;
+}
+
+/**
+ * The per-Work facts the serializer needs beyond access.
+ *
+ * The three booleans are required so a new call site must state them explicitly; the rest
+ * carry defaults for the listing surfaces that serialize cards without a reader, player or
+ * gallery.
+ */
+export interface SerializeWorkOptions {
+	/**
+	 * Whether a guardian's **time limit** has run out on this account.
+	 *
+	 * Passed explicitly at every call site now, including listings — a missed limit on a
+	 * listing would serve the Work's prose, lyrics or play path to an account whose household
+	 * has already spent its time.
+	 */
+	timeLimited: boolean;
+	/**
+	 * Whether the Work carries a completed primary browser build — loaded with the Work by
+	 * `loadWorkBundles`'s builds map, never queried per Work here (this function serializes
+	 * batches; a per-Work lookup would be an N+1 on every Catalog page).
+	 *
+	 * Sets `webPlayable`, which gates the play button the same way `embedUrl`'s validity
+	 * gates the external embed. The build's files ride nowhere in this payload.
+	 */
+	hasPrimaryBuild: boolean;
+	/** Whether that primary build declared cross-origin isolation (threaded export). */
+	primaryRequiresIsolation: boolean;
+	/**
+	 * How many pages an ebook has, or 0.
+	 *
+	 * ⚠️ The COUNT is public even when the Work is locked, and the page *keys* never are.
+	 * "48 pages" is the sort of thing a locked Work has to be able to say — it is the
+	 * shape of the thing, like a video's duration, which this serializer has always sent
+	 * regardless of access. What it must not leak is a pointer at any page.
+	 */
+	pageCount?: number;
+	/**
+	 * How many **reflow** sections an ebook's EPUB ingest extracted, or 0 — the fixed
+	 * shape's `pageCount` sibling. This is the only ingest-produced signal the user
+	 * needs to pick its view: sections exist → reflow (`work_sections`, foliate);
+	 * none → fixed (`work_pages`, the page reader). Same publicity rule as `pageCount` —
+	 * a count is the book's shape, never a pointer into it.
+	 */
+	sectionCount?: number;
+	/**
+	 * The Work's caption tracks, loaded by `loadWorkBundles` — empty (never loaded) at the
+	 * call sites that serialize cards and listings, where no player renders.
+	 *
+	 * The URL list rides `canAccess`, exactly like `originalUrl`: withheld from a user who
+	 * cannot reach the Work, enforced again at the captions endpoint for whoever holds a
+	 * stale URL. Withheld is an EMPTY list rather than a null field — the type is one
+	 * array either way.
+	 */
+	captions?: CaptionTrackRow[];
+	/**
+	 * The Work's storefront preview set, loaded only by the Work detail route.
+	 *
+	 * 🚨 **Deliberately NOT gated on `canAccess`.** The locked viewer is this feature's
+	 * audience, so the list travels beside `access` rather than behind it — and the
+	 * reachability ladder the detail route already ran is what stops it reaching somebody
+	 * the Work is invisible to. The delivery route enforces that ladder again per request.
+	 */
+	previews?: PreviewMediaRow[];
+	previewCaptions?: Map<number, PreviewCaptionTrackRow[]>;
+}
+
+/** Build flags for a batch of Works, read off `loadWorkBundles`'s builds map. */
+export function buildFlagsFromBuilds(
+	builds: Pick<WebBuildWithFiles, "isPrimary" | "requiresIsolation">[] | undefined,
+): Pick<SerializeWorkOptions, "hasPrimaryBuild" | "primaryRequiresIsolation"> {
+	const primary = builds?.find((b) => b.isPrimary);
 	return {
-		error:
-			window === "day"
-				? "That's the time set for today. There'll be more tomorrow."
-				: `That's the time set for this ${window}.`,
-		code: "parental_time_limit",
-		window,
+		hasPrimaryBuild: primary != null,
+		primaryRequiresIsolation: primary?.requiresIsolation ?? false,
 	};
 }
 
@@ -1337,66 +1467,18 @@ export async function serializeWorkForUser(
 	 * has to decide who is asking, and the compiler is what makes them.
 	 */
 	userId: number | null,
-	/**
-	 * How many pages an ebook has, or 0.
-	 *
-	 * ⚠️ The COUNT is public even when the Work is locked, and the page *keys* never are.
-	 * "48 pages" is the sort of thing a locked Work has to be able to say — it is the
-	 * shape of the thing, like a video's duration, which this serializer has always sent
-	 * regardless of access. What it must not leak is a pointer at any page.
-	 */
-	pageCount = 0,
-	/**
-	 * How many **reflow** sections an ebook's EPUB ingest extracted, or 0 — the fixed
-	 * shape's `pageCount` sibling. This is the only ingest-produced signal the user
-	 * needs to pick its view: sections exist → reflow (`work_sections`, foliate);
-	 * none → fixed (`work_pages`, the page reader). Same publicity rule as `pageCount` —
-	 * a count is the book's shape, never a pointer into it.
-	 */
-	sectionCount = 0,
-	/**
-	 * Whether a guardian's **time limit** has run out on this account.
-	 *
-	 * ⚠️ **Optional where `allowanceSpent` is required, and the asymmetry is deliberate.** A
-	 * missed allowance check serves the commons free forever, which is a defect; a missed time
-	 * check on a listing serves a card to somebody who cannot open the Work anyway, because
-	 * the four delivery routes and this branch both refuse independently. The default is
-	 * therefore the safe one at every call site that has no user to ask about — a Catalog
-	 * page, a project's list, a post's references.
-	 */
-	timeLimited = false,
-	/**
-	 * Whether the Work carries a completed primary browser build — loaded with the
-	 * Work by `loadWorkBundles`'s builds map, never queried per Work here (this function
-	 * serializes batches; a per-Work lookup would be an N+1 on every Catalog page).
-	 *
-	 * Sets `webPlayable`, which gates the play button the same way `embedUrl`'s validity
-	 * gates the external embed. The build's files ride nowhere in this payload.
-	 */
-	hasPrimaryBuild = false,
-	/** Whether that primary build declared cross-origin isolation (threaded export). */
-	primaryRequiresIsolation = false,
-	/**
-	 * The Work's caption tracks, loaded by `loadWorkBundles` — empty (never loaded) at the
-	 * call sites that serialize cards and listings, where no player renders.
-	 *
-	 * The URL list rides `canAccess`, exactly like `originalUrl`: withheld from a user who
-	 * cannot reach the Work, enforced again at the captions endpoint for whoever holds a
-	 * stale URL. Withheld is an EMPTY list rather than a null field — the type is one
-	 * array either way.
-	 */
-	captions: CaptionTrackRow[] = [],
-	/**
-	 * The Work's storefront preview set, loaded only by the Work detail route.
-	 *
-	 * 🚨 **Deliberately NOT gated on `canAccess`.** The locked viewer is this feature's
-	 * audience, so the list travels beside `access` rather than behind it — and the
-	 * reachability ladder the detail route already ran is what stops it reaching somebody
-	 * the Work is invisible to. The delivery route enforces that ladder again per request.
-	 */
-	previews: PreviewMediaRow[] = [],
-	previewCaptions: Map<number, PreviewCaptionTrackRow[]> = new Map(),
+	options: SerializeWorkOptions,
 ) {
+	const {
+		pageCount = 0,
+		sectionCount = 0,
+		timeLimited,
+		hasPrimaryBuild,
+		primaryRequiresIsolation,
+		captions = [],
+		previews = [],
+		previewCaptions = new Map(),
+	} = options;
 	const canAccess = access.canAccess;
 
 	/**

@@ -94,6 +94,7 @@ import {
 import { listPreviewMedia } from "../../services/work-preview-media.js";
 import {
 	allowanceSpent,
+	buildFlagsFromBuilds,
 	contextFor,
 	deliveryCtx,
 	embedUrl,
@@ -105,6 +106,7 @@ import {
 	makeUniqueSlug,
 	namesARating,
 	parentalTimeGate,
+	parentalTimeGatesForWorks,
 	postsUsingWork,
 	previewRequest,
 	publicOrigin,
@@ -872,21 +874,23 @@ const worksRoutes = new Hono()
 					deliveryCtx(c, sharedBy != null ? (c.req.query("share") ?? null) : null, userId),
 					await allowanceSpent(userId, sharedBy),
 					userId,
-					pageRow?.count ?? 0,
-					sectionRow?.count ?? 0,
-					// The one page a user actually opens a text Work, a game or an image
-					// from, so it is the one that has to consult a household's time limit —
-					// those four media have no delivery route of their own.
-					(await parentalTimeGate(userId, work)) !== null,
-					// The Work's own detail page — the one place a play button renders, so
-					// this is the one lookup this endpoint owes (it does not go through
-					// loadWorkBundles; see the page-count note above for the same shape).
-					// One query answers both: is there a primary build, and does it need
-					// isolation (which decides whether play opens the /play page).
-					...(await buildFlagsForWork(work.id)),
-					captionRows,
-					previewRows,
-					previewCaptionRows,
+					{
+						pageCount: pageRow?.count ?? 0,
+						sectionCount: sectionRow?.count ?? 0,
+						// The one page a user actually opens a text Work, a game or an image
+						// from, so it is the one that has to consult a household's time limit —
+						// those four media have no delivery route of their own.
+						timeLimited: (await parentalTimeGate(userId, work)) !== null,
+						// The Work's own detail page — the one place a play button renders, so
+						// this is the one lookup this endpoint owes (it does not go through
+						// loadWorkBundles; see the page-count note above for the same shape).
+						// One query answers both: is there a primary build, and does it need
+						// isolation (which decides whether play opens the /play page).
+						...(await buildFlagsForWork(work.id)),
+						captions: captionRows,
+						previews: previewRows,
+						previewCaptions: previewCaptionRows,
+					},
 				)),
 				creator,
 				owners,
@@ -1167,6 +1171,7 @@ const worksRoutes = new Hono()
 			buildAccessContext(userId, { workIds: ids }),
 			allowanceSpent(userId),
 		]);
+		const timeLimitedByWork = await parentalTimeGatesForWorks(userId, rows, ctx.parental);
 		await Promise.all(rows.map(resolveWorkThumbnail));
 		const ownersByWork = await workOwnerProfiles(
 			rows.map((w) => w.id),
@@ -1184,10 +1189,12 @@ const worksRoutes = new Hono()
 						deliveryCtx(c, null, userId),
 						catalogSpent,
 						userId,
-						pagesByWork.get(w.id) ?? 0,
-						sectionsByWork.get(w.id) ?? 0,
-						(buildsByWork.get(w.id) ?? []).some((b) => b.isPrimary),
-						(buildsByWork.get(w.id) ?? []).find((b) => b.isPrimary)?.requiresIsolation ?? false,
+						{
+							pageCount: pagesByWork.get(w.id) ?? 0,
+							sectionCount: sectionsByWork.get(w.id) ?? 0,
+							timeLimited: timeLimitedByWork.get(w.id) ?? false,
+							...buildFlagsFromBuilds(buildsByWork.get(w.id)),
+						},
 					)),
 					owners: ownersByWork.get(w.id) ?? [],
 				})),
@@ -1298,19 +1305,25 @@ const worksRoutes = new Hono()
 
 /**
  * The build flags the user-facing serializer takes — whether a completed primary build
- * exists and whether it declared isolation — as one spread pair, from ONE query. The
- * detail route is the one caller (the batch routes read them off `loadWorkBundles`'s
- * map instead, which loads rows anyway); without this, adding a second flag was
- * becoming two nearly-identical inline lookups, which is how an N+1 and a drift are
- * both born.
+ * exists and whether it declared isolation — as one object, from ONE query. The detail
+ * route is the one caller (the batch routes read them off `loadWorkBundles`'s map through
+ * `buildFlagsFromBuilds` instead, which loads rows anyway); without this, adding a second
+ * flag was becoming two nearly-identical inline lookups, which is how an N+1 and a drift
+ * are both born.
  */
-export async function buildFlagsForWork(workId: number): Promise<[boolean, boolean]> {
+export async function buildFlagsForWork(workId: number): Promise<{
+	hasPrimaryBuild: boolean;
+	primaryRequiresIsolation: boolean;
+}> {
 	const [row] = await db
 		.select({ id: workBuilds.id, requiresIsolation: workBuilds.requiresIsolation })
 		.from(workBuilds)
 		.where(and(eq(workBuilds.workId, workId), eq(workBuilds.isPrimary, true)))
 		.limit(1);
-	return row != null ? [true, row.requiresIsolation] : [false, false];
+	return {
+		hasPrimaryBuild: row != null,
+		primaryRequiresIsolation: row?.requiresIsolation ?? false,
+	};
 }
 
 // ─── Schemas ─────────────────────────────────────────────────────────────────
