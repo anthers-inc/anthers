@@ -28,6 +28,7 @@ import {
 	poolDistributions,
 	poolDistributionWorks,
 	poolFundLedger,
+	purchases,
 	settlementMonths,
 	stickers,
 	stripeCustomers,
@@ -328,6 +329,48 @@ describe("settling a month from what was paid for it", () => {
 		expect(total(creatorA, "support")).toBe(
 			new Decimal(4).minus(paymentsSplit(6, 4).creator).toFixed(2),
 		);
+	});
+
+	it("🚨 leaves a physical sale credit alone when the buyer's supporter month also settles", async () => {
+		const creator = await makeUser("creator");
+		const { userId } = await makeSupporter(6);
+		await paidInvoice(userId, { anthers: 6 });
+		await watch(userId, creator, 1800);
+
+		const [purchase] = await db
+			.insert(purchases)
+			.values({
+				buyerId: userId,
+				creatorId: creator,
+				workTitle: "A mug",
+				workType: "physical",
+				workPublicId: 1,
+				type: "physical",
+				amount: "20.00",
+				processingFee: "0.88",
+				salesTax: "0.00",
+				creatorEarnings: "19.12",
+				stripePaymentIntentId: `pi_EXAMPLE_${crypto.randomUUID().slice(0, 12)}`,
+				status: "completed",
+			})
+			.returning({ id: purchases.id });
+		await db.insert(creatorCredits).values({
+			creatorId: creator,
+			subscriberId: userId,
+			billingCycle: MONTH,
+			kind: "sale",
+			fundedBy: "buyer",
+			amount: "19.12",
+			settledAt: WATCHED_AT,
+			purchaseId: purchase.id,
+		});
+
+		await settle(userId);
+
+		const { rows, total } = await creditsFrom(userId);
+		expect(total(creator, "time_pool")).toBe(new Decimal(timePoolFor(6)).toFixed(2));
+		expect(total(creator, "sale")).toBe("19.12");
+		expect(rows.filter((r) => r.kind === "sale")).toHaveLength(1);
 	});
 
 	it("🚨 follows the two charged amounts across a mid-month Badge's first months", async () => {
