@@ -619,9 +619,15 @@ const postsRoutes = new Hono()
 		// it is, and the trailing `publicId` is the half that never has to change — old links
 		// (every earlier slug, a bare publicId, any word before it) keep resolving through
 		// `findPostRow` and the page settles the address bar to canonical. An explicit slug
-		// still wins as before.
+		// still wins as before, and a form-style PATCH that echoes the stored title is not a
+		// retitle — it leaves a hand-chosen slug untouched.
 		let derivedSlug: string | null = null;
-		if (data.slug === undefined && nextTitle !== undefined && nextTitle.trim() !== "") {
+		if (
+			data.slug === undefined &&
+			nextTitle !== undefined &&
+			nextTitle.trim() !== "" &&
+			nextTitle !== (existing.title ?? "")
+		) {
 			const next = await makeUniqueSlug(visiblePostTitle(nextTitle), (slug) =>
 				postSlugExists(slug, existing.id),
 			);
