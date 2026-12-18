@@ -24,8 +24,17 @@
  * there for an identity Anthers does not host and a link is a claim that a page exists.
  */
 
-/** How long one server's answer stands, per process. */
+/** How long one server's answer stands, per process, while it is answering. */
 export const PDS_HEALTH_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * How long a down answer stands before the server is asked again.
+ *
+ * ⚠️ **Shorter than the up window, because a down answer is what draws a banner.** A server that
+ * recovered while the page sat open should stop being called down within a minute, not stay that
+ * way until the next fifteen-minute check.
+ */
+export const PDS_HEALTH_DOWN_TTL_MS = 60 * 1000;
 
 /** How long one attempt waits before it is abandoned. */
 const PING_TIMEOUT_MS = 5000;
@@ -73,6 +82,9 @@ interface Remembered {
 
 const byOrigin = new Map<string, Remembered>();
 
+/** A probe already in progress, shared by every read of the same origin. */
+const inFlight = new Map<string, Promise<Remembered>>();
+
 /**
  * The status page for a server, when we know one.
  *
@@ -89,7 +101,8 @@ export function statusPageFor(pdsUrl: string): string | null {
 }
 
 /**
- * Ask whether an identity's server is up, at most once per {@link PDS_HEALTH_TTL_MS} per server.
+ * Ask whether an identity's server is up, caching an up answer for {@link PDS_HEALTH_TTL_MS} and
+ * a down answer for {@link PDS_HEALTH_DOWN_TTL_MS}, per server.
  *
  * ⚠️ **Per server, not per person.** Thousands of creators share one bsky.social host, and an
  * outage is a fact about the host, so the answer is remembered by origin. The memory is per
@@ -109,27 +122,42 @@ export async function pdsHealth(
 	const statusUrl = statusPageFor(pdsUrl);
 
 	let remembered = byOrigin.get(origin);
-	if (!remembered || now - remembered.checkedAt >= PDS_HEALTH_TTL_MS) {
-		const [health, accountPage] = await Promise.all([
-			answeringProbe(origin, opts.fetchImpl ?? fetch),
-			answersAccountPage(origin, opts.fetchImpl ?? fetch),
-		]);
-		if (!health.ok) {
-			// 🚨 **A down report has to leave a trace**, because there is nothing else to read
-			// afterwards: the notice is a sentence about somebody else's server, and a creator
-			// asking "is that true?" could only be answered by pinging it again (2026-10-23).
-			console.warn(
-				`[pds-health] ${origin} is not answering ${PROBE_PATH} (${health.detail}) — ` +
-					`reporting it down for the next ${Math.round(PDS_HEALTH_TTL_MS / 60_000)} minutes`,
-			);
+	const ttl = remembered && !remembered.reachable ? PDS_HEALTH_DOWN_TTL_MS : PDS_HEALTH_TTL_MS;
+	if (!remembered || now - remembered.checkedAt >= ttl) {
+		let pending = inFlight.get(origin);
+		if (!pending) {
+			const doFetch = opts.fetchImpl ?? fetch;
+			pending = (async () => {
+				const [health, accountPage] = await Promise.all([
+					answeringProbe(origin, doFetch),
+					answersAccountPage(origin, doFetch),
+				]);
+				if (!health.ok) {
+					// 🚨 **A down report has to leave a trace**, because there is nothing else to
+					// read afterwards: the notice is a sentence about somebody else's server, and
+					// a creator asking "is that true?" could only be answered by pinging it again
+					// (2026-10-23).
+					const downMinutes = Math.round(PDS_HEALTH_DOWN_TTL_MS / 60_000);
+					console.warn(
+						`[pds-health] ${origin} is not answering ${PROBE_PATH} (${health.detail}) — ` +
+							`reporting it down for the next ${downMinutes} ` +
+							`${downMinutes === 1 ? "minute" : "minutes"}`,
+					);
+				}
+				const next: Remembered = {
+					reachable: health.ok,
+					accountPage,
+					checkedAt: now,
+					downSince: health.ok ? null : (remembered?.downSince ?? now),
+				};
+				byOrigin.set(origin, next);
+				return next;
+			})().finally(() => {
+				if (inFlight.get(origin) === pending) inFlight.delete(origin);
+			});
+			inFlight.set(origin, pending);
 		}
-		remembered = {
-			reachable: health.ok,
-			accountPage,
-			checkedAt: now,
-			downSince: health.ok ? null : (remembered?.downSince ?? now),
-		};
-		byOrigin.set(origin, remembered);
+		remembered = await pending;
 	}
 
 	return {
@@ -158,6 +186,13 @@ async function probe(origin: string, doFetch: typeof fetch): Promise<Probe> {
 	try {
 		const res = await doFetch(`${origin}${PROBE_PATH}`, {
 			signal: AbortSignal.timeout(PING_TIMEOUT_MS),
+			// ⚠️ **A fresh connection, never a pooled one.** The probe runs on a minutes-long
+			// window against a host this process barely talks to otherwise, and reusing an idle
+			// socket the far end has already dropped makes a healthy server look silent until the
+			// timeout expires. Production's repeated false-down warnings on 2026-12-17 had that
+			// shape: two five-second timeouts at the quarter-hour poll while the host answered in
+			// 200ms from outside the deployment.
+			keepalive: false,
 		});
 		// The body is worth nothing here, and leaving it unread holds the connection.
 		await res.body?.cancel();
@@ -172,9 +207,10 @@ async function probe(origin: string, doFetch: typeof fetch): Promise<Probe> {
 /**
  * The server's answer, with one retry before a failure is believed.
  *
- * ⚠️ **A single refused or reset connection is not an outage**, and the memory below makes the
- * wrong answer stick for five minutes. A second attempt costs one small request and keeps one
- * dropped connection from telling a creator their identity's server is broken.
+ * ⚠️ **A single refused or reset connection is not an outage**, and the memory outside this
+ * helper makes the wrong answer stick long enough to draw a banner. A second attempt costs one
+ * small request and keeps one dropped connection from telling a creator their identity's server
+ * is broken.
  */
 async function answeringProbe(origin: string, doFetch: typeof fetch): Promise<Probe> {
 	const first = await probe(origin, doFetch);
@@ -194,6 +230,9 @@ async function answersAccountPage(origin: string, doFetch: typeof fetch): Promis
 		const res = await doFetch(`${origin}/account`, {
 			signal: AbortSignal.timeout(PING_TIMEOUT_MS),
 			redirect: "manual",
+			// Same fresh-connection reason as the probe above: this rides the same once-per-window
+			// read and must not turn a stale pooled socket into a five-second wait.
+			keepalive: false,
 		});
 		// The body is worth nothing here, and leaving it unread holds the connection.
 		await res.body?.cancel();
