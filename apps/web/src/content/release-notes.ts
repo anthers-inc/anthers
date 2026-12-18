@@ -71,6 +71,21 @@ export interface ReleaseNotesEntry {
  */
 export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 	{
+		version: "2026.12.8",
+		date: "2026-12-17",
+		lede: "Work privacy, Badge support, and creator pay each received a fix, while creator profile layouts gained fixed grid positions and the admin app gained the operator side of system health.",
+		entries: [
+			"Section manifests, captions, panel geometry, transcoding status, cloud saves, and play links now follow the Work page's visibility rules: a private Work stays out of reach to everyone but its owner, a suspended creator's Work is absent to everyone except its owner and buyers who already own it, and withdrawn buyers keep their access.",
+			"Build files now serve only for a released Work from an active creator, and only while the Work is neither quarantined nor taken down.",
+			"A Badge purchase whose completion failed after the charge now finishes when Stripe redelivers the payment event, so the buyer receives the Badge holding, the recurring support line, and the next renewal's day-exact reduction instead of a charge that granted no Badge.",
+			"Settling a supporter's month no longer reverses a creator's physical-sale credit when the buyer also has a supporter month in the same cycle, so a physical sale's credit stays with the creator until its own payout rule releases it.",
+			"Lowering a creator Badge mid-month keeps the higher Badge and its gates through the cycle already paid for, then moves to the lower rung when the next cycle begins.",
+			"A Work with a hosted browser build keeps its prose, lyrics, embed link, and play path on a creator's Catalog, Project pages, Post embeds, and the Library, and a build that needs cross-origin isolation opens its play page from those listings. A household time limit now withholds those contents on the listings too, as it already did on the Work page.",
+			"A creator's profile layout now keeps each block at the grid position the creator gave it: shrinking a block leaves the space beside it empty instead of pulling later blocks up, dragging a block into a smaller gap shrinks it to fit, and dragging a block to the empty end slot starts a new row.",
+			"The admin app's Infrastructure page now shows the operator side of system health: database and job-queue probe timings, memory against its alarm line, per-queue depth counts, tracked error issues, and the status record with uptime history, the outside heartbeat, and incidents. Its Current Health verdict combines those readings.",
+		],
+	},
+	{
 		version: "2026.12.7",
 		date: "2026-12-16",
 		lede: "ATProto connections now last longer and return to sign-in when they end, while creator profile editing and the Creator side's navigation became simpler.",
