@@ -105,6 +105,7 @@ export function receiptIdFor(purchaseId: number, kind: ReceiptKind): string {
 }
 
 type PurchaseRow = typeof purchases.$inferSelect;
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export function purchaseReceiptPayload(
 	purchase: PurchaseRow,
@@ -204,8 +205,9 @@ export async function oweAccessReceipt(
 	purchaseId: number,
 	kind: ReceiptKind,
 	now: Date = new Date(),
+	exec: typeof db | Tx = db,
 ): Promise<void> {
-	await db
+	await exec
 		.insert(purchaseReceipts)
 		.values({
 			purchaseId,
