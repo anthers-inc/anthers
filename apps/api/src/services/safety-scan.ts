@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * The media safety scan — the only thing that turns a detection vendor's answer into an
  * Anthers determination, following the one-writer pattern `services/moderation.ts` and
