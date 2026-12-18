@@ -162,10 +162,15 @@ async function snapshotMedia(
 			list.push(file);
 			filesByBuild.set(file.buildId, list);
 		}
+		// A Work can carry a single source beside downloadable assets or a hosted build: the
+		// source is still the original a replacement retires, and the version must name it in
+		// `keeps` or the sweep deletes it the moment it is archived.
+		const source = work.sourceOriginalKey || work.sourceKey;
 		return {
 			kind: "builds",
 			assets: assetRows.map(assetEntry),
 			webBuilds: buildRows.map((row) => webBuildEntry(row, filesByBuild.get(row.id) ?? [])),
+			...(source ? { source: await sourceFileEntry(source) } : {}),
 		};
 	}
 	if (hasSourceSet(work.type) && sourceRows.length > 0) {
@@ -298,6 +303,7 @@ export function keysInMedia(media: WorkVersionMedia): Set<string> {
 	if (media.kind === "source") return new Set([media.file.file]);
 	if (media.kind === "set") return new Set(media.files.map((file) => file.file));
 	return new Set([
+		...(media.source ? [media.source.file] : []),
 		...media.assets.map((asset) => asset.file),
 		...media.webBuilds.flatMap((build) => build.files.map((file) => file.storageKey)),
 	]);
@@ -361,6 +367,9 @@ export function summarizeVersion(row: WorkMediaVersionRow): WorkVersionSummary {
 			: media.kind === "set"
 				? media.files.map((file) => ({ filename: file.filename, fileSize: file.fileSize }))
 				: [
+						...(media.source
+							? [{ filename: media.source.filename, fileSize: media.source.fileSize }]
+							: []),
 						...media.assets.map((asset) => ({
 							filename: asset.filename,
 							fileSize: asset.fileSize,
@@ -393,6 +402,7 @@ export function versionFiles(version: WorkMediaVersionRow): WorkVersionStoredFil
 		return media.files.map((file) => ({ filename: file.filename, file: file.file }));
 	}
 	return [
+		...(media.source ? [{ filename: media.source.filename, file: media.source.file }] : []),
 		...media.assets.map((asset) => ({ filename: asset.filename, file: asset.file })),
 		...media.webBuilds.flatMap((build) =>
 			build.files.map((file) => ({
