@@ -24,7 +24,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { type CartItem, cartContentKey } from "../../lib/cart";
-import CartCheckout from "../cart/CartCheckout";
+import CartCheckout, { useCartClientSecret } from "../cart/CartCheckout";
 import { act, createElement, render } from "./render-hooks";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -254,6 +254,139 @@ describe("one session POST per cart content", () => {
 		} finally {
 			h.unmount();
 			globalThis.fetch = REAL_FETCH;
+		}
+	});
+});
+
+// ── Overlapping session fetches across a cart change ─────────────────────────
+
+interface HookState {
+	secret: string | null;
+	failed: string | null;
+	fetching: boolean;
+}
+
+function HookProbe({ contentKey, seen }: { contentKey: string; seen: HookState[] }) {
+	const { secret, failed, fetching } = useCartClientSecret(contentKey);
+	seen.push({ secret, failed, fetching });
+	return null;
+}
+
+/** A fetch that holds each session POST open until the test answers it. */
+function deferredFetch() {
+	const pending: ((response: Response) => void)[] = [];
+	const fetchFn = (input: string | URL | Request): Promise<Response> => {
+		const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+		const url = new URL(raw, "http://localhost.invalid");
+		if (url.pathname === "/api/payments/cart/checkout") {
+			return new Promise<Response>((resolve) => pending.push(resolve));
+		}
+		return Promise.resolve(new Response("{}", { status: 404 }));
+	};
+	return { fetchFn, pending };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+	return new Response(JSON.stringify(body), {
+		status,
+		headers: { "Content-Type": "application/json" },
+	});
+}
+
+describe("overlapping cart session fetches", () => {
+	test("a late response for the old cart cannot overwrite the new cart's session", async () => {
+		const { fetchFn, pending } = deferredFetch();
+		globalThis.fetch = fetchFn as typeof fetch;
+		const seen: HookState[] = [];
+		const h = render(createElement(HookProbe, { contentKey: "w1", seen }));
+		try {
+			await act(async () => {
+				await wait(0);
+			});
+			expect(pending).toHaveLength(1);
+
+			// The cart changes to B while A's session POST is still in flight.
+			h.rerender(createElement(HookProbe, { contentKey: "w2", seen }));
+			await act(async () => {
+				await wait(0);
+			});
+			expect(pending).toHaveLength(2);
+
+			// B answers first; then A's stale success arrives late.
+			await act(async () => {
+				pending[1]!(jsonResponse({ clientSecret: "cs_B" }));
+				await wait(10);
+			});
+			expect(seen.at(-1)).toMatchObject({ secret: "cs_B", failed: null, fetching: false });
+
+			await act(async () => {
+				pending[0]!(jsonResponse({ clientSecret: "cs_A" }));
+				await wait(10);
+			});
+			expect(seen.at(-1)).toMatchObject({ secret: "cs_B", failed: null, fetching: false });
+		} finally {
+			h.unmount();
+		}
+	});
+
+	test("changing cart content clears the old secret while the new session is pending", async () => {
+		const { fetchFn, pending } = deferredFetch();
+		globalThis.fetch = fetchFn as typeof fetch;
+		const seen: HookState[] = [];
+		const h = render(createElement(HookProbe, { contentKey: "w1", seen }));
+		try {
+			await act(async () => {
+				await wait(0);
+			});
+			await act(async () => {
+				pending[0]!(jsonResponse({ clientSecret: "cs_A" }));
+				await wait(10);
+			});
+			expect(seen.at(-1)).toMatchObject({ secret: "cs_A", fetching: false });
+
+			h.rerender(createElement(HookProbe, { contentKey: "w2", seen }));
+			await act(async () => {
+				await wait(0);
+			});
+			expect(pending).toHaveLength(2);
+			expect(seen.at(-1)).toMatchObject({ secret: null, failed: null, fetching: true });
+
+			await act(async () => {
+				pending[1]!(jsonResponse({ clientSecret: "cs_B" }));
+				await wait(10);
+			});
+			expect(seen.at(-1)).toMatchObject({ secret: "cs_B", failed: null, fetching: false });
+		} finally {
+			h.unmount();
+		}
+	});
+
+	test("a late failure from the old cart cannot replace the new cart's session with an error", async () => {
+		const { fetchFn, pending } = deferredFetch();
+		globalThis.fetch = fetchFn as typeof fetch;
+		const seen: HookState[] = [];
+		const h = render(createElement(HookProbe, { contentKey: "w1", seen }));
+		try {
+			await act(async () => {
+				await wait(0);
+			});
+			h.rerender(createElement(HookProbe, { contentKey: "w2", seen }));
+			await act(async () => {
+				await wait(0);
+			});
+			await act(async () => {
+				pending[1]!(jsonResponse({ clientSecret: "cs_B" }));
+				await wait(10);
+			});
+			expect(seen.at(-1)).toMatchObject({ secret: "cs_B", failed: null, fetching: false });
+
+			await act(async () => {
+				pending[0]!(jsonResponse({ error: "old cart failed" }, 409));
+				await wait(10);
+			});
+			expect(seen.at(-1)).toMatchObject({ secret: "cs_B", failed: null, fetching: false });
+		} finally {
+			h.unmount();
 		}
 	});
 });
