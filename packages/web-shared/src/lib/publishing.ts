@@ -15,7 +15,7 @@
  * `=== true`, never truthiness.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "./rpc";
 
 /** What `GET /api/atproto/publishing` answers. Mirrors `PublishingState` in the API. */
@@ -61,13 +61,23 @@ export interface PublishingState {
 	hostedCredential: "on_file" | "missing" | null;
 }
 
-/** How often a page left open asks again, which matches how often the API will recheck. */
+/** How often a page left open asks again while everything answers, matching the API's recheck. */
 export const PUBLISHING_RECHECK_MS = 15 * 60 * 1000;
+
+/**
+ * How often a page left open asks again while the identity server is reported down.
+ *
+ * ⚠️ **A down notice must clear itself.** Waiting the full fifteen minutes after a brief outage
+ * makes the banner look stuck until refresh, long after the server is answering again; the API
+ * lets a down answer stand for a minute, so a minute is how soon this can notice.
+ */
+export const PUBLISHING_DOWN_RECHECK_MS = 60 * 1000;
 
 /** How long one answer is shared by every control that asks, before the next ask goes out. */
 const SHARED_FOR_MS = 60 * 1000;
 
 let shared: { at: number; answer: Promise<PublishingState | null> } | null = null;
+let inFlight: Promise<PublishingState | null> | null = null;
 const listeners = new Set<() => void>();
 
 /**
@@ -81,6 +91,7 @@ const listeners = new Set<() => void>();
  */
 export function refreshPublishingState(): void {
 	shared = null;
+	inFlight = null;
 	for (const listener of listeners) listener();
 }
 
@@ -93,15 +104,30 @@ export function refreshPublishingState(): void {
 function readPublishingState(fresh = false): Promise<PublishingState | null> {
 	const now = Date.now();
 	if (!fresh && shared && now - shared.at < SHARED_FOR_MS) return shared.answer;
-	const answer = apiFetch("/api/atproto/publishing")
+	if (inFlight) return inFlight;
+	const request = apiFetch("/api/atproto/publishing")
 		.then((res) => (res.ok ? (res.json() as Promise<PublishingState>) : null))
 		.catch(() => null);
-	shared = { at: now, answer };
-	return answer;
+	inFlight = request;
+	shared = { at: now, answer: request };
+	void request.finally(() => {
+		if (inFlight === request) inFlight = null;
+	});
+	return request;
 }
 
 /**
- * The publishing state, read on mount and, with `poll`, again every quarter hour.
+ * How long a page left open waits before asking again.
+ *
+ * ⚠️ **Faster while the identity server is reported down**, so a recovered server stops being
+ * called down on its own rather than waiting out the quarter-hour grant recheck.
+ */
+export function publishingPollDelay(state: Pick<PublishingState, "server"> | null): number {
+	return state?.server?.reachable === false ? PUBLISHING_DOWN_RECHECK_MS : PUBLISHING_RECHECK_MS;
+}
+
+/**
+ * The publishing state, read on mount and, with `poll`, again after each poll delay.
  *
  * ⚠️ **Only the banner polls.** It is mounted on every signed-in page, so it is the one user
  * that sees a tab left open for an afternoon. A control reads once, which is enough to decide
@@ -111,6 +137,7 @@ export function usePublishingState(opts: { enabled?: boolean; poll?: boolean } =
 	const { enabled = true, poll = false } = opts;
 	const [state, setState] = useState<PublishingState | null>(null);
 	const [revision, setRevision] = useState(0);
+	const latest = useRef<PublishingState | null>(null);
 
 	useEffect(() => {
 		const listener = () => setRevision((value) => value + 1);
@@ -123,16 +150,32 @@ export function usePublishingState(opts: { enabled?: boolean; poll?: boolean } =
 	useEffect(() => {
 		if (!enabled) return;
 		let live = true;
-		const load = (fresh: boolean) =>
-			readPublishingState(fresh).then((next) => {
-				if (live && next) setState(next);
-			});
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const schedule = () => {
+			if (!poll) return;
+			timer = setTimeout(() => {
+				readPublishingState(true).then((next) => {
+					if (!live) return;
+					if (next) {
+						latest.current = next;
+						setState(next);
+					}
+					schedule();
+				});
+			}, publishingPollDelay(latest.current));
+		};
 		// A refresh means the cached answer predates the event that asked for the re-read.
-		load(revision > 0);
-		const timer = poll ? setInterval(() => load(true), PUBLISHING_RECHECK_MS) : undefined;
+		readPublishingState(revision > 0).then((next) => {
+			if (!live) return;
+			if (next) {
+				latest.current = next;
+				setState(next);
+			}
+			schedule();
+		});
 		return () => {
 			live = false;
-			if (timer) clearInterval(timer);
+			if (timer) clearTimeout(timer);
 		};
 	}, [enabled, poll, revision]);
 
