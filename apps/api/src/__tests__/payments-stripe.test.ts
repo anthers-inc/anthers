@@ -51,6 +51,7 @@ import {
 	cycleKeyFor,
 	cycleStart,
 	nextCycleKey,
+	previousCycleKey,
 } from "@anthers/shared/billing-cycle";
 import { calculateFees, cardFee, reductionFor } from "@anthers/shared/fees";
 import { SUPPORT_TAX_CODE } from "@anthers/shared/tax-codes";
@@ -58,6 +59,7 @@ import Decimal from "decimal.js";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import Stripe from "stripe";
 import app from "../index";
+import { monthEntitlement } from "../jobs/settle-cycle";
 import { getStripe, setStripeClient } from "../lib/stripe";
 import { anthersUserId } from "../services/anthers-badges";
 import {
@@ -3370,6 +3372,48 @@ describe("Webhook: the Badge first transaction's completion", () => {
 		// 🚨 And NO transfer: badge money settles through the cycle distribution, not a
 		// completion split — the completion never touches the transfer job for badge rows.
 		expect(fake.callsTo("transfers.create")).toHaveLength(0);
+	});
+
+	it("🚨 stamps a Badge charge with the cycle it completes in, so its holding and settlement month agree", async () => {
+		const buyer = await freshBuyer("cross_cycle_buyer");
+		const subId = `sub_${uid()}`;
+		await db
+			.insert(stripeCustomers)
+			.values({ userId: buyer, stripeCustomerId: `cus_${uid()}`, stripeSubscriptionId: subId })
+			.onConflictDoUpdate({ target: stripeCustomers.userId, set: { stripeSubscriptionId: subId } });
+		fake.responses["subscriptions.retrieve"] = subscription({ id: subId, anthers: 3 });
+
+		// The Checkout Session was opened in the previous cycle; the webhook lands in this one
+		// (the block's clock is pinned to 2026-11-15).
+		const completedCycle = cycleKeyFor(new Date());
+		const startedCycle = previousCycleKey(completedCycle);
+		const { sessionId, event } = completedSession(buyer, { paymentMethod: false });
+		const piId = (event.data.object as { id: string }).id;
+		await pendingBadgeCharge(buyer, sessionId, { billingCycle: startedCycle });
+
+		expect((await sendWebhook(event)).status).toBe(200);
+
+		const [row] = await db
+			.select()
+			.from(badgeCharges)
+			.where(eq(badgeCharges.stripePaymentIntentId, piId));
+		expect(row.status).toBe("completed");
+		expect(row.billingCycle).toBe(completedCycle);
+
+		const holding = await db
+			.select()
+			.from(userBadges)
+			.where(and(eq(userBadges.userId, buyer), eq(userBadges.billingCycle, completedCycle)));
+		expect(holding).toHaveLength(1);
+		expect(holding[0].badgeId).toBe(rungId);
+
+		// Settlement's own month read sees the charge in the completion cycle and not in the
+		// cycle the checkout started in.
+		const completedMonth = await monthEntitlement(buyer, completedCycle, 0);
+		expect(completedMonth.charges).toHaveLength(1);
+		expect(completedMonth.charges[0].directed.get(issuerId)?.toFixed(2)).toBe("6.00");
+		const startedMonth = await monthEntitlement(buyer, startedCycle, 0);
+		expect(startedMonth.charges).toHaveLength(0);
 	});
 
 	it("creates a TRIAL to the next 1st for a buyer with none — the saved card riding it, no invoice today", async () => {
