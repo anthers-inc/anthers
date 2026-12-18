@@ -299,12 +299,18 @@ export async function ensureCreatorProduct(creatorId: number, handle: string): P
 	const taxCode = await creatorProductTaxCode(creatorId);
 	if (acct?.stripeProductId) {
 		// The gate state may have moved since the Product was made; the code follows it.
+		// Stamp the local column only after Stripe accepts the update, so a failed call
+		// stays retryable instead of leaving the two sides disagreeing forever.
 		if (acct.stripeProductTaxCode !== taxCode) {
-			await updateProduct(acct.stripeProductId, { tax_code: taxCode }).catch(() => null);
-			await db
-				.update(stripeCustomers)
-				.set({ stripeProductTaxCode: taxCode, updatedAt: new Date() })
-				.where(eq(stripeCustomers.userId, creatorId));
+			const updated = await updateProduct(acct.stripeProductId, { tax_code: taxCode }).catch(
+				() => null,
+			);
+			if (updated) {
+				await db
+					.update(stripeCustomers)
+					.set({ stripeProductTaxCode: taxCode, updatedAt: new Date() })
+					.where(eq(stripeCustomers.userId, creatorId));
+			}
 		}
 		return acct.stripeProductId;
 	}
@@ -424,11 +430,15 @@ export async function ensureBadgeProduct(
 	const taxCode = await taxCodeForBadge(badgeId);
 	if (row.stripeProductId) {
 		if (row.stripeProductTaxCode !== taxCode) {
-			await updateProduct(row.stripeProductId, { tax_code: taxCode }).catch(() => null);
-			await db
-				.update(badges)
-				.set({ stripeProductTaxCode: taxCode, updatedAt: new Date() })
-				.where(eq(badges.id, badgeId));
+			const updated = await updateProduct(row.stripeProductId, { tax_code: taxCode }).catch(
+				() => null,
+			);
+			if (updated) {
+				await db
+					.update(badges)
+					.set({ stripeProductTaxCode: taxCode, updatedAt: new Date() })
+					.where(eq(badges.id, badgeId));
+			}
 		}
 		return row.stripeProductId;
 	}
