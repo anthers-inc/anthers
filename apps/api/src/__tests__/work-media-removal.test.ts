@@ -17,9 +17,13 @@ import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { db } from "@anthers/db/client";
 import {
 	users,
+	workAssets,
 	workBuilds,
+	workCaptionTracks,
+	workMediaVersions,
 	workPages,
 	workPhysicalListings,
+	workPreviewMedia,
 	workSourceFiles,
 	works,
 	workTranscodingJobs,
@@ -231,6 +235,154 @@ describe("remove an unpublished Work's media", () => {
 				// objects and everything else that run wrote.
 				expect(sweptPrefixes).toContain(`works/${work.id}/ebook/${work.id}/`);
 				expect(deleted).toContain(pdf);
+			} finally {
+				restoreStorage();
+			}
+		},
+		DB_SETUP_TIMEOUT,
+	);
+
+	it(
+		"removes preview rows, caption tracks and archived versions whose objects it sweeps",
+		async () => {
+			const work = await makeWork({ type: "video", title: "retired-rows", visibility: "private" });
+			const previewKey = `creators/${creatorId}/previews/p-${work.id}.jpg`;
+			const previewCaptionKey = `creators/${creatorId}/captions/pc-${work.id}.vtt`;
+			const workCaptionKey = `creators/${creatorId}/captions/wc-${work.id}.vtt`;
+			const versionKey = `creators/${creatorId}/videos/originals/old-${work.id}.mp4`;
+			const [preview] = await db
+				.insert(workPreviewMedia)
+				.values({ workId: work.id, kind: "image", file: previewKey, position: 0 })
+				.returning({ id: workPreviewMedia.id });
+			await db.insert(workCaptionTracks).values([
+				{
+					workId: work.id,
+					language: "en",
+					kind: "captions",
+					storageKey: workCaptionKey,
+					byteSize: 10,
+					cueCount: 1,
+				},
+				{
+					previewId: preview.id,
+					language: "en",
+					kind: "captions",
+					storageKey: previewCaptionKey,
+					byteSize: 10,
+					cueCount: 1,
+				},
+			]);
+			await db.insert(workMediaVersions).values({
+				workId: work.id,
+				uploadedAt: new Date(),
+				media: {
+					kind: "source",
+					file: { file: versionKey, filename: "old.mp4", fileSize: 10, mimeType: "video/mp4" },
+				},
+			});
+
+			captureStorage();
+			try {
+				const res = await req(`/api/content/works/${work.id}/media`, {
+					method: "DELETE",
+					headers: { Cookie: creatorCookie, Origin: ORIGIN },
+				});
+				expect(res.status).toBe(200);
+
+				expect(
+					await db.select().from(workPreviewMedia).where(eq(workPreviewMedia.workId, work.id)),
+				).toHaveLength(0);
+				expect(
+					await db.select().from(workCaptionTracks).where(eq(workCaptionTracks.workId, work.id)),
+				).toHaveLength(0);
+				expect(
+					await db
+						.select()
+						.from(workCaptionTracks)
+						.where(eq(workCaptionTracks.previewId, preview.id)),
+				).toHaveLength(0);
+				expect(
+					await db.select().from(workMediaVersions).where(eq(workMediaVersions.workId, work.id)),
+				).toHaveLength(0);
+				expect(deleted).toContain(previewKey);
+				expect(deleted).toContain(previewCaptionKey);
+				expect(deleted).toContain(workCaptionKey);
+				expect(deleted).toContain(versionKey);
+			} finally {
+				restoreStorage();
+			}
+		},
+		DB_SETUP_TIMEOUT,
+	);
+
+	it(
+		"deleting an asset removes its object when no archived version keeps it",
+		async () => {
+			const work = await makeWork({ type: "game", title: "asset-delete", visibility: "private" });
+			const assetKey = `creators/${creatorId}/assets/unversioned-${work.id}.zip`;
+			const [asset] = await db
+				.insert(workAssets)
+				.values({ workId: work.id, file: assetKey, filename: "build.zip", fileSize: 123 })
+				.returning({ id: workAssets.id });
+
+			captureStorage();
+			try {
+				const res = await req(`/api/content/works/${work.id}/assets/${asset.id}`, {
+					method: "DELETE",
+					headers: { Cookie: creatorCookie, Origin: ORIGIN },
+				});
+				expect(res.status).toBe(204);
+				expect(await db.select().from(workAssets).where(eq(workAssets.id, asset.id))).toHaveLength(
+					0,
+				);
+				expect(deleted).toContain(assetKey);
+			} finally {
+				restoreStorage();
+			}
+		},
+		DB_SETUP_TIMEOUT,
+	);
+
+	it(
+		"deleting an asset keeps the object when an archived version still names it",
+		async () => {
+			const work = await makeWork({ type: "game", title: "asset-kept", visibility: "private" });
+			const assetKey = `creators/${creatorId}/assets/versioned-${work.id}.zip`;
+			const [asset] = await db
+				.insert(workAssets)
+				.values({ workId: work.id, file: assetKey, filename: "build.zip", fileSize: 123 })
+				.returning({ id: workAssets.id });
+			await db.insert(workMediaVersions).values({
+				workId: work.id,
+				uploadedAt: new Date(),
+				media: {
+					kind: "builds",
+					assets: [
+						{
+							file: assetKey,
+							filename: "build.zip",
+							fileSize: 123,
+							mimeType: "application/zip",
+							platform: "windows",
+							version: "",
+							isPrimary: false,
+						},
+					],
+					webBuilds: [],
+				},
+			});
+
+			captureStorage();
+			try {
+				const res = await req(`/api/content/works/${work.id}/assets/${asset.id}`, {
+					method: "DELETE",
+					headers: { Cookie: creatorCookie, Origin: ORIGIN },
+				});
+				expect(res.status).toBe(204);
+				expect(await db.select().from(workAssets).where(eq(workAssets.id, asset.id))).toHaveLength(
+					0,
+				);
+				expect(deleted).not.toContain(assetKey);
 			} finally {
 				restoreStorage();
 			}

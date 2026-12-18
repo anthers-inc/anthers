@@ -14,8 +14,11 @@ import {
 	users,
 	workAssets,
 	workBuilds,
+	workCaptionTracks,
+	workMediaVersions,
 	workPages,
 	workPhysicalListings,
+	workPreviewMedia,
 	workSaves,
 	workSectionAssets,
 	workSections,
@@ -487,6 +490,13 @@ const workMediaRoutes = new Hono()
 			await tx.delete(workPages).where(eq(workPages.workId, work.id));
 			await tx.delete(workSourceFiles).where(eq(workSourceFiles.workId, work.id));
 			await tx.delete(workTranscodingJobs).where(eq(workTranscodingJobs.workId, work.id));
+			// The rows whose objects `collectWorkMedia` swept above: Work-level caption
+			// tracks (trailer tracks cascade with their preview row), preview media, and
+			// archived version manifests. Leaving them would serialize previews and history
+			// whose bytes are gone.
+			await tx.delete(workCaptionTracks).where(eq(workCaptionTracks.workId, work.id));
+			await tx.delete(workPreviewMedia).where(eq(workPreviewMedia.workId, work.id));
+			await tx.delete(workMediaVersions).where(eq(workMediaVersions.workId, work.id));
 			// A physical good's storefront pictures are part of its media; the sweep below
 			// deletes their objects, so the listing must stop naming them in the same step.
 			await tx
