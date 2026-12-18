@@ -13,9 +13,9 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
-import { works, workTranscodingJobs } from "@anthers/db/schema";
+import { notifications, posts, works, workTranscodingJobs } from "@anthers/db/schema";
 import { rowsRatedAs } from "@anthers/shared/content-rating-fixtures";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import app from "../index";
 import { publishScheduled } from "../jobs/publish-scheduled";
 import { CRON_SCHEDULES, QUEUES } from "../jobs/queue";
@@ -407,6 +407,117 @@ describe("Scheduled-publish sweep", () => {
 		expect(post.publishedAt).toBeTruthy();
 		// Published now, not when the draft row was written.
 		expect(new Date(post.publishedAt).getTime()).toBeGreaterThan(Date.now() - 60_000);
+	});
+
+	/**
+	 * Pause the sweep between its due select and its write by holding an exclusive lock on
+	 * the payouts table `publishRefusal` reads. The sweep is blocked at the refusal check
+	 * once `waitForBlockedSweep` sees its query waiting, so the test can make a concurrent
+	 * schedule change before the write runs.
+	 */
+	async function pauseRefusalReads() {
+		let releaseLock!: () => void;
+		const hold = new Promise<void>((resolve) => {
+			releaseLock = resolve;
+		});
+		let markLocked!: () => void;
+		const locked = new Promise<void>((resolve) => {
+			markLocked = resolve;
+		});
+		const done = db.transaction(async (tx) => {
+			await tx.execute(sql`LOCK TABLE stripe_connect_accounts IN ACCESS EXCLUSIVE MODE`);
+			markLocked();
+			await hold;
+		});
+		await locked;
+		return {
+			async waitForBlockedSweep(): Promise<void> {
+				for (let attempt = 0; attempt < 100; attempt++) {
+					const rows = (await db.execute(sql`
+						SELECT count(*)::int AS n
+						FROM pg_stat_activity
+						WHERE state = 'active' AND wait_event_type = 'Lock'
+							AND query ILIKE '%stripe_connect_accounts%'
+					`)) as unknown as { n: number }[];
+					if (Number(rows[0]?.n ?? 0) > 0) return;
+					await new Promise((resolve) => setTimeout(resolve, 10));
+				}
+				throw new Error("publishScheduled never blocked on the refusal read");
+			},
+			async release(): Promise<void> {
+				releaseLock();
+				await done;
+			},
+		};
+	}
+
+	it("does not publish a post unscheduled after the sweep read its due date", async () => {
+		const res = await req("/api/content/posts", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: owner },
+			body: JSON.stringify({
+				title: `Sweep unschedule ${id}`,
+				isPublished: false,
+				scheduledFor: past,
+			}),
+		});
+		expect(res.status).toBe(201);
+		const { post } = await res.json();
+
+		const pause = await pauseRefusalReads();
+		try {
+			const sweep = publishScheduled(new Date());
+			await pause.waitForBlockedSweep();
+			await db.update(posts).set({ scheduledFor: null }).where(eq(posts.id, post.id));
+			await pause.release();
+			expect(await sweep).toBe(0);
+		} finally {
+			await pause.release();
+		}
+
+		const [row] = await db.select().from(posts).where(eq(posts.id, post.id));
+		expect(row.isPublished).toBe(false);
+		expect(row.scheduledFor).toBeNull();
+		expect(row.publishedAt).toBeNull();
+	});
+
+	it("does not clear a rescheduled date when a refusal was decided on the old schedule", async () => {
+		const noPay = await createAccount(`pl_nopay_${id}`, { fields: { creatorMode: true } });
+		const draft = await req("/api/content/posts", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: noPay.cookie },
+			body: JSON.stringify({ title: `Sweep reschedule ${id}` }),
+		});
+		expect(draft.status).toBe(201);
+		const { post } = await draft.json();
+		const oldSchedule = new Date(Date.now() - 60_000);
+		const newSchedule = new Date(Date.now() + 60 * 60_000);
+		await db.update(posts).set({ scheduledFor: oldSchedule }).where(eq(posts.id, post.id));
+
+		const pause = await pauseRefusalReads();
+		try {
+			const sweep = publishScheduled(new Date());
+			await pause.waitForBlockedSweep();
+			await db.update(posts).set({ scheduledFor: newSchedule }).where(eq(posts.id, post.id));
+			await pause.release();
+			expect(await sweep).toBe(0);
+		} finally {
+			await pause.release();
+		}
+
+		const [row] = await db.select().from(posts).where(eq(posts.id, post.id));
+		expect(row.isPublished).toBe(false);
+		expect(row.scheduledFor?.getTime()).toBe(newSchedule.getTime());
+		const notices = await db
+			.select({ id: notifications.id })
+			.from(notifications)
+			.where(
+				and(
+					eq(notifications.userId, noPay.userId),
+					eq(notifications.kind, "scheduled_publish_refused"),
+				),
+			);
+		expect(notices).toHaveLength(0);
 	});
 });
 
