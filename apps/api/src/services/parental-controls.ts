@@ -229,25 +229,36 @@ export async function consumedSeconds(
 	// Ranges split on read: a child consuming two Works at once in two tabs or on two
 	// devices is consuming one second per second of real time, and the caps should see
 	// it that way. Every attention row counts, `public_access` or not (the note above).
-	const total = (from: Date, extra?: ReturnType<typeof eq>) =>
+	const total = (from: Date, extra?: SQL) =>
 		creditedSeconds(userId, from, now, extra ? [extra] : []);
 
 	const today = dayStart(now);
-	const [day, week, month, scoped] = await Promise.all([
+	const typeScope =
+		scope.workType == null
+			? null
+			: sql`${attentionEvents.workId} IN (SELECT ${works.id} FROM ${works} WHERE ${works.type} = ${scope.workType})`;
+	const [day, week, month, creatorDay, typeDay] = await Promise.all([
 		total(today),
 		total(daysAgo(now, 7)),
 		total(daysAgo(now, 30)),
-		// The scoped figure is only ever a *daily* one, because the per-key caps are daily. A
-		// creator scope wins over a type scope when both are given, matching `dailyCapFor`'s
-		// order — the creator rule is the more specific thing a guardian said.
-		scope.creatorId != null ? total(today, eq(attentionEvents.creatorId, scope.creatorId)) : 0,
+		// The two scoped figures are the daily measurements for the two dimensions a guardian
+		// can cap separately: this Work's creator, and this media type across every creator.
+		// Each rule is checked against its own figure by the gate; combining them into one
+		// number would let a video count against a games cap, or leave games across creators
+		// and a deleted creator's Work uncounted.
+		scope.creatorId != null
+			? total(today, eq(attentionEvents.creatorId, scope.creatorId))
+			: Promise.resolve(0),
+		typeScope ? total(today, typeScope) : Promise.resolve(0),
 	]);
 
 	return {
 		day,
 		week,
 		month,
-		scopedDay: scoped,
+		scopedDay: scope.creatorId != null ? creatorDay : (typeDay ?? 0),
+		creatorDay,
+		typeDay,
 	};
 }
 

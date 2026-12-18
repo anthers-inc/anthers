@@ -15,7 +15,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
-import { attentionEvents, stripeConnectAccounts, userPreferences } from "@anthers/db/schema";
+import { attentionEvents, stripeConnectAccounts, userPreferences, works } from "@anthers/db/schema";
 import { reverseParentalListDirection } from "@anthers/shared/parental-controls";
 import { eq, sql } from "drizzle-orm";
 import app from "../index";
@@ -82,6 +82,9 @@ describe("Parental controls", () => {
 	let videoId: number;
 	let textId: number;
 	let otherTextId: number;
+	let gameId: number;
+	let otherGameId: number;
+	let orphanGameId: number;
 
 	beforeAll(async () => {
 		await db.execute(
@@ -123,6 +126,37 @@ describe("Parental controls", () => {
 				...OPEN,
 			})
 		).id;
+		gameId = (
+			await insertWork({
+				creatorId,
+				type: "game",
+				title: "A game",
+				bodyHtml: "<p>game-prose</p>",
+				streamEnabled: true,
+				...OPEN,
+			})
+		).id;
+		otherGameId = (
+			await insertWork({
+				creatorId: otherCreatorId,
+				type: "game",
+				title: "Another game",
+				bodyHtml: "<p>other-game-prose</p>",
+				streamEnabled: true,
+				...OPEN,
+			})
+		).id;
+		orphanGameId = (
+			await insertWork({
+				creatorId,
+				type: "game",
+				title: "A game whose creator is gone",
+				bodyHtml: "<p>orphan-game-prose</p>",
+				streamEnabled: true,
+				...OPEN,
+			})
+		).id;
+		await db.update(works).set({ creatorId: null }).where(eq(works.id, orphanGameId));
 
 		const set = await send("/api/accounts/me/parental-controls/pin", "PUT", child, { pin: PIN });
 		expect(set.status).toBe(200);
@@ -642,6 +676,68 @@ describe("Parental controls", () => {
 		// price, and offering one would be the platform selling a way around somebody's parent.
 		expect(res.status).toBe(403);
 		expect((await res.json()).code).toBe("parental_time_limit");
+		await reset();
+	});
+
+	it("a type-scoped cap ignores other media from the same creator", async () => {
+		await reset();
+		const cap = insideToday(600);
+		await send("/api/accounts/me/parental-controls", "PATCH", child, {
+			pin: PIN,
+			types: {
+				defaultAllow: true,
+				rules: [{ key: "game", allow: true, dailySeconds: cap }],
+			},
+		});
+		// Spend the cap watching the creator's writing, not their games.
+		await insertAttentionRange({
+			userId: childId,
+			creatorId,
+			workId: textId,
+			eventType: "read",
+			seconds: cap,
+			publicAccess: true,
+		});
+
+		const { work } = await (
+			await req(`/api/content/works/${gameId}`, { headers: { Cookie: child } })
+		).json();
+		expect(work.bodyHtml).toBe("<p>game-prose</p>");
+		await reset();
+	});
+
+	it("a type-scoped cap accumulates games across creators and reaches a null-creator Work", async () => {
+		await reset();
+		const cap = insideToday(600);
+		await send("/api/accounts/me/parental-controls", "PATCH", child, {
+			pin: PIN,
+			types: {
+				defaultAllow: true,
+				rules: [{ key: "game", allow: true, dailySeconds: cap }],
+			},
+		});
+		await insertAttentionRange({
+			userId: childId,
+			creatorId,
+			workId: gameId,
+			eventType: "play",
+			seconds: cap,
+			publicAccess: true,
+		});
+
+		const other = await (
+			await req(`/api/content/works/${otherGameId}`, { headers: { Cookie: child } })
+		).json();
+		expect(other.work.bodyHtml).toBe("");
+		const orphan = await (
+			await req(`/api/content/works/${orphanGameId}`, { headers: { Cookie: child } })
+		).json();
+		expect(orphan.work.bodyHtml).toBe("");
+		// The same creator's writing is not game time and stays readable.
+		const writing = await (
+			await req(`/api/content/works/${textId}`, { headers: { Cookie: child } })
+		).json();
+		expect(writing.work.bodyHtml).toBe("<p>the-prose</p>");
 		await reset();
 	});
 

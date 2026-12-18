@@ -51,7 +51,7 @@ import {
 import { requiresAdultVerification } from "@anthers/shared/content-rating";
 import {
 	type ConsumedSeconds,
-	dailyCapFor,
+	dailyCapsFor,
 	type LimitWindow,
 	type ParentalPolicy,
 	spentWindow,
@@ -1286,18 +1286,24 @@ async function timeLimitWindowFor(
 	subject: { creatorId: number | null; workType: string | null },
 	consumedFor: () => Promise<ConsumedSeconds>,
 ): Promise<LimitWindow | null> {
-	const cap = dailyCapFor(policy, subject);
+	const caps = dailyCapsFor(policy, subject);
 	// Nothing to measure against — skip the query entirely, which is the common case for every
 	// account that has a pin but no limits.
 	if (
-		cap == null &&
-		policy.limits.daily == null &&
+		caps.whole == null &&
+		caps.creator == null &&
+		caps.type == null &&
 		policy.limits.weekly == null &&
 		policy.limits.monthly == null
 	) {
 		return null;
 	}
-	return spentWindow(policy, await consumedFor(), cap);
+	const consumed = await consumedFor();
+	// Each scoped cap is daily and counts only its own dimension. Both may apply at once, so
+	// each is checked rather than letting the tighter threshold hide the other population.
+	if (caps.creator != null && (consumed.creatorDay ?? 0) >= caps.creator) return "day";
+	if (caps.type != null && (consumed.typeDay ?? 0) >= caps.type) return "day";
+	return spentWindow(policy, consumed, null);
 }
 
 export async function parentalTimeGate(
