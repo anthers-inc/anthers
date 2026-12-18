@@ -990,6 +990,82 @@ describe("charge.refunded — the refund that didn't come through our route", ()
 		// The netting's amount is the row's own earnings, never the whole charge.
 		expect(nettings[0].amount).toBe(fees.creatorEarnings.toFixed(2));
 	});
+
+	it("🚨 rolls back a failed settlement and writes netting and ledger on redelivery", async () => {
+		const purchase = await completedPurchase({ downloadedAt: new Date() });
+		const refundId = `re_${uid()}`;
+		fake.setRefundList(refundObjects(refundId));
+		// A paid-out creator so the settlement also owes a netting row, not only the shortfall.
+		fake.failures["transfers.createReversal"] = new Error("balance_insufficient: cannot reverse");
+
+		// Make only this purchase's charitable-ledger insert fail, after the status flip
+		// and the netting write would have run.
+		const fn = `refund_fail_ledger_${uid()}`;
+		await db.execute(
+			sql.raw(
+				`CREATE FUNCTION ${fn}() RETURNS trigger AS $$ BEGIN IF NEW.purchase_id = ${purchase.id} THEN RAISE EXCEPTION 'simulated ledger failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`,
+			),
+		);
+		await db.execute(
+			sql.raw(
+				`CREATE TRIGGER ${fn} BEFORE INSERT ON charitable_ledger FOR EACH ROW EXECUTE FUNCTION ${fn}()`,
+			),
+		);
+		let triggerDropped = false;
+		try {
+			const failed = await sendWebhook(
+				stripeEvent(
+					"charge.refunded",
+					charge({
+						intent: purchase.stripePaymentIntentId,
+						refunded: true,
+						noRefundsList: true,
+					}),
+				),
+			);
+			expect(failed.status).toBe(500);
+
+			// The latch, netting row and ledger row are one transaction, so the failure
+			// leaves none of them behind and the row stays refundable.
+			expect((await reload(purchase.id)).status).toBe("completed");
+			expect(await nettingFor(purchase.id)).toHaveLength(0);
+			expect(await ledgerFor(purchase.id)).toHaveLength(0);
+
+			await db.execute(sql.raw(`DROP TRIGGER ${fn} ON charitable_ledger`));
+			triggerDropped = true;
+
+			// Stripe's redelivery runs the whole settlement again and writes both records.
+			const retried = await sendWebhook(
+				stripeEvent(
+					"charge.refunded",
+					charge({
+						intent: purchase.stripePaymentIntentId,
+						refunded: true,
+						noRefundsList: true,
+					}),
+				),
+			);
+			expect(retried.status).toBe(200);
+		} finally {
+			if (!triggerDropped) {
+				await db.execute(sql.raw(`DROP TRIGGER IF EXISTS ${fn} ON charitable_ledger`));
+			}
+			await db.execute(sql.raw(`DROP FUNCTION IF EXISTS ${fn}()`));
+		}
+
+		const row = await reload(purchase.id);
+		expect(row.status).toBe("refunded");
+		expect(row.stripeRefundId).toBe(refundId);
+		const nettings = await nettingFor(purchase.id);
+		expect(nettings).toHaveLength(1);
+		expect(nettings[0].stripeRefundId).toBe(refundId);
+		expect(nettings[0].amount).toBe(fees.creatorEarnings.toFixed(2));
+		const ledger = await ledgerFor(purchase.id);
+		expect(ledger).toHaveLength(1);
+		expect(new Decimal(ledger[0].amount).toFixed(2)).toBe(
+			new Decimal(fees.processingFee).negated().toFixed(2),
+		);
+	});
 });
 
 describe("markPurchaseDownloaded", () => {

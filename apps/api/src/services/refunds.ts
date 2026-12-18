@@ -383,9 +383,11 @@ export async function refundPurchase(
  * exactly their earnings and never below zero, because the netting amount is the share's
  * own earnings and the netting ledger itself never bills.
  *
- * The netting is written only when the flip succeeds (not on `alreadyRefunded`), so the
- * row's own status predicate is the netting's latch against a double webhook delivery —
- * the same reason the shortfall books inside the same conditional.
+ * The status flip, the receipt owed, every netting row and the shortfall booking are one
+ * transaction: a failure after the flip rolls all of it back, leaving the purchase
+ * `completed` so Stripe's redelivery (or a retry of our route) settles it whole. The
+ * `alreadyRefunded` branch only repairs the receipt and books nothing, so a double
+ * delivery cannot duplicate the ledger or netting rows.
  */
 export async function settleRefundedPurchase(
 	purchase: Purchase,
@@ -407,63 +409,66 @@ export async function settleRefundedPurchase(
 ): Promise<RefundResult> {
 	const now = opts.now ?? new Date();
 
-	// Conditional on `completed`, so this is the idempotency latch: our own route
-	// and the webhook Stripe fires for the refund that route just made both run it, and
-	// only the first one writes.
-	const [updated] = await db
-		.update(purchases)
-		.set({
-			status: "refunded",
-			refundedAt: now,
-			refundInitiator: opts.initiator,
-			refundReason: opts.reason ?? null,
-			stripeRefundId: opts.stripeRefundId ?? null,
-			updatedAt: now,
-		})
-		.where(and(eq(purchases.id, purchase.id), eq(purchases.status, "completed")))
-		.returning();
+	return db.transaction(async (tx) => {
+		// Conditional on `completed`, so this is the idempotency latch: our own route
+		// and the webhook Stripe fires for the refund that route just made both run it,
+		// and only the first one writes.
+		const [updated] = await tx
+			.update(purchases)
+			.set({
+				status: "refunded",
+				refundedAt: now,
+				refundInitiator: opts.initiator,
+				refundReason: opts.reason ?? null,
+				stripeRefundId: opts.stripeRefundId ?? null,
+				updatedAt: now,
+			})
+			.where(and(eq(purchases.id, purchase.id), eq(purchases.status, "completed")))
+			.returning();
 
-	// The refund event is owed by the user's space whether this call settled the row or a
-	// previous one did: a redelivery is the repair path for an insert that failed after the
-	// money moved. `oweAccessReceipt` is idempotent on (purchase, kind).
-	if (!updated) {
-		await oweAccessReceipt(purchase.id, "refund");
-		return { ok: true, purchase, shortfall: new Decimal(0), alreadyRefunded: true };
-	}
-	await oweAccessReceipt(updated.id, "refund");
+		// The refund event is owed by the user's space whether this call settled the row or
+		// a previous one did; a redelivery still repairs a receipt missing from an older
+		// partial settle. `oweAccessReceipt` is idempotent on (purchase, kind).
+		if (!updated) {
+			await oweAccessReceipt(purchase.id, "refund", now, tx);
+			return { ok: true, purchase, shortfall: new Decimal(0), alreadyRefunded: true };
+		}
+		await oweAccessReceipt(updated.id, "refund", now, tx);
 
-	// Each owner's share that did not come back at Stripe is recovered from their later
-	// earnings instead, one netting row per owner so the ledger names who owes what. The
-	// refund id is the netting row's own identity, so a replayed or redelivered anything
-	// finds the row and changes nothing. Skipped for a share that never reached its owner
-	// (`creatorWasPaid` false): recovering money somebody never received is the one netting
-	// write that would bill the creator for a sale that paid them nothing.
-	for (const clawback of opts.clawbacks ?? []) {
-		if (clawback.reversed || !clawback.creatorWasPaid) continue;
-		await recordNettingForRefund(
-			updated,
-			opts.stripeRefundId ?? updated.stripeRefundId,
-			now,
-			clawback,
-		);
-	}
+		// Each owner's share that did not come back at Stripe is recovered from their later
+		// earnings instead, one netting row per owner so the ledger names who owes what. The
+		// refund id is the netting row's own identity, so a replayed or redelivered anything
+		// finds the row and changes nothing. Skipped for a share that never reached its owner
+		// (`creatorWasPaid` false): recovering money somebody never received is the one netting
+		// write that would bill the creator for a sale that paid them nothing.
+		for (const clawback of opts.clawbacks ?? []) {
+			if (clawback.reversed || !clawback.creatorWasPaid) continue;
+			await recordNettingForRefund(
+				updated,
+				opts.stripeRefundId ?? updated.stripeRefundId,
+				now,
+				clawback,
+				tx,
+			);
+		}
 
-	// The remainder absorbs what could not be recovered. Negative, because this is
-	// money leaving the charitable pool — the honest reason the Terms give for the
-	// cap, and it can only stay honest if the ledger records it. The
-	// shortfall is the sunk processing fee alone since the delivery column died —
-	// see `refundShortfall` — so the "and delivered bytes" clause has nothing to
-	// name any more.
-	const shortfall = refundShortfall(updated);
-	if (shortfall.greaterThan(0)) {
-		await db.insert(charitableLedger).values({
-			amount: shortfall.negated().toFixed(2),
-			purchaseId: updated.id,
-			description: `Refund shortfall (${opts.initiator}-initiated) — sunk card processing on purchase #${updated.id}`,
-		});
-	}
+		// The remainder absorbs what could not be recovered. Negative, because this is
+		// money leaving the charitable pool — the honest reason the Terms give for the
+		// cap, and it can only stay honest if the ledger records it. The
+		// shortfall is the sunk processing fee alone since the delivery column died —
+		// see `refundShortfall` — so the "and delivered bytes" clause has nothing to
+		// name any more.
+		const shortfall = refundShortfall(updated);
+		if (shortfall.greaterThan(0)) {
+			await tx.insert(charitableLedger).values({
+				amount: shortfall.negated().toFixed(2),
+				purchaseId: updated.id,
+				description: `Refund shortfall (${opts.initiator}-initiated) — sunk card processing on purchase #${updated.id}`,
+			});
+		}
 
-	return { ok: true, purchase: updated, shortfall, alreadyRefunded: false };
+		return { ok: true, purchase: updated, shortfall, alreadyRefunded: false };
+	});
 }
 
 /**
