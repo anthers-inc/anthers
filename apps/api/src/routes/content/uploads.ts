@@ -628,6 +628,8 @@ const uploadsRoutes = new Hono()
 		if (!Number.isInteger(trackId) || trackId <= 0) return c.json({ error: "Not found" }, 404);
 		const work = await findWorkRow(c.req.param("id"));
 		if (!work) return c.json({ error: "Work not found" }, 404);
+		const reach = await workReachability(c, work, { skipAdult: true });
+		if ("refusal" in reach) return reach.refusal;
 		const access = await workAccessFor(c, work);
 		if (!access.canAccess) return c.json({ error: "Access required", access }, 403);
 		const limited = await parentalTimeGate(await getOptionalUserId(c), work);

@@ -44,6 +44,7 @@ import {
 	isBuildDeliveryHost,
 	verifyPlayToken,
 } from "../lib/web-build.js";
+import { isSuspendedAccount } from "../services/account-visibility.js";
 import { storage } from "../services/storage/index.js";
 
 /**
@@ -81,6 +82,7 @@ export function createBuildDeliveryRoutes(): Hono {
 					.select({
 						id: works.id,
 						publicId: works.publicId,
+						creatorId: works.creatorId,
 						visibility: works.visibility,
 						quarantineStatus: works.quarantineStatus,
 						takedownStatus: works.takedownStatus,
@@ -88,16 +90,19 @@ export function createBuildDeliveryRoutes(): Hono {
 					.from(works)
 					.where(eq(works.id, workId))
 					.limit(1);
-				// A withdrawn, quarantined, taken-down or deleted Work invalidates every
-				// outstanding token for it: the row is what the entitlement points at, and
-				// when it goes the addresses go. The quarantine and takedown checks are what
-				// kill a token minted before the finding; a signed URL is not revocable, but
-				// this route is the one that reads it.
+				// Only a released, unquarantined, untaken-down Work from an active creator
+				// serves build bytes. A token minted before a Work went private, was withdrawn
+				// or suspended, or was quarantined or taken down dies here: the Work row is
+				// what the entitlement points at, and a signed URL is not revocable any other
+				// way.
+				if (!work) {
+					return c.json({ error: "not found" }, 404);
+				}
 				if (
-					!work ||
-					work.visibility === "withdrawn" ||
-					work.quarantineStatus === "quarantined" ||
-					work.takedownStatus === "taken_down"
+					work.visibility !== "released" ||
+					work.quarantineStatus !== "none" ||
+					work.takedownStatus !== "active" ||
+					(work.creatorId != null && (await isSuspendedAccount(work.creatorId)))
 				) {
 					return c.json({ error: "not found" }, 404);
 				}
