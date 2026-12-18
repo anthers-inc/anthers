@@ -19,12 +19,12 @@
  * server twin, written down there.
  */
 
+import { createHash } from "node:crypto";
 import { db } from "@anthers/db/client";
 import { badgeArtProvenance, badges } from "@anthers/db/schema";
 import {
 	BADGE_COMPOSE_PX,
 	type BadgeComposeParams,
-	badgeComposeFingerprint,
 	isBadgeComposeParams,
 } from "@anthers/shared/badge-art";
 import { and, eq } from "drizzle-orm";
@@ -42,6 +42,36 @@ export type ComposeRefusal =
 	| "quarantined"
 	| "budget_exhausted"
 	| "breaker_open";
+
+/**
+ * The fingerprint a composed Badge is deduped on — a hash over every parameter the
+ * composition reads, so an unchanged save matches and costs nothing.
+ *
+ * 🚨 **Dedupe on the composition, never on the icon.** Save is the button people press
+ * repeatedly; the second press must be free. A hash over the icon id alone would refuse
+ * a legitimate re-compose after an edit and silently serve stale art.
+ *
+ * ⚠️ **Server-only, beside its one caller.** It lives here rather than in
+ * `@anthers/shared/badge-art` so the browser-safe module the web components import never
+ * pulls `node:crypto` into the client bundle; the web graph guard in
+ * `scripts/web-bundle-decimal-guard.test.ts` keeps node builtins out of it.
+ */
+function badgeComposeFingerprint(params: { nounIconId: string } & BadgeComposeParams): string {
+	return createHash("sha256")
+		.update(
+			[
+				params.nounIconId,
+				params.shape,
+				params.fieldColor,
+				params.edgeColor,
+				params.emblemColor,
+				params.scale.toFixed(4),
+				params.offsetX.toFixed(4),
+				params.offsetY.toFixed(4),
+			].join("\n"),
+		)
+		.digest("hex");
+}
 
 export interface ComposeOutcome {
 	ok: boolean;

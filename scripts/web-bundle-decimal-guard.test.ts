@@ -149,6 +149,8 @@ interface GraphResult {
 	viaDynamicImport: number;
 	/** File → specifier: the decimal/fees imports the walk found. */
 	hits: { importer: string; specifier: string }[];
+	/** File → specifier: `node:` builtins the walk found in the client graph. */
+	builtins: { importer: string; specifier: string }[];
 	/** Relative/alias specifiers the resolver could not turn into a file. Unbundlable. */
 	unresolved: { importer: string; specifier: string }[];
 }
@@ -157,6 +159,7 @@ function walkWebGraph(): GraphResult {
 	const reachable = new Set<string>();
 	const viaDynamicImport = new Set<string>();
 	const hits: GraphResult["hits"] = [];
+	const builtins: GraphResult["builtins"] = [];
 	const unresolved: GraphResult["unresolved"] = [];
 	const queue: Array<{ file: string; dynamic: boolean }> = [{ file: ENTRY, dynamic: false }];
 	reachable.add(ENTRY);
@@ -184,6 +187,9 @@ function walkWebGraph(): GraphResult {
 				if (DECIMAL_SPECIFIERS.includes(resolved.bare)) {
 					hits.push({ importer: file, specifier: resolved.bare });
 				}
+				if (resolved.bare.startsWith("node:")) {
+					builtins.push({ importer: file, specifier: resolved.bare });
+				}
 				continue;
 			}
 			if (resolved.file) {
@@ -198,7 +204,7 @@ function walkWebGraph(): GraphResult {
 			}
 		}
 	}
-	return { reachable, viaDynamicImport: viaDynamicImport.size, hits, unresolved };
+	return { reachable, viaDynamicImport: viaDynamicImport.size, hits, builtins, unresolved };
 }
 
 describe("decimal.js out of the web SPA bundle", () => {
@@ -237,6 +243,16 @@ describe("decimal.js out of the web SPA bundle", () => {
 				.filter((h) => !DECIMAL_SPECIFIERS.includes(h.specifier))
 				.map((h) => `${h.importer}: ${h.specifier}`),
 			"@anthers/shared/fees is the only home of decimal.js, so reaching it from the web graph is the leak one step removed. Read the constant you need from figures.ts instead, or move the arithmetic API-side",
+		).toEqual([]);
+	});
+});
+
+describe("node builtins out of the web SPA bundle", () => {
+	it("🚨 never reaches a node: builtin — the bundler would inline its polyfill chain", () => {
+		const graph = walkWebGraph();
+		expect(
+			graph.builtins.map((h) => `${h.importer}: ${h.specifier}`),
+			"a node: import in the web graph drags Bun's node polyfill chain into the browser bundle. Keep the browser-safe module free of node builtins and move the server-only code to an API module",
 		).toEqual([]);
 	});
 });
