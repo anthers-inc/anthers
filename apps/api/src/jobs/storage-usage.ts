@@ -407,21 +407,31 @@ export async function runStorageUsageSweep(now = new Date()): Promise<number> {
 		add(account(row.userId).purposes, "cloud-saves", Number(row.total));
 	}
 
-	// ── Upsert, one row per account with any bytes at all ────────────────────────
-	// An account with zero bytes across every kind writes no row: an empty reading is
+	// ── Upsert, one row per account with bytes, plus a zero snapshot for one that ──
+	// already had a row this cycle ────────────────────────────────────────────────
+	// An account that has never held bytes writes no row: an empty reading is
 	// indistinguishable from "not yet metered", and a row of zeros per idle account is
-	// noise the reading surface would have to filter.
+	// noise the reading surface would have to filter. An account that already has a row
+	// for this cycle still gets rewritten when its recomputed total is zero — skipping it
+	// would leave the earlier non-zero figure for billing's top-up read to charge against.
+	const meteredThisCycle = await db
+		.select({ userId: userCycles.userId })
+		.from(userCycles)
+		.where(eq(userCycles.billingCycle, cycle));
+	const alreadyMetered = new Set(meteredThisCycle.map((row) => row.userId));
+	const userIds = new Set([...byUser.keys(), ...alreadyMetered]);
 	let written = 0;
-	for (const [userId, entry] of byUser) {
-		const total = STORAGE_USE_KINDS.reduce((sum, k) => sum + entry.purposes[k], 0);
-		if (total === 0) continue;
+	for (const userId of userIds) {
+		const purposes = byUser.get(userId)?.purposes ?? emptyPurposes();
+		const total = STORAGE_USE_KINDS.reduce((sum, k) => sum + purposes[k], 0);
+		if (total === 0 && !alreadyMetered.has(userId)) continue;
 		await db
 			.insert(userCycles)
 			.values({
 				userId,
 				billingCycle: cycle,
 				bytes: total,
-				purposes: { ...entry.purposes },
+				purposes: { ...purposes },
 				// The upsert carries this run's stamp: one row per (user, cycle), and
 				// sampled_at names when the current figure was taken. A row the settlement
 				// side wrote keeps its money columns untouched.
