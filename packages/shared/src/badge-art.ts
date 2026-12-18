@@ -276,7 +276,7 @@ export const BADGE_COLORS: BadgeColor[] = [
  *
  * The codes are the Stripe tax codes the posture task settled. The examples are for
  * creators, not tax authorities; the maker shows them and points the unsure at
- * support@anthers.org. A Badge is a subscription purchase and never a donation, so
+ * contact@anthers.org. A Badge is a subscription purchase and never a donation, so
  * nothing here is labeled one.
  */
 export const BADGE_PERK_KINDS = [
