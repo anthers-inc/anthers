@@ -71,6 +71,29 @@ export interface ReleaseNotesEntry {
  */
 export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 	{
+		version: "2026.12.9",
+		date: "2026-12-18",
+		lede: "Work media edits, parental time limits, storage readings, refunds, Badges, checkout, and profile layout editing each received fixes, while every page began loading less JavaScript.",
+		entries: [
+			"The web app now builds with React's production files and no longer sends the browser the server-only cryptography library used to fingerprint badge artwork, so every page loads less JavaScript and React's development warnings are gone.",
+			"The notice that warns when an account's identity server is not answering no longer appears after a false timeout, and once shown it clears itself within a minute after the server answers again.",
+			"A daily limit a parent sets on one kind of media, such as games, now counts only time spent on that kind across every creator, and still applies to a Work whose creator's account is gone, instead of counting unrelated media from one creator or missing it entirely.",
+			"A refund settlement now saves the purchase status, the creator's recovery record, the refund receipt, and the charitable ledger's shortfall together, so a failure partway through rolls back and a retry completes the refund instead of leaving records missing.",
+			"A Badge checkout that started in one month and completed in the next now records the charge, the Badge holding, and the creator's credit under the month it completed, instead of stamping them across two months or leaving the charge unsettled.",
+			"Editing a Work's media now keeps its records and files in step: an image Work's thumbnail follows its gallery's first image through appends, reorders, removals, and replacements; removing an unpublished Work's media clears its previews, caption tracks, and version history with their files; and deleting an asset removes its file unless an archived version keeps it.",
+			"Replacing a Work's source when the Work also has downloadable assets or a hosted browser build now keeps the retired source original in the Work's version history instead of discarding it.",
+			"When a cart changes while a Checkout Session is being created, the cart page now discards the older response and shows only the session for the current cart, so a buyer cannot see or confirm a Checkout Session for contents or prices that already changed.",
+			"Storage readings now stay in step with what a creator holds: files that drop to zero during a cycle update that month's reading to zero, and a creator with both comics and books no longer has the shared rendered-page storage counted twice, so allowance readings and at-cost storage charges match the files kept.",
+			"When a Post's scheduled date is cleared or moved just as its publish time arrives, the scheduled-publish sweep now leaves the newer state alone: an unscheduled Post stays a draft, and a rescheduled Post keeps its new date.",
+			"A partial save that repeats a Work's or Post's current title no longer replaces a hand-chosen slug with one derived from the title, and no longer adds a slug change to a Post's edit history.",
+			"An anonymous view through an embed now earns Time Pool credit for the Work's creator and counts against the sharer's relay allowance, as the same share link opened on Anthers already did.",
+			"When a tax-code update for a creator's support line or Badge fails at Stripe, Anthers now leaves it pending and tries again on the next sync, instead of marking it updated locally while Stripe still holds the older code.",
+			"A creator's profile layout editor now shows each block in the same box, height, and fill as the saved page, and no longer caps or scrolls content inside the preview, so a layout looks the same while it is being arranged as it does after saving.",
+			"The issue-report page and the Creator Terms now point to contact@anthers.org.",
+			"A Post with no body now writes its public record without an empty content field, so a Post that only points at Works no longer claims to carry writing.",
+		],
+	},
+	{
 		version: "2026.12.8",
 		date: "2026-12-17",
 		lede: "Work privacy, Badge support, and creator pay each received a fix, while creator profile layouts gained fixed grid positions and the admin app gained the operator side of system health.",
