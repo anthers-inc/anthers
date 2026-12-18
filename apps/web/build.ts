@@ -17,6 +17,15 @@ const result = await Bun.build({
 	entrypoints: ["./index.html"],
 	outdir: "./dist",
 	minify: true,
+	// React picks its development or production files by branching on
+	// `process.env.NODE_ENV`. NODE_ENV is set nowhere in the app, so leaving it
+	// undefined bundles React's development builds into every visitor's entry
+	// chunk (~240 KB larger) and ships development-only warnings. Define it for
+	// the bundle only; scripts/node-env-guard.test.ts forbids branching on it in
+	// source, which is a different thing.
+	define: {
+		"process.env.NODE_ENV": JSON.stringify("production"),
+	},
 	// Route-level chunks. Without this Bun INLINES every dynamic import, so the eight
 	// React.lazy authoring pages in App.tsx ship to every user (+484 KB) instead of
 	// loading when someone opens the Studio.
