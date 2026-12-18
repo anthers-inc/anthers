@@ -342,6 +342,25 @@ describe("the storage meter", () => {
 			.where(eq(userCycles.userId, idle));
 		expect(idleRows).toHaveLength(0);
 	});
+
+	it("counts the legacy paged-storage prefix once for a creator with both a comic and an ebook", async () => {
+		const pagedCreator = (
+			await createAccount(`meter_paged_${RUN}`, { fields: { creatorMode: true } })
+		).userId;
+		await insertWork({ creatorId: pagedCreator, type: "comic" });
+		await insertWork({ creatorId: pagedCreator, type: "ebook" });
+		await store(`creators/${pagedCreator}/ebook/legacy-run/pages/1.jpg`, 4200);
+
+		await runStorageUsageSweep();
+
+		expect(await catalogFor(pagedCreator)).toBe(4200);
+		const [row] = await db
+			.select({ bytes: userCycles.bytes })
+			.from(userCycles)
+			.where(eq(userCycles.userId, pagedCreator))
+			.limit(1);
+		expect(row?.bytes).toBe(4200);
+	});
 });
 
 describe("the reading — allowance, drawn bytes and the at-cost estimate", () => {
