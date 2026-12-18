@@ -1297,9 +1297,9 @@ const workEditorRoutes = new Hono()
 		}
 		const sourceRefusal = await mediaMutabilityRefusal(item);
 		if (sourceRefusal) return c.json(sourceRefusal.body, sourceRefusal.status);
-		const job = await removeSourceFile(item, Number(c.req.param("fileId")));
-		if (!job) return c.json({ error: "Not found" }, 404);
-		return c.json({ transcoding: job });
+		const removed = await removeSourceFile(item, Number(c.req.param("fileId")));
+		if (!removed) return c.json({ error: "Not found" }, 404);
+		return c.json({ transcoding: removed.job });
 	})
 
 	// ── A physical Work's listing — the four answers a good needs ────────────

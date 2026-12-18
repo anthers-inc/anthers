@@ -30,9 +30,10 @@
  * images. Its mutations render nothing and enqueue nothing — the files ARE the deliverable —
  * so `askRerender`'s no-op for them is the whole pipeline. What follows the legacy column
  * differs by family instead: a paged set leaves its Work's `source_key` on the newest file
- * (the old users read it only as presence), while an image set updates it to the **first**
- * file on every mutation, because for an image Work the column is the cover — the thumbnail,
- * the listing image, the release gate's media presence — and "the Work's image" means the set's
+ * (the old users read it only as presence), while an image set updates it — and the
+ * `thumbnail`/`thumbnail_source` columns that are its own cover — to the **first** file on
+ * every mutation, because for an image Work the column is the cover — the thumbnail, the
+ * listing image, the release gate's media presence — and "the Work's image" means the set's
  * first picture.
  *
  * ⚠️ **The legacy `works.source_key` column stays the truth for every other kind** and is
@@ -347,10 +348,22 @@ export async function appendSourceFiles(
 	// the difference is load-bearing: a paged column points at the set's NEWEST file (it is
 	// read only as presence), while an image column points at the set's FIRST — for an image
 	// Work the column IS the cover ("the Work's image" for listings, thumbnails and the
-	// release gate), so it moves when the first row moves.
+	// release gate), so it moves when the first row moves, and the thumbnail columns move
+	// with it.
+	const cover = rows[0].file;
+	const coverChanged = cover !== (work.sourceKey ?? "");
 	await db
 		.update(works)
-		.set({ sourceKey: isPaged(work.type) ? inputs[inputs.length - 1].file : rows[0].file })
+		.set({
+			sourceKey: isPaged(work.type) ? inputs[inputs.length - 1].file : cover,
+			...(work.type === "image"
+				? {
+						thumbnail: cover,
+						thumbnailSource: cover,
+						...(coverChanged ? { thumbnailCrop: null } : {}),
+					}
+				: {}),
+		})
 		.where(eq(works.id, work.id));
 	const job = await askRerender(work);
 	return { rows, job };
@@ -408,11 +421,15 @@ export async function replaceSourceSet(
 					input.mimeType ?? (isPaged(work.type) ? "application/pdf" : imageMimeFromUrl(input.file)),
 			})),
 		);
+		const cover = inputs[0].file;
 		await tx
 			.update(works)
 			.set({
 				// The two families follow the column differently; see `appendSourceFiles`.
-				sourceKey: isPaged(work.type) ? inputs[inputs.length - 1].file : inputs[0].file,
+				sourceKey: isPaged(work.type) ? inputs[inputs.length - 1].file : cover,
+				...(work.type === "image"
+					? { thumbnail: cover, thumbnailSource: cover, thumbnailCrop: null }
+					: {}),
 				sourceOriginalKey: "",
 				versionAddedAt: new Date(),
 				// The name belonged to the set being archived; the new version starts unnamed.
@@ -429,45 +446,50 @@ export async function replaceSourceSet(
 export async function removeSourceFile(
 	work: WorkRow,
 	fileId: number,
-): Promise<TranscodingJobRow | null> {
+): Promise<{ job: TranscodingJobRow | null } | null> {
 	const [deleted] = await db
 		.delete(workSourceFiles)
 		.where(and(eq(workSourceFiles.workId, work.id), eq(workSourceFiles.id, fileId)))
 		.returning();
 	if (!deleted) return null;
-	// The object leaves with the row: this mutation is the enumeration the sweep follows,
-	// because the Work delete path reads only keys the Work still names.
-	await removeSourceFileStorage(deleted, work);
 	const remaining = await db
-		.select({ id: workSourceFiles.id })
+		.select({ id: workSourceFiles.id, file: workSourceFiles.file })
 		.from(workSourceFiles)
 		.where(eq(workSourceFiles.workId, work.id))
 		.orderBy(asc(workSourceFiles.position));
+	// An image Work's column and thumbnail columns are its cover, so a removal that takes
+	// the first file moves them to the set's new first image (or empties them when the set
+	// emptied) **before** the retired object is swept — nothing may ever read a cover URL
+	// for an object that is being deleted. The paged kinds touch nothing unless the set
+	// emptied: their column points at the newest file, which removing an earlier one does
+	// not change.
+	if (work.type === "image") {
+		if (deleted.position === 0) {
+			const cover = remaining[0]?.file ?? "";
+			await db
+				.update(works)
+				.set({
+					sourceKey: cover,
+					thumbnail: cover,
+					thumbnailSource: cover,
+					thumbnailCrop: null,
+				})
+				.where(eq(works.id, work.id));
+		}
+	} else if (remaining.length === 0) {
+		await db.update(works).set({ sourceKey: "" }).where(eq(works.id, work.id));
+	}
+	// The object leaves with the row: this mutation is the enumeration the sweep follows,
+	// because the Work delete path reads only keys the Work still names.
+	await removeSourceFileStorage(deleted, work);
 	for (const [position, row] of remaining.entries()) {
 		await db.update(workSourceFiles).set({ position }).where(eq(workSourceFiles.id, row.id));
 	}
-	// The set emptied: the Work has no media again. The legacy column follows it (an
-	// empty set with a non-empty column would read as "file present, never processed",
-	// one lie instead of none), and nothing is asked to render: an empty set renders
-	// no pages, and the job the mutation would enqueue would only fail on the read.
-	if (remaining.length === 0) {
-		await db.update(works).set({ sourceKey: "" }).where(eq(works.id, work.id));
-		return null;
-	}
-	// An image Work's column is its cover, so a removal that takes the first file moves
-	// the cover to the set's new first image (and out of the column entirely when the
-	// set emptied above). The paged kinds touch nothing here: their column points at
-	// the newest file, which a removal of an earlier file does not change.
-	if (work.type === "image") {
-		const [first] = await db
-			.select({ file: workSourceFiles.file })
-			.from(workSourceFiles)
-			.where(eq(workSourceFiles.workId, work.id))
-			.orderBy(asc(workSourceFiles.position))
-			.limit(1);
-		if (first) await db.update(works).set({ sourceKey: first.file }).where(eq(works.id, work.id));
-	}
-	return askRerender(work);
+	// The set emptied: the Work has no media again, and nothing is asked to render — an
+	// empty set renders no pages, and the job the mutation would enqueue would only fail on
+	// the read.
+	if (remaining.length === 0) return { job: null };
+	return { job: await askRerender(work) };
 }
 
 /**
@@ -506,11 +528,22 @@ export async function reorderSourceFiles(
 			.set({ position })
 			.where(and(eq(workSourceFiles.id, id), eq(workSourceFiles.workId, work.id)));
 	}
-	// An image Work's column is its cover, and a reorder moves it when (and only when) the
-	// arrangement puts a different image first — paged sets keep their newest-file column.
+	// An image Work's column and thumbnail columns are its cover, and a reorder moves them
+	// when (and only when) the arrangement puts a different image first — paged sets keep
+	// their newest-file column.
 	const rows = await listSourceFiles(work);
 	if (work.type === "image" && rows[0]) {
-		await db.update(works).set({ sourceKey: rows[0].file }).where(eq(works.id, work.id));
+		const cover = rows[0].file;
+		const changed = cover !== (work.sourceKey ?? "");
+		await db
+			.update(works)
+			.set({
+				sourceKey: cover,
+				thumbnail: cover,
+				thumbnailSource: cover,
+				...(changed ? { thumbnailCrop: null } : {}),
+			})
+			.where(eq(works.id, work.id));
 	}
 	await askRerender(work);
 	return { rows };

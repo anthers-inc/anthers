@@ -520,6 +520,22 @@ describe("an image Work's set", () => {
 		return row.v ?? "";
 	}
 
+	async function coverOf(id: number) {
+		const [row] = await db
+			.select({
+				sourceKey: works.sourceKey,
+				thumbnail: works.thumbnail,
+				thumbnailSource: works.thumbnailSource,
+			})
+			.from(works)
+			.where(eq(works.id, id));
+		return {
+			sourceKey: row?.sourceKey ?? "",
+			thumbnail: row?.thumbnail ?? "",
+			thumbnailSource: row?.thumbnailSource ?? "",
+		};
+	}
+
 	it("syncs a legacy source_key attach into the set's one row, column first", async () => {
 		const work = await insertWork({ creatorId: creator.id, type: "image", visibility: "private" });
 		workIds.push(work.id);
@@ -536,6 +552,29 @@ describe("an image Work's set", () => {
 		// The row stores the display URL the image kind has always stored, not a bare key.
 		expect(files[0].file).toBe(cover);
 		expect(await sourceKeyOf(work.id)).toBe(cover);
+		expect(await coverOf(work.id)).toEqual({
+			sourceKey: cover,
+			thumbnail: cover,
+			thumbnailSource: cover,
+		});
+	});
+
+	it("appending the first image makes it the cover", async () => {
+		const cover = await putImage(creator.id, "first-cover");
+		const work = await insertWork({ creatorId: creator.id, type: "image", visibility: "private" });
+		workIds.push(work.id);
+
+		const res = await call("POST", `/api/content/works/${work.id}/source-files`, creator.cookie, {
+			file: cover,
+			filename: "first.png",
+			mimeType: "image/png",
+		});
+		expect(res.status).toBe(201);
+		expect(await coverOf(work.id)).toEqual({
+			sourceKey: cover,
+			thumbnail: cover,
+			thumbnailSource: cover,
+		});
 	});
 
 	it("appends at the end and leaves the column on the FIRST image", async () => {
@@ -558,6 +597,11 @@ describe("an image Work's set", () => {
 		expect(files.map((f) => f.file)).toEqual([cover, second]);
 		// 🚨 The load-bearing difference from the paged kinds: the column IS the cover.
 		expect(await sourceKeyOf(work.id)).toBe(cover);
+		expect(await coverOf(work.id)).toEqual({
+			sourceKey: cover,
+			thumbnail: cover,
+			thumbnailSource: cover,
+		});
 	});
 
 	it("refuses a file that is not an image, and writes nothing", async () => {
@@ -600,6 +644,11 @@ describe("an image Work's set", () => {
 		const files = await readSet(work.id);
 		expect(files.map((f) => f.file)).toEqual([two, one]);
 		expect(await sourceKeyOf(work.id)).toBe(two);
+		expect(await coverOf(work.id)).toEqual({
+			sourceKey: two,
+			thumbnail: two,
+			thumbnailSource: two,
+		});
 	});
 
 	it("removes the first image and the cover follows; removing the last empties it", async () => {
@@ -616,22 +665,59 @@ describe("an image Work's set", () => {
 
 		// Removing the FIRST image moves the cover to the set's new first — not to the
 		// newest, and not to nothing.
-		await call(
+		const removedFirst = await call(
 			"DELETE",
 			`/api/content/works/${work.id}/source-files/${rows.find((r) => r.file === one)!.id}`,
 			creator.cookie,
 		);
+		expect(removedFirst.status).toBe(200);
 		expect(await sourceKeyOf(work.id)).toBe(two);
+		expect(await coverOf(work.id)).toEqual({
+			sourceKey: two,
+			thumbnail: two,
+			thumbnailSource: two,
+		});
 		expect(await storage.exists(one)).toBe(false);
 
 		// Removing the last image leaves the Work with no media again, column included.
 		const files = await readSet(work.id);
-		await call(
+		const removedLast = await call(
 			"DELETE",
 			`/api/content/works/${work.id}/source-files/${files[0].id}`,
 			creator.cookie,
 		);
+		expect(removedLast.status).toBe(200);
 		expect(await sourceKeyOf(work.id)).toBe("");
+		expect(await coverOf(work.id)).toEqual({ sourceKey: "", thumbnail: "", thumbnailSource: "" });
+	});
+
+	it("replacing the set moves the cover to the new first image", async () => {
+		const oldCover = await putImage(creator.id, "replace-old");
+		const oldSecond = await putImage(creator.id, "replace-old-second");
+		const newCover = await putImage(creator.id, "replace-new");
+		const newSecond = await putImage(creator.id, "replace-new-second");
+		const work = await insertWork({ creatorId: creator.id, type: "image", visibility: "private" });
+		workIds.push(work.id);
+		await call("PATCH", `/api/content/works/${work.id}`, creator.cookie, { sourceKey: oldCover });
+		await call("POST", `/api/content/works/${work.id}/source-files`, creator.cookie, {
+			file: oldSecond,
+			mimeType: "image/png",
+		});
+
+		const res = await call("PUT", `/api/content/works/${work.id}/source-files`, creator.cookie, {
+			files: [
+				{ file: newCover, filename: "new.png", mimeType: "image/png" },
+				{ file: newSecond, filename: "new-second.png", mimeType: "image/png" },
+			],
+		});
+		expect(res.status).toBe(200);
+		const files = await readSet(work.id);
+		expect(files.map((f) => f.file)).toEqual([newCover, newSecond]);
+		expect(await coverOf(work.id)).toEqual({
+			sourceKey: newCover,
+			thumbnail: newCover,
+			thumbnailSource: newCover,
+		});
 	});
 
 	it("appends a gallery pick at the end and leaves the column on the FIRST image", async () => {
@@ -668,6 +754,11 @@ describe("an image Work's set", () => {
 		expect(scanned).toContain(third);
 		// 🚨 The load-bearing difference from the paged kinds: the column IS the cover.
 		expect(await sourceKeyOf(work.id)).toBe(cover);
+		expect(await coverOf(work.id)).toEqual({
+			sourceKey: cover,
+			thumbnail: cover,
+			thumbnailSource: cover,
+		});
 	});
 
 	it("refuses a pick carrying a non-image, and writes none of it", async () => {
