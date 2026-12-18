@@ -69,8 +69,8 @@ import {
 } from "@anthers/db/schema";
 import { currentCycleKey } from "@anthers/shared/billing-cycle";
 import { STORAGE_USE_KINDS, type StorageUseKind } from "@anthers/shared/constants";
-import { isPaged } from "@anthers/shared/content";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { isPaged, PAGED_WORK_TYPES } from "@anthers/shared/content";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { storage } from "../services/storage/index.js";
 import { urlToKey } from "../services/storage/keys.js";
 import { keysInMedia } from "../services/work-versions.js";
@@ -329,13 +329,22 @@ export async function runStorageUsageSweep(now = new Date()): Promise<number> {
 	// `creators/{id}/ebook/`, one per-run sub-prefix per render or ingest — the same
 	// deterministic prefix `media-purge.ts` sweeps. No table carries these sizes, so
 	// this is the inline-images bend again: one prefix read per *creator with paged
-	// Works* is a bounded population, and every byte the runs wrote is inside it.
-	const pagedWorks = await db
-		.selectDistinct({ creatorId: works.creatorId, type: works.type })
+	// Works* is a bounded population, and every byte the runs wrote is inside it. The
+	// creator list is deduplicated across the paged types: `comic` and `ebook` share the
+	// one legacy prefix, so selecting by `(creatorId, type)` would add the same bytes once
+	// per type a creator happens to own.
+	const pagedCreators = await db
+		.selectDistinct({ creatorId: works.creatorId })
 		.from(works)
-		.where(and(isNotNull(works.creatorId), eq(works.preserved, false)));
-	for (const row of pagedWorks) {
-		if (row.creatorId == null || !isPaged(row.type)) continue;
+		.where(
+			and(
+				isNotNull(works.creatorId),
+				eq(works.preserved, false),
+				inArray(works.type, [...PAGED_WORK_TYPES]),
+			),
+		);
+	for (const row of pagedCreators) {
+		if (row.creatorId == null) continue;
 		const bytes = await prefixBytes(`creators/${row.creatorId}/ebook/`);
 		if (bytes > 0) add(account(row.creatorId).purposes, "catalog", bytes);
 	}
