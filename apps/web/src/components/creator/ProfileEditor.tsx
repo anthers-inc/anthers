@@ -72,12 +72,16 @@ import ProfileBackgroundSettings from "./ProfileBackgroundSettings";
 import {
 	ProfileBlockBody,
 	type ProfileBlockData,
-	profileBlockCellClass,
 	profileBlockDisplayLabel,
 	profileBlockRequired,
+} from "./ProfileBlocks";
+import {
+	profileBlockBoxClass,
+	profileBlockHeightIsExact,
+	profileBlockPlacementClass,
 	profileColStartClass,
 	profileSpanClass,
-} from "./ProfileBlocks";
+} from "./profile-geometry";
 
 const WIDTH_LABELS: Record<number, string> = {
 	3: "Quarter Width",
@@ -145,12 +149,24 @@ const ADDABLE_BLOCKS: Array<{
 	},
 ];
 
-function editorBlockClass(block: ProfileBlock, dragging: boolean, resizing: boolean): string {
+/**
+ * The editor frame is chrome around the block preview, not part of its box: placement is
+ * set here, while the preview itself takes the same box classes the saved cell uses. The
+ * outline draws the frame without changing the block's width, height or background.
+ */
+function editorBlockClass(
+	block: ProfileBlock,
+	dragging: boolean,
+	resizing: boolean,
+	settingsOpen: boolean,
+): string {
 	return [
-		"relative flex min-w-0 flex-col rounded-box border-2 border-dashed bg-base-100/70 transition-colors",
-		profileBlockCellClass(block),
-		dragging ? "opacity-50" : "border-base-300",
-		resizing ? "border-primary" : "",
+		"relative flex min-w-0 flex-col rounded-box outline-2 outline-dashed outline-offset-0 transition-[outline-color]",
+		profileBlockPlacementClass(block),
+		profileBlockHeightIsExact(block.type) ? "self-start" : "",
+		dragging ? "opacity-50" : "",
+		resizing ? "outline-primary" : "outline-base-300",
+		settingsOpen ? "z-30" : "",
 	]
 		.filter(Boolean)
 		.join(" ");
@@ -724,6 +740,7 @@ export default function ProfileEditor({
 											block,
 											draggingId === block.id,
 											resizingId === block.id,
+											settingsOpen,
 										)}
 									>
 										{blockDrop && (
@@ -732,90 +749,98 @@ export default function ProfileEditor({
 												className={blockDropIndicatorClass(blockDrop.place, blockDrop.edge)}
 											/>
 										)}
-										<div className="flex items-center gap-1 rounded-t-box border-b border-base-300 bg-base-200/70 px-2 py-1.5">
-											<button
-												type="button"
-												draggable
-												aria-label={`Drag to move ${label}`}
-												title="Drag to move"
-												className="btn btn-ghost btn-square btn-xs cursor-grab active:cursor-grabbing"
-												onDragStart={(event) => {
-													event.dataTransfer.effectAllowed = "move";
-													event.dataTransfer.setData("text/plain", block.id);
-													setDraggingId(block.id);
-												}}
-												onDragEnd={() => {
-													setDraggingId(null);
-													setDropTarget(null);
-												}}
-											>
-												<Bars3Icon className="h-4 w-4" aria-hidden="true" />
-											</button>
-											<span className="min-w-0 flex-1 truncate text-xs font-semibold text-base-content/80">
-												{label}
-											</span>
-											{required && (
-												<span
-													className="badge badge-xs badge-ghost shrink-0"
-													title="This block stays on the page"
-												>
-													Required
-												</span>
-											)}
-											<button
-												type="button"
-												className="btn btn-ghost btn-square btn-xs"
-												aria-label={`Move ${label} up`}
-												title="Move up"
-												disabled={index <= 0}
-												onClick={() => onChange(moveProfileBlockBy(layout, block.id, -1))}
-											>
-												<ArrowUpIcon className="h-4 w-4" aria-hidden="true" />
-											</button>
-											<button
-												type="button"
-												className="btn btn-ghost btn-square btn-xs"
-												aria-label={`Move ${label} down`}
-												title="Move down"
-												disabled={index === -1 || index === layout.blocks.length - 1}
-												onClick={() => onChange(moveProfileBlockBy(layout, block.id, 1))}
-											>
-												<ArrowDownIcon className="h-4 w-4" aria-hidden="true" />
-											</button>
-											<button
-												type="button"
-												className="btn btn-ghost btn-xs"
-												aria-label={`${settingsOpen ? "Close" : "Open"} ${label} settings`}
-												aria-expanded={settingsOpen}
-												onClick={() => setSettingsId(settingsOpen ? null : block.id)}
-											>
-												<Cog6ToothIcon className="h-4 w-4" aria-hidden="true" />
-												<span className="hidden sm:inline">Settings</span>
-											</button>
-											{!required && (
+										<div className="relative">
+											<div className="flex items-center gap-1 rounded-t-box border-b border-base-300 bg-base-200/70 px-2 py-1.5">
 												<button
 													type="button"
-													className="btn btn-ghost btn-square btn-xs text-error"
-													aria-label={`Remove ${label}`}
-													title="Remove block"
-													onClick={() => {
-														onChange(removeProfileBlock(layout, block.id));
-														if (settingsId === block.id) setSettingsId(null);
+													draggable
+													aria-label={`Drag to move ${label}`}
+													title="Drag to move"
+													className="btn btn-ghost btn-square btn-xs cursor-grab active:cursor-grabbing"
+													onDragStart={(event) => {
+														event.dataTransfer.effectAllowed = "move";
+														event.dataTransfer.setData("text/plain", block.id);
+														setDraggingId(block.id);
+													}}
+													onDragEnd={() => {
+														setDraggingId(null);
+														setDropTarget(null);
 													}}
 												>
-													<TrashIcon className="h-4 w-4" aria-hidden="true" />
+													<Bars3Icon className="h-4 w-4" aria-hidden="true" />
 												</button>
+												<span className="min-w-0 flex-1 truncate text-xs font-semibold text-base-content/80">
+													{label}
+												</span>
+												{required && (
+													<span
+														className="badge badge-xs badge-ghost shrink-0"
+														title="This block stays on the page"
+													>
+														Required
+													</span>
+												)}
+												<button
+													type="button"
+													className="btn btn-ghost btn-square btn-xs"
+													aria-label={`Move ${label} up`}
+													title="Move up"
+													disabled={index <= 0}
+													onClick={() => onChange(moveProfileBlockBy(layout, block.id, -1))}
+												>
+													<ArrowUpIcon className="h-4 w-4" aria-hidden="true" />
+												</button>
+												<button
+													type="button"
+													className="btn btn-ghost btn-square btn-xs"
+													aria-label={`Move ${label} down`}
+													title="Move down"
+													disabled={index === -1 || index === layout.blocks.length - 1}
+													onClick={() => onChange(moveProfileBlockBy(layout, block.id, 1))}
+												>
+													<ArrowDownIcon className="h-4 w-4" aria-hidden="true" />
+												</button>
+												<button
+													type="button"
+													className="btn btn-ghost btn-xs"
+													aria-label={`${settingsOpen ? "Close" : "Open"} ${label} settings`}
+													aria-expanded={settingsOpen}
+													onClick={() => setSettingsId(settingsOpen ? null : block.id)}
+												>
+													<Cog6ToothIcon className="h-4 w-4" aria-hidden="true" />
+													<span className="hidden sm:inline">Settings</span>
+												</button>
+												{!required && (
+													<button
+														type="button"
+														className="btn btn-ghost btn-square btn-xs text-error"
+														aria-label={`Remove ${label}`}
+														title="Remove block"
+														onClick={() => {
+															onChange(removeProfileBlock(layout, block.id));
+															if (settingsId === block.id) setSettingsId(null);
+														}}
+													>
+														<TrashIcon className="h-4 w-4" aria-hidden="true" />
+													</button>
+												)}
+											</div>
+											{settingsOpen && (
+												<div className="absolute inset-x-0 top-full z-30 overflow-hidden rounded-b-box border border-t-0 border-base-300 bg-base-100 shadow-lg">
+													<BlockSettings
+														block={block}
+														layout={layout}
+														data={data}
+														onChange={onChange}
+													/>
+												</div>
 											)}
 										</div>
-										{settingsOpen && (
-											<BlockSettings
-												block={block}
-												layout={layout}
-												data={data}
-												onChange={onChange}
-											/>
-										)}
-										<div className="flex min-h-0 flex-1 flex-col p-3" inert={true}>
+										<div
+											data-testid="profile-editor-preview"
+											className={profileBlockBoxClass(block, { fillRow: true })}
+											inert={true}
+										>
 											<ProfileBlockBody block={block} data={data} editing />
 										</div>
 										<button
