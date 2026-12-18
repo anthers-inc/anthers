@@ -33,7 +33,7 @@ import {
 	workTranscodingJobs,
 } from "@anthers/db";
 import { isPaged } from "@anthers/shared/content";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import { storage } from "./storage/index.js";
 import {
 	isKeyUnder,
@@ -355,18 +355,20 @@ export async function purgeWorkMedia(
 		.select()
 		.from(workPreviewMedia)
 		.where(eq(workPreviewMedia.workId, item.id));
-	const previewCaptionRows =
-		previewRows.length === 0
-			? []
-			: await db
-					.select()
-					.from(workCaptionTracks)
-					.where(
+	const captionRows = await db
+		.select()
+		.from(workCaptionTracks)
+		.where(
+			previewRows.length === 0
+				? eq(workCaptionTracks.workId, item.id)
+				: or(
+						eq(workCaptionTracks.workId, item.id),
 						inArray(
 							workCaptionTracks.previewId,
 							previewRows.map((p) => p.id),
 						),
-					);
+					),
+		);
 	const versionRows = await db
 		.select({ media: workMediaVersions.media })
 		.from(workMediaVersions)
@@ -382,7 +384,7 @@ export async function purgeWorkMedia(
 		jobRows,
 		sourceFileRows,
 		previewRows,
-		previewCaptionRows,
+		captionRows,
 		(listing?.images ?? []).map((image) => image.key),
 	);
 	for (const key of versionKeysForWork(item, versionRows)) keys.add(key);
@@ -442,18 +444,22 @@ export async function collectWorkMedia(workIds: number[]): Promise<CollectedMedi
 				.where(inArray(workPhysicalListings.workId, workIds)),
 		]);
 	const imagesByWork = new Map(listingRows.map((row) => [row.workId, row.images]));
-	const previewCaptionRows =
-		previewRows.length === 0
-			? []
-			: await db
-					.select()
-					.from(workCaptionTracks)
-					.where(
+	// Work-level caption tracks hang off the Work; trailer caption tracks hang off their
+	// preview row — one query gathers both kinds so the sweep names every `.vtt` object.
+	const captionRows = await db
+		.select()
+		.from(workCaptionTracks)
+		.where(
+			previewRows.length === 0
+				? inArray(workCaptionTracks.workId, workIds)
+				: or(
+						inArray(workCaptionTracks.workId, workIds),
 						inArray(
 							workCaptionTracks.previewId,
 							previewRows.map((p) => p.id),
 						),
-					);
+					),
+		);
 	const previewWorkId = new Map(previewRows.map((p) => [p.id, p.workId]));
 	await addWebBuildPrefixes({ keys, prefixes }, workIds);
 
@@ -464,8 +470,9 @@ export async function collectWorkMedia(workIds: number[]): Promise<CollectedMedi
 			jobRows.filter((j) => j.workId === w.id),
 			sourceFileRows.filter((s) => s.workId === w.id),
 			previewRows.filter((p) => p.workId === w.id),
-			previewCaptionRows.filter(
-				(c) => c.previewId != null && previewWorkId.get(c.previewId) === w.id,
+			captionRows.filter(
+				(c) =>
+					c.workId === w.id || (c.previewId != null && previewWorkId.get(c.previewId) === w.id),
 			),
 			(imagesByWork.get(w.id) ?? []).map((image) => image.key),
 		);
@@ -573,6 +580,30 @@ export async function removeSourceFileStorage(
 	const key = urlToKey(sourceFile.file);
 	if (!isWorkMediaKey(key, work)) return;
 	await sweep(new Set([key]), new Set(), "work source remove");
+}
+
+/**
+ * Sweep ONE downloadable asset's object when its row is deleted — unless an archived version
+ * still names it (the version keeps those bytes) or another live asset row shares the file.
+ * Ownership-guarded like {@link removeSourceFileStorage}: a key outside the Work's own or its
+ * creator's prefix is never touched.
+ */
+export async function removeWorkAssetStorage(
+	asset: Pick<AssetRow, "file">,
+	work: WorkStorageOwner,
+): Promise<void> {
+	const key = urlToKey(asset.file);
+	if (!isWorkMediaKey(key, work)) return;
+	const [versions, remainingAssets] = await Promise.all([
+		db
+			.select({ media: workMediaVersions.media })
+			.from(workMediaVersions)
+			.where(eq(workMediaVersions.workId, work.id)),
+		db.select({ file: workAssets.file }).from(workAssets).where(eq(workAssets.workId, work.id)),
+	]);
+	if (versionKeysForWork(work, versions).has(key)) return;
+	if (remainingAssets.some((row) => urlToKey(row.file) === key)) return;
+	await sweep(new Set([key]), new Set(), "work asset remove");
 }
 
 /**

@@ -46,7 +46,11 @@ import {
 } from "../../services/credit-acceptance.js";
 import { syncAccountRoles } from "../../services/discord.js";
 import { mediaMutabilityRefusal } from "../../services/media-mutability.js";
-import { purgeReplacedWorkMedia, purgeWorkMedia } from "../../services/media-purge.js";
+import {
+	purgeReplacedWorkMedia,
+	purgeWorkMedia,
+	removeWorkAssetStorage,
+} from "../../services/media-purge.js";
 import { notifyMany } from "../../services/notifications.js";
 import { physicalListingFor, savePhysicalListing } from "../../services/physical-listings.js";
 import { sanitizePostHtml } from "../../services/sanitize.js";
@@ -1123,7 +1127,7 @@ const workEditorRoutes = new Hono()
 		const user = c.get("user");
 		const id = Number(c.req.param("id"));
 		const [item] = await db
-			.select({ id: works.id })
+			.select({ id: works.id, creatorId: works.creatorId })
 			.from(works)
 			.where(and(eq(works.id, id), workOwnedBy(user.id)))
 			.limit(1);
@@ -1132,9 +1136,12 @@ const workEditorRoutes = new Hono()
 		const deleted = await db
 			.delete(workAssets)
 			.where(and(eq(workAssets.id, Number(c.req.param("assetId"))), eq(workAssets.workId, id)))
-			.returning({ id: workAssets.id });
+			.returning({ id: workAssets.id, file: workAssets.file });
 
 		if (deleted.length === 0) return c.json({ error: "Not found" }, 404);
+		// The row is gone; retire its object unless an archived version keeps those bytes or
+		// another live asset row still names the same file.
+		await removeWorkAssetStorage(deleted[0], item);
 		return c.body(null, 204);
 	})
 
