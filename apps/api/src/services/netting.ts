@@ -101,6 +101,7 @@ const CENTS = (d: Decimal) => d.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
 
 type Purchase = typeof purchases.$inferSelect;
 type Dispute = typeof disputes.$inferSelect;
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** The kind of a compensating credit row — `creator_credits.kind`'s netting-reversal value. */
 export const NETTING_REVERSAL_KIND = "netting_reversal";
@@ -193,11 +194,12 @@ export async function recordNettingForRefund(
 	stripeRefundId: string | null | undefined,
 	now: Date,
 	share: { creatorId: number; amount: Decimal },
+	exec: typeof db | Tx = db,
 ): Promise<void> {
 	if (!stripeRefundId) return;
 	if (!share.amount.greaterThan(0)) return;
 
-	await db
+	await exec
 		.insert(creatorNettings)
 		.values({
 			creatorId: share.creatorId,
