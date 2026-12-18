@@ -70,20 +70,25 @@ export function postUrl(post: PublishablePost, baseUrl: string): string {
  * **`content` rides along, and it is why this whole mechanism exists.** The stored body is
  * markdown (`posts.body`, converted from the editor's HTML at the write boundary —
  * `services/post-markdown.ts`), which is exactly the form the Lexicon publishes, so the
- * record carries it rather than shipping a listing with nothing to read. The query that
- * feeds this must keep `body` beside the publishability columns, or the record silently
- * degrades back to a link and a date.
+ * record carries it rather than shipping a listing with nothing to read. A post whose body
+ * is empty or whitespace-only leaves `content` off, which the schema allows because the
+ * field is optional: a listing with nothing to read is a record with nothing to say. The
+ * query that feeds this must keep `body` beside the publishability columns, or the record
+ * silently degrades back to a link and a date.
  */
 export function postToRecord(post: PublishablePost, opts: { baseUrl: string }): PostRecord | null {
 	if (unpublishablePostReason(post) !== null) return null;
 	// Re-derived rather than asserted, so the two cannot drift into a lie.
 	if (!post.publishedAt) return null;
-	return {
+	const record: PostRecord = {
 		$type: "org.anthers.post",
 		url: postUrl(post, opts.baseUrl),
 		publishedAt: post.publishedAt.toISOString(),
-		content: { format: "markdown", value: post.body ?? "" },
 	};
+	if (post.body && post.body.trim().length > 0) {
+		record.content = { format: "markdown", value: post.body };
+	}
+	return record;
 }
 
 // ── Project ──────────────────────────────────────────────────────────────────────────────

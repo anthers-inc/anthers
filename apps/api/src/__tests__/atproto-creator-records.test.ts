@@ -76,6 +76,16 @@ describe("a post", () => {
 		expect(postRecord.safeParse(record).success).toBe(true);
 	});
 
+	it("omits content when the body is empty or whitespace-only", () => {
+		for (const body of ["", "  \n\t ", null]) {
+			const record = postToRecord(post({ body }), { baseUrl: BASE });
+			expect(record).not.toBeNull();
+			expect(record).not.toHaveProperty("content");
+			// The schema allows `content` to be omitted, which is what makes this shape valid.
+			expect(postRecord.safeParse(record).success).toBe(true);
+		}
+	});
+
 	it("gets no record while it is a draft", () => {
 		expect(unpublishablePostReason(post({ isPublished: false, publishedAt: null }))).toBe(
 			"not_published",
