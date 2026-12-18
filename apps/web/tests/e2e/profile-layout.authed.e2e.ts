@@ -17,7 +17,7 @@ import {
 } from "@anthers/db/gauntlet";
 import { MEDIA_FIXTURE_USERNAME } from "@anthers/db/media-fixture";
 import { profileUrl } from "@anthers/web-shared/profile";
-import { API_URL, expect, test, WEB_ORIGIN } from "./fixtures";
+import { API_URL, expect, signInAsMediaFixture, test, WEB_ORIGIN } from "./fixtures";
 
 const mandatoryBlocks = () => [
 	{ id: "header", type: "header", span: 12, height: 5 },
@@ -291,7 +291,7 @@ test("the owner can move, resize, configure and save mandatory and optional bloc
 	await header.getByLabel("Width").selectOption("6");
 	await header.getByLabel("Height").selectOption("8");
 	await expect(header).toHaveClass(/md:col-span-6/);
-	await expect(header).toHaveClass(/h-\[384px\]/);
+	await expect(header.getByTestId("profile-editor-preview")).toHaveClass(/h-\[384px\]/);
 	await page.screenshot({ path: ".screenshots/profile-editor.png" });
 
 	// A mandatory block can be reordered too.
@@ -328,7 +328,7 @@ test("the owner can move, resize, configure and save mandatory and optional bloc
 	await badges.getByLabel("Width").selectOption("4");
 	await badges.getByLabel("Height").selectOption("10");
 	await expect(badges).toHaveClass(/md:col-span-4/);
-	await expect(badges).toHaveClass(/min-h-\[480px\]/);
+	await expect(badges.getByTestId("profile-editor-preview")).toHaveClass(/min-h-\[480px\]/);
 	await badges.getByRole("button", { name: "Move Badges up" }).click();
 	await expect(page.getByTestId("profile-editor-block").nth(3)).toHaveAttribute(
 		"data-block-type",
@@ -409,7 +409,9 @@ test("a creator can share a preset and import a shared one into the draft", asyn
 	await expect(importer).toHaveCount(0);
 	await expect(page.getByTestId("profile-editor-block")).toHaveCount(5);
 	await expect(
-		page.locator('[data-testid="profile-editor-block"][data-block-type="header"]'),
+		page
+			.locator('[data-testid="profile-editor-block"][data-block-type="header"]')
+			.getByTestId("profile-editor-preview"),
 	).toHaveClass(/h-\[384px\]/);
 
 	// A preset with an unknown block type or a missing mandatory block is refused in the
@@ -774,4 +776,291 @@ test("the layout stacks full-width on a phone without horizontal overflow", asyn
 		() => document.documentElement.scrollWidth - document.documentElement.clientWidth,
 	);
 	expect(overflow).toBeLessThanOrEqual(1);
+});
+
+const PARITY_INNER: Record<string, string> = {
+	header: '[data-testid="profile-header-block"]',
+	avatar: '[data-testid="profile-avatar-block"]',
+	identity: '[data-testid="profile-identity-block"]',
+	content: '[data-testid="content-month"]',
+	badges: '[data-testid="badge-grid"]',
+	text: '[data-testid="profile-text-block"]',
+	work: '[data-testid="profile-work-preview"]',
+	project: '[data-testid="profile-project-preview"]',
+	workEmbed: '[data-testid="profile-work-embed-block"]',
+};
+
+async function paritySnapshot(page: import("@playwright/test").Page) {
+	return page.evaluate((innerSelectors) => {
+		const round = (value: number) => Math.round(value * 10) / 10;
+		const editorRoot = document.querySelector('[data-testid="profile-editor-grid"]');
+		const root = editorRoot ?? document.querySelector('[data-testid="profile-grid"]');
+		if (!root) return { blocks: {}, counts: {} };
+		const isEditor = Boolean(editorRoot);
+		const rootRect = root.getBoundingClientRect();
+		const blockSelector = isEditor
+			? '[data-testid="profile-editor-block"]'
+			: '[data-testid="profile-block"]';
+		const blocks: Record<string, unknown> = {};
+		for (const block of root.querySelectorAll(blockSelector)) {
+			const type = block.getAttribute("data-block-type") ?? "";
+			const box = isEditor ? block.querySelector('[data-testid="profile-editor-preview"]') : block;
+			if (!box) continue;
+			const boxRect = box.getBoundingClientRect();
+			const innerEl = block.querySelector(innerSelectors[type] ?? "[data-nope]");
+			const innerRect = innerEl?.getBoundingClientRect();
+			const stageEl = block.querySelector("[data-media-stage]");
+			const stageRect = stageEl?.getBoundingClientRect();
+			const clipped = [...block.querySelectorAll("*")]
+				.filter((el) => {
+					const style = getComputedStyle(el);
+					return (
+						(style.overflowY === "auto" || style.overflowY === "scroll") &&
+						el.scrollHeight > el.clientHeight + 1
+					);
+				})
+				.map((el) => el.className);
+			blocks[type] = {
+				x: round(boxRect.x - rootRect.x),
+				width: round(boxRect.width),
+				height: round(boxRect.height),
+				inner: innerRect
+					? { width: round(innerRect.width), height: round(innerRect.height) }
+					: null,
+				stage: stageRect
+					? {
+							x: round(stageRect.x - boxRect.x),
+							y: round(stageRect.y - boxRect.y),
+							width: round(stageRect.width),
+							height: round(stageRect.height),
+						}
+					: null,
+				background: getComputedStyle(box).backgroundColor,
+				frameBackground: isEditor ? getComputedStyle(block).backgroundColor : null,
+				clipped,
+			};
+		}
+		const counts = {
+			editBanner: root.querySelectorAll('[aria-label="Edit banner"]').length,
+			editAvatar: root.querySelectorAll('[aria-label="Edit avatar"]').length,
+			editProfile: root.querySelectorAll('[aria-label="Edit profile"]').length,
+			createTiles: root.querySelectorAll('[data-testid="profile-create-tile"]').length,
+		};
+		return { blocks, counts };
+	}, PARITY_INNER);
+}
+
+function expectParity(
+	saved: Awaited<ReturnType<typeof paritySnapshot>>,
+	editor: Awaited<ReturnType<typeof paritySnapshot>>,
+) {
+	expect(Object.keys(editor.blocks).sort()).toEqual(Object.keys(saved.blocks).sort());
+	for (const [type, savedBlock] of Object.entries(saved.blocks)) {
+		const editorBlock = editor.blocks[type];
+		expect(editorBlock, `editor is missing the ${type} block`).toBeTruthy();
+		expect(Math.abs(editorBlock.x - savedBlock.x), `${type} x offset`).toBeLessThanOrEqual(0.5);
+		expect(Math.abs(editorBlock.width - savedBlock.width), `${type} width`).toBeLessThanOrEqual(
+			0.5,
+		);
+		expect(Math.abs(editorBlock.height - savedBlock.height), `${type} height`).toBeLessThanOrEqual(
+			0.5,
+		);
+		if (savedBlock.inner) {
+			expect(editorBlock.inner, `${type} inner body`).toBeTruthy();
+			expect(
+				Math.abs(editorBlock.inner!.width - savedBlock.inner.width),
+				`${type} inner width`,
+			).toBeLessThanOrEqual(0.5);
+			expect(
+				Math.abs(editorBlock.inner!.height - savedBlock.inner.height),
+				`${type} inner height`,
+			).toBeLessThanOrEqual(0.5);
+		} else {
+			expect(editorBlock.inner, `${type} inner body`).toBeNull();
+		}
+		if (savedBlock.stage) {
+			expect(editorBlock.stage, `${type} stage`).toBeTruthy();
+			expect(
+				Math.abs(editorBlock.stage!.x - savedBlock.stage.x),
+				`${type} stage x`,
+			).toBeLessThanOrEqual(0.5);
+			expect(
+				Math.abs(editorBlock.stage!.width - savedBlock.stage.width),
+				`${type} stage width`,
+			).toBeLessThanOrEqual(0.5);
+			expect(
+				Math.abs(editorBlock.stage!.height - savedBlock.stage.height),
+				`${type} stage height`,
+			).toBeLessThanOrEqual(0.5);
+		}
+		expect(editorBlock.background, `${type} preview background`).toBe("rgba(0, 0, 0, 0)");
+		expect(editorBlock.frameBackground ?? "rgba(0, 0, 0, 0)", `${type} frame background`).toBe(
+			"rgba(0, 0, 0, 0)",
+		);
+		expect(editorBlock.clipped, `${type} scrolls or clips in the editor`).toEqual([]);
+	}
+	expect(editor.counts).toEqual(saved.counts);
+	expect(saved.counts.editBanner).toBe(1);
+	expect(saved.counts.editAvatar).toBe(1);
+	expect(saved.counts.editProfile).toBe(1);
+	expect(saved.counts.createTiles).toBeGreaterThan(0);
+}
+
+test("the editor preview shows the saved page with the same block boxes, growth, backgrounds and owner view", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	const handle = await gauntletHandle(API_URL, MEDIA_FIXTURE_USERNAME);
+	await signInAsMediaFixture(page.context());
+	const catalogRes = await page.request.get(
+		`${API_URL}/api/content/catalog/${encodeURIComponent(handle)}`,
+	);
+	expect(catalogRes.ok()).toBe(true);
+	const catalog = (await catalogRes.json()) as {
+		works: Array<{ id: number; type: string; access?: { canAccess?: boolean } }>;
+	};
+	const video = catalog.works.find(
+		(work) => work.type === "video" && (work.access?.canAccess ?? true),
+	);
+	expect(video, "the media fixture has no playable video").toBeTruthy();
+	const projectsRes = await page.request.get(
+		`${API_URL}/api/content/projects?creator=${encodeURIComponent(handle)}`,
+	);
+	expect(projectsRes.ok()).toBe(true);
+	const projectData = (await projectsRes.json()) as { projects: Array<{ id: number }> };
+	const project = projectData.projects[0];
+	expect(project, "the media fixture has no project").toBeTruthy();
+
+	await page.route("**/api/subscriptions/creator-status/*", (route) =>
+		route.fulfill({
+			status: 200,
+			contentType: "application/json",
+			body: JSON.stringify(statusWith([ONE_BADGE])),
+		}),
+	);
+	const layout = {
+		version: 1,
+		background: {
+			image: null,
+			mode: "fill",
+			overlayColor: "#000000",
+			overlayOpacity: 0,
+			blur: 0,
+			opacity: 100,
+		},
+		blocks: [
+			{ id: "header", type: "header", row: 1, col: 1, span: 12, height: 5 },
+			{ id: "avatar", type: "avatar", row: 2, col: 1, span: 3, height: 4 },
+			{ id: "identity", type: "identity", row: 2, col: 4, span: 9, height: 4 },
+			{ id: "content", type: "content", row: 3, col: 1, span: 6, height: 5, source: "all" },
+			{ id: "badges", type: "badges", row: 3, col: 7, span: 6, height: 8 },
+			{ id: "credits", type: "credits", row: 4, col: 1, span: 6, height: 6 },
+			{
+				id: "words",
+				type: "text",
+				row: 4,
+				col: 7,
+				span: 6,
+				height: 5,
+				body: "Hello **profile** this is a text block that wraps across a few lines.",
+			},
+			{ id: "video-preview", type: "work", row: 5, col: 1, span: 4, height: 5, workId: video?.id },
+			{
+				id: "project-preview",
+				type: "project",
+				row: 5,
+				col: 5,
+				span: 4,
+				height: 5,
+				projectId: project?.id,
+			},
+			{
+				id: "video-embed",
+				type: "workEmbed",
+				row: 5,
+				col: 9,
+				span: 4,
+				height: 7,
+				workId: video?.id,
+				autoplay: true,
+			},
+		],
+	};
+	await page.route("**/api/accounts/users/*", async (route) => {
+		if (route.request().method() !== "GET") return route.continue();
+		const response = await route.fetch();
+		const data = (await response.json()) as { user: Record<string, unknown> };
+		data.user.profileLayout = layout;
+		data.user.bio = "A fixture creator whose Works carry real, playable media.";
+		data.user.websiteUrl = null;
+		data.user.location = null;
+		return route.fulfill({ response, json: data });
+	});
+
+	const openSaved = async () => {
+		await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}`);
+		await expect(page.getByTestId("profile-grid")).toBeVisible();
+		await expect(
+			page.locator('[data-testid="profile-block"][data-block-type="workEmbed"] [data-media-stage]'),
+		).toBeVisible();
+	};
+	const openEditor = async () => {
+		await page.getByRole("button", { name: "Customize Layout", exact: true }).click();
+		await expect(page.getByTestId("profile-editor")).toBeVisible();
+		await expect(page.getByTestId("profile-editor-preview").first()).toBeVisible();
+	};
+
+	// Desktop: every saved block box matches its editor preview box, including the row
+	// stretched by the long content list and the 16:9 Work Embed frame.
+	await openSaved();
+	const savedDesktop = await paritySnapshot(page);
+	await openEditor();
+	const editorDesktop = await paritySnapshot(page);
+	expectParity(savedDesktop, editorDesktop);
+
+	// The owner's own affordances and empty-field prompts read the same in the preview
+	// as they do once saved, even though the preview is inert.
+	const editorHeader = page.locator(
+		'[data-testid="profile-editor-block"][data-block-type="header"]',
+	);
+	const editorAvatar = page.locator(
+		'[data-testid="profile-editor-block"][data-block-type="avatar"]',
+	);
+	const editorIdentity = page.locator(
+		'[data-testid="profile-editor-block"][data-block-type="identity"]',
+	);
+	// Opening a block's settings overlays the frame and leaves the preview's box untouched.
+	const headerPreview = editorHeader.getByTestId("profile-editor-preview");
+	const headerPreviewBefore = await headerPreview.boundingBox();
+	await editorHeader.getByRole("button", { name: /Open Header Image settings/ }).click();
+	await expect(editorHeader.getByLabel("Width")).toBeVisible();
+	expect(await headerPreview.boundingBox()).toEqual(headerPreviewBefore);
+	await editorHeader.getByRole("button", { name: /Close Header Image settings/ }).click();
+	await expect(editorHeader.locator('[aria-label="Edit banner"]')).toHaveCount(1);
+	await expect(editorAvatar.locator('[aria-label="Edit avatar"]')).toHaveCount(1);
+	await expect(editorIdentity.locator('[aria-label="Edit profile"]')).toHaveCount(1);
+	await expect(editorIdentity).toContainText("Add a website");
+	await expect(editorIdentity).toContainText("Add a location");
+	await expect(
+		page.locator('[data-testid="profile-editor-block"][data-block-type="content"]'),
+	).toContainText("New Content");
+
+	// Phone: the stacked blocks keep the same widths and box heights with no overflow.
+	await page.getByRole("button", { name: "Cancel", exact: true }).click();
+	await page.setViewportSize({ width: 390, height: 844 });
+	await openSaved();
+	const savedPhone = await paritySnapshot(page);
+	expect(
+		await page.evaluate(
+			() => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+		),
+	).toBeLessThanOrEqual(1);
+	await openEditor();
+	const editorPhone = await paritySnapshot(page);
+	expectParity(savedPhone, editorPhone);
+	expect(
+		await page.evaluate(
+			() => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+		),
+	).toBeLessThanOrEqual(1);
 });

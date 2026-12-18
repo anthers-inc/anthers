@@ -160,12 +160,10 @@ export function ProfileIdentityBlock({
 	onConfirmBlock,
 	onReport,
 	onSaveField,
-	readOnly = false,
 }: {
 	creator: PublicUser;
 	isAuthenticated: boolean;
 	isOwnProfile: boolean;
-	readOnly?: boolean;
 	followerCount: number;
 	isFollowing: boolean;
 	followPermissionMissing: boolean;
@@ -175,7 +173,9 @@ export function ProfileIdentityBlock({
 	onReport: () => void;
 	onSaveField: (patch: ProfileFieldPatch) => Promise<void>;
 }) {
-	const editable = isOwnProfile && !readOnly;
+	// The editor's inert preview shows the owner's own page, so the owner's pencil and empty
+	// field prompts stay visible there as they are once saved.
+	const editable = isOwnProfile;
 	const identityEdit = useSectionEdit<IdentityDraft>({
 		label: "profile",
 		saved: {

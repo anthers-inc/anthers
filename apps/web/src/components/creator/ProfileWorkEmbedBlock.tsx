@@ -47,7 +47,7 @@ function EmbedPoster({
 	return (
 		<div
 			data-testid="profile-work-embed-preview"
-			className="relative flex h-full min-h-48 flex-col items-center justify-center overflow-hidden rounded-box border border-base-300 bg-base-300 p-4 text-center"
+			className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden bg-base-300 p-4 text-center"
 		>
 			{work.thumbnail && (
 				<img
@@ -63,6 +63,21 @@ function EmbedPoster({
 				<p className="text-xs text-base-content/60">{label}</p>
 			</div>
 		</div>
+	);
+}
+
+/** The editor's static poster, in the same 16:9 media frame the saved player mounts inside. */
+function EmbedPosterFrame({
+	work,
+	label,
+}: {
+	work: { title?: string | null; thumbnail?: string | null };
+	label: string;
+}) {
+	return (
+		<WorkMediaFrame fill>
+			<EmbedPoster work={work} label={label} />
+		</WorkMediaFrame>
 	);
 }
 
@@ -140,13 +155,13 @@ export default function ProfileWorkEmbedBlock({
 
 	if (workId === null) {
 		return editing ? (
-			<EmbedPoster work={{ title: null }} label="Pick a Work in this block's settings." />
+			<EmbedPosterFrame work={{ title: null }} label="Pick a Work in this block's settings." />
 		) : null;
 	}
 
 	if (editing) {
 		return (
-			<EmbedPoster
+			<EmbedPosterFrame
 				work={preview ?? { title: null }}
 				label={autoplay ? "Work Embed · Autoplay on" : "Work Embed · Autoplay off"}
 			/>
@@ -154,7 +169,13 @@ export default function ProfileWorkEmbedBlock({
 	}
 
 	if (loading) {
-		return <div className="skeleton h-full min-h-48 w-full rounded-box" aria-busy="true" />;
+		return (
+			<div aria-busy="true">
+				<WorkMediaFrame fill>
+					<div className="skeleton h-full w-full rounded-sm" />
+				</WorkMediaFrame>
+			</div>
+		);
 	}
 
 	if (failed || !work) {
