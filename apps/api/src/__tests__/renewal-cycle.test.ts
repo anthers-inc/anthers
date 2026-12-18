@@ -610,6 +610,94 @@ describe("what is in force does not drop until the cycle turns", () => {
 		expect(await heldOnOrgLadder(supporterId)).toBe(12);
 	});
 
+	it("keeps a creator Badge held for its paid cycle when the subscription lowers it mid-month", async () => {
+		const current = currentCycleKey();
+		const clearCreatorHoldings = () =>
+			db
+				.delete(userBadges)
+				.where(
+					and(
+						eq(userBadges.userId, supporterId),
+						eq(userBadges.billingCycle, current),
+						sql`${userBadges.badgeId} IN (SELECT id FROM badges WHERE creator_id = ${creatorId})`,
+					),
+				);
+		await clearCreatorHoldings();
+		try {
+			const rung = async (threshold: string) => {
+				const [existing] = await db
+					.select({ id: badges.id })
+					.from(badges)
+					.where(and(eq(badges.creatorId, creatorId), eq(badges.threshold, threshold)))
+					.limit(1);
+				if (existing) return existing.id;
+				const [row] = await db
+					.insert(badges)
+					.values({
+						creatorId,
+						threshold,
+						label: `$${threshold}`,
+						description: "A fixture creator rung the renewal suite lowers.",
+					})
+					.returning({ id: badges.id });
+				return row.id;
+			};
+			const highId = await rung("12.00");
+			const lowId = await rung("3.00");
+			await db
+				.insert(userBadges)
+				.values({ userId: supporterId, badgeId: highId, billingCycle: current });
+
+			await syncSubscriptionToAccount(
+				subscription({
+					anthers: 3,
+					directed: { [creatorId]: 3 },
+					periodStart: SEPT,
+					periodEnd: OCT,
+				}),
+			);
+			const afterDecrease = await db
+				.select({ badgeId: userBadges.badgeId, threshold: badges.threshold })
+				.from(userBadges)
+				.innerJoin(badges, eq(badges.id, userBadges.badgeId))
+				.where(
+					and(
+						eq(userBadges.userId, supporterId),
+						eq(userBadges.billingCycle, current),
+						eq(badges.creatorId, creatorId),
+					),
+				);
+			expect(afterDecrease).toHaveLength(1);
+			expect(afterDecrease[0].badgeId).toBe(highId);
+			expect(Number(afterDecrease[0].threshold)).toBe(12);
+
+			await syncSubscriptionToAccount(
+				subscription({
+					anthers: 3,
+					directed: { [creatorId]: 3 },
+					periodStart: OCT,
+					periodEnd: Math.floor(Date.UTC(2026, 10, 1) / 1000),
+				}),
+			);
+			const afterTurn = await db
+				.select({ badgeId: userBadges.badgeId, threshold: badges.threshold })
+				.from(userBadges)
+				.innerJoin(badges, eq(badges.id, userBadges.badgeId))
+				.where(
+					and(
+						eq(userBadges.userId, supporterId),
+						eq(userBadges.billingCycle, current),
+						eq(badges.creatorId, creatorId),
+					),
+				);
+			expect(afterTurn).toHaveLength(1);
+			expect(afterTurn[0].badgeId).toBe(lowId);
+			expect(Number(afterTurn[0].threshold)).toBe(3);
+		} finally {
+			await clearCreatorHoldings();
+		}
+	});
+
 	it("takes the lower amount once the period has moved on", async () => {
 		await syncSubscriptionToAccount(
 			subscription({

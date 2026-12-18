@@ -1213,14 +1213,15 @@ export async function syncSubscriptionToAccount(sub: Stripe.Subscription): Promi
 	 * the cycle turns. A raise is unaffected, since a raise is charged in full today and is
 	 * therefore genuinely in force today.
 	 *
-	 * 🚨 **The held-over Anthers amount is read off the HOLDING, not the items.** The
-	 * in-force rule on a mid-cycle decrease lives on the badge holding now: the holding
-	 * IS the account-level amount, so when the stored period says this decrease is still
-	 * inside the cycle it was paid in, the existing holding is the "stored" figure —
-	 * the unified apply takes the GREATER of the item price and the held rung for the
-	 * Anthers pick, which keeps a Blossom somebody paid $12 for through the month the
-	 * items already say $3. Once the period turns, the items are the whole truth and the
-	 * holding is re-stamped outright.
+	 * 🚨 **The held-over amount is read off each destination's HOLDING, not the items.**
+	 * The in-force rule on a mid-cycle decrease lives on the badge holding now: the holding
+	 * IS the amount for the cycle, so when the stored period says this decrease is still
+	 * inside the cycle it was paid in, the existing holding is the "stored" figure for that
+	 * publisher — the apply receives the GREATER of the item price and the held rung, which
+	 * keeps a Blossom somebody paid $12 for through the month the items already say $3.
+	 * That applies to every creator destination as well as Anthers: the badge that paid for
+	 * the cycle keeps its gates until the period turns. Once the period turns, the items
+	 * are the whole truth and the holding is re-stamped outright.
 	 */
 	const heldOver =
 		acct.currentPeriodStart != null &&
@@ -1229,9 +1230,10 @@ export async function syncSubscriptionToAccount(sub: Stripe.Subscription): Promi
 	const inForce = (fromSub: number, stored: string) =>
 		heldOver ? Decimal.max(fromSub, stored) : new Decimal(fromSub);
 
-	// The held Anthers badge's threshold — the "stored" half of the in-force comparison,
-	// read from the Anthers-ladder holding rather than from a dead amount column.
-	const heldAnthers = await heldAnthersBadgeAmountForSync(acct.userId);
+	// Every destination's current-cycle holding — the "stored" half of the in-force
+	// comparison, read off the Badge rows rather than from a dead amount column.
+	const heldBadges = await heldBadgesForSync(acct.userId);
+	const heldAnthers = heldBadges.get(anthersId)?.threshold ?? 0;
 
 	await db
 		.update(stripeCustomers)
@@ -1258,16 +1260,18 @@ export async function syncSubscriptionToAccount(sub: Stripe.Subscription): Promi
 		 * `applyDirectedSupport`: the Anthers line is stamped with the account's user
 		 * id like every creator's, so the directed apply's find-or-create resolves its rung
 		 * exactly as it resolves a creator's. The in-force rule rides in as a substitution —
-		 * the Anthers pick's amount is the held-over figure when that is higher, so the
-		 * add-only-upsert (which cannot lower within a cycle) receives the amount the
-		 * holding should end at rather than the raw item price the items already moved off
-		 * of. A $0 Anthers amount still means Free: the apply is skipped for zero-amount
+		 * when a destination's held rung is higher than the item price inside its paid cycle,
+		 * the pick carries the held amount and the held Badge id, so the add-only upsert
+		 * keeps the rung that was paid for rather than replacing it with the lower item's
+		 * rung. A $0 Anthers amount still means Free: the apply is skipped for zero-amount
 		 * picks, and no holding is written for the new cycle — Free is the absence of a
 		 * held rung, not a row at $0 (the 2026-10-03 reversal).
 		 */
-		const picks = directedPicksFromSub(sub, anthersId).map((pick) =>
-			pick.creatorId === anthersId ? { ...pick, amount: anthersInForce } : pick,
-		);
+		const picks = directedPicksFromSub(sub, anthersId).map((pick) => {
+			const held = heldBadges.get(pick.creatorId);
+			if (!heldOver || !held || held.threshold <= pick.amount) return pick;
+			return { ...pick, amount: held.threshold, badgeId: held.badgeId };
+		});
 		await applyDirectedSupport(acct.userId, picks);
 		// The cycle snapshot keeps its history columns — pass the numbers this run
 		// computed; the columns are the record, never a read source for live state. The
@@ -1279,33 +1283,34 @@ export async function syncSubscriptionToAccount(sub: Stripe.Subscription): Promi
 }
 
 /**
- * The held Anthers rung's threshold, for the sync's own in-force comparison.
+ * Every destination's highest held rung this cycle, for the sync's in-force comparison.
  *
- * A read, not a re-export: this returns 0 (rather than throwing) when no ladder is
- * seeded, because a sync against an unseeded database must proceed with amounts of zero
- * rather than fail the billing webhook — the loud failure belongs to the Anthers read at
- * resolve time, and seeding is a deployment step that this sync cannot perform.
+ * Read once per sync so the higher-of-two rule applies to creator Badges as well as the
+ * Anthers rung; the held badge id travels with the threshold so a held-over pick reuses the
+ * exact Badge that was paid for instead of resolving the lower item's rung.
  */
-async function heldAnthersBadgeAmountForSync(userId: number): Promise<number> {
-	let anthersId: number;
-	try {
-		anthersId = await anthersUserId();
-	} catch {
-		return 0;
-	}
+async function heldBadgesForSync(
+	userId: number,
+): Promise<Map<number, { badgeId: number; threshold: number }>> {
 	const cycle = currentCycleKey();
-	const [held] = await db
-		.select({ held: sql<string>`COALESCE(MAX(${badges.threshold}), '0.00')` })
+	const rows = await db
+		.select({
+			creatorId: badges.creatorId,
+			badgeId: badges.id,
+			threshold: badges.threshold,
+		})
 		.from(userBadges)
 		.innerJoin(badges, eq(badges.id, userBadges.badgeId))
-		.where(
-			and(
-				eq(userBadges.userId, userId),
-				eq(userBadges.billingCycle, cycle),
-				sql`${badges.creatorId} = ${anthersId}`,
-			),
-		);
-	return Number(held?.held ?? 0);
+		.where(and(eq(userBadges.userId, userId), eq(userBadges.billingCycle, cycle)));
+	const held = new Map<number, { badgeId: number; threshold: number }>();
+	for (const row of rows) {
+		const threshold = Number(row.threshold);
+		const current = held.get(row.creatorId);
+		if (!current || threshold > current.threshold) {
+			held.set(row.creatorId, { badgeId: row.badgeId, threshold });
+		}
+	}
+	return held;
 }
 
 /**
