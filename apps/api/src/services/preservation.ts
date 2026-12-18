@@ -113,6 +113,7 @@ function manifestBytes(media: WorkVersionMedia): number {
 		return media.files.reduce((sum, file) => sum + (file.fileSize ?? 0), 0);
 	}
 	return (
+		(media.source?.fileSize ?? 0) +
 		media.assets.reduce((sum, asset) => sum + (asset.fileSize ?? 0), 0) +
 		media.webBuilds.reduce(
 			(sum, build) => sum + build.files.reduce((acc, file) => acc + (file.fileSize ?? 0), 0),

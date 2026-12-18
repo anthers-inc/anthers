@@ -1001,7 +1001,13 @@ export interface WorkVersionWebBuild {
 export type WorkVersionMedia =
 	| { kind: "source"; file: WorkVersionFile }
 	| { kind: "set"; files: WorkVersionFile[] }
-	| { kind: "builds"; assets: WorkVersionAsset[]; webBuilds: WorkVersionWebBuild[] };
+	| {
+			kind: "builds";
+			assets: WorkVersionAsset[];
+			webBuilds: WorkVersionWebBuild[];
+			/** The retired source original, when the Work carried one beside its assets/builds. */
+			source?: WorkVersionFile;
+	  };
 
 /**
  * A Work's archived media versions — the originals a replace retired, with the name and
