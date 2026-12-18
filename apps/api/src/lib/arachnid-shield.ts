@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * Shield by Project Arachnid — the HTTP client, and the only place a detection vendor is
  * spoken to over the network.
