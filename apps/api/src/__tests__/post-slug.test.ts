@@ -150,6 +150,37 @@ describe("Retitling a post re-derives the slug", () => {
 		expect((await noop.json()).post.slug).toBe("also-hand-chosen");
 	});
 
+	it("a PATCH echoing the current title leaves a hand-chosen slug alone", async () => {
+		const created = await jsonReq(
+			"/api/content/posts",
+			await owner,
+			{
+				title: "Echoed Post Title",
+				body: "A body.",
+				isPublished: true,
+				slug: "hand-chosen-post",
+			},
+			"POST",
+		);
+		expect(created.status).toBe(201);
+		const post = (await created.json()).post as { slug: string; publicId: number };
+
+		const echoed = await jsonReq(`/api/content/posts/${post.slug}-${post.publicId}`, await owner, {
+			title: "Echoed Post Title",
+		});
+		expect(echoed.status).toBe(200);
+		expect((await echoed.json()).post.slug).toBe("hand-chosen-post");
+
+		const detail = await req(`/api/content/posts/${post.slug}-${post.publicId}`);
+		const { post: read } = (await detail.json()) as {
+			post: { edits?: Array<{ changedFields?: string[] | null }> };
+		};
+		const slugEdits = (read.edits ?? []).filter((edit) =>
+			(edit.changedFields ?? []).includes("slug"),
+		);
+		expect(slugEdits).toHaveLength(0);
+	});
+
 	it("records the slug move in the edit history", async () => {
 		const post = await publishPost("History check original", "A body.");
 		expect(
@@ -186,6 +217,23 @@ describe("Retitling a Work re-derives the slug", () => {
 		const read = (path: string) => req(path, { headers: { Cookie: ownerCookie } });
 		expect((await read(`/api/content/works/original-work-name-${work.publicId}`)).status).toBe(200);
 		expect((await read(`/api/content/works/${work.publicId}`)).status).toBe(200);
+	});
+
+	it("a PATCH echoing the current title leaves a hand-chosen slug alone", async () => {
+		const created = await jsonReq(
+			"/api/content/works",
+			await owner,
+			{ type: "game", title: "Echoed Work Title", slug: "hand-chosen-work" },
+			"POST",
+		);
+		expect(created.status).toBe(201);
+		const work = (await created.json()).work as { id: number; slug: string };
+
+		const echoed = await jsonReq(`/api/content/works/${work.id}`, await owner, {
+			title: "Echoed Work Title",
+		});
+		expect(echoed.status).toBe(200);
+		expect((await echoed.json()).work.slug).toBe("hand-chosen-work");
 	});
 
 	it("an explicit slug still wins", async () => {

@@ -121,9 +121,16 @@ const workEditorRoutes = new Hono()
 
 		// 🚨 **A retitle re-derives the slug**, the same rule the post route carries
 		// (Parker, 2026-10-16): the trailing `publicId` keeps every old link resolving, and
-		// the slug half of the address reads the Work's current name. An explicit slug wins.
+		// the slug half of the address reads the Work's current name. An explicit slug wins,
+		// and a form-style PATCH that echoes the stored title is not a retitle — it leaves a
+		// hand-chosen slug untouched.
 		let derivedSlug: string | null = null;
-		if (data.slug === undefined && data.title !== undefined && data.title.trim() !== "") {
+		if (
+			data.slug === undefined &&
+			data.title !== undefined &&
+			data.title.trim() !== "" &&
+			data.title !== (work.title ?? "")
+		) {
 			const next = await makeUniqueSlug(data.title, (slug) => workSlugExists(slug, work.id));
 			if (next !== work.slug) derivedSlug = next;
 		}
