@@ -463,35 +463,6 @@ export function isBadgeComposeParams(value: unknown): value is BadgeComposeParam
 	);
 }
 
-/**
- * The fingerprint a composed Badge is deduped on — a hash over every parameter the
- * composition reads, so an unchanged save matches and costs nothing.
- *
- * 🚨 **Dedupe on the composition, never on the icon.** Save is the button people press
- * repeatedly; the second press must be free. A hash over the icon id alone would refuse
- * a legitimate re-compose after an edit and silently serve stale art.
- */
-import { createHash } from "node:crypto";
-
-export function badgeComposeFingerprint(
-	params: { nounIconId: string } & BadgeComposeParams,
-): string {
-	return createHash("sha256")
-		.update(
-			[
-				params.nounIconId,
-				params.shape,
-				params.fieldColor,
-				params.edgeColor,
-				params.emblemColor,
-				params.scale.toFixed(4),
-				params.offsetX.toFixed(4),
-				params.offsetY.toFixed(4),
-			].join("\n"),
-		)
-		.digest("hex");
-}
-
 export function isBadgeShape(id: unknown): boolean {
 	return typeof id === "string" && BADGE_SHAPES.some((s) => s.id === id);
 }
