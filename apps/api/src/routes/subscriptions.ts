@@ -3852,11 +3852,15 @@ const subscriptionRoutes = new Hono()
 			if (row?.stripeProductId) {
 				const taxCode = await taxCodeForBadge(badgeId);
 				if (row.stripeProductTaxCode !== taxCode) {
-					await updateProduct(row.stripeProductId, { tax_code: taxCode }).catch(() => null);
-					await db
-						.update(badges)
-						.set({ stripeProductTaxCode: taxCode, updatedAt: new Date() })
-						.where(eq(badges.id, badgeId));
+					const updated = await updateProduct(row.stripeProductId, { tax_code: taxCode }).catch(
+						() => null,
+					);
+					if (updated) {
+						await db
+							.update(badges)
+							.set({ stripeProductTaxCode: taxCode, updatedAt: new Date() })
+							.where(eq(badges.id, badgeId));
+					}
 				}
 			}
 

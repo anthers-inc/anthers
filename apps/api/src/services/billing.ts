@@ -299,12 +299,18 @@ export async function ensureCreatorProduct(creatorId: number, handle: string): P
 	const taxCode = await creatorProductTaxCode(creatorId);
 	if (acct?.stripeProductId) {
 		// The gate state may have moved since the Product was made; the code follows it.
+		// Stamp the local column only after Stripe accepts the update, so a failed call
+		// stays retryable instead of leaving the two sides disagreeing forever.
 		if (acct.stripeProductTaxCode !== taxCode) {
-			await updateProduct(acct.stripeProductId, { tax_code: taxCode }).catch(() => null);
-			await db
-				.update(stripeCustomers)
-				.set({ stripeProductTaxCode: taxCode, updatedAt: new Date() })
-				.where(eq(stripeCustomers.userId, creatorId));
+			const updated = await updateProduct(acct.stripeProductId, { tax_code: taxCode }).catch(
+				() => null,
+			);
+			if (updated) {
+				await db
+					.update(stripeCustomers)
+					.set({ stripeProductTaxCode: taxCode, updatedAt: new Date() })
+					.where(eq(stripeCustomers.userId, creatorId));
+			}
 		}
 		return acct.stripeProductId;
 	}
@@ -424,11 +430,15 @@ export async function ensureBadgeProduct(
 	const taxCode = await taxCodeForBadge(badgeId);
 	if (row.stripeProductId) {
 		if (row.stripeProductTaxCode !== taxCode) {
-			await updateProduct(row.stripeProductId, { tax_code: taxCode }).catch(() => null);
-			await db
-				.update(badges)
-				.set({ stripeProductTaxCode: taxCode, updatedAt: new Date() })
-				.where(eq(badges.id, badgeId));
+			const updated = await updateProduct(row.stripeProductId, { tax_code: taxCode }).catch(
+				() => null,
+			);
+			if (updated) {
+				await db
+					.update(badges)
+					.set({ stripeProductTaxCode: taxCode, updatedAt: new Date() })
+					.where(eq(badges.id, badgeId));
+			}
 		}
 		return row.stripeProductId;
 	}
@@ -1368,12 +1378,12 @@ async function lapseUnpaidMonth(userId: number): Promise<void> {
 export async function applyDirectedSupport(
 	userId: number,
 	picks: { creatorId: number; amount: number; badgeId?: number | null }[],
+	cycle: string = currentCycleKey(),
 ): Promise<void> {
 	if (picks.length === 0) return;
 
 	// The Anthers creator account — the ladder the follow rule does not reach (below).
 	const anthersId = await anthersUserId();
-	const cycle = currentCycleKey();
 	for (const pick of picks) {
 		// The threshold as stored on every money column: a two-decimal string, so the
 		// lookup below matches the `numeric` column exactly rather than by float.
@@ -1508,6 +1518,7 @@ export async function applyBadgeRecurrence(
 		badgeId?: number | null;
 	}[],
 	pmId: string | null,
+	now: Date = new Date(),
 ): Promise<void> {
 	if (picks.length === 0) return;
 	if (!paymentsConfigured()) return;
@@ -1593,7 +1604,7 @@ export async function applyBadgeRecurrence(
 	// day-exact reduction the caller recorded — is an ordinary renewal that auto-bills
 	// the saved card and lapses honestly when it fails.
 	const customerId = await ensureStripeCustomer(userId, "");
-	const trialEnd = Math.floor(cycleStart(nextCycleKey(currentCycleKey())).getTime() / 1000);
+	const trialEnd = Math.floor(cycleStart(nextCycleKey(currentCycleKey(now))).getTime() / 1000);
 
 	// 🚨 **A customerless Badge checkout leaves the card unattached, and a subscription
 	// cannot name an unattached card as its default.** Attach it and carry its billing

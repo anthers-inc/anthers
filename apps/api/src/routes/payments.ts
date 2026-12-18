@@ -937,8 +937,11 @@ async function hasActiveSupportSubscription(userId: number): Promise<boolean> {
  * checkout because Anthers' arithmetic cannot know the buyer's location; the session can.
  * Since the Badge purchase rides the same checkout, `badge_charges` rows ride the same final
  * latch and share the charge's ONE tax figure (apportioned across the union of everything the
- * charge carried). The final latch commits only after every completion step succeeds, so a
- * redelivered webhook still finds the pending rows and re-drives the unfinished work.
+ * charge carried). The same latch re-stamps each Badge row to the cycle the completion lands
+ * in, matching the holding it writes — a Checkout Session opened in one month and completed in
+ * the next must not leave the charge keyed to the month before. The final latch commits only
+ * after every completion step succeeds, so a redelivered webhook still finds the pending rows
+ * and re-drives the unfinished work.
  *
  * ⚠️ **US billing only, enforced here as the backstop.** The buy surfaces collect the
  * address through Anthers' own US-only form — there is no country field to enter
@@ -1007,6 +1010,13 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 			and(eq(badgeCharges.stripePaymentIntentId, session.id), eq(badgeCharges.status, "pending")),
 		);
 	if (rows.length === 0 && badgesPending.length === 0) return;
+
+	// The cycle this completion lands in, captured once. The Badge rows were stamped with a
+	// provisional cycle when the Checkout Session was created, but a session left open across
+	// the 1st completes in a different cycle — the holding, the row's cycle and settlement's
+	// month read must all key to the cycle the charge actually completed in.
+	const completedAt = new Date();
+	const completionCycle = currentCycleKey(completedAt);
 
 	// The charge's ONE tax figure apportioned across EVERYTHING it carried — purchase
 	// rows and Badge charge rows together, pro-rata by item value, the very last line of
@@ -1196,7 +1206,8 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 					amount: Number(row.threshold),
 				});
 			}
-			if (supportPicks.length > 0) await applyDirectedSupport(buyerUserId, supportPicks);
+			if (supportPicks.length > 0)
+				await applyDirectedSupport(buyerUserId, supportPicks, completionCycle);
 
 			// The recurrence lines, one per Badge: the publisher's own Product when the rung
 			// survives, the publisher's per-creator Product when it was deleted. The line's
@@ -1273,6 +1284,7 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 				// already had a subscription): the existing-sub branch needs nothing, and
 				// the fresh creation falls back to the honest failed-renewal path.
 				typeof pi.payment_method === "string" ? pi.payment_method : null,
+				completedAt,
 			);
 
 			// The day-exact missed-days reduction — a Badge's first transaction charged a
@@ -1321,13 +1333,14 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 				.set({
 					stripePaymentIntentId: intentId,
 					salesTax: share.toFixed(2),
+					billingCycle: completionCycle,
 					status: "completed",
 					updatedAt: new Date(),
 				})
 				.where(and(eq(badgeCharges.id, row.id), eq(badgeCharges.status, "pending")));
 		}
 		if (badgeReductions.length > 0 && Number.isFinite(buyerUserId)) {
-			await recordReductions(buyerUserId, new Date(), badgeReductions, tx);
+			await recordReductions(buyerUserId, completedAt, badgeReductions, tx);
 		}
 	});
 }
@@ -2871,9 +2884,10 @@ const paymentRoutes = new Hono()
 		 * its pinned card-fee share evenly across the owner set, the last owner absorbing
 		 * the rounding cent. `threshold` stays the full Badge amount on every row, because
 		 * it is what the holding names; `chargedAmount` is what this owner is owed from
-		 * this charge. The cycle is the one the first Month covers (today's — a checkout
-		 * left pending past a cycle turn is the webhook's problem, rows keyed `pending`
-		 * waiting for it), and status rides the same pending latch the purchase rows use.
+		 * this charge. The cycle starts as today's provisional stamp and is re-stamped by
+		 * `completeSessionPurchases` to the cycle the charge actually completed in, so a
+		 * checkout left pending across a cycle turn keys its holding and settlement to the
+		 * completion month. Status rides the same pending latch the purchase rows use.
 		 */
 		const badgeOwners = await badgeOwnerIdsForBadges(badgeLines.map((item) => item.badge.id));
 		const badgeChargeRows = badgeLines.flatMap((item) => {

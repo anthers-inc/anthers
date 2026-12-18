@@ -621,9 +621,9 @@ export const badgeCharges = pgTable(
 		// must reconcile line by line, Badge lines included. Zero at checkout, stamped at
 		// completion from the session once the buyer's address resolved it.
 		salesTax: numeric("sales_tax").notNull().default("0.00"),
-		// The calendar cycle the first Month covers — the current cycle at checkout. The
-		// holding this charge writes is this cycle's, and settlement reads the row
-		// against it.
+		// The calendar cycle the first Month covers — stamped provisionally at checkout and
+		// re-stamped at completion to the cycle the charge actually completed in. The
+		// holding this charge writes is that cycle's, and settlement reads the row against it.
 		billingCycle: text("billing_cycle").notNull(),
 		// The session that carried the charge, re-keyed to its PaymentIntent at
 		// completion — the same shape the purchase rows use, for the same reason (the

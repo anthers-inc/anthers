@@ -294,6 +294,73 @@ describe("the storage meter", () => {
 		expect(row!.purposes.catalog).toBe(3900);
 		expect(row!.bytes).toBe(3900);
 	});
+
+	it("rewrites a metered account's snapshot to zero when its usage drops to zero mid-cycle", async () => {
+		const dropCreator = (
+			await createAccount(`meter_drop_${RUN}`, { fields: { creatorMode: true } })
+		).userId;
+		const idle = (await createAccount(`meter_idle_${RUN}`, { fields: { creatorMode: true } }))
+			.userId;
+		const work = await insertWork({ creatorId: dropCreator, type: "game" });
+		const assetKey = await store(`creators/${dropCreator}/assets/drop-${RUN}/game.zip`, 3100);
+		await db.insert(workAssets).values({
+			workId: work.id,
+			file: assetKey,
+			filename: "game.zip",
+			fileSize: 3100,
+			platform: "windows",
+		});
+
+		await runStorageUsageSweep();
+		const [before] = await db
+			.select()
+			.from(userCycles)
+			.where(eq(userCycles.userId, dropCreator))
+			.limit(1);
+		expect(before!.bytes).toBe(3100);
+		expect(before!.purposes.catalog).toBe(3100);
+
+		await db.delete(works).where(eq(works.id, work.id));
+		await storageDelete(assetKey).catch(() => {});
+		await runStorageUsageSweep();
+
+		const [after] = await db
+			.select()
+			.from(userCycles)
+			.where(eq(userCycles.userId, dropCreator))
+			.limit(1);
+		expect(after).toBeDefined();
+		expect(after!.id).toBe(before!.id);
+		expect(after!.bytes).toBe(0);
+		expect(after!.purposes.catalog).toBe(0);
+		expect(after!.sampledAt).not.toBeNull();
+
+		// An account that has never held bytes still gets no row at all.
+		const idleRows = await db
+			.select({ id: userCycles.id })
+			.from(userCycles)
+			.where(eq(userCycles.userId, idle));
+		expect(idleRows).toHaveLength(0);
+	});
+
+	it("counts the legacy paged-storage prefix once for a creator with both a comic and an ebook", async () => {
+		const pagedCreator = (
+			await createAccount(`meter_paged_${RUN}`, { fields: { creatorMode: true } })
+		).userId;
+		await insertWork({ creatorId: pagedCreator, type: "comic" });
+		await insertWork({ creatorId: pagedCreator, type: "ebook" });
+		await store(`creators/${pagedCreator}/ebook/legacy-run/pages/1.jpg`, 4200);
+
+		await runStorageUsageSweep();
+
+		expect(await catalogFor(pagedCreator)).toBe(4200);
+		const [row] = await db
+			.select({ bytes: userCycles.bytes })
+			.from(userCycles)
+			.where(eq(userCycles.userId, pagedCreator))
+			.limit(1);
+		expect(row?.bytes).toBe(4200);
+	});
 });
 
 describe("the reading — allowance, drawn bytes and the at-cost estimate", () => {

@@ -69,8 +69,8 @@ import {
 } from "@anthers/db/schema";
 import { currentCycleKey } from "@anthers/shared/billing-cycle";
 import { STORAGE_USE_KINDS, type StorageUseKind } from "@anthers/shared/constants";
-import { isPaged } from "@anthers/shared/content";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { isPaged, PAGED_WORK_TYPES } from "@anthers/shared/content";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { storage } from "../services/storage/index.js";
 import { urlToKey } from "../services/storage/keys.js";
 import { keysInMedia } from "../services/work-versions.js";
@@ -329,13 +329,22 @@ export async function runStorageUsageSweep(now = new Date()): Promise<number> {
 	// `creators/{id}/ebook/`, one per-run sub-prefix per render or ingest — the same
 	// deterministic prefix `media-purge.ts` sweeps. No table carries these sizes, so
 	// this is the inline-images bend again: one prefix read per *creator with paged
-	// Works* is a bounded population, and every byte the runs wrote is inside it.
-	const pagedWorks = await db
-		.selectDistinct({ creatorId: works.creatorId, type: works.type })
+	// Works* is a bounded population, and every byte the runs wrote is inside it. The
+	// creator list is deduplicated across the paged types: `comic` and `ebook` share the
+	// one legacy prefix, so selecting by `(creatorId, type)` would add the same bytes once
+	// per type a creator happens to own.
+	const pagedCreators = await db
+		.selectDistinct({ creatorId: works.creatorId })
 		.from(works)
-		.where(and(isNotNull(works.creatorId), eq(works.preserved, false)));
-	for (const row of pagedWorks) {
-		if (row.creatorId == null || !isPaged(row.type)) continue;
+		.where(
+			and(
+				isNotNull(works.creatorId),
+				eq(works.preserved, false),
+				inArray(works.type, [...PAGED_WORK_TYPES]),
+			),
+		);
+	for (const row of pagedCreators) {
+		if (row.creatorId == null) continue;
 		const bytes = await prefixBytes(`creators/${row.creatorId}/ebook/`);
 		if (bytes > 0) add(account(row.creatorId).purposes, "catalog", bytes);
 	}
@@ -407,21 +416,31 @@ export async function runStorageUsageSweep(now = new Date()): Promise<number> {
 		add(account(row.userId).purposes, "cloud-saves", Number(row.total));
 	}
 
-	// ── Upsert, one row per account with any bytes at all ────────────────────────
-	// An account with zero bytes across every kind writes no row: an empty reading is
+	// ── Upsert, one row per account with bytes, plus a zero snapshot for one that ──
+	// already had a row this cycle ────────────────────────────────────────────────
+	// An account that has never held bytes writes no row: an empty reading is
 	// indistinguishable from "not yet metered", and a row of zeros per idle account is
-	// noise the reading surface would have to filter.
+	// noise the reading surface would have to filter. An account that already has a row
+	// for this cycle still gets rewritten when its recomputed total is zero — skipping it
+	// would leave the earlier non-zero figure for billing's top-up read to charge against.
+	const meteredThisCycle = await db
+		.select({ userId: userCycles.userId })
+		.from(userCycles)
+		.where(eq(userCycles.billingCycle, cycle));
+	const alreadyMetered = new Set(meteredThisCycle.map((row) => row.userId));
+	const userIds = new Set([...byUser.keys(), ...alreadyMetered]);
 	let written = 0;
-	for (const [userId, entry] of byUser) {
-		const total = STORAGE_USE_KINDS.reduce((sum, k) => sum + entry.purposes[k], 0);
-		if (total === 0) continue;
+	for (const userId of userIds) {
+		const purposes = byUser.get(userId)?.purposes ?? emptyPurposes();
+		const total = STORAGE_USE_KINDS.reduce((sum, k) => sum + purposes[k], 0);
+		if (total === 0 && !alreadyMetered.has(userId)) continue;
 		await db
 			.insert(userCycles)
 			.values({
 				userId,
 				billingCycle: cycle,
 				bytes: total,
-				purposes: { ...entry.purposes },
+				purposes: { ...purposes },
 				// The upsert carries this run's stamp: one row per (user, cycle), and
 				// sampled_at names when the current figure was taken. A row the settlement
 				// side wrote keeps its money columns untouched.

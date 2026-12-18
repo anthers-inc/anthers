@@ -51,15 +51,22 @@ import {
 	cycleKeyFor,
 	cycleStart,
 	nextCycleKey,
+	previousCycleKey,
 } from "@anthers/shared/billing-cycle";
 import { calculateFees, cardFee, reductionFor } from "@anthers/shared/fees";
+import { SUPPORT_TAX_CODE } from "@anthers/shared/tax-codes";
 import Decimal from "decimal.js";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import Stripe from "stripe";
 import app from "../index";
+import { monthEntitlement } from "../jobs/settle-cycle";
 import { getStripe, setStripeClient } from "../lib/stripe";
 import { anthersUserId } from "../services/anthers-badges";
-import { cancelSubscriptionForUser } from "../services/billing.js";
+import {
+	cancelSubscriptionForUser,
+	ensureBadgeProduct,
+	ensureCreatorProduct,
+} from "../services/billing.js";
 import { retryFailedTransfers } from "../services/purchase-split.js";
 import { createAccount } from "./account-fixture";
 import { ensureAnthersLadder } from "./anthers-ladder-fixture";
@@ -3367,6 +3374,48 @@ describe("Webhook: the Badge first transaction's completion", () => {
 		expect(fake.callsTo("transfers.create")).toHaveLength(0);
 	});
 
+	it("🚨 stamps a Badge charge with the cycle it completes in, so its holding and settlement month agree", async () => {
+		const buyer = await freshBuyer("cross_cycle_buyer");
+		const subId = `sub_${uid()}`;
+		await db
+			.insert(stripeCustomers)
+			.values({ userId: buyer, stripeCustomerId: `cus_${uid()}`, stripeSubscriptionId: subId })
+			.onConflictDoUpdate({ target: stripeCustomers.userId, set: { stripeSubscriptionId: subId } });
+		fake.responses["subscriptions.retrieve"] = subscription({ id: subId, anthers: 3 });
+
+		// The Checkout Session was opened in the previous cycle; the webhook lands in this one
+		// (the block's clock is pinned to 2026-11-15).
+		const completedCycle = cycleKeyFor(new Date());
+		const startedCycle = previousCycleKey(completedCycle);
+		const { sessionId, event } = completedSession(buyer, { paymentMethod: false });
+		const piId = (event.data.object as { id: string }).id;
+		await pendingBadgeCharge(buyer, sessionId, { billingCycle: startedCycle });
+
+		expect((await sendWebhook(event)).status).toBe(200);
+
+		const [row] = await db
+			.select()
+			.from(badgeCharges)
+			.where(eq(badgeCharges.stripePaymentIntentId, piId));
+		expect(row.status).toBe("completed");
+		expect(row.billingCycle).toBe(completedCycle);
+
+		const holding = await db
+			.select()
+			.from(userBadges)
+			.where(and(eq(userBadges.userId, buyer), eq(userBadges.billingCycle, completedCycle)));
+		expect(holding).toHaveLength(1);
+		expect(holding[0].badgeId).toBe(rungId);
+
+		// Settlement's own month read sees the charge in the completion cycle and not in the
+		// cycle the checkout started in.
+		const completedMonth = await monthEntitlement(buyer, completedCycle, 0);
+		expect(completedMonth.charges).toHaveLength(1);
+		expect(completedMonth.charges[0].directed.get(issuerId)?.toFixed(2)).toBe("6.00");
+		const startedMonth = await monthEntitlement(buyer, startedCycle, 0);
+		expect(startedMonth.charges).toHaveLength(0);
+	});
+
 	it("creates a TRIAL to the next 1st for a buyer with none — the saved card riding it, no invoice today", async () => {
 		const buyer = await freshBuyer("fresh_buyer");
 		const { sessionId, event } = completedSession(buyer);
@@ -3962,6 +4011,127 @@ describe("Webhook: charge.refunded", () => {
 			.from(userBadges)
 			.where(and(eq(userBadges.userId, subscriberId), eq(userBadges.badgeId, badge.id)));
 		expect(held).toEqual([]);
+	});
+});
+
+describe("Product tax codes retry after a failed update", () => {
+	const creatorName = `pay_taxtest_creator_${run}`;
+	const badgeOwnerName = `pay_taxtest_badge_${run}`;
+	const perkOwnerName = `pay_taxtest_perks_${run}`;
+	let creatorId = 0;
+	let badgeOwnerId = 0;
+	let badgeId = 0;
+	let perkOwnerCookie = "";
+	let perkBadgeId = 0;
+
+	async function ownBadge(ownerId: number, label: string): Promise<number> {
+		return (
+			await db
+				.insert(badges)
+				.values({
+					creatorId: ownerId,
+					threshold: "6.00",
+					label,
+					description: "A fixture rung for the tax-code retry suite.",
+				})
+				.returning({ id: badges.id })
+		)[0].id;
+	}
+
+	beforeAll(async () => {
+		({ id: creatorId } = await signUp(creatorName));
+		badgeOwnerId = (await signUp(badgeOwnerName)).id;
+		badgeId = await ownBadge(badgeOwnerId, "Tax retry rung");
+		const perkOwner = await signUp(perkOwnerName);
+		perkOwnerCookie = perkOwner.cookie;
+		perkBadgeId = await ownBadge(perkOwner.id, "Perk restamp rung");
+	});
+
+	beforeEach(() => {
+		fake.reset();
+	});
+
+	it("leaves the creator Product's tax code retryable when Stripe rejects the update", async () => {
+		await db.insert(stripeCustomers).values({
+			userId: creatorId,
+			stripeProductId: `prod_tax_creator_${uid()}`,
+			stripeProductTaxCode: "txcd_stale_creator",
+		});
+
+		fake.failNext("products.update", "simulated Stripe rejection");
+		await ensureCreatorProduct(creatorId, creatorName);
+		let [row] = await db
+			.select({ code: stripeCustomers.stripeProductTaxCode })
+			.from(stripeCustomers)
+			.where(eq(stripeCustomers.userId, creatorId));
+		expect(row.code).toBe("txcd_stale_creator");
+
+		// The next call sees the codes still disagree and retries the update.
+		await ensureCreatorProduct(creatorId, creatorName);
+		[row] = await db
+			.select({ code: stripeCustomers.stripeProductTaxCode })
+			.from(stripeCustomers)
+			.where(eq(stripeCustomers.userId, creatorId));
+		expect(row.code).toBe(SUPPORT_TAX_CODE);
+		expect(fake.callsTo("products.update")).toHaveLength(2);
+	});
+
+	it("leaves the badge Product's tax code retryable when Stripe rejects the update", async () => {
+		await db
+			.update(badges)
+			.set({
+				stripeProductId: `prod_tax_badge_${uid()}`,
+				stripeProductTaxCode: "txcd_stale_badge",
+			})
+			.where(eq(badges.id, badgeId));
+
+		fake.failNext("products.update", "simulated Stripe rejection");
+		await ensureBadgeProduct(badgeId, "Tax retry rung", badgeOwnerName);
+		let [row] = await db
+			.select({ code: badges.stripeProductTaxCode })
+			.from(badges)
+			.where(eq(badges.id, badgeId));
+		expect(row.code).toBe("txcd_stale_badge");
+
+		await ensureBadgeProduct(badgeId, "Tax retry rung", badgeOwnerName);
+		[row] = await db
+			.select({ code: badges.stripeProductTaxCode })
+			.from(badges)
+			.where(eq(badges.id, badgeId));
+		expect(row.code).toBe(SUPPORT_TAX_CODE);
+		expect(fake.callsTo("products.update")).toHaveLength(2);
+	});
+
+	it("leaves the perk-edit restamp retryable when Stripe rejects the update", async () => {
+		await db
+			.update(badges)
+			.set({
+				stripeProductId: `prod_tax_perks_${uid()}`,
+				stripeProductTaxCode: "txcd_stale_perks",
+			})
+			.where(eq(badges.id, perkBadgeId));
+		const putPerks = () =>
+			req(`/api/subscriptions/badges/${perkBadgeId}/perks`, {
+				method: "PUT",
+				headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: perkOwnerCookie },
+				body: JSON.stringify({ perks: [{ kind: "physical_good", label: "Print" }] }),
+			});
+
+		fake.failNext("products.update", "simulated Stripe rejection");
+		expect((await putPerks()).status).toBe(200);
+		let [row] = await db
+			.select({ code: badges.stripeProductTaxCode })
+			.from(badges)
+			.where(eq(badges.id, perkBadgeId));
+		expect(row.code).toBe("txcd_stale_perks");
+
+		expect((await putPerks()).status).toBe(200);
+		[row] = await db
+			.select({ code: badges.stripeProductTaxCode })
+			.from(badges)
+			.where(eq(badges.id, perkBadgeId));
+		expect(row.code).toBe("txcd_99999999");
+		expect(fake.callsTo("products.update")).toHaveLength(2);
 	});
 });
 
