@@ -29,6 +29,22 @@ async function panelIndicator(page: import("@playwright/test").Page) {
 }
 
 /**
+ * Put the page reader on page one, then enter panel mode from there.
+ *
+ * The panel-mode walk shares its account with the page-mode walker, which turns pages
+ * while this file runs. Panel mode now follows the current page, so a test that expects
+ * its first panel on page one has to establish that page after the reader mounts.
+ */
+async function enterPanelMode(page: import("@playwright/test").Page) {
+	const panelButton = page.getByRole("button", { name: "Panel mode" });
+	await expect(panelButton).toBeVisible();
+	await page.locator(READER).focus();
+	await page.keyboard.press("Home");
+	await expect(page.locator(`${READER} img[alt$=", page 1"]`)).toBeVisible();
+	await panelButton.click();
+}
+
+/**
  * Put the fixture into the state a freshly rendered comic is in: guided view off on every
  * page, and the detector's rows left as `auto` proposals. The seeded fixture is on and
  * confirmed so the panel-mode specs above can walk it, so this flips the whole Work.
@@ -59,7 +75,7 @@ test("panel mode enters and shows the first panel", async ({ page }) => {
 	await resetReadingPosition(page, COMIC);
 	await openComic(page);
 
-	await page.getByRole("button", { name: "Panel mode" }).click();
+	await enterPanelMode(page);
 	const indicator = await panelIndicator(page);
 	await expect(indicator).toBeVisible();
 	// The indicator carries the panel position, the current page, and a total — assert the
@@ -70,7 +86,7 @@ test("panel mode enters and shows the first panel", async ({ page }) => {
 test("next advances panels within a page and wraps to page 2", async ({ page }) => {
 	await resetReadingPosition(page, COMIC);
 	await openComic(page);
-	await page.getByRole("button", { name: "Panel mode" }).click();
+	await enterPanelMode(page);
 	const next = page.getByRole("button", { name: "Next panel" });
 
 	await next.click();
@@ -86,7 +102,7 @@ test("next advances panels within a page and wraps to page 2", async ({ page }) 
 test("z toggles zoom without leaving panel mode", async ({ page }) => {
 	await resetReadingPosition(page, COMIC);
 	await openComic(page);
-	await page.getByRole("button", { name: "Panel mode" }).click();
+	await enterPanelMode(page);
 	await expect(await panelIndicator(page)).toBeVisible();
 
 	await page.keyboard.press("z");
@@ -99,14 +115,14 @@ test("z toggles zoom without leaving panel mode", async ({ page }) => {
 test("a reload restores the saved panel position", async ({ page }) => {
 	await resetReadingPosition(page, COMIC);
 	await openComic(page);
-	await page.getByRole("button", { name: "Panel mode" }).click();
+	await enterPanelMode(page);
 	await page.getByRole("button", { name: "Next panel" }).click();
 	await expect(await panelIndicator(page)).toContainText("Panel 2 of 4 · Page 1");
 
 	await page.reload();
 	// The user enters page mode by default on a reload; panel mode is a per-session
 	// choice. Flip back in, and the saved panel is where it returns to.
-	await page.getByRole("button", { name: "Panel mode" }).click();
+	await enterPanelMode(page);
 	await expect(await panelIndicator(page)).toContainText("Panel 2 of 4 · Page 1");
 });
 
