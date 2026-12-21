@@ -39,6 +39,7 @@ import LoadingSpinner from "../components/ui/LoadingSpinner";
 import Modal from "../components/ui/Modal";
 import { useAuth } from "../lib/auth";
 import { creatorProjectUrl } from "../lib/profile";
+import { RequestFailure, useResource } from "../lib/request-state";
 import { Link, useSearchParams } from "../lib/router";
 import { client } from "../lib/rpc";
 import { useSidebar } from "../lib/sidebar";
@@ -48,8 +49,19 @@ import { hasSeveralOwners, ownerNames } from "../lib/work-owners";
 
 export default function ProjectsPage() {
 	const { user } = useAuth();
-	const [projects, setProjects] = useState<Project[]>([]);
-	const [loading, setLoading] = useState(true);
+	const projectsRead = useResource<Project[]>(
+		"studio-projects",
+		async () => {
+			const res = await client.api.content.projects.$get({ query: { mine: "true" } });
+			if (!res.ok) throw new Error("Could not load your Projects.");
+			const data = (await res.json()) as { projects?: unknown };
+			if (!Array.isArray(data.projects)) throw new Error("Could not load your Projects.");
+			return data.projects as Project[];
+		},
+		"Could not load your Projects.",
+	);
+	const projects = useMemo(() => projectsRead.data ?? [], [projectsRead.data]);
+	const { reload: reloadProjects } = projectsRead;
 
 	/**
 	 * Project pending deletion. Milder than deleting a Work: `project_posts.projectId`
@@ -106,23 +118,6 @@ export default function ProjectsPage() {
 				: { key, dir: key === "title" ? "asc" : "desc" },
 		);
 
-	useEffect(() => {
-		let live = true;
-		client.api.content.projects
-			.$get({ query: { mine: "true" } })
-			.then((res) => res.json())
-			.then((data) => {
-				if (live) setProjects((data as { projects: Project[] }).projects ?? []);
-			})
-			.catch(() => {})
-			.finally(() => {
-				if (live) setLoading(false);
-			});
-		return () => {
-			live = false;
-		};
-	}, []);
-
 	const confirmDeleteProject = async () => {
 		if (!projectDeleteTarget) return;
 		setDeletingProject(true);
@@ -132,7 +127,7 @@ export default function ProjectsPage() {
 				param: { slug: projectDeleteTarget.slug },
 			});
 			if (res.status === 204 || res.ok) {
-				setProjects((prev) => prev.filter((p) => p.id !== projectDeleteTarget.id));
+				projectsRead.setData((prev) => (prev ?? []).filter((p) => p.id !== projectDeleteTarget.id));
 				setProjectDeleteTarget(null);
 			} else {
 				const body = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -175,7 +170,7 @@ export default function ProjectsPage() {
 		childCounts.set(project.parentId, (childCounts.get(project.parentId) ?? 0) + 1);
 	}
 
-	if (loading) {
+	if (projectsRead.firstLoad) {
 		return (
 			<div className="flex justify-center py-16">
 				<LoadingSpinner size="lg" />
@@ -192,17 +187,23 @@ export default function ProjectsPage() {
 				</Link>
 			</div>
 
+			{projectsRead.error && (
+				<RequestFailure message={projectsRead.error} onRetry={reloadProjects} className="mb-4" />
+			)}
+
 			{projects.length === 0 ? (
-				<EmptyState
-					icon={<PlusIcon className="w-12 h-12" />}
-					title="No projects yet"
-					description="A Project groups related Works and Posts: an album and its tracks, a game and its devlogs, a book and its chapters. It can hold other Projects too, as deep as the body of work goes, and it holds no files, prices or gates of its own; everything it shows belongs to the Works inside it. A Works page sits beside this one, and a single can ship there first and join an album here as the album forms."
-					action={
-						<Link to={studioNewProjectUrl()} className="btn btn-primary btn-sm">
-							<PlusIcon className="w-4 h-4" /> New Project
-						</Link>
-					}
-				/>
+				projectsRead.error ? null : (
+					<EmptyState
+						icon={<PlusIcon className="w-12 h-12" />}
+						title="No projects yet"
+						description="A Project groups related Works and Posts: an album and its tracks, a game and its devlogs, a book and its chapters. It can hold other Projects too, as deep as the body of work goes, and it holds no files, prices or gates of its own; everything it shows belongs to the Works inside it. A Works page sits beside this one, and a single can ship there first and join an album here as the album forms."
+						action={
+							<Link to={studioNewProjectUrl()} className="btn btn-primary btn-sm">
+								<PlusIcon className="w-4 h-4" /> New Project
+							</Link>
+						}
+					/>
+				)
 			) : rows.length === 0 ? (
 				/* Every Project is filtered out — distinguishable from an empty list, and
 				   its remedy is a click, not a new Project. */
