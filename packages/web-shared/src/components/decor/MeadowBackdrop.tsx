@@ -19,7 +19,7 @@
 // content scrolls past. The floor sits behind the scrolled footer the same way
 // the logged-out footer sits on the grass.
 
-import { pollenDataUri } from "@anthers/brand";
+import { pollenDataUri } from "@anthers/brand/decor";
 import { MeadowFloor } from "./MeadowFloor";
 import { MeadowVines } from "./MeadowVines";
 import { decorColors, decorVariant } from "./meadowColors";
