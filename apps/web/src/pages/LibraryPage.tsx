@@ -42,6 +42,7 @@
  */
 
 import { BOOKSHELF_WORK_TYPES } from "@anthers/shared/content";
+import { RequestFailure } from "@anthers/web-shared/request-state";
 import { Link, useSearchParams } from "@anthers/web-shared/router";
 import { client } from "@anthers/web-shared/rpc";
 import { useSidebar } from "@anthers/web-shared/sidebar";
@@ -313,6 +314,7 @@ export default function LibraryPage() {
 	// oldest past its limit, and a Library that silently ends reads as lost saves.
 	const [cutTo, setCutTo] = useState<number | null>(null);
 	const [loading, setLoading] = useState(true);
+	const [loadError, setLoadError] = useState<string | null>(null);
 
 	const activeType = searchParams.get("type") ?? "";
 	const showHidden = searchParams.get("hidden") === "1";
@@ -335,23 +337,34 @@ export default function LibraryPage() {
 	 * one-item Library.
 	 */
 	const load = useCallback(() => {
-		client.api.content.library
+		setLoadError(null);
+		return client.api.content.library
 			.$get({ query: { hidden: "1" } })
-			.then((res) => res.json())
-			.then((data) => {
-				const library = data as unknown as {
-					items: LibraryItem[];
+			.then(async (res) => {
+				if (!res.ok) throw new Error("Could not load your Library.");
+				const library = (await res.json()) as unknown as {
+					items?: unknown;
 					truncated?: boolean;
 					limit?: number;
 				};
-				setItems(library.items);
+				if (!Array.isArray(library.items)) throw new Error("Could not load your Library.");
+				setItems(library.items as LibraryItem[]);
 				setCutTo(library.truncated && library.limit ? library.limit : null);
 			})
-			.catch(() => {})
+			.catch(() => {
+				setLoadError("Could not load your Library.");
+			})
 			.finally(() => setLoading(false));
 	}, []);
 
-	useEffect(load, [load]);
+	useEffect(() => {
+		void load();
+	}, [load]);
+
+	const retry = useCallback(() => {
+		setLoading(true);
+		void load();
+	}, [load]);
 
 	const setParam = useCallback(
 		(key: string, value: string) => {
@@ -500,6 +513,17 @@ export default function LibraryPage() {
 				<div className="w-full px-6 py-6">
 					{header}
 					<TileSkeleton />
+				</div>
+			</div>
+		);
+	}
+
+	if (loadError) {
+		return (
+			<div className="min-h-full">
+				<div className="w-full px-6 py-6">
+					{header}
+					<RequestFailure message={loadError} onRetry={retry} className="" />
 				</div>
 			</div>
 		);

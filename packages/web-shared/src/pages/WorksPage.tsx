@@ -40,6 +40,7 @@ import {
 import EmptyState from "../components/ui/EmptyState";
 import LoadingSpinner from "../components/ui/LoadingSpinner";
 import Modal from "../components/ui/Modal";
+import { RequestFailure, useResource } from "../lib/request-state";
 import { Link, useSearchParams } from "../lib/router";
 import { client } from "../lib/rpc";
 import { useSidebar } from "../lib/sidebar";
@@ -55,8 +56,19 @@ interface UsingPost {
 }
 
 export default function WorksPage() {
-	const [items, setItems] = useState<Work[]>([]);
-	const [loading, setLoading] = useState(true);
+	const works = useResource<Work[]>(
+		"studio-works",
+		async () => {
+			const res = await client.api.content.works.$get();
+			if (!res.ok) throw new Error("Could not load your Works.");
+			const data = (await res.json()) as unknown as { works?: unknown };
+			if (!Array.isArray(data.works)) throw new Error("Could not load your Works.");
+			return data.works as Work[];
+		},
+		"Could not load your Works.",
+	);
+	const items = useMemo(() => works.data ?? [], [works.data]);
+	const { reload: reloadWorks } = works;
 
 	const [deleteTarget, setDeleteTarget] = useState<Work | null>(null);
 	// Held across the dialog's exit, so the box keeps naming the Work while it fades.
@@ -112,65 +124,46 @@ export default function WorksPage() {
 				: { key, dir: key === "title" ? "asc" : "desc" },
 		);
 
-	const fetchItems = useCallback(
-		() =>
-			client.api.content.works
-				.$get()
-				.then(async (res) => {
-					if (!res.ok) return { works: [] as Work[] };
-					return (await res.json()) as unknown as { works: Work[] };
-				})
-				.then((data) => setItems(data.works))
-				.catch(() => setItems([])),
-		[],
-	);
-
-	useEffect(() => {
-		fetchItems().finally(() => setLoading(false));
-	}, [fetchItems]);
-
 	// Re-read when a file this tab was uploading lands on its Work. The row shows the upload
 	// from the store while it runs, but the processing it starts is only on the row — and the
 	// poll below switches on only once a row says something is processing.
 	const landed = useWorkUploads().filter((u) => u.status === "done").length;
-	// biome-ignore lint/correctness/useExhaustiveDependencies: re-read on each upload that lands, and only then
 	useEffect(() => {
-		if (landed > 0) fetchItems();
-	}, [landed]);
+		if (landed > 0) reloadWorks();
+	}, [landed, reloadWorks]);
 
 	// Catch up whenever the tab comes back into view — cheap, and it covers the case
 	// where processing finished while the creator was looking at something else.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: fetchItems only closes over setItems
 	useEffect(() => {
 		const onVisible = () => {
-			if (!document.hidden) fetchItems();
+			if (!document.hidden) reloadWorks();
 		};
 		document.addEventListener("visibilitychange", onVisible);
 		return () => document.removeEventListener("visibilitychange", onVisible);
-	}, []);
+	}, [reloadWorks]);
 
 	// Poll while any item is still processing so its badge/players settle without a
 	// refresh. Ticks are skipped while the tab is hidden — the visibility listener above
 	// catches up on return, so nothing is missed and a backgrounded tab isn't polling.
 	const anyProcessing = items.some((i) => processingState(i) === "processing");
-	// biome-ignore lint/correctness/useExhaustiveDependencies: fetchItems only closes over setItems
 	useEffect(() => {
 		if (!anyProcessing) return;
 		const interval = setInterval(() => {
-			if (!document.hidden) fetchItems();
+			if (!document.hidden) reloadWorks();
 		}, 4000);
 		return () => clearInterval(interval);
-	}, [anyProcessing]);
+	}, [anyProcessing, reloadWorks]);
 
 	const upsert = (item: Work) =>
-		setItems((prev) =>
-			prev.some((i) => i.id === item.id)
+		works.setData((prev) => {
+			const current = prev ?? [];
+			return current.some((i) => i.id === item.id)
 				? // A single-Work response does not carry the listing-only fields the table
 					// computes in bulk — the Reviews column's counts among them — so merge
 					// rather than replace, or a release act would blank the column.
-					prev.map((i) => (i.id === item.id ? { ...i, ...item } : i))
-				: [item, ...prev],
-		);
+					current.map((i) => (i.id === item.id ? { ...i, ...item } : i))
+				: [item, ...current];
+		});
 
 	/**
 	 * One release act from a row — release now, schedule, clear a schedule, unrelease —
@@ -256,9 +249,9 @@ export default function WorksPage() {
 				// there in a different state — refetch rather than remove, or the row would
 				// reappear on the next load and read as a delete that failed.
 				if (res.status === 204) {
-					setItems((prev) => prev.filter((i) => i.id !== deleteTarget.id));
+					works.setData((prev) => (prev ?? []).filter((i) => i.id !== deleteTarget.id));
 				} else {
-					await fetchItems();
+					reloadWorks();
 				}
 				setDeleteTarget(null);
 				setInUse(null);
@@ -311,7 +304,7 @@ export default function WorksPage() {
 
 	const rows = arrangeWorks(items, filters, sort.key, sort.dir);
 
-	if (loading) {
+	if (works.firstLoad) {
 		return (
 			<div className="flex justify-center py-16">
 				<LoadingSpinner size="lg" />
@@ -328,6 +321,10 @@ export default function WorksPage() {
 				</Link>
 			</div>
 
+			{works.error && (
+				<RequestFailure message={works.error} onRetry={reloadWorks} className="mb-4" />
+			)}
+
 			{releaseError && (
 				<div className="alert alert-error text-sm mb-4">
 					<span>{releaseError}</span>
@@ -335,16 +332,18 @@ export default function WorksPage() {
 			)}
 
 			{items.length === 0 ? (
-				<EmptyState
-					icon={<RectangleStackIcon className="w-12 h-12" />}
-					title="Your Catalog is empty"
-					description="Upload video, music and other audio, images, comics and books, games or software, or list physical goods and services. Each one is a Work you can release, gate or sell on its own — with or without ever writing a post about it."
-					action={
-						<Link to={studioNewWorkUrl()} className="btn btn-primary btn-sm">
-							<PlusIcon className="w-4 h-4" /> New Work
-						</Link>
-					}
-				/>
+				works.error ? null : (
+					<EmptyState
+						icon={<RectangleStackIcon className="w-12 h-12" />}
+						title="Your Catalog is empty"
+						description="Upload video, music and other audio, images, comics and books, games or software, or list physical goods and services. Each one is a Work you can release, gate or sell on its own — with or without ever writing a post about it."
+						action={
+							<Link to={studioNewWorkUrl()} className="btn btn-primary btn-sm">
+								<PlusIcon className="w-4 h-4" /> New Work
+							</Link>
+						}
+					/>
+				)
 			) : rows.length === 0 ? (
 				/* Every Work is filtered out — distinguishable from an empty Catalog, and
 				   its remedy is a click, not an upload. */

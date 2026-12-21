@@ -36,6 +36,7 @@ import SortableHeader, { ariaSort } from "../components/content/SortableHeader";
 import EmptyState from "../components/ui/EmptyState";
 import LoadingSpinner from "../components/ui/LoadingSpinner";
 import Modal from "../components/ui/Modal";
+import { RequestFailure, useResource } from "../lib/request-state";
 import { Link, useSearchParams } from "../lib/router";
 import { client } from "../lib/rpc";
 import { useSidebar } from "../lib/sidebar";
@@ -43,8 +44,19 @@ import { studioNewPostUrl } from "../lib/studio";
 import type { PostListItem } from "../lib/types";
 
 export default function PostsPage() {
-	const [posts, setPosts] = useState<PostListItem[]>([]);
-	const [loading, setLoading] = useState(true);
+	const postsRead = useResource<PostListItem[]>(
+		"studio-posts",
+		async () => {
+			const res = await client.api.content.posts.$get({ query: { mine: "true" } });
+			if (!res.ok) throw new Error("Could not load your Posts.");
+			const data = (await res.json()) as { posts?: unknown };
+			if (!Array.isArray(data.posts)) throw new Error("Could not load your Posts.");
+			return data.posts as PostListItem[];
+		},
+		"Could not load your Posts.",
+	);
+	const posts = useMemo(() => postsRead.data ?? [], [postsRead.data]);
+	const { reload: reloadPosts } = postsRead;
 
 	const [deleteTarget, setDeleteTarget] = useState<PostListItem | null>(null);
 	// Held across the dialog's exit: the state clears on close, but the box should keep
@@ -90,23 +102,6 @@ export default function PostsPage() {
 				: { key, dir: key === "title" ? "asc" : "desc" },
 		);
 
-	useEffect(() => {
-		let live = true;
-		void (async () => {
-			try {
-				const res = await client.api.content.posts.$get({ query: { mine: "true" } });
-				const data = (await res.json()) as { posts?: PostListItem[] };
-				if (live) setPosts(data.posts ?? []);
-			} catch {
-			} finally {
-				if (live) setLoading(false);
-			}
-		})();
-		return () => {
-			live = false;
-		};
-	}, []);
-
 	const openDelete = (post: PostListItem) => {
 		setDeleteTarget(post);
 	};
@@ -120,7 +115,7 @@ export default function PostsPage() {
 				query: {},
 			});
 			if (res.status === 204 || res.ok) {
-				setPosts((prev) => prev.filter((p) => p.id !== deleteTarget.id));
+				postsRead.setData((prev) => (prev ?? []).filter((p) => p.id !== deleteTarget.id));
 				setDeleteTarget(null);
 			}
 		} finally {
@@ -137,8 +132,8 @@ export default function PostsPage() {
 				json: { isPublished: false },
 			});
 			if (res.ok) {
-				setPosts((prev) =>
-					prev.map((p) =>
+				postsRead.setData((prev) =>
+					(prev ?? []).map((p) =>
 						p.id === post.id ? { ...p, isPublished: false, scheduledFor: null } : p,
 					),
 				);
@@ -162,7 +157,7 @@ export default function PostsPage() {
 
 	const rows = arrangePosts(posts, filters, sort.key, sort.dir);
 
-	if (loading) {
+	if (postsRead.firstLoad) {
 		return (
 			<div className="flex justify-center py-16">
 				<LoadingSpinner size="lg" />
@@ -179,17 +174,23 @@ export default function PostsPage() {
 				</Link>
 			</div>
 
+			{postsRead.error && (
+				<RequestFailure message={postsRead.error} onRetry={reloadPosts} className="mb-4" />
+			)}
+
 			{posts.length === 0 ? (
-				<EmptyState
-					icon={<PencilSquareIcon className="w-12 h-12" />}
-					title="No posts yet"
-					description="A post announces — a devlog, a release note, an update. It carries no access of its own, so what it is about lives in your Catalog as a Work."
-					action={
-						<Link to={studioNewPostUrl()} className="btn btn-primary btn-sm">
-							Write a Post
-						</Link>
-					}
-				/>
+				postsRead.error ? null : (
+					<EmptyState
+						icon={<PencilSquareIcon className="w-12 h-12" />}
+						title="No posts yet"
+						description="A post announces — a devlog, a release note, an update. It carries no access of its own, so what it is about lives in your Catalog as a Work."
+						action={
+							<Link to={studioNewPostUrl()} className="btn btn-primary btn-sm">
+								Write a Post
+							</Link>
+						}
+					/>
+				)
 			) : rows.length === 0 ? (
 				/* Every post is filtered out — distinguishable from an empty list, and
 				   its remedy is a click, not a new post. */

@@ -20,7 +20,7 @@
  * hold. Anthers adds no predicate beside it.
  */
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { BreakdownControl } from "../components/economics/BreakdownControl";
 import { CycleEarningsChart } from "../components/economics/CycleEarningsChart";
 import { CycleWorkBreakdown } from "../components/economics/CycleWorkBreakdown";
@@ -224,30 +224,22 @@ export default function PaymentsPage() {
 	const [searchParams, setSearchParams] = useSearchParams();
 	const stripeResult = searchParams.get("stripe");
 
-	const [status, setStatus] = useState<StripeAccountStatus | null>(null);
-	const [loading, setLoading] = useState(true);
+	// The detail shape carries everything the tab renders; the base shape would leave
+	// the requirements, schedule and balance blocks empty for an account that has them.
+	// A failed read is an error with a retry, distinct from an account with no Stripe setup.
+	const onboard = useResource<StripeAccountStatus>(
+		"payments-onboard",
+		async () => {
+			const res = await client.api.payments.stripe.onboard.$get({ query: { detail: "1" } });
+			if (!res.ok) throw new Error("Could not load your payout setup.");
+			return (await res.json()) as unknown as StripeAccountStatus;
+		},
+		"Could not load your payout setup.",
+	);
+	const status = onboard.data;
 	const [connecting, setConnecting] = useState(false);
 	const [connectError, setConnectError] = useState<string | null>(null);
 	const [dashboardUrl, setDashboardUrl] = useState<string | null>(null);
-
-	useEffect(() => {
-		let live = true;
-		// The detail shape carries everything the tab renders; the base shape would leave
-		// the requirements, schedule and balance blocks empty for an account that has them.
-		client.api.payments.stripe.onboard
-			.$get({ query: { detail: "1" } })
-			.then(async (res) => (res.ok ? ((await res.json()) as unknown as StripeAccountStatus) : null))
-			.then((d) => {
-				if (live) setStatus(d);
-			})
-			.catch(() => {})
-			.finally(() => {
-				if (live) setLoading(false);
-			});
-		return () => {
-			live = false;
-		};
-	}, []);
 
 	/**
 	 * The scope and grain ride the address, so a window is shareable and a reload keeps it.
@@ -373,7 +365,7 @@ export default function PaymentsPage() {
 		}
 	};
 
-	if (loading) {
+	if (onboard.firstLoad) {
 		return (
 			<div className="mx-auto w-full min-w-0 max-w-[1600px] px-4 py-8 sm:px-6 lg:px-8">
 				<p className="text-sm text-base-content/70">Loading…</p>
@@ -386,7 +378,11 @@ export default function PaymentsPage() {
 			<h1 className="text-2xl font-bold">Payments</h1>
 
 			<div className="mt-6 flex flex-col gap-8">
-				{stripeResult === "complete" && state !== "connected" && (
+				{onboard.error && (
+					<RequestFailure message={onboard.error} onRetry={onboard.reload} className="" />
+				)}
+
+				{stripeResult === "complete" && !onboard.error && state !== "connected" && (
 					<div className="alert alert-info text-sm">
 						<span>
 							Stripe onboarding submitted. It may take a moment for your account to be fully
@@ -408,7 +404,7 @@ export default function PaymentsPage() {
 				)}
 
 				{/* Setup leads only while it is the thing standing between the creator and pay. */}
-				{state !== "connected" && (
+				{!onboard.error && state !== "connected" && (
 					<div className="card bg-base-200">
 						<div className="card-body gap-4">
 							<h2 className="card-title text-lg">Payout Setup</h2>
@@ -459,7 +455,7 @@ export default function PaymentsPage() {
 					</div>
 				)}
 
-				{state === "connected" && (
+				{!onboard.error && state === "connected" && (
 					<section aria-labelledby="payments-payout-flow" className="min-w-0">
 						<h2 id="payments-payout-flow" className="text-lg font-semibold">
 							Payout Flow
