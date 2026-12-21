@@ -48,6 +48,7 @@ import { type ExtractFrameData, extractFrame } from "./extract-frame.js";
 import { runHlsOrphanSweep } from "./hls-orphan-sweep.js";
 import { type IngestEbookData, ingestEbook } from "./ingest-ebook.js";
 import { runMediaJob } from "./media-lane.js";
+import { runPendingCheckoutSweep } from "./pending-checkout-sweep.js";
 import { handlePruneAttention, type PruneAttentionData } from "./prune-attention.js";
 import { handlePruneTraffic, type PruneTrafficData } from "./prune-traffic.js";
 import { publishScheduled } from "./publish-scheduled.js";
@@ -355,6 +356,17 @@ async function start() {
 			const sweptCount = await runUploadSessionSweep();
 			if (sweptCount > 0) {
 				console.log(`[upload-session-sweep] job ${job.id}: aborted ${sweptCount} open sessions`);
+			}
+		}
+	});
+
+	await queue.work(QUEUES.PENDING_CHECKOUT_SWEEP, async (jobs) => {
+		for (const job of jobs) {
+			const swept = await runPendingCheckoutSweep();
+			if (swept.sessions > 0) {
+				console.log(
+					`[pending-checkout-sweep] job ${job.id}: failed ${swept.purchases} purchase row(s) and ${swept.badges} badge row(s) across ${swept.sessions} expired checkout(s)`,
+				);
 			}
 		}
 	});

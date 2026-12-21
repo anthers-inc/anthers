@@ -67,6 +67,11 @@ import {
 	ensureBadgeProduct,
 	ensureCreatorProduct,
 } from "../services/billing.js";
+import {
+	MAX_RESUME_CHECKOUTS,
+	PENDING_CHECKOUT_MAX_AGE_MS,
+	sweepExpiredPendingCheckouts,
+} from "../services/pending-checkouts.js";
 import { retryFailedTransfers } from "../services/purchase-split.js";
 import { createAccount } from "./account-fixture";
 import { ensureAnthersLadder } from "./anthers-ladder-fixture";
@@ -132,7 +137,11 @@ function fakeStripe() {
 			if (failure) return Promise.reject(new Error(failure));
 			const canned = responses[method];
 			return Promise.resolve(
-				canned !== undefined ? canned : (fallback as (...a: unknown[]) => unknown)(...args),
+				canned !== undefined
+					? typeof canned === "function"
+						? (canned as (...a: unknown[]) => unknown)(...args)
+						: canned
+					: (fallback as (...a: unknown[]) => unknown)(...args),
 			);
 		};
 
@@ -550,6 +559,52 @@ async function makePaidPost(title: string): Promise<{ slug: string; id: number }
 		fileSize: ASSET_BYTES,
 	});
 	return { slug: work.slug, id: work.id };
+}
+
+/** Seed a still-pending Work purchase keyed by a Checkout Session id (test fixture). */
+async function seedPendingPurchase(input: {
+	buyerId: number;
+	workId: number;
+	creatorId: number;
+	sessionId: string;
+	createdAt: Date;
+}): Promise<void> {
+	await db.insert(purchases).values({
+		buyerId: input.buyerId,
+		workId: input.workId,
+		creatorId: input.creatorId,
+		workTitle: "Pending checkout fixture",
+		workType: "game",
+		type: "digital",
+		amount: "3.33",
+		processingFee: "0.45",
+		creatorEarnings: "2.88",
+		stripePaymentIntentId: input.sessionId,
+		status: "pending",
+		createdAt: input.createdAt,
+	});
+}
+
+/** Seed a still-pending Badge charge keyed by a Checkout Session id (test fixture). */
+async function seedPendingBadge(input: {
+	buyerId: number;
+	creatorId: number;
+	sessionId: string;
+	createdAt: Date;
+}): Promise<void> {
+	await db.insert(badgeCharges).values({
+		buyerId: input.buyerId,
+		badgeId: null,
+		creatorId: input.creatorId,
+		badgeLabel: "Pending badge fixture",
+		threshold: "5.00",
+		chargedAmount: "5.00",
+		processingFee: "0.59",
+		billingCycle: currentCycleKey(),
+		stripePaymentIntentId: input.sessionId,
+		status: "pending",
+		createdAt: input.createdAt,
+	});
 }
 
 afterAll(async () => {
@@ -2554,6 +2609,289 @@ describe("Cart checkout — one charge, one card fee", () => {
 		await clearCartDirect();
 		const { res } = await cart([]);
 		expect(res.status).toBe(400);
+	});
+
+	it("cleans recent expired abandoned single and Badge checkouts beside a cart session and ignores stale ones", async () => {
+		const fresh = await signUp(`resume_clean_${run}`);
+		const added = await req("/api/payments/cart/items", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: fresh.cookie },
+			body: JSON.stringify({ workId: items[0].id }),
+		});
+		expect(added.status).toBe(200);
+
+		const cartSessionId = `cs_cart_${uid()}`;
+		fake.responses["checkout.sessions.create"] = {
+			id: cartSessionId,
+			client_secret: `${cartSessionId}_secret_test`,
+		};
+		const created = await req("/api/payments/cart/checkout", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: fresh.cookie },
+			body: JSON.stringify({}),
+		});
+		expect(created.status).toBe(200);
+
+		const old = new Date(Date.now() - PENDING_CHECKOUT_MAX_AGE_MS - 60 * 60 * 1000);
+		const recent = new Date(Date.now() - 15 * 60 * 1000);
+		const ids = {
+			oldSingle: `cs_old_single_${uid()}`,
+			oldBadge: `cs_old_badge_${uid()}`,
+			recentSingle: `cs_recent_single_${uid()}`,
+			recentBadge: `cs_recent_badge_${uid()}`,
+		};
+		await seedPendingPurchase({
+			buyerId: fresh.id,
+			workId: items[0].id,
+			creatorId,
+			sessionId: ids.oldSingle,
+			createdAt: old,
+		});
+		await seedPendingBadge({
+			buyerId: fresh.id,
+			creatorId,
+			sessionId: ids.oldBadge,
+			createdAt: old,
+		});
+		await seedPendingPurchase({
+			buyerId: fresh.id,
+			workId: items[0].id,
+			creatorId,
+			sessionId: ids.recentSingle,
+			createdAt: recent,
+		});
+		await seedPendingBadge({
+			buyerId: fresh.id,
+			creatorId,
+			sessionId: ids.recentBadge,
+			createdAt: recent,
+		});
+		fake.responses["checkout.sessions.retrieve"] = (id: string) =>
+			id === cartSessionId
+				? {
+						id,
+						object: "checkout.session",
+						status: "open",
+						client_secret: `${cartSessionId}_secret_test`,
+						metadata: {
+							kind: "direct_purchase_cart",
+							contentKey: `w${items[0].id}`,
+							workIds: String(items[0].id),
+							badgeIds: "",
+						},
+					}
+				: { id, object: "checkout.session", status: "expired" };
+		fake.reset();
+		try {
+			const resumed = await req("/api/payments/cart/checkout", {
+				method: "POST",
+				headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: fresh.cookie },
+				body: JSON.stringify({}),
+			});
+			expect(resumed.status).toBe(200);
+			expect(((await resumed.json()) as { clientSecret: string }).clientSecret).toBe(
+				`${cartSessionId}_secret_test`,
+			);
+			const retrieved = fake.callsTo("checkout.sessions.retrieve").map((call) => call.args[0]);
+			expect(retrieved).toContain(cartSessionId);
+			expect(retrieved).toContain(ids.recentSingle);
+			expect(retrieved).toContain(ids.recentBadge);
+			expect(retrieved).not.toContain(ids.oldSingle);
+			expect(retrieved).not.toContain(ids.oldBadge);
+			expect(fake.callsTo("checkout.sessions.create")).toHaveLength(0);
+
+			const statusOf = async (id: string) => {
+				const [work] = await db
+					.select({ status: purchases.status })
+					.from(purchases)
+					.where(eq(purchases.stripePaymentIntentId, id));
+				if (work) return work.status;
+				const [badge] = await db
+					.select({ status: badgeCharges.status })
+					.from(badgeCharges)
+					.where(eq(badgeCharges.stripePaymentIntentId, id));
+				return badge?.status;
+			};
+			expect(await statusOf(ids.recentSingle)).toBe("failed");
+			expect(await statusOf(ids.recentBadge)).toBe("failed");
+			expect(await statusOf(ids.oldSingle)).toBe("pending");
+			expect(await statusOf(ids.oldBadge)).toBe("pending");
+		} finally {
+			delete fake.responses["checkout.sessions.create"];
+			delete fake.responses["checkout.sessions.retrieve"];
+			await db
+				.delete(purchases)
+				.where(
+					inArray(purchases.stripePaymentIntentId, [
+						cartSessionId,
+						ids.oldSingle,
+						ids.recentSingle,
+					]),
+				);
+			await db
+				.delete(badgeCharges)
+				.where(inArray(badgeCharges.stripePaymentIntentId, [ids.oldBadge, ids.recentBadge]));
+		}
+	});
+
+	it("bounds and pipelines Stripe reads when many abandoned checkouts accumulated", async () => {
+		const fresh = await signUp(`resume_bound_${run}`);
+		const added = await req("/api/payments/cart/items", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: fresh.cookie },
+			body: JSON.stringify({ workId: items[0].id }),
+		});
+		expect(added.status).toBe(200);
+
+		const cartSessionId = `cs_cart_${uid()}`;
+		fake.responses["checkout.sessions.create"] = {
+			id: cartSessionId,
+			client_secret: `${cartSessionId}_secret_test`,
+		};
+		const created = await req("/api/payments/cart/checkout", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: fresh.cookie },
+			body: JSON.stringify({}),
+		});
+		expect(created.status).toBe(200);
+
+		const purchaseIds: string[] = [cartSessionId];
+		const badgeIds: string[] = [];
+		const base = Date.now() - 60_000;
+		for (let i = 0; i < MAX_RESUME_CHECKOUTS * 2; i++) {
+			const purchaseId = `cs_abandoned_p_${i}_${uid()}`;
+			const badgeId = `cs_abandoned_b_${i}_${uid()}`;
+			purchaseIds.push(purchaseId);
+			badgeIds.push(badgeId);
+			await seedPendingPurchase({
+				buyerId: fresh.id,
+				workId: items[0].id,
+				creatorId,
+				sessionId: purchaseId,
+				createdAt: new Date(base - i),
+			});
+			await seedPendingBadge({
+				buyerId: fresh.id,
+				creatorId,
+				sessionId: badgeId,
+				createdAt: new Date(base - i),
+			});
+		}
+
+		let inFlight = 0;
+		let maxInFlight = 0;
+		fake.responses["checkout.sessions.retrieve"] = async (id: string) => {
+			inFlight += 1;
+			maxInFlight = Math.max(maxInFlight, inFlight);
+			await new Promise((resolve) => setTimeout(resolve, 15));
+			inFlight -= 1;
+			if (id === cartSessionId) {
+				return {
+					id,
+					object: "checkout.session",
+					status: "open",
+					client_secret: `${cartSessionId}_secret_test`,
+					metadata: {
+						kind: "direct_purchase_cart",
+						contentKey: `w${items[0].id}`,
+						workIds: String(items[0].id),
+						badgeIds: "",
+					},
+				};
+			}
+			return { id, object: "checkout.session", status: "expired" };
+		};
+		fake.reset();
+		try {
+			const resumed = await req("/api/payments/cart/checkout", {
+				method: "POST",
+				headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: fresh.cookie },
+				body: JSON.stringify({}),
+			});
+			expect(resumed.status).toBe(200);
+			expect(((await resumed.json()) as { clientSecret: string }).clientSecret).toBe(
+				`${cartSessionId}_secret_test`,
+			);
+			expect(fake.callsTo("checkout.sessions.retrieve")).toHaveLength(MAX_RESUME_CHECKOUTS);
+			expect(maxInFlight).toBeGreaterThan(1);
+		} finally {
+			delete fake.responses["checkout.sessions.create"];
+			delete fake.responses["checkout.sessions.retrieve"];
+			await db.delete(purchases).where(inArray(purchases.stripePaymentIntentId, purchaseIds));
+			await db.delete(badgeCharges).where(inArray(badgeCharges.stripePaymentIntentId, badgeIds));
+		}
+	});
+
+	it("sweeps stale expired checkouts while leaving paid and recent pending rows alone", async () => {
+		const fresh = await signUp(`resume_sweep_${run}`);
+		const old = new Date(Date.now() - PENDING_CHECKOUT_MAX_AGE_MS - 60 * 60 * 1000);
+		const recent = new Date(Date.now() - 15 * 60 * 1000);
+		const ids = {
+			oldSingle: `cs_sweep_old_single_${uid()}`,
+			oldBadge: `cs_sweep_old_badge_${uid()}`,
+			oldPaid: `cs_sweep_old_paid_${uid()}`,
+			recentSingle: `cs_sweep_recent_single_${uid()}`,
+		};
+		await seedPendingPurchase({
+			buyerId: fresh.id,
+			workId: items[0].id,
+			creatorId,
+			sessionId: ids.oldSingle,
+			createdAt: old,
+		});
+		await seedPendingBadge({
+			buyerId: fresh.id,
+			creatorId,
+			sessionId: ids.oldBadge,
+			createdAt: old,
+		});
+		await seedPendingPurchase({
+			buyerId: fresh.id,
+			workId: items[0].id,
+			creatorId,
+			sessionId: ids.oldPaid,
+			createdAt: old,
+		});
+		await seedPendingPurchase({
+			buyerId: fresh.id,
+			workId: items[0].id,
+			creatorId,
+			sessionId: ids.recentSingle,
+			createdAt: recent,
+		});
+		fake.responses["checkout.sessions.retrieve"] = (id: string) =>
+			id === ids.oldPaid
+				? { id, object: "checkout.session", status: "complete", payment_status: "paid" }
+				: { id, object: "checkout.session", status: "expired" };
+		try {
+			const result = await sweepExpiredPendingCheckouts(new Date(), { limit: 500 });
+			expect(result.purchases).toBeGreaterThanOrEqual(1);
+			expect(result.badges).toBeGreaterThanOrEqual(1);
+			const statusOf = async (id: string) => {
+				const [work] = await db
+					.select({ status: purchases.status })
+					.from(purchases)
+					.where(eq(purchases.stripePaymentIntentId, id));
+				if (work) return work.status;
+				const [badge] = await db
+					.select({ status: badgeCharges.status })
+					.from(badgeCharges)
+					.where(eq(badgeCharges.stripePaymentIntentId, id));
+				return badge?.status;
+			};
+			expect(await statusOf(ids.oldSingle)).toBe("failed");
+			expect(await statusOf(ids.oldBadge)).toBe("failed");
+			expect(await statusOf(ids.oldPaid)).toBe("pending");
+			expect(await statusOf(ids.recentSingle)).toBe("pending");
+		} finally {
+			delete fake.responses["checkout.sessions.retrieve"];
+			await db
+				.delete(purchases)
+				.where(
+					inArray(purchases.stripePaymentIntentId, [ids.oldSingle, ids.oldPaid, ids.recentSingle]),
+				);
+			await db.delete(badgeCharges).where(eq(badgeCharges.stripePaymentIntentId, ids.oldBadge));
+		}
 	});
 });
 
