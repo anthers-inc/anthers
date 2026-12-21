@@ -57,32 +57,55 @@ export default function PanelEditor({ workId }: PanelEditorProps) {
 	const [savingPage, setSavingPage] = useState<number | null>(null);
 	const containerRefs = useRef<Map<number, HTMLElement>>(new Map());
 
-	const loadPanels = useCallback(async () => {
-		setLoading(true);
-		try {
-			const res = await client.api.content.works[":id"].panels.$get({
-				param: { id: String(workId) },
-			});
-			if (!res.ok) throw new Error(`Failed to load panels: ${res.status}`);
-			const data = (await res.json()) as { pages: PanelPage[] };
-			const pagesWithUrls = data.pages.map((page) => ({
-				...page,
-				url: `/api/content/works/${workId}/pages/${page.pageNumber}`,
-			}));
-			setPages(pagesWithUrls);
-			if (pagesWithUrls.length > 0 && selectedPage == null) {
-				setSelectedPage(pagesWithUrls[0].pageNumber);
-			}
-		} catch (e) {
-			setError(e instanceof Error ? e.message : String(e));
-		} finally {
-			setLoading(false);
-		}
-	}, [workId, selectedPage]);
+	const updatePage = (pageNumber: number, updater: (prev: PageState) => PageState) => {
+		setPages((prev) => {
+			if (!prev) return prev;
+			return prev.map((p) => (p.pageNumber === pageNumber ? updater(p) : p));
+		});
+	};
+
+	const fetchPages = useCallback(async (): Promise<PageState[]> => {
+		const res = await client.api.content.works[":id"].panels.$get({
+			param: { id: String(workId) },
+		});
+		if (!res.ok) throw new Error(`Failed to load panels: ${res.status}`);
+		const data = (await res.json()) as { pages: PanelPage[] };
+		return data.pages.map((page) => ({
+			...page,
+			url: `/api/content/works/${workId}/pages/${page.pageNumber}`,
+		}));
+	}, [workId]);
 
 	useEffect(() => {
-		void loadPanels();
-	}, [loadPanels]);
+		let dead = false;
+		setLoading(true);
+		void (async () => {
+			try {
+				const pagesWithUrls = await fetchPages();
+				if (dead) return;
+				setPages(pagesWithUrls);
+				setSelectedPage((current) => current ?? pagesWithUrls[0]?.pageNumber ?? null);
+			} catch (e) {
+				if (!dead) setError(e instanceof Error ? e.message : String(e));
+			} finally {
+				if (!dead) setLoading(false);
+			}
+		})();
+		return () => {
+			dead = true;
+		};
+	}, [fetchPages]);
+
+	/** Refresh only the page just saved, leaving unsaved edits on other pages alone. */
+	const refreshPage = async (pageNumber: number) => {
+		try {
+			const freshPages = await fetchPages();
+			const fresh = freshPages.find((p) => p.pageNumber === pageNumber);
+			if (fresh) updatePage(pageNumber, (prev) => ({ ...fresh, url: prev.url }));
+		} catch (e) {
+			setError(e instanceof Error ? e.message : String(e));
+		}
+	};
 
 	const savePage = async (pageNumber: number, panels: PanelRect[]) => {
 		setSavingPage(pageNumber);
@@ -100,17 +123,10 @@ export default function PanelEditor({ workId }: PanelEditorProps) {
 				},
 			});
 			if (!res.ok) throw new Error(`Save failed: ${res.status}`);
-			await loadPanels();
+			await refreshPage(pageNumber);
 		} finally {
 			setSavingPage(null);
 		}
-	};
-
-	const updatePage = (pageNumber: number, updater: (prev: PageState) => PageState) => {
-		setPages((prev) => {
-			if (!prev) return prev;
-			return prev.map((p) => (p.pageNumber === pageNumber ? updater(p) : p));
-		});
 	};
 
 	const setPanels = (pageNumber: number, panels: PanelRect[]) => {
@@ -215,7 +231,7 @@ export default function PanelEditor({ workId }: PanelEditorProps) {
 				json: { pageNumber: page.pageNumber, enabled },
 			});
 			if (!res.ok) throw new Error(`Save failed: ${res.status}`);
-			await loadPanels();
+			updatePage(page.pageNumber, (p) => ({ ...p, guidedView: enabled }));
 		} catch (e) {
 			setError(e instanceof Error ? e.message : String(e));
 		} finally {
