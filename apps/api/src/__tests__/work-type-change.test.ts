@@ -28,6 +28,7 @@ import { eq } from "drizzle-orm";
 import app from "../index";
 import { createAccount } from "./account-fixture";
 import { purgeAccountsCreatedHere } from "./cleanup";
+import { enablePayoutsFor } from "./payouts-fixture.js";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 import { insertWork } from "./work-fixtures.js";
 
@@ -97,6 +98,58 @@ describe("drafting a Work of a changeable kind", () => {
 		expect(updated.maturity).toBe("unrated");
 		expect(updated.maturityRows).toEqual({});
 		expect(updated.maturityNotes).toEqual([]);
+	});
+
+	it("leaves the stored rating untouched when a release gate refuses a combined kind change", async () => {
+		await enablePayoutsFor(creator.id);
+		const work = await insertWork({
+			creatorId: creator.id,
+			type: "ebook",
+			visibility: "private",
+			maturity: "mature",
+			maturityNotes: ["violence"],
+		});
+		workIds.push(work.id);
+
+		const res = await call("PATCH", `/api/content/works/${work.id}`, creator.cookie, {
+			type: "physical",
+			visibility: "released",
+		});
+		expect(res.status).toBe(409);
+		const body = (await res.json()) as { code?: string };
+		expect(body.code).toBe("maturity_undeclared");
+
+		const [stored] = await db.select().from(works).where(eq(works.id, work.id));
+		expect(stored.type).toBe("ebook");
+		expect(stored.maturity).toBe("mature");
+		expect(stored.maturityRows).toEqual(work.maturityRows);
+		expect(stored.maturityNotes).toEqual(work.maturityNotes);
+	});
+
+	it("leaves the stored rating untouched when a fresh rating and kind change are refused together", async () => {
+		const work = await insertWork({
+			creatorId: creator.id,
+			type: "ebook",
+			visibility: "private",
+			maturity: "mature",
+			maturityNotes: ["violence"],
+		});
+		workIds.push(work.id);
+
+		const res = await call("PATCH", `/api/content/works/${work.id}`, creator.cookie, {
+			type: "video",
+			maturityRows: rowsRatedAs("general"),
+			scheduledReleaseAt: new Date(Date.now() - 60_000).toISOString(),
+		});
+		expect(res.status).toBe(400);
+		const body = (await res.json()) as { code?: string };
+		expect(body.code).toBe("schedule_in_past");
+
+		const [stored] = await db.select().from(works).where(eq(works.id, work.id));
+		expect(stored.type).toBe("ebook");
+		expect(stored.maturity).toBe("mature");
+		expect(stored.maturityRows).toEqual(work.maturityRows);
+		expect(stored.maturityNotes).toEqual(work.maturityNotes);
 	});
 
 	it("answers a fresh rating against the NEW grid in the same request as the change", async () => {
