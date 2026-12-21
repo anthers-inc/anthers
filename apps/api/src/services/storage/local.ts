@@ -13,20 +13,21 @@ import { access, copyFile, mkdir, readdir, rename, rm, stat, unlink } from "node
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { localContentRoot } from "@anthers/db/content-root";
+import { localOrigin } from "../../lib/local-origin.js";
 import { assertServableKey } from "./acl.js";
 import type { StorageService } from "./types.js";
 
 /**
  * Base URL for serving local files: the API that serves `/content/*`.
  *
- * ⚠️ **`API_PORT` comes first because a URL is often minted outside the API.** The media fixture
- * runs as its own process and stores the URLs it gets back, and in a browser test session the API
- * sits on a free port that only `API_PORT` names — `PORT` there would be nothing, or the fixture
- * script's own. A URL minted with the wrong port points every player at a server that is not there.
+ * ⚠️ **`PORTLESS_URL` comes first, then `API_PORT` over `PORT`.** Under portless the API's
+ * reachable origin is its named https host, not the ephemeral loopback port it listens on.
+ * In a browser test session the API sits on a free port that only `API_PORT` names — `PORT`
+ * there would be nothing, or the fixture script's own. A URL minted with the wrong origin
+ * points every player at a server the page cannot reach.
  */
 function getBaseUrl(): string {
-	const port = process.env.API_PORT ?? process.env.PORT ?? "8000";
-	return `http://localhost:${port}`;
+	return localOrigin();
 }
 
 export class LocalStorageService implements StorageService {
