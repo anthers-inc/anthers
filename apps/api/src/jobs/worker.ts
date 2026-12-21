@@ -33,6 +33,7 @@ import {
 	notifySupportersOfSuspensions,
 	runEscalationSweep,
 } from "../services/moderation.js";
+import { runOperationsReport } from "../services/operations-report.js";
 import { releaseStalePayoutHolds } from "../services/payouts.js";
 import { sweepRateLimits } from "../services/rate-limit.js";
 import { runRetentionSweep } from "../services/retention.js";
@@ -598,6 +599,18 @@ async function start() {
 					`[connection-census] job ${job.id}: alerted (${result.used} of ${result.usable} usable in use${result.error ? `; read failed: ${result.error}` : ""})`,
 				);
 			}
+		}
+	});
+
+	// The daily calm-day operations reading: connection census and queue depth in one email.
+	// Unlike the threshold alarms beside it, this one always says its piece when the cron
+	// fires, so the log records whether the report reached the operator.
+	await queue.work(QUEUES.OPERATIONS_REPORT, async (jobs) => {
+		for (const job of jobs) {
+			const report = await runOperationsReport();
+			console.log(
+				`[operations-report] job ${job.id}: ${report.subject}${report.sent ? "" : " (not sent)"}`,
+			);
 		}
 	});
 
