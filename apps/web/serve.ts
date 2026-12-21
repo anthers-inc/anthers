@@ -46,6 +46,11 @@ import { devBuildApiOrigin, devBuildPage, servesDevBuildPage } from "./src/lib/d
 import { pageMeta } from "./src/lib/page-meta.js";
 import { previewRoute } from "./src/lib/preview-route.js";
 import { injectReaderBody, noscriptBody } from "./src/lib/reader-body.js";
+import {
+	createDocumentPreview,
+	createIndexHtmlLoader,
+	DOCUMENT_FAMILY,
+} from "./src/lib/serve-cache.js";
 import { injectShareHead, type LinkCard } from "./src/lib/share-head.js";
 
 const PORT = parseInt(process.env.PORT || "3000", 10);
@@ -83,9 +88,8 @@ const API_ORIGIN =
 	process.env.API_ORIGIN?.replace(/\/$/, "") ??
 	(API_PORT ? `http://127.0.0.1:${API_PORT}` : SITE_ORIGIN);
 
-async function indexHtml(): Promise<string> {
-	return Bun.file(resolve(DIST, "index.html")).text();
-}
+const previewFor = createDocumentPreview({ apiOrigin: API_ORIGIN });
+const indexHtml = createIndexHtmlLoader(() => Bun.file(resolve(DIST, "index.html")).text());
 
 /**
  * The build's user bodies, by page address, read once.
@@ -130,13 +134,6 @@ interface ReaderBodyCacheEntry {
 const readerBodyCache = new Map<string, ReaderBodyCacheEntry>();
 /** One read per address in flight, so a burst of requests does not fan out into a burst. */
 const readerBodyPending = new Map<string, Promise<string | null>>();
-
-/** The API path family each document kind's card and reader-body reads live under. */
-const DOCUMENT_FAMILY = {
-	work: "content/works",
-	post: "content/posts",
-	creator: "accounts/users",
-} as const;
 
 async function fetchReaderBody(
 	kind: keyof typeof DOCUMENT_FAMILY,
@@ -200,36 +197,6 @@ async function readerBody(pathname: string): Promise<string | null> {
 	return dynamic ? noscriptBody(dynamic) : null;
 }
 
-/** The card a document is served with, and the address it canonically lives at. */
-interface ServedPreview {
-	preview: LinkCard;
-	/** The document's own page, which is what the card and the canonical link name. */
-	canonicalPath: string;
-}
-
-/**
- * Who a document path is about, as the card endpoint's parameter and the canonical path.
- *
- * A Work's page and a post's permalink carry both in their own address. A share link
- * carries an opaque token, so it costs one read to learn which Work it names — and that
- * read is the API's, answered with the slug and public id the Work's own page would use.
- */
-async function shareTarget(
-	token: string,
-	signal: AbortSignal,
-): Promise<{ kind: "work"; param: string; canonicalPath: string } | null> {
-	const res = await fetch(`${API_ORIGIN}/api/content/share/${encodeURIComponent(token)}`, {
-		headers: { accept: "application/json" },
-		signal,
-	});
-	if (!res.ok) return null;
-	const body = (await res.json()) as { slug?: unknown; publicId?: unknown };
-	if (typeof body.slug !== "string" || body.slug === "") return null;
-	if (typeof body.publicId !== "number") return null;
-	const param = `${body.slug}-${body.publicId}`;
-	return { kind: "work", param, canonicalPath: `/works/${param}` };
-}
-
 /**
  * The card a standing page serves: the shell's own image, the page's own words.
  *
@@ -239,35 +206,6 @@ async function shareTarget(
 function pageCard(pathname: string): LinkCard | null {
 	const meta = pageMeta(pathname);
 	return meta ? { title: meta.title, description: meta.description, image: null } : null;
-}
-
-/**
- * The card the document at this path is served with, or null for the site card.
- *
- * A null answer is the neutral one for all of: a route with no card, no API, a 404 (which
- * is what an Adult Work, a withdrawn Work, a suspended creator's Work and an unpublished
- * post answer), a rating above General (the endpoint answers `preview: null`), and any
- * failure at all.
- */
-async function previewFor(pathname: string): Promise<ServedPreview | null> {
-	const route = previewRoute(pathname);
-	if (!route) return null;
-	// One deadline for the whole lookup, so a share link cannot spend the budget twice.
-	const signal = AbortSignal.timeout(1500);
-	try {
-		const target = route.kind === "share" ? await shareTarget(route.token, signal) : route;
-		if (!target) return null;
-		const res = await fetch(
-			`${API_ORIGIN}/api/${DOCUMENT_FAMILY[target.kind]}/${encodeURIComponent(target.param)}/card`,
-			{ headers: { accept: "application/json" }, signal },
-		);
-		if (!res.ok) return null;
-		const body = (await res.json()) as { preview?: LinkCard | null };
-		if (!body.preview) return null;
-		return { preview: body.preview, canonicalPath: target.canonicalPath };
-	} catch {
-		return null;
-	}
 }
 
 /**
