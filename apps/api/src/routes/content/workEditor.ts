@@ -35,6 +35,7 @@ import {
 	declaredRating,
 	declareRating,
 	fileRatingAppeal,
+	previewDeclaredRating,
 	ratingOf,
 	resetRatingForTypeChange,
 } from "../../services/content-rating.js";
@@ -113,6 +114,7 @@ const workEditorRoutes = new Hono()
 		}
 
 		const data = c.req.valid("json");
+		const now = new Date();
 		if (namesARating(data)) return c.json(RATING_BY_NAME_REFUSAL, 400);
 
 		if (data.slug && data.slug !== work.slug) {
@@ -202,9 +204,11 @@ const workEditorRoutes = new Hono()
 		// operator-set rating must not be erased by a type change, so that case is refused
 		// ahead of the reset rather than silently destroying the correction.
 		//
-		// The rating reset runs through the rating service: it is the one writer of a Work's
-		// maturity, and the reset erases rows answered against the old grid so the new kind
-		// is rated on its own terms before release.
+		// The rating reset runs through the rating service in the same transaction as the type
+		// write below: it erases rows answered against the old grid so the new kind is rated on
+		// its own terms before release, and it waits until every refusal has passed so a refused
+		// combined edit leaves the existing rating untouched.
+		let typeChanged = false;
 		if (data.type !== undefined && data.type !== work.type) {
 			if (work.visibility === "released") {
 				return c.json(
@@ -235,10 +239,17 @@ const workEditorRoutes = new Hono()
 					409,
 				);
 			}
-			work = await resetRatingForTypeChange(work);
+			typeChanged = true;
 			// The rest of this handler — the closed-rung grid, the rating declaration, the
-			// readiness gates — reads the kind the request LEAVES the Work as.
-			work = { ...work, type: data.type };
+			// readiness gates — reads the kind and reset rating the request LEAVES the Work as.
+			// Nothing is written yet; the reset and type land together after every refusal.
+			work = {
+				...work,
+				type: data.type,
+				maturity: "unrated",
+				maturityRows: {},
+				maturityNotes: [],
+			};
 		}
 
 		const releasing = data.visibility === "released" && work.visibility !== "released";
@@ -288,20 +299,37 @@ const workEditorRoutes = new Hono()
 		// here rather than silently dropped — and told where the appeal is, since the
 		// refusal is otherwise indistinguishable from the edit not having saved.
 		if (data.maturityRows !== undefined) {
-			const declared = await declareRating(work, { rows: data.maturityRows });
-			if (declared === "locked") {
-				return c.json(
-					{
-						error:
-							"An operator set this Work's rating. You can make it more cautious at any time; to lower it, appeal.",
-						code: "maturity_locked",
-					},
-					409,
-				);
+			if (typeChanged) {
+				// A kind change stores its fresh answer in the final transaction with the reset,
+				// but the gates below still read the answer this request carries.
+				const preview = previewDeclaredRating(work, { rows: data.maturityRows }, now);
+				if (preview === "locked") {
+					return c.json(
+						{
+							error:
+								"An operator set this Work's rating. You can make it more cautious at any time; to lower it, appeal.",
+							code: "maturity_locked",
+						},
+						409,
+					);
+				}
+				work = preview;
+			} else {
+				const declared = await declareRating(work, { rows: data.maturityRows });
+				if (declared === "locked") {
+					return c.json(
+						{
+							error:
+								"An operator set this Work's rating. You can make it more cautious at any time; to lower it, appeal.",
+							code: "maturity_locked",
+						},
+						409,
+					);
+				}
+				// Re-read, so the gates below and the rest of this handler read the row the
+				// service just wrote rather than the one loaded before it.
+				work = declared;
 			}
-			// Re-read, so the gates below and the rest of this handler read the row the
-			// service just wrote rather than the one loaded before it.
-			work = declared;
 		}
 
 		// 🚨 **The release conditions read the Work as this request leaves it, not as it was
@@ -430,7 +458,7 @@ const workEditorRoutes = new Hono()
 			if (refusal) return c.json(refusal.body, refusal.status);
 		}
 
-		const updates: Record<string, unknown> = { updatedAt: new Date() };
+		const updates: Record<string, unknown> = { updatedAt: now };
 		if (data.type !== undefined) updates.type = data.type;
 		if (data.slug !== undefined) updates.slug = data.slug;
 		else if (derivedSlug) updates.slug = derivedSlug;
@@ -588,10 +616,21 @@ const workEditorRoutes = new Hono()
 
 		let updated: typeof works.$inferSelect;
 		let archivedKeeps: Set<string> | null = null;
-		if (archivesSource) {
+		if (archivesSource || typeChanged) {
 			const result = await db.transaction(async (tx) => {
-				const archived = await archiveCurrentMedia(work, tx);
-				const [row] = await tx.update(works).set(updates).where(eq(works.id, id)).returning();
+				const archived = archivesSource ? await archiveCurrentMedia(work, tx) : null;
+				const [typed] = await tx.update(works).set(updates).where(eq(works.id, id)).returning();
+				let row = typed;
+				if (typeChanged) {
+					row = await resetRatingForTypeChange(typed, now, tx);
+					if (data.maturityRows !== undefined) {
+						const declared = await declareRating(row, { rows: data.maturityRows }, now, tx);
+						if (declared === "locked") {
+							throw new Error("Rating lock changed during a type change");
+						}
+						row = declared;
+					}
+				}
 				return { row, keeps: archived?.keeps ?? null };
 			});
 			updated = result.row;

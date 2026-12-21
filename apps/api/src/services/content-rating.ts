@@ -53,6 +53,7 @@ import { notify } from "./notifications.js";
 import { queueWorkListingSync } from "./work-listing.js";
 
 type WorkRow = typeof works.$inferSelect;
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type RatingAppealRow = typeof workRatingAppeals.$inferSelect;
 
 /** The rating a Work currently carries, read back in the shared vocabulary. */
@@ -98,6 +99,50 @@ export function declaredRating(
 	return fromRows ? { maturity: fromRows, notes: notesFromRows(normalized) } : {};
 }
 
+/** The columns a declaration would write, or `"locked"` when the answer is refused. */
+function ratingDeclarationUpdates(
+	work: Pick<WorkRow, "maturity" | "maturityNotes" | "maturitySource" | "type">,
+	rows: unknown,
+	now: Date,
+): "locked" | Partial<typeof works.$inferInsert> {
+	const current = ratingOf(work);
+	const grid = gridFor(work.type);
+	const declared = declaredRating(rows, grid);
+	const maturity = declared.maturity ?? current.maturity;
+
+	if (current.locked && !isAtLeastAsCautious(maturity, current.maturity)) return "locked";
+
+	const updates: Partial<typeof works.$inferInsert> = { updatedAt: now };
+	updates.maturityRows = normalizeMaturityRows(rows, grid);
+	if (maturity !== current.maturity) {
+		updates.maturity = maturity;
+		updates.maturitySetAt = now;
+		// Raising past an operator's call is still the creator's own declaration, so the
+		// source returns to them — and with it the ability to come back down to what the
+		// operator set. Lowering below that still takes an appeal, because the operator's
+		// value is where `isAtLeastAsCautious` is measured from once they have set it.
+		updates.maturitySource = "creator";
+	}
+	if (declared.notes) updates.maturityNotes = normalizeContentNotes(declared.notes);
+	return updates;
+}
+
+/**
+ * The row a declaration would leave in memory, without writing it.
+ *
+ * Used when the declaration is stored in the same transaction as a kind change: the gates
+ * that run before the write still have to read the answer the request carries.
+ */
+export function previewDeclaredRating(
+	work: WorkRow,
+	input: { rows: unknown },
+	now: Date = new Date(),
+): WorkRow | DeclineRefusal {
+	const updates = ratingDeclarationUpdates(work, input.rows, now);
+	if (updates === "locked") return "locked";
+	return { ...work, ...updates };
+}
+
 /**
  * The creator declaring their own Work's rating, through the rating matrix.
  *
@@ -110,29 +155,18 @@ export async function declareRating(
 	work: WorkRow,
 	input: { rows: unknown },
 	now: Date = new Date(),
+	tx?: Tx,
 ): Promise<WorkRow | DeclineRefusal> {
-	const current = ratingOf(work);
-	const grid = gridFor(work.type);
-	const declared = declaredRating(input.rows, grid);
-	const maturity = declared.maturity ?? current.maturity;
+	const updates = ratingDeclarationUpdates(work, input.rows, now);
+	if (updates === "locked") return "locked";
 
-	if (current.locked && !isAtLeastAsCautious(maturity, current.maturity)) return "locked";
-
-	const updates: Partial<typeof works.$inferInsert> = { updatedAt: now };
-	updates.maturityRows = normalizeMaturityRows(input.rows, grid);
-	if (maturity !== current.maturity) {
-		updates.maturity = maturity;
-		updates.maturitySetAt = now;
-		// Raising past an operator's call is still the creator's own declaration, so the
-		// source returns to them — and with it the ability to come back down to what the
-		// operator set. Lowering below that still takes an appeal, because the operator's
-		// value is where `isAtLeastAsCautious` is measured from once they have set it.
-		updates.maturitySource = "creator";
-	}
-	if (declared.notes) updates.maturityNotes = normalizeContentNotes(declared.notes);
-
-	const [updated] = await db.update(works).set(updates).where(eq(works.id, work.id)).returning();
-	await queueWorkListingSync(work.id);
+	const [updated] = await (tx ?? db)
+		.update(works)
+		.set(updates)
+		.where(eq(works.id, work.id))
+		.returning();
+	// A transaction's caller asks for the listing sync once, after it commits.
+	if (!tx) await queueWorkListingSync(work.id);
 	return updated;
 }
 
@@ -155,8 +189,9 @@ export async function declareRating(
 export async function resetRatingForTypeChange(
 	work: WorkRow,
 	now: Date = new Date(),
+	tx?: Tx,
 ): Promise<WorkRow> {
-	const [updated] = await db
+	const [updated] = await (tx ?? db)
 		.update(works)
 		.set({
 			maturity: "unrated",
@@ -167,7 +202,8 @@ export async function resetRatingForTypeChange(
 		})
 		.where(eq(works.id, work.id))
 		.returning();
-	await queueWorkListingSync(work.id);
+	// A transaction's caller asks for the listing sync once, after it commits.
+	if (!tx) await queueWorkListingSync(work.id);
 	return updated;
 }
 
