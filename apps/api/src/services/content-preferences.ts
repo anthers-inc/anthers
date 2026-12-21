@@ -87,6 +87,7 @@ import { createSetupIntent, listCardPaymentMethods, paymentsConfigured } from ".
 import { ensureStripeCustomer } from "./billing.js";
 import { maturityLocked } from "./parental-controls.js";
 import { payoutStanding } from "./payouts.js";
+import { forgetRequestReads, memoizeRequestRead } from "./request-scope.js";
 
 /** A credit card's funding type: the original proof. Stored rather than assumed, so a second one cannot make the existing rows ambiguous. */
 export const CARD_FUNDING_METHOD = "card_funding";
@@ -119,16 +120,19 @@ function displayOr(stored: string | null, fallback: MaturityDisplay): MaturityDi
 	return stored && isMaturityDisplay(stored) ? stored : fallback;
 }
 
-/** What this user has asked to meet. Defaults all the way down for a signed-out visitor. */
-export async function contentPreferencesFor(userId: number | null): Promise<ContentPreferences> {
-	const fallback = {
+const preferencesKey = (userId: number) => `content-preferences:${userId}`;
+
+function defaultContentPreferences(): ContentPreferences {
+	return {
 		mature: DEFAULT_MATURITY_DISPLAY.mature,
 		adult: DEFAULT_MATURITY_DISPLAY.adult,
 		notes: normalizeNoteDisplays(null),
 		adultAccess: NO_ADULT_ACCESS,
 	};
-	if (userId == null) return fallback;
+}
 
+async function loadContentPreferences(userId: number): Promise<ContentPreferences> {
+	const fallback = defaultContentPreferences();
 	const [row] = await db
 		.select({
 			optIn: userPreferences.adultOptIn,
@@ -154,6 +158,17 @@ export async function contentPreferencesFor(userId: number | null): Promise<Cont
 			canReach: row.optIn && row.verifiedAt != null,
 		},
 	};
+}
+
+/** Drop the cached read when this request has just written the preferences. */
+function forgetContentPreferences(userId: number): void {
+	forgetRequestReads(preferencesKey(userId));
+}
+
+/** What this user has asked to meet. Defaults all the way down for a signed-out visitor. */
+export async function contentPreferencesFor(userId: number | null): Promise<ContentPreferences> {
+	if (userId == null) return defaultContentPreferences();
+	return memoizeRequestRead(preferencesKey(userId), () => loadContentPreferences(userId));
 }
 
 /**
@@ -203,6 +218,7 @@ export async function setMaturityDisplay(
 		})
 		.onConflictDoUpdate({ target: userPreferences.userId, set: updates });
 
+	forgetContentPreferences(userId);
 	return contentPreferencesFor(userId);
 }
 
@@ -235,24 +251,8 @@ export async function adultAccessFor(userId: number | null): Promise<AdultAccess
 	// merely locked. Answering `NO_ADULT_ACCESS` here rather than branching at every call
 	// site is what makes that the default everywhere instead of something to remember.
 	if (userId == null) return NO_ADULT_ACCESS;
-
-	const [row] = await db
-		.select({
-			optIn: userPreferences.adultOptIn,
-			verifiedAt: userPreferences.adultVerifiedAt,
-			method: userPreferences.adultVerifiedMethod,
-		})
-		.from(userPreferences)
-		.where(eq(userPreferences.userId, userId))
-		.limit(1);
-	if (!row) return NO_ADULT_ACCESS;
-
-	return {
-		optIn: row.optIn,
-		verifiedAt: row.verifiedAt,
-		method: row.method,
-		canReach: row.optIn && row.verifiedAt != null,
-	};
+	// Shares the request's one preference read with `adultVisibility` and the access context.
+	return (await contentPreferencesFor(userId)).adultAccess;
 }
 
 /**
@@ -773,6 +773,7 @@ export async function enableAdultAccess(
 				updatedAt: now,
 			},
 		});
+	forgetContentPreferences(userId);
 
 	return { optIn: true, verifiedAt, method, canReach: true };
 }
@@ -800,6 +801,7 @@ export async function disableAdultAccess(
 		.update(userPreferences)
 		.set({ adultOptIn: false, updatedAt: now })
 		.where(eq(userPreferences.userId, userId));
+	forgetContentPreferences(userId);
 	const state = await adultAccessFor(userId);
 	return state;
 }

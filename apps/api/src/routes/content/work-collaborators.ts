@@ -31,7 +31,7 @@ import { notBlockedBy } from "../../services/blocks.js";
 import { removeCreatorSpace } from "../../services/creator-space.js";
 import { purgeWorkMedia } from "../../services/media-purge.js";
 import { notify } from "../../services/notifications.js";
-import { isWorkOwner, isWorkPublisher } from "../../services/work-owners.js";
+import { forgetWorkOwners, isWorkOwner, isWorkPublisher } from "../../services/work-owners.js";
 import { moveWorkPublisher, removeWorkListing } from "../../services/work-publisher.js";
 
 /** The URL a Work lives at, for a notification that should land on the object. */
@@ -131,6 +131,7 @@ export const workCollaboratorRoutes = new Hono()
 							status: "pending",
 						})
 						.returning();
+			forgetWorkOwners();
 
 			await notify({
 				userId: target.id,
@@ -261,6 +262,7 @@ export const workCollaboratorRoutes = new Hono()
 			.update(workCollaborators)
 			.set({ status: "accepted", respondedAt: new Date() })
 			.where(eq(workCollaborators.id, row.id));
+		forgetWorkOwners();
 
 		const [work] = await db
 			.select({ title: works.title, slug: works.slug, publicId: works.publicId })
@@ -303,6 +305,7 @@ export const workCollaboratorRoutes = new Hono()
 			.update(workCollaborators)
 			.set({ status: "declined", respondedAt: new Date() })
 			.where(eq(workCollaborators.id, row.id));
+		forgetWorkOwners();
 
 		if (row.invitedById) {
 			await notify({
@@ -351,6 +354,7 @@ export const workCollaboratorRoutes = new Hono()
 				.update(workCollaborators)
 				.set({ status: "declined", respondedAt: new Date() })
 				.where(eq(workCollaborators.id, row.id));
+			forgetWorkOwners();
 			return c.body(null, 204);
 		}
 
@@ -361,6 +365,7 @@ export const workCollaboratorRoutes = new Hono()
 		if (work.creatorId !== user.id) {
 			if (!row) return c.json({ error: "Collaborator not found" }, 404);
 			await db.delete(workCollaborators).where(eq(workCollaborators.id, row.id));
+			forgetWorkOwners();
 			return c.body(null, 204);
 		}
 
@@ -424,6 +429,7 @@ export const workCollaboratorRoutes = new Hono()
 			console.error(`[work-collaborators] creator-space cleanup failed for Work ${workId}:`, error);
 		});
 		await db.delete(works).where(eq(works.id, workId));
+		forgetWorkOwners();
 		return c.body(null, 204);
 	})
 
