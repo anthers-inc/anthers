@@ -12,7 +12,7 @@
 // logged-out chrome sets it false and draws one grass floor under the footer.
 // Baked decor colors come from ./meadowColors (they track theme.css's four families).
 
-import { pollenDataUri } from "@anthers/brand";
+import { pollenDataUri } from "@anthers/brand/decor";
 import { MeadowFloor } from "./MeadowFloor";
 import { decorColors, decorVariant } from "./meadowColors";
 import { useDecorMode } from "./useDecorMode";

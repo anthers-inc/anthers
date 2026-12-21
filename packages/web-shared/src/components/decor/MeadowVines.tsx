@@ -16,7 +16,7 @@ import {
 	type VineStyle,
 	vineTileDataUri,
 	wovenVineTileDataUri,
-} from "@anthers/brand";
+} from "@anthers/brand/decor";
 import { BrandGlyph } from "./BrandGlyph";
 import { decorColors, decorVariant } from "./meadowColors";
 import { useDecorMode } from "./useDecorMode";

@@ -1,5 +1,5 @@
 {
-	"note": "The curated set: source art promoted for use in code, with friendly ids. Authored, not generated — `bun run brand:add <icon-id> --as <friendly-id>` appends here, and hand edits are fine. `path` is relative to packages/brand/svg; `nounId` is the Noun Project icon id, which the filename also carries and which the codegen checks against it. `why` is the reason this particular asset was chosen, and it is the only place that reason survives.",
+	"note": "The curated set: source art promoted for use in code, with friendly ids. Authored, not generated — `bun run brand:add <icon-id> --as <friendly-id>` appends here, and hand edits are fine. `path` is relative to packages/brand/svg; `nounId` is the Noun Project icon id, which the filename also carries and which the codegen checks against it. `why` is the reason this particular asset was chosen, and it is the only place that reason survives. `load: \"lazy\"` keeps an icon out of the synchronous browser map (`@anthers/brand/core`) and loads its own module on demand.",
 	"icons": [
 		{
 			"id": "bee",
@@ -62,37 +62,43 @@
 		{
 			"id": "wreath",
 			"nounId": 7366648,
-			"path": "nature/botanical-borders-and-frames-228479/noun-botanical-circle-frame-7366648.svg"
+			"path": "nature/botanical-borders-and-frames-228479/noun-botanical-circle-frame-7366648.svg",
+			"load": "lazy"
 		},
 		{
 			"id": "frame-round",
 			"nounId": 7366626,
 			"path": "nature/botanical-borders-and-frames-228479/noun-botanical-round-frame-7366626.svg",
-			"why": "The single round botanical frame that sits behind every Anthers Badge on the marketing site — one consistent wreath for all of them."
+			"why": "The single round botanical frame that sits behind every Anthers Badge on the marketing site — one consistent wreath for all of them.",
+			"load": "lazy"
 		},
 		{
 			"id": "wreath-root",
 			"nounId": 7366645,
 			"path": "nature/botanical-borders-and-frames-228479/noun-botanical-circle-border-7366645.svg",
-			"why": "One wreath per Anthers Badge, sparse through full, so the ladder echoes growing support."
+			"why": "One wreath per Anthers Badge, sparse through full, so the ladder echoes growing support.",
+			"load": "lazy"
 		},
 		{
 			"id": "wreath-sprout",
 			"nounId": 6832659,
 			"path": "nature/botanical-borders-and-frames-228479/noun-leafy-wreath-6832659.svg",
-			"why": "One wreath per Anthers Badge, sparse through full, so the ladder echoes growing support."
+			"why": "One wreath per Anthers Badge, sparse through full, so the ladder echoes growing support.",
+			"load": "lazy"
 		},
 		{
 			"id": "wreath-petal",
 			"nounId": 6832663,
 			"path": "nature/botanical-borders-and-frames-228479/noun-floral-wreath-6832663.svg",
-			"why": "One wreath per Anthers Badge, sparse through full, so the ladder echoes growing support."
+			"why": "One wreath per Anthers Badge, sparse through full, so the ladder echoes growing support.",
+			"load": "lazy"
 		},
 		{
 			"id": "wreath-blossom",
 			"nounId": 7366620,
 			"path": "nature/botanical-borders-and-frames-228479/noun-leafy-circle-border-7366620.svg",
-			"why": "One wreath per Anthers Badge, sparse through full, so the ladder echoes growing support."
+			"why": "One wreath per Anthers Badge, sparse through full, so the ladder echoes growing support.",
+			"load": "lazy"
 		},
 		{
 			"id": "corner-leafy",
@@ -128,19 +134,22 @@
 			"id": "sticker-butterfly-small",
 			"nounId": 6418766,
 			"path": "nature/animals-216574/noun-butterfly-6418766.svg",
-			"why": "First Sticker batch, $0.25. The simplest of the three butterflies."
+			"why": "First Sticker batch, $0.25. The simplest of the three butterflies.",
+			"load": "lazy"
 		},
 		{
 			"id": "sticker-butterfly-medium",
 			"nounId": 4617437,
 			"path": "nature/uncollected/noun-butterfly-4617437.svg",
-			"why": "First Sticker batch, $0.50. The middle of the three butterflies."
+			"why": "First Sticker batch, $0.50. The middle of the three butterflies.",
+			"load": "lazy"
 		},
 		{
 			"id": "sticker-butterfly-large",
 			"nounId": 3662383,
 			"path": "nature/uncollected/noun-butterfly-3662383.svg",
-			"why": "First Sticker batch, $1.00. The most elaborate of the three butterflies."
+			"why": "First Sticker batch, $1.00. The most elaborate of the three butterflies.",
+			"load": "lazy"
 		}
 	]
 }

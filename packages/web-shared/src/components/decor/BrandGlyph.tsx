@@ -16,7 +16,8 @@
 // equal specificity by layer order. The responsive `sm:block` variant
 // applies on top inside its `@media`.
 
-import { type BrandIconName, iconDataUri } from "@anthers/brand";
+import { type BrandIconName, coreIconDataUri, loadIconDataUri } from "@anthers/brand/core";
+import { useEffect, useState } from "react";
 
 export function BrandGlyph({
 	name,
@@ -27,14 +28,30 @@ export function BrandGlyph({
 	className?: string;
 	style?: React.CSSProperties;
 }) {
-	const url = `url("${iconDataUri(name, "#000")}")`;
+	// Core icons resolve synchronously on every render. Lazy icons (the Sticker
+	// butterflies and the unused wreath set) load their own chunk after mount; until it
+	// arrives the glyph keeps its box and carries no mask rather than a wrong icon.
+	const coreUrl = coreIconDataUri(name, "#000");
+	const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+	useEffect(() => {
+		if (coreUrl !== null) return;
+		let canceled = false;
+		setLoadedUrl(null);
+		void loadIconDataUri(name, "#000").then((url) => {
+			if (!canceled) setLoadedUrl(url);
+		});
+		return () => {
+			canceled = true;
+		};
+	}, [name, coreUrl]);
+	const url = coreUrl ?? loadedUrl;
+	const mask = url ? `url("${url}")` : undefined;
 	return (
 		<span
 			aria-hidden="true"
 			className={`brand-glyph ${className ?? ""}`}
 			style={{
-				maskImage: url,
-				WebkitMaskImage: url,
+				...(mask ? { maskImage: mask, WebkitMaskImage: mask } : {}),
 				...style,
 			}}
 		/>

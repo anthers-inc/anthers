@@ -7,7 +7,7 @@
 // (see meadowColors); the tile is nudged down 6px so the blade bases sit just below the
 // clip edge (no gap).
 
-import { grassFloorDataUri } from "@anthers/brand";
+import { grassFloorDataUri } from "@anthers/brand/decor";
 import { BrandGlyph } from "./BrandGlyph";
 import { decorColors, decorVariant } from "./meadowColors";
 import { useDecorMode } from "./useDecorMode";
