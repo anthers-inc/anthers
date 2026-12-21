@@ -489,28 +489,17 @@ export interface CreatorEarningsScopeSummary {
 }
 
 /**
- * Every included cycle's money, and how many distinct supporters it came from.
+ * One scope's lines and distinct-supporter count, from the report's single cycle read.
  *
  * 🚨 **`subscriberCount` is `COUNT(DISTINCT subscriber_id)` over the scope, never a sum of the
  * monthly counts.** One supporter who gave in three months of a quarter is one supporter; adding
  * three monthly counts would call them three and make a steady supporter look like growth.
  */
-async function readScope(creatorId: number, cycles: string[]): Promise<ExactScope> {
-	const [lines, supporters] = await Promise.all([
-		cycleEarningsTotals(creatorId, cycles),
-		db
-			.select({
-				count: sql<number>`COUNT(DISTINCT ${poolDistributions.subscriberId})::int`,
-			})
-			.from(poolDistributions)
-			.where(
-				and(
-					eq(poolDistributions.creatorId, creatorId),
-					inArray(poolDistributions.billingCycle, cycles),
-				),
-			),
-	]);
-
+function scopeFromLines(
+	cycles: readonly string[],
+	lines: CycleEarningsTotals[],
+	subscriberCount: number,
+): ExactScope {
 	let pool = new Decimal(0);
 	let sticker = new Decimal(0);
 	let badge = new Decimal(0);
@@ -522,14 +511,86 @@ async function readScope(creatorId: number, cycles: string[]): Promise<ExactScop
 		sale = sale.plus(line.sale);
 	}
 	return {
-		cycles,
+		cycles: [...cycles],
 		lines,
 		pool,
 		sticker,
 		badge,
 		sale,
-		subscriberCount: Number(supporters[0]?.count ?? 0),
+		subscriberCount,
 		settled: lines.length > 0 && lines.every((line) => line.settled),
+	};
+}
+
+/** Pick the requested cycles' lines out of the single union read, preserving order. */
+function linesForCycles(
+	cycles: readonly string[],
+	byCycle: Map<string, CycleEarningsTotals>,
+): CycleEarningsTotals[] {
+	return cycles.flatMap((cycle) => {
+		const line = byCycle.get(cycle);
+		return line ? [line] : [];
+	});
+}
+
+/**
+ * Load every cycle the report needs once, then derive the current scope, previous scope and
+ * history from the same rows.
+ *
+ * 🚨 **The three windows overlap and reading them separately could disagree.** A quarter, its
+ * previous quarter and the twelve-cycle history share months; one union read of the four source
+ * tables plus one filtered supporter-count query produce all three views from identical rows, and
+ * replace the fourteen separate statements the three windows used to issue.
+ */
+async function readEarningsReportCycles(
+	creatorId: number,
+	currentCycles: readonly string[],
+	previousCycles: readonly string[] | null,
+	historyCycles: readonly string[],
+): Promise<{
+	currentScope: ExactScope;
+	previousScope: ExactScope | null;
+	historyLines: CycleEarningsTotals[];
+}> {
+	const union = [
+		...new Set([...currentCycles, ...(previousCycles ?? []), ...historyCycles]),
+	].sort();
+	const supporterQuery = db
+		.select({
+			current: sql<number>`(COUNT(DISTINCT ${poolDistributions.subscriberId}) FILTER (WHERE ${inArray(poolDistributions.billingCycle, [...currentCycles])}))::int`,
+			previous: previousCycles
+				? sql<number>`(COUNT(DISTINCT ${poolDistributions.subscriberId}) FILTER (WHERE ${inArray(poolDistributions.billingCycle, [...previousCycles])}))::int`
+				: sql<number>`0::int`,
+		})
+		.from(poolDistributions)
+		.where(
+			and(
+				eq(poolDistributions.creatorId, creatorId),
+				inArray(poolDistributions.billingCycle, union),
+			),
+		);
+
+	const [lines, supporters] = await Promise.all([
+		cycleEarningsTotals(creatorId, union),
+		supporterQuery,
+	]);
+	const byCycle = new Map(lines.map((line) => [line.cycle, line]));
+	const [support] = supporters;
+
+	return {
+		currentScope: scopeFromLines(
+			currentCycles,
+			linesForCycles(currentCycles, byCycle),
+			Number(support?.current ?? 0),
+		),
+		previousScope: previousCycles
+			? scopeFromLines(
+					previousCycles,
+					linesForCycles(previousCycles, byCycle),
+					Number(support?.previous ?? 0),
+				)
+			: null,
+		historyLines: linesForCycles(historyCycles, byCycle),
 	};
 }
 
@@ -1147,10 +1208,8 @@ export async function creatorEarningsReport({
 	const previousCycles = scope === "lifetime" ? null : previousScopeCyclesTo(scope, anchorCycle);
 	const historyCycles = earningsWindow(anchorCycle, EARNINGS_HISTORY_CYCLES);
 
-	const [currentScope, previousScope, historyLines, works] = await Promise.all([
-		readScope(creatorId, cycles),
-		previousCycles ? readScope(creatorId, previousCycles) : Promise.resolve(null),
-		cycleEarningsTotals(creatorId, historyCycles),
+	const [{ currentScope, previousScope, historyLines }, works] = await Promise.all([
+		readEarningsReportCycles(creatorId, cycles, previousCycles, historyCycles),
 		cycleWorkEarnings({ creatorId, cycles }),
 	]);
 
