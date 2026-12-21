@@ -228,14 +228,20 @@ export default function VideoPlayer({
 			return;
 		}
 		let dead = false;
+		const controller = new AbortController();
 		const urls: Record<number, string> = {};
 		void (async () => {
 			for (const t of captions) {
+				if (dead) return;
 				try {
-					const res = await apiFetch(t.url);
+					const res = await apiFetch(t.url, { signal: controller.signal });
+					if (dead) return;
 					if (!res.ok) continue;
-					urls[t.id] = URL.createObjectURL(new Blob([await res.text()], { type: "text/vtt" }));
+					const text = await res.text();
+					if (dead) return;
+					urls[t.id] = URL.createObjectURL(new Blob([text], { type: "text/vtt" }));
 				} catch {
+					if (dead) return;
 					// A track that cannot be read is skipped: the menu loses a language, it
 					// does not error the page — the degraded case the user still controls.
 				}
@@ -244,6 +250,7 @@ export default function VideoPlayer({
 		})();
 		return () => {
 			dead = true;
+			controller.abort();
 			for (const url of Object.values(urls)) URL.revokeObjectURL(url);
 		};
 	}, [captions]);
@@ -389,6 +396,7 @@ export default function VideoPlayer({
 	useEffect(() => {
 		const video = videoRef.current;
 		if (!video || !playedSrc) return;
+		let dead = false;
 
 		const isHls = playedSrc.endsWith(".m3u8");
 
@@ -396,6 +404,7 @@ export default function VideoPlayer({
 			// Try HLS.js first (most browsers)
 			import("hls.js")
 				.then(({ default: Hls }) => {
+					if (dead) return;
 					if (Hls.isSupported()) {
 						const hls = new Hls({
 							maxBufferLength: 30,
@@ -480,6 +489,7 @@ export default function VideoPlayer({
 					}
 				})
 				.catch(() => {
+					if (dead) return;
 					// hls.js not available, try native
 					video.src = playedSrc;
 				});
@@ -498,6 +508,7 @@ export default function VideoPlayer({
 		}
 
 		return () => {
+			dead = true;
 			if (hlsRef.current) {
 				hlsRef.current.destroy();
 				hlsRef.current = null;
