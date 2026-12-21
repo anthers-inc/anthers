@@ -34,7 +34,7 @@ import type { Post, PostListItem } from "@anthers/web-shared/types";
 import Modal from "@anthers/web-shared/ui/Modal";
 import Skeleton, { SkeletonText } from "@anthers/web-shared/ui/Skeleton";
 import { XMarkIcon } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import WorkCard from "../components/cards/WorkCard";
 import SaveButton from "../components/library/SaveButton";
 import CommentThread from "../components/post/CommentThread";
@@ -44,6 +44,7 @@ import SharePostButton from "../components/post/SharePostButton";
 import StickerBar from "../components/post/StickerBar";
 import VoteControl from "../components/post/VoteControl";
 import { InlineField } from "../components/work/Editing";
+import { usePostRead } from "./page-reads";
 
 const SCHEDULE_FALLBACK = "Couldn't save this just now.";
 
@@ -89,8 +90,7 @@ export default function PostPage() {
 	const location = useLocation();
 	const navigate = useNavigate();
 	const { isAuthenticated, user } = useAuth();
-	const [post, setPost] = useState<Post | null>(null);
-	const [loading, setLoading] = useState(true);
+	const { post, loading, applyLoaded } = usePostRead(slug);
 	usePageTitle(post?.displayTitle ?? post?.title ?? null);
 
 	// ── Owner actions (publish / pin) ──
@@ -107,50 +107,23 @@ export default function PostPage() {
 	const payoutsReady = usePayoutsReady();
 	const permissionMissing = usePublishingPermissionMissing();
 
-	/** Path whose post is already in state — see the skip below. */
-	const loadedPath = useRef<string | null>(null);
-
-	/** Put a loaded post in state, remembering the canonical address its guards use. */
-	const applyLoaded = useCallback((loaded: Post) => {
-		setPost(loaded);
-		loadedPath.current = postUrl(loaded);
-	}, []);
-
-	useEffect(() => {
-		if (!slug) return;
-		// Don't re-fetch when the URL merely settled to its canonical form. The canonicalize
-		// effect below rewrites a bare `/posts/{slug}` to `/posts/{slug}-{publicId}`, which
-		// changes the route param and re-runs this effect — so without the guard the page
-		// fetched itself a second time behind a `setLoading(true)` that tore the rendered
-		// page down to a spinner first.
-		if (loadedPath.current === `/posts/${slug}`) return;
-		setLoading(true);
-
-		// Only the post. Comments belong to <CommentThread>, which fetches and owns them —
-		// this page used to fetch them too, into state nothing rendered, so every post view
-		// asked the API for the same comments twice.
-		client.api.content.posts[":slug"]
-			.$get({ param: { slug } })
-			.then(async (res) => (res.ok ? ((await res.json()) as unknown as { post: Post }) : null))
-			.then((postData) => {
-				if (postData?.post) applyLoaded(postData.post);
-			})
-			.catch(console.error)
-			.finally(() => setLoading(false));
-	}, [slug, applyLoaded]);
-
 	// Canonicalize the URL to /posts/{slug}-{publicId} once the post resolves — on load,
 	// and after a retitle save (the slug re-derives from the title, and the save adopts
 	// the post whose canonical address is the new one).
-	// Guard: only navigate when the path differs, so replacing (which re-runs this
-	// effect via the new slug param) settles rather than looping.
+	// Guard: only navigate when the path differs and the route's slug names this post, so
+	// replacing settles rather than looping and a stale post cannot pull another post's
+	// address back to itself.
 	useEffect(() => {
-		if (!post) return;
+		if (!post || !slug) return;
 		const canonical = postUrl(post);
-		if (location.pathname !== canonical) {
+		const belongs =
+			slug === post.slug ||
+			slug === `${post.slug}-${post.publicId}` ||
+			slug === String(post.publicId);
+		if (belongs && location.pathname !== canonical) {
 			navigate(canonical, { replace: true });
 		}
-	}, [post, location.pathname, navigate]);
+	}, [post, slug, location.pathname, navigate]);
 
 	// Escape closes whichever modal is open, the keyboard half of the door; the pointer
 	// half is each modal's own ✕ / Cancel.
@@ -221,10 +194,13 @@ export default function PostPage() {
 		const fresh = await client.api.content.posts[":slug"].$get({
 			param: { slug: adopted.slug },
 		});
-		if (fresh.ok) {
-			applyLoaded(((await fresh.json()) as unknown as { post: Post }).post);
-		} else {
-			applyLoaded({ ...post, ...adopted });
+		const loaded = fresh.ok
+			? ((await fresh.json()) as unknown as { post: Post }).post
+			: { ...post, ...adopted };
+		applyLoaded(loaded);
+		const canonical = postUrl(loaded);
+		if (location.pathname !== canonical) {
+			navigate(canonical, { replace: true });
 		}
 	};
 

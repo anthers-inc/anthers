@@ -7,11 +7,8 @@ import { usePageTitle } from "@anthers/web-shared/page-title";
 import { postUrl } from "@anthers/web-shared/postUrl";
 import { creatorProjectUrl, profileUrl } from "@anthers/web-shared/profile";
 import { Link, useParams } from "@anthers/web-shared/router";
-import { client } from "@anthers/web-shared/rpc";
-import type { Project } from "@anthers/web-shared/types";
 import Skeleton from "@anthers/web-shared/ui/Skeleton";
 import { hasSeveralOwners, ownerNames } from "@anthers/web-shared/work-owners";
-import { useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useReportVisit } from "@/lib/attention";
@@ -24,6 +21,7 @@ import OwnerProjectEditor from "../components/project/OwnerProjectEditor";
 import ProjectBreadcrumb from "../components/project/ProjectBreadcrumb";
 import { useTopBarViewAs } from "../components/work/ViewAs";
 import { isAlbum, tracksFrom } from "../lib/tracks";
+import { useProjectRead } from "./page-reads";
 
 const PROJECT_SKELETON_CARDS = ["a", "b", "c", "d", "e", "f"];
 
@@ -72,31 +70,10 @@ export default function ProjectPage() {
 	const { slug } = useParams<{ slug: string }>();
 	const { user } = useAuth();
 	const preview = usePreviewQuery();
-	const [project, setProject] = useState<Project | null>(null);
-	const [loading, setLoading] = useState(true);
-	usePageTitle(project?.title ?? null);
-	const [error, setError] = useState<string | null>(null);
-
 	/** Stable string, so the effect re-runs on a change of the preview's value not identity. */
 	const previewKey = JSON.stringify(preview);
-
-	// biome-ignore lint/correctness/useExhaustiveDependencies: previewKey is the trigger, never a read — a preview is an ANSWER the server computes, so the row re-reads when it changes
-	useEffect(() => {
-		if (!slug) return;
-		setLoading(true);
-		client.api.content.projects[":slug"]
-			.$get({ param: { slug } })
-			.then(async (res) => {
-				if (!res.ok) {
-					setError("Project not found.");
-					return;
-				}
-				const data = await res.json();
-				setProject(data.project as Project);
-			})
-			.catch(() => setError("Project not found."))
-			.finally(() => setLoading(false));
-	}, [slug, previewKey]);
+	const { project, loading, error, setProject } = useProjectRead(slug, previewKey);
+	usePageTitle(project?.title ?? null);
 
 	// Attention tracking — a Project view is a page_view for the creator.
 	// A Project holds no work of its own, so browsing one records the visit
