@@ -5,12 +5,14 @@
  * The HLS effect imports hls.js before attaching, and the caption loader builds blob URLs
  * after fetching each track. Without cancellation guards a late import could attach an old
  * source over a new one or after teardown, and a stale caption load could keep fetching and
- * leak blob URLs that cleanup had already passed.
+ * leak blob URLs that cleanup had already passed. The TileHoverPreview lifecycle test also
+ * covers keeping a running preview attached when its parent re-renders with a fresh work literal.
  */
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { AuthProvider } from "@anthers/web-shared/auth";
 import { MemoryRouter } from "@anthers/web-shared/router";
+import TileHoverPreview from "../cards/TileHoverPreview";
 import { act, createElement, render } from "../payments/render-hooks";
 import VideoPlayer from "./VideoPlayer";
 
@@ -195,5 +197,50 @@ describe("VideoPlayer async lifecycle", () => {
 			await wait(10);
 		});
 		expect(createdUrls).toHaveLength(2);
+	});
+});
+
+describe("TileHoverPreview lifecycle", () => {
+	it("does not tear down the preview when its parent re-renders with a fresh work object", async () => {
+		const onDone = () => {};
+		function Harness({ workId }: { workId: number }) {
+			return createElement(TileHoverPreview, {
+				work: { id: workId, type: "video", creatorId: 9 },
+				onDone,
+			});
+		}
+		const tree = (workId: number) =>
+			createElement(
+				MemoryRouter,
+				{ initialEntries: ["/"] },
+				createElement(AuthProvider, null, createElement(Harness, { workId })),
+			);
+
+		mounted = render(tree(7));
+		await act(async () => {
+			await wait(20);
+		});
+		expect(FakeHls.instances).toHaveLength(1);
+		const first = FakeHls.instances[0];
+		expect(first?.loadedSource).toContain("/works/7/");
+		expect(first?.destroyed).toBe(false);
+
+		// A parent re-render passes a new work object with the same fields.
+		mounted.rerender(tree(7));
+		await act(async () => {
+			await wait(20);
+		});
+		expect(FakeHls.instances).toHaveLength(1);
+		expect(FakeHls.instances[0]).toBe(first);
+		expect(first?.destroyed).toBe(false);
+
+		// A genuinely different Work still restarts the preview.
+		mounted.rerender(tree(8));
+		await act(async () => {
+			await wait(20);
+		});
+		expect(FakeHls.instances).toHaveLength(2);
+		expect(first?.destroyed).toBe(true);
+		expect(FakeHls.instances[1]?.loadedSource).toContain("/works/8/");
 	});
 });
