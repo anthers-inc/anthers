@@ -450,6 +450,9 @@ export const QUEUES = {
 	// incomplete multipart uploads while they are held, so an abandoned session is a
 	// meter running rather than idle bytes. See upload-session-sweep.ts.
 	UPLOAD_SESSION_SWEEP: "upload-session-sweep",
+	// Fail purchase/Badge rows left pending by an expired Checkout Session. Bounded
+	// per run and off the cart request path; see pending-checkout-sweep.ts.
+	PENDING_CHECKOUT_SWEEP: "pending-checkout-sweep",
 	// Re-attempt the creator shares a purchase's completion could not transfer — the
 	// rows stay `stripe_transfer_id`-null and this sweep re-runs them through the same
 	// idempotency key, so the money an outage delayed is money still owed rather than
@@ -643,6 +646,13 @@ export const JOB_OPTIONS: Record<string, SendOptions> = {
 		// The row moves to `aborted` before the next run, so a retry sweeps nothing
 		// twice; 30 minutes bounds an abort pass over up to 200 rows.
 		retryLimit: 2,
+		retryDelay: 300,
+		expireInMinutes: 30,
+	},
+	[QUEUES.PENDING_CHECKOUT_SWEEP]: {
+		// The sweep is its own retry — the next daily run re-reads what is still pending —
+		// and a retry only saves a day of latency on a row that is already stale.
+		retryLimit: 1,
 		retryDelay: 300,
 		expireInMinutes: 30,
 	},
@@ -883,6 +893,9 @@ export const CRON_SCHEDULES: ReadonlyArray<
 	// 7:15 AM daily, after the prefix sweep — the same family (storage nobody can
 	// reach and nobody is billed against by a client), just later off-hours.
 	[QUEUES.UPLOAD_SESSION_SWEEP, "15 7 * * *"],
+	// 7:25 AM daily, after the upload-session sweep. Stale pending checkouts are at least
+	// a day old before this touches them, so a few minutes' cadence drift changes nothing.
+	[QUEUES.PENDING_CHECKOUT_SWEEP, "25 7 * * *"],
 	// Every fifteen minutes: an owed purchase share is a creator's earned money sitting
 	// on the platform balance, which is the posture the split decision keeps to seconds —
 	// so the retry cadence is minutes, not the small hours. The scan is one query on an

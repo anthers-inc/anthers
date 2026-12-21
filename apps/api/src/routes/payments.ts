@@ -106,6 +106,11 @@ import { saveOnPurchase } from "../services/library.js";
 import { recordNettingForDispute, reverseNettingForWonDispute } from "../services/netting.js";
 import { stripeFlagPatchFromAccount } from "../services/payouts.js";
 import {
+	failPendingCheckoutRows,
+	MAX_RESUME_CHECKOUTS,
+	PENDING_CHECKOUT_MAX_AGE_MS,
+} from "../services/pending-checkouts.js";
+import {
 	type BuyerListing,
 	physicalStorefront,
 	quotePhysicalTax,
@@ -1581,53 +1586,6 @@ function sessionCartContentKey(metadata: Stripe.Metadata | null): string {
 }
 
 /**
- * Settle a checkout session's still-pending ledger rows as failed.
- *
- * A session that expired, or one this visit expired because the cart it carried is no
- * longer the cart the buyer is looking at, will never be paid — its rows are dead
- * weight in the purchases ledger and in any later reconciliation. A `complete` session is
- * deliberately NOT passed here: its payment succeeded and the webhook owns those rows,
- * which may simply not have landed yet.
- */
-async function failPendingCartRows(sessionId: string): Promise<void> {
-	const failed = await db
-		.update(purchases)
-		.set({ status: "failed", updatedAt: new Date() })
-		.where(and(eq(purchases.stripePaymentIntentId, sessionId), eq(purchases.status, "pending")))
-		.returning();
-	// A session that will never be paid gives its goods back to the shelf now rather than
-	// at the sweep's horizon — the buyer is not going to pay for them, and somebody else
-	// may want the last one this afternoon.
-	const physical = failed.filter(
-		(row) => row.type === "physical" && row.workId != null && !row.stockReleasedAt,
-	);
-	if (physical.length > 0) {
-		await releaseStock(
-			physical.map((row) => ({
-				workId: row.workId as number,
-				picks: row.options ?? [],
-				quantity: row.quantity ?? 1,
-			})),
-		);
-		await db
-			.update(purchases)
-			.set({ stockReleasedAt: new Date() })
-			.where(
-				inArray(
-					purchases.id,
-					physical.map((row) => row.id),
-				),
-			);
-	}
-	await db
-		.update(badgeCharges)
-		.set({ status: "failed", updatedAt: new Date() })
-		.where(
-			and(eq(badgeCharges.stripePaymentIntentId, sessionId), eq(badgeCharges.status, "pending")),
-		);
-}
-
-/**
  * What the account's existing cart sessions mean for a checkout attempt right now.
  *
  * - `resume` — an open session for exactly this cart, whose client secret is handed back.
@@ -1652,6 +1610,12 @@ type CartSessionState =
  * already expired) is closed and its pending rows failed, and a new one is built from what
  * the buyer actually holds.
  *
+ * The read is bounded to recent pending rows and a fixed number of session ids, fetched
+ * concurrently, so abandoned single and Badge checkouts can never turn a cart visit into
+ * an unbounded Stripe walk. Expired sessions that were fetched have their pending rows
+ * failed even beside a resumable cart session; rows older than the checkout window are
+ * settled by the daily pending-checkout sweep rather than by this request.
+ *
  * A session whose id cannot be read is skipped rather than fatal — an unreachable
  * processor degrades to "build a new one", the same fail-open the checkout already
  * accepts.
@@ -1660,21 +1624,63 @@ async function resumeCartSession(
 	userId: number,
 	contentKey: string,
 ): Promise<CartSessionState | null> {
+	const cutoff = new Date(Date.now() - PENDING_CHECKOUT_MAX_AGE_MS);
 	const [workSessions, badgeSessions] = await Promise.all([
 		db
-			.selectDistinct({ id: purchases.stripePaymentIntentId })
+			.select({ id: purchases.stripePaymentIntentId, createdAt: purchases.createdAt })
 			.from(purchases)
-			.where(and(eq(purchases.buyerId, userId), eq(purchases.status, "pending"))),
+			.where(
+				and(
+					eq(purchases.buyerId, userId),
+					eq(purchases.status, "pending"),
+					gte(purchases.createdAt, cutoff),
+				),
+			)
+			.orderBy(desc(purchases.createdAt))
+			.limit(MAX_RESUME_CHECKOUTS),
 		db
-			.selectDistinct({ id: badgeCharges.stripePaymentIntentId })
+			.select({ id: badgeCharges.stripePaymentIntentId, createdAt: badgeCharges.createdAt })
 			.from(badgeCharges)
-			.where(and(eq(badgeCharges.buyerId, userId), eq(badgeCharges.status, "pending"))),
+			.where(
+				and(
+					eq(badgeCharges.buyerId, userId),
+					eq(badgeCharges.status, "pending"),
+					gte(badgeCharges.createdAt, cutoff),
+				),
+			)
+			.orderBy(desc(badgeCharges.createdAt))
+			.limit(MAX_RESUME_CHECKOUTS),
 	]);
-	const ids = [...new Set([...workSessions, ...badgeSessions].map((row) => row.id))];
+	const newestById = new Map<string, number>();
+	for (const row of [...workSessions, ...badgeSessions]) {
+		const at = row.createdAt.getTime();
+		if ((newestById.get(row.id) ?? Number.NEGATIVE_INFINITY) < at) newestById.set(row.id, at);
+	}
+	const ids = [...newestById.entries()]
+		.sort((a, b) => b[1] - a[1])
+		.slice(0, MAX_RESUME_CHECKOUTS)
+		.map(([id]) => id);
 
-	for (const id of ids) {
-		const session = await retrieveCheckoutSession(id);
-		if (!session) continue;
+	const sessions = await Promise.all(
+		ids.map(async (id) => {
+			try {
+				return { id, session: await retrieveCheckoutSession(id) };
+			} catch {
+				// A session whose id cannot be read is skipped rather than fatal — an
+				// unreachable processor degrades to "build a new one".
+				return { id, session: null };
+			}
+		}),
+	);
+
+	// Settle expired sessions that were read, including abandoned buy-now and Badge
+	// checkouts, even when a live cart session is found beside them.
+	for (const { id, session } of sessions) {
+		if (session?.status === "expired") await failPendingCheckoutRows(id);
+	}
+
+	for (const { id, session } of sessions) {
+		if (!session || session.status === "expired") continue;
 		// Only a CART session may be resumed or refused here — a buy-now Badge charge
 		// leaves its own pending rows, and its session is not this cart's even when the
 		// ids happen to coincide.
@@ -1689,7 +1695,7 @@ async function resumeCartSession(
 			// The cart changed under it: nobody may pay this one any more, and its
 			// ledger rows will never complete.
 			await expireCheckoutSession(id);
-			await failPendingCartRows(id);
+			await failPendingCheckoutRows(id);
 			continue;
 		}
 		// A paid session for this very cart is mid-confirmation: its rows are still
@@ -1697,7 +1703,6 @@ async function resumeCartSession(
 		if (sameCart && session.status === "complete" && session.payment_status === "paid") {
 			return { state: "confirming" };
 		}
-		if (session.status === "expired") await failPendingCartRows(id);
 	}
 	return null;
 }
