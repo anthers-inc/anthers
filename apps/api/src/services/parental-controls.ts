@@ -31,6 +31,7 @@ import {
 import { eq, type SQL, sql } from "drizzle-orm";
 import { creditedSeconds } from "./attention-ranges.js";
 import { hashPassword, verifyPassword } from "./auth.js";
+import { forgetRequestReads, memoizeRequestRead } from "./request-scope.js";
 
 /** Four to eight digits. Anything else is not a pin and is refused before it is hashed. */
 export const PIN_PATTERN = /^\d{4,8}$/;
@@ -60,8 +61,9 @@ function listOrDefault(stored: ParentalList | null | undefined): ParentalList {
  * permitted" are different states — the first cannot be locked out of anything and the second
  * can.
  */
-export async function parentalPolicyFor(userId: number | null): Promise<ParentalPolicy> {
-	if (userId == null) return NO_PARENTAL_CONTROLS;
+const parentalKey = (userId: number) => `parental-policy:${userId}`;
+
+async function loadParentalPolicy(userId: number): Promise<ParentalPolicy> {
 	const [row] = await db
 		.select()
 		.from(parentalControls)
@@ -81,6 +83,16 @@ export async function parentalPolicyFor(userId: number | null): Promise<Parental
 		},
 		languageFilter: row.languageFilter,
 	};
+}
+
+/** Drop the cached read when this request has just written the controls. */
+function forgetParentalPolicy(userId: number): void {
+	forgetRequestReads(parentalKey(userId));
+}
+
+export async function parentalPolicyFor(userId: number | null): Promise<ParentalPolicy> {
+	if (userId == null) return NO_PARENTAL_CONTROLS;
+	return memoizeRequestRead(parentalKey(userId), () => loadParentalPolicy(userId));
 }
 
 /**
@@ -148,6 +160,7 @@ export async function setPin(
 			target: parentalControls.userId,
 			set: { pinHash, updatedAt: new Date() },
 		});
+	forgetParentalPolicy(userId);
 	return { ok: true };
 }
 
@@ -182,6 +195,7 @@ export async function updateParentalControls(
 			updatedAt: new Date(),
 		})
 		.where(eq(parentalControls.userId, userId));
+	forgetParentalPolicy(userId);
 	return parentalPolicyFor(userId);
 }
 
@@ -193,6 +207,7 @@ export async function updateParentalControls(
  */
 export async function clearParentalControls(userId: number): Promise<void> {
 	await db.delete(parentalControls).where(eq(parentalControls.userId, userId));
+	forgetParentalPolicy(userId);
 }
 
 // ── What has been consumed ───────────────────────────────────────────────────

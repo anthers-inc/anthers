@@ -833,7 +833,10 @@ export { urlToKey };
  * bodies' own work links (`pgWorkEmbedPattern`) — a post is not asked to store anything,
  * so "has it been posted" reads what the post actually says.
  */
-export async function postsUsingWork(workId: number): Promise<
+export async function postsUsingWork(
+	workId: number,
+	knownPublicId?: number,
+): Promise<
 	Array<{
 		slug: string;
 		title: string | null;
@@ -841,12 +844,16 @@ export async function postsUsingWork(workId: number): Promise<
 		postedAt: Date | null;
 	}>
 > {
-	const [work] = await db
-		.select({ publicId: works.publicId })
-		.from(works)
-		.where(eq(works.id, workId))
-		.limit(1);
-	if (!work) return [];
+	let publicId = knownPublicId;
+	if (publicId === undefined) {
+		const [work] = await db
+			.select({ publicId: works.publicId })
+			.from(works)
+			.where(eq(works.id, workId))
+			.limit(1);
+		if (!work) return [];
+		publicId = work.publicId;
+	}
 	return await db
 		.selectDistinct({
 			slug: posts.slug,
@@ -855,7 +862,7 @@ export async function postsUsingWork(workId: number): Promise<
 			postedAt: posts.publishedAt,
 		})
 		.from(posts)
-		.where(sql`${posts.body} ~ ${pgWorkEmbedPattern(work.publicId)}`);
+		.where(sql`${posts.body} ~ ${pgWorkEmbedPattern(publicId)}`);
 }
 
 /**

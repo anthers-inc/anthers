@@ -20,6 +20,8 @@
 import { db } from "@anthers/db/client";
 import { follows, users, workCollaborators, works } from "@anthers/db/schema";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { forgetRequestReads, memoizeRequestRead } from "./request-scope.js";
+import { rowsOf } from "./rows.js";
 
 /** One creator as the Work-ownership display needs them. */
 export interface WorkOwner {
@@ -31,78 +33,69 @@ export interface WorkOwner {
 	isFollowing: boolean;
 }
 
-/** The publisher first, then the accepted collaborators. */
-export async function workOwnerIds(workId: number): Promise<number[]> {
-	const [publisher] = await db
-		.select({ creatorId: works.creatorId })
-		.from(works)
-		.where(eq(works.id, workId))
-		.limit(1);
-	if (!publisher?.creatorId) return [];
-
-	const collaborators = await db
-		.select({ creatorId: workCollaborators.creatorId })
-		.from(workCollaborators)
-		.where(and(eq(workCollaborators.workId, workId), eq(workCollaborators.status, "accepted")))
-		.orderBy(workCollaborators.createdAt, workCollaborators.id);
-
-	return [publisher.creatorId, ...collaborators.map((row) => row.creatorId)];
+/** Drop every memoized owner map when this request changes a Work's owners. */
+export function forgetWorkOwners(): void {
+	forgetRequestReads("work-owners:");
 }
 
-/** Batch form of {@link workOwnerIds}, for a profile grid or a library page. */
-export async function workOwnerIdsForWorks(
-	workIds: readonly number[],
-): Promise<Map<number, number[]>> {
+/** The publisher first, then the accepted collaborators. */
+export async function workOwnerIds(workId: number): Promise<number[]> {
+	return (await workOwnerIdsForWorks([workId])).get(workId) ?? [];
+}
+
+async function loadWorkOwnerIds(workIds: readonly number[]): Promise<Map<number, number[]>> {
 	const out = new Map<number, number[]>();
-	if (workIds.length === 0) return out;
-
-	const publishers = await db
-		.select({ workId: works.id, creatorId: works.creatorId })
-		.from(works)
-		.where(inArray(works.id, [...workIds]));
-	for (const row of publishers) {
-		if (row.creatorId != null) out.set(row.workId, [row.creatorId]);
-	}
-
-	const collaborators = await db
-		.select({ workId: workCollaborators.workId, creatorId: workCollaborators.creatorId })
-		.from(workCollaborators)
-		.where(
-			and(
-				inArray(workCollaborators.workId, [...workIds]),
-				eq(workCollaborators.status, "accepted"),
-			),
-		)
-		.orderBy(workCollaborators.createdAt, workCollaborators.id);
-
-	for (const row of collaborators) {
-		const owners = out.get(row.workId);
-		if (owners) owners.push(row.creatorId);
+	const idList = sql.join(
+		workIds.map((id) => sql`${id}`),
+		sql`, `,
+	);
+	const result = await db.execute(sql`
+		SELECT owners.work_id, owners.creator_id
+		FROM (
+			SELECT ${works.id} AS work_id, ${works.creatorId} AS creator_id,
+				0 AS kind, 0 AS sort_id, NULL::timestamptz AS sort_created
+			FROM ${works}
+			WHERE ${works.id} IN (${idList}) AND ${works.creatorId} IS NOT NULL
+			UNION ALL
+			SELECT ${workCollaborators.workId} AS work_id, ${workCollaborators.creatorId} AS creator_id,
+				1 AS kind, ${workCollaborators.id} AS sort_id, ${workCollaborators.createdAt} AS sort_created
+			FROM ${workCollaborators}
+			JOIN ${works} ON ${works.id} = ${workCollaborators.workId} AND ${works.creatorId} IS NOT NULL
+			WHERE ${workCollaborators.workId} IN (${idList})
+				AND ${workCollaborators.status} = 'accepted'
+		) AS owners
+		ORDER BY owners.work_id, owners.kind, owners.sort_created, owners.sort_id
+	`);
+	for (const row of rowsOf<{ work_id: number; creator_id: number }>(result)) {
+		const workId = Number(row.work_id);
+		const creatorId = Number(row.creator_id);
+		const owners = out.get(workId);
+		if (owners) owners.push(creatorId);
+		else out.set(workId, [creatorId]);
 	}
 	return out;
 }
 
+/**
+ * Batch form of {@link workOwnerIds}, for a profile grid, a detail page or a Library.
+ *
+ * One union query answers both halves — the publisher row and the accepted collaborator
+ * rows — and the request scope memoizes it, so the owner check, the access context and the
+ * owner profiles of one request all share a single read.
+ */
+export async function workOwnerIdsForWorks(
+	workIds: readonly number[],
+): Promise<Map<number, number[]>> {
+	const ids = [...new Set(workIds)];
+	if (ids.length === 0) return new Map();
+	const key = `work-owners:${[...ids].sort((a, b) => a - b).join(",")}`;
+	return memoizeRequestRead(key, () => loadWorkOwnerIds(ids));
+}
+
 /** True for the publisher and every accepted collaborator. */
 export async function isWorkOwner(workId: number, userId: number): Promise<boolean> {
-	const [publisher] = await db
-		.select({ id: works.id })
-		.from(works)
-		.where(and(eq(works.id, workId), eq(works.creatorId, userId)))
-		.limit(1);
-	if (publisher) return true;
-
-	const [collaborator] = await db
-		.select({ id: workCollaborators.id })
-		.from(workCollaborators)
-		.where(
-			and(
-				eq(workCollaborators.workId, workId),
-				eq(workCollaborators.creatorId, userId),
-				eq(workCollaborators.status, "accepted"),
-			),
-		)
-		.limit(1);
-	return Boolean(collaborator);
+	const owners = await workOwnerIdsForWorks([workId]);
+	return owners.get(workId)?.includes(userId) ?? false;
 }
 
 /** True only for the publisher — the account a handover moves. */
