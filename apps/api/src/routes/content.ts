@@ -68,6 +68,7 @@ import { and, desc, eq, inArray, ne, or, type SQL, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { JOB_OPTIONS, QUEUE_BY_MEDIA_TYPE, QUEUES, queue } from "../jobs/queue.js";
 import { refreshQueuePositions } from "../jobs/queue-position.js";
+import { localOrigin } from "../lib/local-origin.js";
 import { routePagedIngest } from "../lib/paged-ingest.js";
 import { pgWorkEmbedPattern } from "../lib/post-work-links.js";
 import { MEDIA_TOKEN_TTL_SECONDS, mintMediaToken } from "../lib/web-build.js";
@@ -95,6 +96,7 @@ import { loadPublicAccessBudget, loadShareLinkBudget } from "../services/public-
 import { resolveShareToken } from "../services/share-links.js";
 import { isLocalStorage } from "../services/storage/index.js";
 import { urlToKey } from "../services/storage/keys.js";
+import { localizeStoredMediaUrl } from "../services/storage/localize.js";
 import { resolveThumbnailUrl } from "../services/thumbnails.js";
 import { isWorkOwner, workOwnedBy } from "../services/work-owners.js";
 import type { PreviewMediaRow } from "../services/work-preview-media.js";
@@ -1057,9 +1059,18 @@ export function userTranscoding(
 			// nothing, and the player state reads that.
 			return job;
 		}
-		// No delivery context means local storage, where every object is served unsigned —
-		// the row's URLs are already the playable ones.
-		if (!delivery) return job;
+		// No delivery context means local storage, where every object is served unsigned.
+		// Persisted URLs can carry an origin from another session shape (the media fixture
+		// seeds before portless assigns its named origin, and a browser session takes a
+		// fresh API port), so re-origin stored local `/content/` URLs here; CDN fixture
+		// URLs pass through untouched.
+		if (!delivery) {
+			return {
+				...job,
+				hlsManifestUrl: await localizeStoredMediaUrl(job.hlsManifestUrl),
+				outputFileUrl: await localizeStoredMediaUrl(job.outputFileUrl),
+			};
+		}
 
 		if (job.mediaType === "video" && job.hlsManifestUrl) {
 			return {
@@ -1850,12 +1861,10 @@ export async function loadWorkBundles(workIds: number[]): Promise<{
 export function publicOrigin(): string {
 	const configured = (process.env.FRONTEND_URL ?? "").trim().replace(/\/+$/, "");
 	if (configured) return configured;
-	// A browser session (and CI's copy of one) runs the API on its own port, not on the
-	// SPA's `:3000`. Absolute media URLs have to name the API, so fall back to the port
-	// this process is actually listening on rather than the dev SPA default. Production
-	// always names FRONTEND_URL, so this branch is local and CI only.
-	const port = process.env.API_PORT ?? process.env.PORT ?? "8000";
-	return `http://localhost:${port}`;
+	// Local dev and CI: under portless the reachable origin is the named https host in
+	// PORTLESS_URL; a browser session names its API port in API_PORT; the direct escape
+	// falls back to PORT or :8000. Production always names FRONTEND_URL.
+	return localOrigin();
 }
 
 /**
