@@ -9,9 +9,9 @@
  * page, so guidance can arrive one page at a time without leaving a gap in panel mode.
  *
  * Panel mode crops each panel from the page image so it fills the reader's media area, and a full-page
- * zoom view is available with `z` without leaving panel mode. Touch swipes advance panels
- * on mobile. Page URLs are minted per request for page-flip mode, and panel mode uses the
- * same page endpoint for the underlying image.
+ * zoom view is available with `z` without leaving panel mode. Touch swipes turn pages in
+ * page mode and advance panels in panel mode. Page URLs are minted per request for page-flip
+ * mode, and panel mode uses the same page endpoint for the underlying image.
  *
  * The transport's last pair is full screen then theater mode: the first hands the user
  * the monitor, the second grows the page's media card to the content area and leaves the
@@ -183,7 +183,7 @@ export default function ComicReader({
 		return () => document.removeEventListener("fullscreenchange", onChange);
 	}, []);
 
-	const [initialPanel] = useState(() => readStoredPanel(workId) ?? { page: 1, panel: 1 });
+	const [initialPanel] = useState(() => readStoredPanel(workId) ?? { page, panel: 1 });
 	// A page with no confirmed panels on an enabled page is a whole page, so guided view
 	// still turns through it; and a Work with nothing confirmed anywhere offers no guided
 	// view at all. `readerPages` drops proposals and pages that are off, which makes the
@@ -196,9 +196,9 @@ export default function ComicReader({
 		useCallback(
 			(pos: PanelPosition) => {
 				writePanel(workId, { page: pos.pageNumber, panel: pos.panelNumber }, pageCount);
-				setPage(pos.pageNumber);
+				if (mode === "panel") setPage(pos.pageNumber);
 			},
-			[workId, pageCount],
+			[mode, workId, pageCount],
 		),
 		{ pageNumber: initialPanel.page, panelNumber: initialPanel.panel },
 	);
@@ -214,9 +214,9 @@ export default function ComicReader({
 		if (didRestorePanels.current) return;
 		if (!panelPages || panelPages.length === 0) return;
 		didRestorePanels.current = true;
-		const pos = readStoredPanel(workId) ?? { page: 1, panel: 1 };
+		const pos = readStoredPanel(workId) ?? { page, panel: 1 };
 		panelNav.goTo({ pageNumber: pos.page, panelNumber: pos.panel });
-	}, [panelPages, panelNav.goTo, workId]);
+	}, [panelPages, panelNav.goTo, page, workId]);
 
 	// A reader is sent only the panels a creator confirmed, so geometry can arrive with
 	// nothing to guide with. Panel mode entered before it lands falls back to plain pages
@@ -295,7 +295,7 @@ export default function ComicReader({
 		}
 	};
 
-	// Touch swipe handling for panel mode.
+	// Touch swipe handling: page turns in page mode, panel steps in panel mode.
 	const touchStart = useRef<{ x: number; y: number } | null>(null);
 	const onTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
 		touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
@@ -306,13 +306,29 @@ export default function ComicReader({
 		const dy = e.changedTouches[0].clientY - touchStart.current.y;
 		touchStart.current = null;
 		if (Math.abs(dx) < 50 || Math.abs(dy) > Math.abs(dx)) return;
-		if (dx < 0) panelNext();
-		else panelPrevious();
+		if (mode === "panel") {
+			if (dx < 0) panelNext();
+			else panelPrevious();
+		} else if (dx < 0) {
+			next();
+		} else {
+			previous();
+		}
 	};
 
 	const togglePanelMode = useCallback(() => {
-		setMode((m) => (m === "panel" ? "page" : "panel"));
-	}, []);
+		if (mode === "panel") {
+			setMode("page");
+			return;
+		}
+		// Entering panel mode starts at the page the reader is already on. Within that page
+		// the current panel is kept if panel navigation is already there (e.g. a round trip
+		// through page mode); a different page starts at its first panel.
+		if (panelNav.page?.pageNumber !== page) {
+			panelNav.goTo({ pageNumber: page, panelNumber: 1 });
+		}
+		setMode("panel");
+	}, [mode, page, panelNav]);
 
 	if (pageCount === 0) {
 		return (
