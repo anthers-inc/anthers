@@ -155,6 +155,10 @@ function TileVideoPreview({ work, onDone }: TileHoverPreviewProps) {
 	const videoRef = useRef<HTMLVideoElement>(null);
 	useExclusivePlayback(videoRef);
 	const hlsRef = useRef<HlsInstance | null>(null);
+	// Stable source strings: callers may pass a fresh `work` literal on every render, and
+	// the delivery effect must key on the source it actually streams, not object identity.
+	const previewSrc = previewSourceFor(work);
+	const originalSrc = previewOriginalSourceFor(work.id);
 	const [playing, setPlaying] = useState(false);
 	// The hover-audio preference and the shared media volume: the preview starts
 	// muted regardless, and only turns audible while both the viewer's setting and
@@ -192,7 +196,7 @@ function TileVideoPreview({ work, onDone }: TileHoverPreviewProps) {
 				onDone();
 			};
 			video.addEventListener("error", onError);
-			video.src = previewOriginalSourceFor(work.id);
+			video.src = originalSrc;
 			void video.play().catch(() => {});
 		};
 
@@ -202,7 +206,7 @@ function TileVideoPreview({ work, onDone }: TileHoverPreviewProps) {
 			if (!Hls.isSupported()) {
 				// Safari's native HLS answers the manifest directly; the cookie rule
 				// is the same one the manifest endpoint enforces.
-				video.src = previewSourceFor(work);
+				video.src = previewSrc;
 				void video.play().catch(() => {});
 				return;
 			}
@@ -232,7 +236,7 @@ function TileVideoPreview({ work, onDone }: TileHoverPreviewProps) {
 				// Anything else fatal is not a preview problem worth reporting on.
 				onDone();
 			});
-			hls.loadSource(previewSourceFor(work));
+			hls.loadSource(previewSrc);
 			hls.attachMedia(video);
 			hlsRef.current = hls;
 			// Start the moment the manifest has given the element something to play —
@@ -243,9 +247,9 @@ function TileVideoPreview({ work, onDone }: TileHoverPreviewProps) {
 			});
 		});
 
-		// Keyed on the whole `work` — the parent renders from stable feed entry
-		// objects, so identity changes mean a genuinely different Work here, which
-		// is exactly the case that should re-tear the delivery down.
+		// Keyed on the source strings and the caller's callback, not the `work` object:
+		// a parent re-render with a fresh object for the same Work must not tear the
+		// delivery down, while a genuinely different Work changes the source and does.
 		return () => {
 			canceled = true;
 			hlsRef.current?.destroy();
@@ -253,7 +257,7 @@ function TileVideoPreview({ work, onDone }: TileHoverPreviewProps) {
 			video.removeAttribute("src");
 			video.load();
 		};
-	}, [work, onDone]);
+	}, [previewSrc, originalSrc, onDone]);
 
 	useEffect(() => {
 		const video = videoRef.current;
