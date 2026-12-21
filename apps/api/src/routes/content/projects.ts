@@ -1159,11 +1159,11 @@ const projectsRoutes = new Hono()
 	 * convenience: **track order is the artifact**, and "add them in the right sequence or
 	 * start over" is not an authoring model.
 	 *
-	 * 🚨 **Wrapped in a transaction, unlike the posts version it mirrors.** That one issues N
-	 * sequential un-transacted UPDATEs, so a failure partway leaves the list *scrambled* —
-	 * some members renumbered, some not — which is worse than the reorder simply failing,
-	 * and worse in a way the creator has to repair by hand. Ordering is exactly the state
-	 * where a partial write is indefensible. Worth fixing on the posts side too.
+	 * 🚨 **Wrapped in a transaction.** A loop of sequential un-transacted UPDATEs would leave
+	 * the list *scrambled* on a failure partway — some members renumbered, some not — which
+	 * is worse than the reorder simply failing, and worse in a way the creator has to repair
+	 * by hand. Ordering is exactly the state where a partial write is indefensible; the posts
+	 * reorder below carries the same transaction.
 	 *
 	 * `workIds` is the **complete** desired order. Members omitted from it keep their
 	 * existing `sortOrder`, which may then collide with an assigned one — send the whole
@@ -1330,12 +1330,20 @@ const projectsRoutes = new Hono()
 				.limit(1);
 			if (!project) return c.json({ error: "Project not found" }, 404);
 
-			for (let i = 0; i < postIds.length; i++) {
-				await db
-					.update(projectPosts)
-					.set({ sortOrder: i })
-					.where(and(eq(projectPosts.projectId, project.id), eq(projectPosts.postId, postIds[i])));
+			if (new Set(postIds).size !== postIds.length) {
+				return c.json({ error: "Duplicate Post in the requested order" }, 400);
 			}
+
+			await db.transaction(async (tx) => {
+				for (let i = 0; i < postIds.length; i++) {
+					await tx
+						.update(projectPosts)
+						.set({ sortOrder: i })
+						.where(
+							and(eq(projectPosts.projectId, project.id), eq(projectPosts.postId, postIds[i])),
+						);
+				}
+			});
 
 			return c.json({ success: true });
 		},
