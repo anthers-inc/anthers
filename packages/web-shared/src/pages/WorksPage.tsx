@@ -56,19 +56,48 @@ interface UsingPost {
 }
 
 export default function WorksPage() {
+	const [nextCursor, setNextCursor] = useState<string | null>(null);
+	const [loadingMore, setLoadingMore] = useState(false);
 	const works = useResource<Work[]>(
 		"studio-works",
 		async () => {
 			const res = await client.api.content.works.$get();
 			if (!res.ok) throw new Error("Could not load your Works.");
-			const data = (await res.json()) as unknown as { works?: unknown };
+			const data = (await res.json()) as unknown as {
+				works?: unknown;
+				nextCursor?: string | null;
+			};
 			if (!Array.isArray(data.works)) throw new Error("Could not load your Works.");
+			setNextCursor(data.nextCursor ?? null);
 			return data.works as Work[];
 		},
 		"Could not load your Works.",
 	);
 	const items = useMemo(() => works.data ?? [], [works.data]);
 	const { reload: reloadWorks } = works;
+
+	const loadMore = async () => {
+		if (!nextCursor || loadingMore) return;
+		setLoadingMore(true);
+		try {
+			const res = await client.api.content.works.$get({ query: { cursor: nextCursor } });
+			if (!res.ok) return;
+			const data = (await res.json()) as unknown as {
+				works?: unknown;
+				nextCursor?: string | null;
+			};
+			if (!Array.isArray(data.works)) return;
+			const incoming = data.works as Work[];
+			works.setData((prev) => {
+				const current = prev ?? [];
+				const seen = new Set(current.map((work) => work.id));
+				return [...current, ...incoming.filter((work) => !seen.has(work.id))];
+			});
+			setNextCursor(data.nextCursor ?? null);
+		} finally {
+			setLoadingMore(false);
+		}
+	};
 
 	const [deleteTarget, setDeleteTarget] = useState<Work | null>(null);
 	// Held across the dialog's exit, so the box keeps naming the Work while it fades.
@@ -417,6 +446,19 @@ export default function WorksPage() {
 							))}
 						</tbody>
 					</table>
+				</div>
+			)}
+
+			{nextCursor && (
+				<div className="mt-6 flex justify-center">
+					<button
+						type="button"
+						className="btn btn-outline btn-sm"
+						onClick={() => void loadMore()}
+						disabled={loadingMore}
+					>
+						{loadingMore ? "Loading…" : "Load more works"}
+					</button>
 				</div>
 			)}
 

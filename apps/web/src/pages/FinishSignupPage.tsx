@@ -248,8 +248,11 @@ export default function FinishSignupPage() {
 			client.api.auth.signup.pending.$get().then((res) => res.json()),
 			client.api.accounts.creators
 				.$get()
-				.then((res) => res.json())
-				.then((data) => data.creators as PublicUser[])
+				.then(async (res) => {
+					if (!res.ok) return [] as PublicUser[];
+					const data = await res.json();
+					return data.creators as PublicUser[];
+				})
 				// A creator list that will not load is not a reason to strand somebody mid-signup:
 				// the account is still worth making, and an unresolvable pick simply is not billed.
 				.catch(() => [] as PublicUser[]),

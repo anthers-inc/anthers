@@ -110,6 +110,7 @@ import { deleteCookie } from "hono/cookie";
 import { z } from "zod";
 import { deploymentOrigin } from "../lib/deployment.js";
 import { accountByHandle, embedCreator, resolveHandle } from "../lib/handles.js";
+import { readCursor, readLimit, readTimeCursor, timeCursor } from "../lib/pagination.js";
 import { displayPostTitles, mentionableWorks } from "../lib/post-title-mentions.js";
 import { PG_WORK_URL_PATTERN, workPublicIdsFromBody } from "../lib/post-work-links.js";
 import { getOptionalUserId, requireAuth } from "../middleware/auth.js";
@@ -1688,8 +1689,31 @@ const accountRoutes = new Hono()
 	// ── Creator List ─────────────────────────────────────────────────────────
 	.get("/creators", async (c) => {
 		const currentUserId = await getOptionalUserId(c);
+		const parsedCursor = readCursor(c.req.query("cursor"));
+		const limit = readLimit(c.req.query("limit"));
+		const cursor = readTimeCursor(parsedCursor === "invalid" ? null : parsedCursor);
+		if (parsedCursor === "invalid" || cursor === "invalid") {
+			return c.json({ error: "Invalid cursor." }, 400);
+		}
+		if (limit === null) return c.json({ error: "limit must be a positive integer." }, 400);
 
-		const creatorList = await db
+		const conditions: (SQL | undefined)[] = [
+			isCreatorWhere(users.id),
+			notBlockedBy(currentUserId, users.id),
+			notSuspendedAccount(users.id),
+			// The automated-test account stays off Discover — hidden by handle,
+			// while its own profile keeps answering a direct link.
+			notTestAccount(users.id),
+		];
+		const createdMs = sql`date_trunc('milliseconds', ${users.createdAt})`;
+		if (cursor) {
+			const at = cursor.at.toISOString();
+			conditions.push(
+				sql`(${createdMs} < ${at}::timestamptz OR (${createdMs} = ${at}::timestamptz AND ${users.id} < ${cursor.id}))`,
+			);
+		}
+
+		const fetched = await db
 			.select({
 				user: users,
 				followerCount:
@@ -1719,16 +1743,14 @@ const accountRoutes = new Hono()
 			// Discover's people half. A blocked creator is absent from the listing entirely,
 			// in both directions — this is the surface where two users are most likely to
 			// run into each other without going looking.
-			.where(
-				and(
-					isCreatorWhere(users.id),
-					notBlockedBy(currentUserId, users.id),
-					notSuspendedAccount(users.id),
-					// The automated-test account stays off Discover — hidden by handle,
-					// while its own profile keeps answering a direct link.
-					notTestAccount(users.id),
-				),
-			);
+			.where(and(...conditions))
+			.orderBy(desc(createdMs), desc(users.id))
+			.limit(limit + 1);
+		const hasMore = fetched.length > limit;
+		const creatorList = hasMore ? fetched.slice(0, limit) : fetched;
+		const lastRow = creatorList[creatorList.length - 1];
+		const nextCursor =
+			hasMore && lastRow ? timeCursor(lastRow.user.createdAt, lastRow.user.id) : null;
 
 		// ⭐ The ladders ride the listing (2026-10-17), because the signup finder's chips are
 		// the rungs a creator actually set: a card that said "Back" billed a fixed entry
@@ -1782,6 +1804,7 @@ const accountRoutes = new Hono()
 					badges: laddersByCreator.get(row.user.id) ?? [],
 				}),
 			),
+			nextCursor,
 		});
 	})
 

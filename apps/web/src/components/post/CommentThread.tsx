@@ -88,6 +88,8 @@ function authorOf(comment: Comment): string {
 export default function CommentThread({ subject }: CommentThreadProps) {
 	const { isAuthenticated } = useAuth();
 	const [comments, setComments] = useState<ThreadComment[]>([]);
+	const [nextCursor, setNextCursor] = useState<string | null>(null);
+	const [loadingMore, setLoadingMore] = useState(false);
 	const [body, setBody] = useState("");
 	const [submitting, setSubmitting] = useState(false);
 	const [reporting, setReporting] = useState<{ id: number; label: string } | null>(null);
@@ -100,9 +102,15 @@ export default function CommentThread({ subject }: CommentThreadProps) {
 	const key = subject.slug;
 
 	const fetchComments = useCallback(async () => {
-		const res = await client.api.content.posts[":slug"].comments.$get({ param: { slug: key } });
+		const res = await client.api.content.posts[":slug"].comments.$get({
+			param: { slug: key },
+			query: {},
+		});
 		if (!res.ok) return;
-		const data = (await res.json()) as unknown as { comments: ThreadComment[] };
+		const data = (await res.json()) as unknown as {
+			comments: ThreadComment[];
+			nextCursor?: string | null;
+		};
 		const next = data.comments ?? [];
 		const known = knownIds.current;
 		if (known !== null) {
@@ -117,7 +125,32 @@ export default function CommentThread({ subject }: CommentThreadProps) {
 		}
 		knownIds.current = new Set(next.map((comment) => comment.id));
 		setComments(next);
+		setNextCursor(data.nextCursor ?? null);
 	}, [key]);
+
+	const loadMoreComments = useCallback(async () => {
+		if (!nextCursor || loadingMore) return;
+		setLoadingMore(true);
+		try {
+			const res = await client.api.content.posts[":slug"].comments.$get({
+				param: { slug: key },
+				query: { cursor: nextCursor },
+			});
+			if (!res.ok) return;
+			const data = (await res.json()) as unknown as {
+				comments: ThreadComment[];
+				nextCursor?: string | null;
+			};
+			const incoming = data.comments ?? [];
+			setComments((current) => {
+				const seen = new Set(current.map((comment) => comment.id));
+				return [...current, ...incoming.filter((comment) => !seen.has(comment.id))];
+			});
+			setNextCursor(data.nextCursor ?? null);
+		} finally {
+			setLoadingMore(false);
+		}
+	}, [key, nextCursor, loadingMore]);
 
 	useEffect(() => {
 		fetchComments().catch(() => {});
@@ -269,6 +302,18 @@ export default function CommentThread({ subject }: CommentThreadProps) {
 							<ThreadBranch key={comment.id} entry={comment} depth={0} />
 						))}
 					</div>
+					{nextCursor && (
+						<div className="mt-4 flex justify-center">
+							<button
+								type="button"
+								className="btn btn-outline btn-sm"
+								onClick={() => void loadMoreComments()}
+								disabled={loadingMore}
+							>
+								{loadingMore ? "Loading…" : "Load more comments"}
+							</button>
+						</div>
+					)}
 				</ThreadContext.Provider>
 			)}
 

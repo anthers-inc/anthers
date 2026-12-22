@@ -48,6 +48,13 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { embedCreator } from "../../lib/handles.js";
 import {
+	encodeCursor,
+	readCursor,
+	readLimit,
+	readTimeCursor,
+	timeCursor,
+} from "../../lib/pagination.js";
+import {
 	canonicalizePostTitle,
 	displayPostTitle,
 	displayPostTitles,
@@ -746,15 +753,53 @@ const postsRoutes = new Hono()
 	// accepts `work` because rows written before that rule exist, and the users that
 	// moderate or delete comments still handle them.
 
-	.get("/posts/:slug/comments", async (c) => {
-		const post = await findPostRow(c.req.param("slug"));
-		if (!post) return c.json({ error: "Post not found" }, 404);
-		// The thread of a suspended author's post is as absent as the post itself.
-		if (post.creatorId != null && (await isSuspendedAccount(post.creatorId))) {
-			return c.json({ error: "Post not found" }, 404);
-		}
-		return c.json({ comments: await listComments("post", post.id, await getOptionalUserId(c)) });
-	})
+	.get(
+		"/posts/:slug/comments",
+		zValidator(
+			"query",
+			z.object({
+				cursor: z.string().optional(),
+				limit: z.string().optional(),
+			}),
+		),
+		async (c) => {
+			const post = await findPostRow(c.req.param("slug"));
+			if (!post) return c.json({ error: "Post not found" }, 404);
+			// The thread of a suspended author's post is as absent as the post itself.
+			if (post.creatorId != null && (await isSuspendedAccount(post.creatorId))) {
+				return c.json({ error: "Post not found" }, 404);
+			}
+			const query = c.req.valid("query");
+			const parsedCursor = readCursor(query.cursor);
+			const limit = readLimit(query.limit);
+			if (parsedCursor === "invalid") return c.json({ error: "Invalid cursor." }, 400);
+			if (limit === null) return c.json({ error: "limit must be a positive integer." }, 400);
+			let cursor: { score: number; at: number; id: number } | null = null;
+			if (parsedCursor) {
+				const score =
+					typeof parsedCursor.s === "number" && Number.isFinite(parsedCursor.s)
+						? parsedCursor.s
+						: null;
+				const at =
+					typeof parsedCursor.t === "number" && Number.isFinite(parsedCursor.t)
+						? parsedCursor.t
+						: null;
+				const id =
+					typeof parsedCursor.id === "number" &&
+					Number.isInteger(parsedCursor.id) &&
+					parsedCursor.id > 0
+						? parsedCursor.id
+						: null;
+				if (score === null || at === null || id === null) {
+					return c.json({ error: "Invalid cursor." }, 400);
+				}
+				cursor = { score, at, id };
+			}
+			return c.json(
+				await listComments("post", post.id, await getOptionalUserId(c), { limit, cursor }),
+			);
+		},
+	)
 
 	.post(
 		"/posts/:slug/comments",
@@ -1006,6 +1051,10 @@ const postsRoutes = new Hono()
 				 * default and the shape every existing caller already gets.
 				 */
 				version: z.enum(["all", "current"]).optional(),
+				/** Cursor for the next page, from the previous response's `nextCursor`. */
+				cursor: z.string().optional(),
+				/** Page size; defaults to 50 and caps at 100. */
+				limit: z.string().optional(),
 			}),
 		),
 		async (c) => {
@@ -1018,8 +1067,16 @@ const postsRoutes = new Hono()
 				return c.json({ error: "Work not found" }, 404);
 			}
 
+			const query = c.req.valid("query");
+			const parsedCursor = readCursor(query.cursor);
+			const limit = readLimit(query.limit);
+			const cursor = readTimeCursor(parsedCursor === "invalid" ? null : parsedCursor);
+			if (parsedCursor === "invalid" || cursor === "invalid") {
+				return c.json({ error: "Invalid cursor." }, 400);
+			}
+			if (limit === null) return c.json({ error: "limit must be a positive integer." }, 400);
 			const currentUserId = await getOptionalUserId(c);
-			const window = c.req.valid("query").window ?? "month";
+			const window = query.window ?? "month";
 
 			// ── The current media version as a cutoff for reviews ──
 			//
@@ -1051,7 +1108,7 @@ const postsRoutes = new Hono()
 			// Reading `current` on a Work with no post-release version is not an error — it is
 			// the whole history either way, which is exactly what `all` returns.
 			const afterCurrentVersion =
-				c.req.valid("query").version === "current" && versionSince
+				query.version === "current" && versionSince
 					? gte(reviews.createdAt, versionSince)
 					: undefined;
 
@@ -1117,7 +1174,27 @@ const postsRoutes = new Hono()
 			// appear, because a list of bare verdicts is nothing a user can read. New
 			// writes normalize whitespace-only text to NULL, and the trim guards rows
 			// written outside that path.
-			const reviewRows = await db
+			const reviewConditions = [
+				eq(reviews.workId, work.id),
+				visibleReview,
+				sql`coalesce(btrim(${reviews.body}), '') <> ''`,
+				notBlockedBy(currentUserId, reviews.userId),
+				// A suspended reviewer's words go with the rest of their account;
+				// listed beside the block filter because both answer "who may meet
+				// the user here". The automated-test account is hidden here on
+				// the same listing rule.
+				notSuspendedAccount(reviews.userId),
+				notTestAccount(reviews.userId),
+				afterCurrentVersion,
+			];
+			const createdMs = sql`date_trunc('milliseconds', ${reviews.createdAt})`;
+			if (cursor) {
+				const at = cursor.at.toISOString();
+				reviewConditions.push(
+					sql`(${createdMs} < ${at}::timestamptz OR (${createdMs} = ${at}::timestamptz AND ${reviews.id} < ${cursor.id}))`,
+				);
+			}
+			const fetchedReviews = await db
 				.select({
 					id: reviews.id,
 					userId: reviews.userId,
@@ -1130,21 +1207,14 @@ const postsRoutes = new Hono()
 				})
 				.from(reviews)
 				.innerJoin(users, eq(reviews.userId, users.id))
-				.where(
-					and(
-						eq(reviews.workId, work.id),
-						visibleReview,
-						sql`coalesce(btrim(${reviews.body}), '') <> ''`,
-						notBlockedBy(currentUserId, reviews.userId),
-						// A suspended reviewer's words go with the rest of their account;
-						// listed beside the block filter because both answer "who may meet
-						// the user here". The automated-test account is hidden here on
-						// the same listing rule.
-						notSuspendedAccount(reviews.userId),
-						notTestAccount(reviews.userId),
-						afterCurrentVersion,
-					),
-				);
+				.where(and(...reviewConditions))
+				.orderBy(desc(createdMs), desc(reviews.id))
+				.limit(limit + 1);
+			const hasMoreReviews = fetchedReviews.length > limit;
+			const reviewRows = hasMoreReviews ? fetchedReviews.slice(0, limit) : fetchedReviews;
+			const lastReview = reviewRows[reviewRows.length - 1];
+			const nextCursor =
+				hasMoreReviews && lastReview ? timeCursor(lastReview.createdAt, lastReview.id) : null;
 
 			// Each review's helpfulness, in the same grouped read a comment thread uses. The
 			// user's own votes ride along so the buttons open in the right state.
@@ -1211,6 +1281,7 @@ const postsRoutes = new Hono()
 						recordUrl: recordUrlFor(atprotoUri),
 					}))
 					.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
+				nextCursor,
 			});
 		},
 	)
@@ -1396,9 +1467,13 @@ export async function listComments(
 	subjectType: CommentSubjectType,
 	subjectId: number,
 	userId: number | null = null,
+	options: {
+		limit?: number;
+		cursor?: { score: number; at: number; id: number } | null;
+	} = {},
 ) {
 	const ids = await threadCommentIds({ subjectType, subjectId });
-	if (ids.length === 0) return [];
+	if (ids.length === 0) return { comments: [], nextCursor: null };
 
 	// LEFT join, not inner. A **tombstoned** comment has a null author — its writer
 	// deleted their account and the comment stayed so the conversation around it still
@@ -1459,7 +1534,7 @@ export async function listComments(
 		};
 	});
 
-	return shapeThread({ subjectType, subjectId }, nodes).map(({ kind, node }) => {
+	const entries = shapeThread({ subjectType, subjectId }, nodes).map(({ kind, node }) => {
 		if (kind === "removed") {
 			/**
 			 * 🚨 **The place a removed comment was, built from nothing but where it sits.** Its
@@ -1523,6 +1598,50 @@ export async function listComments(
 			userVote: mine.get(r.comment.id) ?? null,
 		};
 	});
+
+	// A cursor page is over top-level comments, and every reply beneath a returned root
+	// travels with it so a branch is never split across pages. The root's score, time and
+	// id are the ordering tuple `shapeThread` sorted by above.
+	const groups: Array<{
+		key: { score: number; at: number; id: number };
+		entries: typeof entries;
+	}> = [];
+	for (const entry of entries) {
+		if (entry.subjectType !== REPLY_SUBJECT_TYPE) {
+			groups.push({
+				key: {
+					score: "score" in entry ? entry.score : 0,
+					at: entry.createdAt.getTime(),
+					id: entry.id,
+				},
+				entries: [entry],
+			});
+		} else {
+			groups[groups.length - 1]?.entries.push(entry);
+		}
+	}
+	const limit = options.limit ?? 50;
+	const after = options.cursor ?? null;
+	let start = 0;
+	if (after) {
+		const index = groups.findIndex(
+			(group) =>
+				group.key.score < after.score ||
+				(group.key.score === after.score &&
+					(group.key.at < after.at || (group.key.at === after.at && group.key.id < after.id))),
+		);
+		start = index === -1 ? groups.length : index;
+	}
+	const page = groups.slice(start, start + limit);
+	const lastGroup = page[page.length - 1];
+	const hasMore = start + limit < groups.length;
+	return {
+		comments: page.flatMap((group) => group.entries),
+		nextCursor:
+			hasMore && lastGroup
+				? encodeCursor({ s: lastGroup.key.score, t: lastGroup.key.at, id: lastGroup.key.id })
+				: null,
+	};
 }
 
 /**
