@@ -26,7 +26,6 @@ import {
 } from "@anthers/shared/profile-layout";
 import { useAuth } from "@anthers/web-shared/auth";
 import { usePageTitle } from "@anthers/web-shared/page-title";
-import BadgeMaker from "@anthers/web-shared/post/BadgeMaker";
 import {
 	frameImageFile,
 	keyToPreview,
@@ -43,10 +42,9 @@ import type {
 	Project,
 	PublicUser,
 } from "@anthers/web-shared/types";
-import ImageFrameModal from "@anthers/web-shared/ui/ImageFrameModal";
 import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import { PencilSquareIcon } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import ProfileBackground from "../components/creator/ProfileBackground";
 import {
@@ -54,10 +52,15 @@ import {
 	type ProfileBlockData,
 	ProfileBlockGrid,
 } from "../components/creator/ProfileBlocks";
-import ProfileEditor from "../components/creator/ProfileEditor";
 import type { CatalogWork } from "../components/creator/profile-entries";
 import ReportDialog from "../components/ui/ReportDialog";
 import { useReportVisit } from "../lib/attention";
+
+// Owner-only editing surfaces cost more than the rest of the profile page combined; they
+// load on the click that opens them rather than on every visitor's view.
+const ProfileEditor = lazy(() => import("../components/creator/ProfileEditor"));
+const BadgeMaker = lazy(() => import("@anthers/web-shared/post/BadgeMaker"));
+const ImageFrameModal = lazy(() => import("@anthers/web-shared/ui/ImageFrameModal"));
 
 type FocusTab = "badges" | "credits" | "posts" | "games" | "videos" | "audio" | "writing";
 
@@ -183,6 +186,8 @@ export default function CreatorProfilePage() {
 	 * the result in one act, the way a Work's thumbnail and a Project's image behave.
 	 */
 	const [imageBusy, setImageBusy] = useState<"avatar" | "banner" | null>(null);
+	/** Mount the framing dialog on first open and keep it mounted through its closing transition. */
+	const [framingMounted, setFramingMounted] = useState(false);
 	const [imageError, setImageError] = useState<string | null>(null);
 	const [framing, setFraming] = useState<{
 		kind: "avatar" | "banner";
@@ -276,6 +281,10 @@ export default function CreatorProfilePage() {
 		setDraftLayout(null);
 		setLayoutError(null);
 	}, [handle]);
+
+	useEffect(() => {
+		if (framing !== null) setFramingMounted(true);
+	}, [framing]);
 
 	// `?edit=1` opens the editor directly — the onboarding checklist's profile page row
 	// lands here, so setting the page up is one click rather than hunting for Customize Layout.
@@ -574,16 +583,24 @@ export default function CreatorProfilePage() {
 						<ProfileBlockBody block={focusBlock} data={blockData} />
 					</div>
 				) : editing && draftLayout ? (
-					<ProfileEditor
-						layout={draftLayout}
-						data={blockData}
-						saving={savingLayout}
-						error={layoutError}
-						onChange={setDraftLayout}
-						onSave={() => void saveLayout()}
-						onCancel={cancelEditing}
-						onReset={() => setDraftLayout(withBadgesPresence(defaultProfileLayout(), hasBadges))}
-					/>
+					<Suspense
+						fallback={
+							<div className="flex min-h-60 items-center justify-center">
+								<LoadingSpinner size="lg" />
+							</div>
+						}
+					>
+						<ProfileEditor
+							layout={draftLayout}
+							data={blockData}
+							saving={savingLayout}
+							error={layoutError}
+							onChange={setDraftLayout}
+							onSave={() => void saveLayout()}
+							onCancel={cancelEditing}
+							onReset={() => setDraftLayout(withBadgesPresence(defaultProfileLayout(), hasBadges))}
+						/>
+					</Suspense>
 				) : (
 					<ProfileBlockGrid layout={resolvedSavedLayout} data={blockData} />
 				)}
@@ -649,13 +666,21 @@ export default function CreatorProfilePage() {
 				createPortal(
 					<dialog open className="modal modal-open" aria-label="Badge Maker">
 						<div className="modal-box max-w-3xl p-0">
-							<BadgeMaker
-								key={String(editingBadgeId)}
-								badge={editingBadge}
-								index={editingIndex}
-								onChanged={reloadCreatorStatus}
-								onClose={() => setEditingBadgeId(null)}
-							/>
+							<Suspense
+								fallback={
+									<div className="flex min-h-60 items-center justify-center">
+										<LoadingSpinner size="lg" />
+									</div>
+								}
+							>
+								<BadgeMaker
+									key={String(editingBadgeId)}
+									badge={editingBadge}
+									index={editingIndex}
+									onChanged={reloadCreatorStatus}
+									onClose={() => setEditingBadgeId(null)}
+								/>
+							</Suspense>
 						</div>
 						<button
 							type="button"
@@ -669,20 +694,24 @@ export default function CreatorProfilePage() {
 
 			{/* The framing dialog — where a chosen file becomes the stored image, and where an
 			    existing image can be repositioned. It starts from the full source both ways. */}
-			<ImageFrameModal
-				open={framing !== null}
-				src={framing?.preview ?? null}
-				mediaType={framing?.kind ?? "banner"}
-				busy={imageBusy !== null}
-				error={imageError}
-				initialCrop={
-					framing?.kind === "avatar"
-						? (currentUser?.avatarCrop ?? null)
-						: (currentUser?.bannerImageCrop ?? null)
-				}
-				onCancel={closeFraming}
-				onSave={(crop) => void saveFramed(crop)}
-			/>
+			{framingMounted && (
+				<Suspense fallback={null}>
+					<ImageFrameModal
+						open={framing !== null}
+						src={framing?.preview ?? null}
+						mediaType={framing?.kind ?? "banner"}
+						busy={imageBusy !== null}
+						error={imageError}
+						initialCrop={
+							framing?.kind === "avatar"
+								? (currentUser?.avatarCrop ?? null)
+								: (currentUser?.bannerImageCrop ?? null)
+						}
+						onCancel={closeFraming}
+						onSave={(crop) => void saveFramed(crop)}
+					/>
+				</Suspense>
+			)}
 
 			<ReportDialog
 				subject={

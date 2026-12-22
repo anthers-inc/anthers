@@ -35,10 +35,8 @@ import type {
 	PublicUser,
 } from "@anthers/web-shared/types";
 import EmptyState from "@anthers/web-shared/ui/EmptyState";
-import type { ReactNode } from "react";
+import { lazy, type ReactNode, Suspense } from "react";
 import FeedTile from "../cards/FeedTile";
-import PostBody from "../post/PostBody";
-import BadgesTab from "./BadgesTab";
 import ContentMonths from "./ContentMonths";
 import { CreateMenuTile, CreateTile } from "./CreateTile";
 import CreatorCredits from "./CreatorCredits";
@@ -48,7 +46,18 @@ import {
 	ProfileHeaderBlock,
 	ProfileIdentityBlock,
 } from "./ProfileIdentityBlocks";
-import ProfileWorkEmbedBlock from "./ProfileWorkEmbedBlock";
+
+// Optional block bodies are separate chunks; a page pays only for the block types it carries.
+const BadgesTab = lazy(() => import("./BadgesTab"));
+const PostBody = lazy(() => import("../post/PostBody"));
+const ProfileWorkEmbedBlock = lazy(() => import("./ProfileWorkEmbedBlock"));
+
+const blockSpinner = (
+	<div className="flex min-h-40 items-center justify-center">
+		<span className="loading loading-spinner loading-md" />
+	</div>
+);
+
 import {
 	type CatalogWork,
 	entryDate,
@@ -294,19 +303,21 @@ export function ProfileBlockBody({
 			const status = data.creatorStatus;
 			return (
 				<div>
-					<BadgesTab
-						rungs={status?.badges ?? []}
-						unlockedBadges={status?.unlockedBadges ?? []}
-						heldAmount={status?.badgeAmount ?? "0.00"}
-						creatorName={data.creator.displayName || data.creator.handle}
-						canBuy={!data.isOwnProfile}
-						authenticated={data.isAuthenticated === true}
-						isOwner={data.isOwnProfile}
-						profileCreatorId={status?.creatorId}
-						heldByPublisher={status?.heldByPublisher}
-						onEdit={data.onEditBadge}
-						onAdd={data.onAddBadge}
-					/>
+					<Suspense fallback={blockSpinner}>
+						<BadgesTab
+							rungs={status?.badges ?? []}
+							unlockedBadges={status?.unlockedBadges ?? []}
+							heldAmount={status?.badgeAmount ?? "0.00"}
+							creatorName={data.creator.displayName || data.creator.handle}
+							canBuy={!data.isOwnProfile}
+							authenticated={data.isAuthenticated === true}
+							isOwner={data.isOwnProfile}
+							profileCreatorId={status?.creatorId}
+							heldByPublisher={status?.heldByPublisher}
+							onEdit={data.onEditBadge}
+							onAdd={data.onAddBadge}
+						/>
+					</Suspense>
 				</div>
 			);
 		}
@@ -328,19 +339,23 @@ export function ProfileBlockBody({
 			}
 			return (
 				<div className="w-full" data-testid="profile-text-block">
-					<PostBody markdown={block.body} />
+					<Suspense fallback={<div className="h-16" aria-hidden="true" />}>
+						<PostBody markdown={block.body} />
+					</Suspense>
 				</div>
 			);
 		case "workEmbed": {
 			const work = block.workId ? data.works.find((item) => item.id === block.workId) : null;
 			return (
 				<div className="flex h-full min-h-0 flex-1 flex-col" data-testid="profile-work-embed-block">
-					<ProfileWorkEmbedBlock
-						workId={block.workId}
-						autoplay={block.autoplay}
-						editing={editing}
-						preview={work ?? null}
-					/>
+					<Suspense fallback={blockSpinner}>
+						<ProfileWorkEmbedBlock
+							workId={block.workId}
+							autoplay={block.autoplay}
+							editing={editing}
+							preview={work ?? null}
+						/>
+					</Suspense>
 				</div>
 			);
 		}

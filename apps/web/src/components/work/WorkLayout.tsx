@@ -24,6 +24,7 @@ import { profileUrl } from "@anthers/web-shared/profile";
 import { Link } from "@anthers/web-shared/router";
 import { apiBaseUrl } from "@anthers/web-shared/rpc";
 import type { AccessResult, Work, WorkCredit, WorkVersionEntry } from "@anthers/web-shared/types";
+import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import { hasSeveralOwners, ownerNames } from "@anthers/web-shared/work-owners";
 import {
 	BookOpenIcon,
@@ -39,8 +40,10 @@ import {
 import { PlayIcon } from "@heroicons/react/24/solid";
 import {
 	type CSSProperties,
+	lazy,
 	type ReactNode,
 	type RefObject,
+	Suspense,
 	useEffect,
 	useMemo,
 	useRef,
@@ -64,13 +67,17 @@ import WorkMediaFrame from "./WorkMediaFrame";
 // ⭐ The lyrics classes live beside the card that owns them; re-exported for the Studio's InlineField.
 export { WORK_LYRICS_CLASS, WORK_LYRICS_HEADING_CLASS };
 
-import AudioPlayer from "../media/AudioPlayer";
-import ComicReader from "../media/ComicReader";
-import EbookReader from "../media/EbookReader";
 import { PublicAccessFooter } from "../media/PublicAccessNotice";
-import SpokenPlayer from "../media/SpokenPlayer";
 import TimestampedText from "../media/TimestampedText";
-import VideoPlayer from "../media/VideoPlayer";
+
+// Each medium's player or reader is fetched only when a Work of that kind renders — a
+// text Work should not download the video, audio, comic or reflow reader code.
+const AudioPlayer = lazy(() => import("../media/AudioPlayer"));
+const ComicReader = lazy(() => import("../media/ComicReader"));
+const EbookReader = lazy(() => import("../media/EbookReader"));
+const SpokenPlayer = lazy(() => import("../media/SpokenPlayer"));
+const VideoPlayer = lazy(() => import("../media/VideoPlayer"));
+
 import ProjectEmbed from "../project/ProjectEmbed";
 import ContentTypeBadge from "../ui/ContentTypeBadge";
 import SanitizedHtml from "../ui/SanitizedHtml";
@@ -820,6 +827,17 @@ export function WorkDeliverable({
 			</div>
 		);
 	};
+	const load = (node: ReactNode) => (
+		<Suspense
+			fallback={
+				<div className="flex h-full min-h-60 w-full items-center justify-center">
+					<LoadingSpinner size="lg" />
+				</div>
+			}
+		>
+			{node}
+		</Suspense>
+	);
 	return (
 		// The provider the media card and every player read: theater mode is the page's
 		// state, and the control that flips it lives in each player's transport. The embed
@@ -836,39 +854,43 @@ export function WorkDeliverable({
 			{work.type === "video" &&
 				work.transcoding?.hlsManifestUrl &&
 				frame(
-					<VideoPlayer
-						fillsFrame={framed}
-						src={work.transcoding.hlsManifestUrl}
-						// Original Media, in the quality menu as the opted-into alternative to the
-						// ladder's rungs (the Jellyfin-shaped offer): the route is the same
-						// access-checked one the pre-ladder baseline plays from, so the gate, the
-						// meter and the household limit already hold.
-						originalUrl={work.originalUrl}
-						poster={work.thumbnail ?? undefined}
-						attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
-						publicAccess={work.publicAccess ?? false}
-						captions={work.captions}
-						chapters={chapters}
-						startSeconds={startSeconds}
-						autoPlay={autoPlay}
-					/>,
+					load(
+						<VideoPlayer
+							fillsFrame={framed}
+							src={work.transcoding.hlsManifestUrl}
+							// Original Media, in the quality menu as the opted-into alternative to the
+							// ladder's rungs (the Jellyfin-shaped offer): the route is the same
+							// access-checked one the pre-ladder baseline plays from, so the gate, the
+							// meter and the household limit already hold.
+							originalUrl={work.originalUrl}
+							poster={work.thumbnail ?? undefined}
+							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
+							publicAccess={work.publicAccess ?? false}
+							captions={work.captions}
+							chapters={chapters}
+							startSeconds={startSeconds}
+							autoPlay={autoPlay}
+						/>,
+					),
 					true,
 				)}
 			{work.type === "video" &&
 				!work.transcoding?.hlsManifestUrl &&
 				work.originalUrl &&
 				frame(
-					<VideoPlayer
-						fillsFrame={framed}
-						src={work.originalUrl}
-						poster={work.thumbnail ?? undefined}
-						attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
-						publicAccess={work.publicAccess ?? false}
-						captions={work.captions}
-						chapters={chapters}
-						startSeconds={startSeconds}
-						autoPlay={autoPlay}
-					/>,
+					load(
+						<VideoPlayer
+							fillsFrame={framed}
+							src={work.originalUrl}
+							poster={work.thumbnail ?? undefined}
+							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
+							publicAccess={work.publicAccess ?? false}
+							captions={work.captions}
+							chapters={chapters}
+							startSeconds={startSeconds}
+							autoPlay={autoPlay}
+						/>,
+					),
 					true,
 				)}
 			{/*
@@ -894,39 +916,43 @@ export function WorkDeliverable({
 					// frame's one profile. The fallback plays its original with the same
 					// stage the processed track gets, for the same reason the fallback
 					// once shared the strip: what differs is only the address.
-					<AudioPlayer
-						stage={framed}
-						src={work.originalUrl}
-						attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
-						publicAccess={work.publicAccess ?? false}
-						chapters={chapters}
-						startSeconds={startSeconds}
-						autoPlay={autoPlay}
-					/>,
+					load(
+						<AudioPlayer
+							stage={framed}
+							src={work.originalUrl}
+							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
+							publicAccess={work.publicAccess ?? false}
+							chapters={chapters}
+							startSeconds={startSeconds}
+							autoPlay={autoPlay}
+						/>,
+					),
 				)}
 			{work.type === "music" &&
 				work.transcoding?.outputFileUrl &&
 				frame(
-					<AudioPlayer
-						stage={framed}
-						src={work.transcoding.outputFileUrl}
-						waveform={work.transcoding.waveformData ?? undefined}
-						attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
-						publicAccess={work.publicAccess ?? false}
-						chapters={chapters}
-						startSeconds={startSeconds}
-						persistent={track}
-						autoPlay={autoPlay}
-						// The stage's aside drawer, the song's words: the creator's field
-						// when there is one; the words when the gate let them through. It
-						// starts closed for everyone — the drawer is the toggle's to open,
-						// whichever face is inside it (Parker, 2026-10-19). Gated with the
-						// audio: the API blanks them for a user without access, so reaching
-						// this branch at all means the user may read them.
-						aside={
-							lyrics ?? (work.lyrics?.trim() ? <LyricsBody lyrics={work.lyrics ?? ""} /> : null)
-						}
-					/>,
+					load(
+						<AudioPlayer
+							stage={framed}
+							src={work.transcoding.outputFileUrl}
+							waveform={work.transcoding.waveformData ?? undefined}
+							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
+							publicAccess={work.publicAccess ?? false}
+							chapters={chapters}
+							startSeconds={startSeconds}
+							persistent={track}
+							autoPlay={autoPlay}
+							// The stage's aside drawer, the song's words: the creator's field
+							// when there is one; the words when the gate let them through. It
+							// starts closed for everyone — the drawer is the toggle's to open,
+							// whichever face is inside it (Parker, 2026-10-19). Gated with the
+							// audio: the API blanks them for a user without access, so reaching
+							// this branch at all means the user may read them.
+							aside={
+								lyrics ?? (work.lyrics?.trim() ? <LyricsBody lyrics={work.lyrics ?? ""} /> : null)
+							}
+						/>,
+					),
 				)}
 			{/* Spoken word takes its own player — listening to talk wants fixed-step skips,
 			    a rate control and a remembered position, none of which a song does. Its
@@ -937,32 +963,36 @@ export function WorkDeliverable({
 				!work.transcoding?.outputFileUrl &&
 				work.originalUrl &&
 				frame(
-					<SpokenPlayer
-						stage={framed}
-						src={work.originalUrl}
-						workId={work.id}
-						attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
-						publicAccess={work.publicAccess ?? false}
-						chapters={chapters}
-						startSeconds={startSeconds}
-						autoPlay={autoPlay}
-					/>,
+					load(
+						<SpokenPlayer
+							stage={framed}
+							src={work.originalUrl}
+							workId={work.id}
+							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
+							publicAccess={work.publicAccess ?? false}
+							chapters={chapters}
+							startSeconds={startSeconds}
+							autoPlay={autoPlay}
+						/>,
+					),
 				)}
 			{work.type === "audio" &&
 				work.transcoding?.outputFileUrl &&
 				frame(
-					<SpokenPlayer
-						stage={framed}
-						src={work.transcoding.outputFileUrl}
-						workId={work.id}
-						waveform={work.transcoding.waveformData ?? undefined}
-						attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
-						publicAccess={work.publicAccess ?? false}
-						chapters={chapters}
-						startSeconds={startSeconds}
-						persistent={track}
-						autoPlay={autoPlay}
-					/>,
+					load(
+						<SpokenPlayer
+							stage={framed}
+							src={work.transcoding.outputFileUrl}
+							workId={work.id}
+							waveform={work.transcoding.waveformData ?? undefined}
+							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
+							publicAccess={work.publicAccess ?? false}
+							chapters={chapters}
+							startSeconds={startSeconds}
+							persistent={track}
+							autoPlay={autoPlay}
+						/>,
+					),
 				)}
 			{isPaged(work.type) &&
 				// The ingest's own shape signal: sections exist → the reflow reader on the
@@ -976,25 +1006,29 @@ export function WorkDeliverable({
 							// width of its own would also shrink-to-fit here and crush its seek
 							// bar to a zero-width input (the CI ebook failure's finding). The
 							// embed route has no stage to fill, so it keeps a viewport height.
-							<div className={framed ? "h-full w-full" : "h-[70vh] w-full"}>
-								<EbookReader
-									workId={work.id}
-									apiBase={apiBaseUrl()}
-									title={work.title ?? "Untitled"}
-									shareToken={shareToken}
-								/>
-							</div>,
+							load(
+								<div className={framed ? "h-full w-full" : "h-[70vh] w-full"}>
+									<EbookReader
+										workId={work.id}
+										apiBase={apiBaseUrl()}
+										title={work.title ?? "Untitled"}
+										shareToken={shareToken}
+									/>
+								</div>,
+							),
 						)
 					: frame(
-							<div className={framed ? "h-full w-full" : "h-[70vh] w-full"}>
-								<ComicReader
-									workId={work.id}
-									pageCount={work.pageCount ?? 0}
-									apiBase={apiBaseUrl()}
-									title={work.title ?? "Untitled"}
-									shareToken={shareToken}
-								/>
-							</div>,
+							load(
+								<div className={framed ? "h-full w-full" : "h-[70vh] w-full"}>
+									<ComicReader
+										workId={work.id}
+										pageCount={work.pageCount ?? 0}
+										apiBase={apiBaseUrl()}
+										title={work.title ?? "Untitled"}
+										shareToken={shareToken}
+									/>
+								</div>,
+							),
 						))}
 			{work.type === "image" &&
 				work.sourceKey &&

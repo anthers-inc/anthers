@@ -4,26 +4,28 @@ import { useAuth } from "@anthers/web-shared/auth";
 import { RecordLinkButton } from "@anthers/web-shared/content/RecordLink";
 import ComboAvatar from "@anthers/web-shared/creator/ComboAvatar";
 import { usePageTitle } from "@anthers/web-shared/page-title";
+import ProseMarkdown from "@anthers/web-shared/post/ProseMarkdown";
 import { postUrl } from "@anthers/web-shared/postUrl";
 import { creatorProjectUrl, profileUrl } from "@anthers/web-shared/profile";
 import { Link, useParams } from "@anthers/web-shared/router";
 import Skeleton from "@anthers/web-shared/ui/Skeleton";
 import { hasSeveralOwners, ownerNames } from "@anthers/web-shared/work-owners";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { lazy, Suspense } from "react";
 import { useReportVisit } from "@/lib/attention";
 import WorkCard from "../components/cards/WorkCard";
 import { usePreviewQuery } from "../components/creator/preview";
 import SaveButton from "../components/library/SaveButton";
 import AlbumView from "../components/media/AlbumView";
 import BundlePurchaseCard from "../components/project/BundlePurchaseCard";
-import OwnerProjectEditor from "../components/project/OwnerProjectEditor";
 import ProjectBreadcrumb from "../components/project/ProjectBreadcrumb";
 import { useTopBarViewAs } from "../components/work/ViewAs";
 import { isAlbum, tracksFrom } from "../lib/tracks";
 import { useProjectRead } from "./page-reads";
 
 const PROJECT_SKELETON_CARDS = ["a", "b", "c", "d", "e", "f"];
+
+// The owner's editing surface, fetched only when the owner opens their own Project.
+const OwnerProjectEditor = lazy(() => import("../components/project/OwnerProjectEditor"));
 
 function ProjectPageSkeleton() {
 	return (
@@ -116,10 +118,12 @@ export default function ProjectPage() {
 
 	if (ownerEdits) {
 		return (
-			<OwnerProjectEditor
-				project={project}
-				onAdopt={(row) => setProject((prev) => (prev ? { ...prev, ...row } : prev))}
-			/>
+			<Suspense fallback={<ProjectPageSkeleton />}>
+				<OwnerProjectEditor
+					project={project}
+					onAdopt={(row) => setProject((prev) => (prev ? { ...prev, ...row } : prev))}
+				/>
+			</Suspense>
 		);
 	}
 
@@ -182,7 +186,7 @@ export default function ProjectPage() {
 						)}
 						{project.description && (
 							<div className="prose prose-sm max-w-none">
-								<Markdown remarkPlugins={[remarkGfm]}>{project.description}</Markdown>
+								<ProseMarkdown markdown={project.description} />
 							</div>
 						)}
 					</>
@@ -289,7 +293,7 @@ export default function ProjectPage() {
 						{/* The sleeve notes, under the record rather than above it. */}
 						{project.description && (
 							<div className="prose prose-sm max-w-none px-1">
-								<Markdown remarkPlugins={[remarkGfm]}>{project.description}</Markdown>
+								<ProseMarkdown markdown={project.description} />
 							</div>
 						)}
 					</div>

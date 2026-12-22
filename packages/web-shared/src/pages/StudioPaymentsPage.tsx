@@ -20,9 +20,8 @@
  * hold. Anthers adds no predicate beside it.
  */
 
-import { type ReactNode, useState } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 import { BreakdownControl } from "../components/economics/BreakdownControl";
-import { CycleEarningsChart } from "../components/economics/CycleEarningsChart";
 import { CycleWorkBreakdown } from "../components/economics/CycleWorkBreakdown";
 import { EarningsSummary } from "../components/economics/EarningsSummary";
 import {
@@ -37,6 +36,15 @@ import InfoTip from "../components/ui/InfoTip";
 import { RequestFailure, useResource } from "../lib/request-state";
 import { useSearchParams } from "../lib/router";
 import { client } from "../lib/rpc";
+
+// recharts is the heaviest dependency in Studio; the chart chunk is fetched when the
+// Earnings section renders with data, after the payout flow has already painted.
+const CycleEarningsChart = lazy(() =>
+	import("../components/economics/CycleEarningsChart").then((m) => ({
+		default: m.CycleEarningsChart,
+	})),
+);
+
 import type {
 	CreatorEarnings,
 	CreatorEarningsGrain,
@@ -696,7 +704,16 @@ export default function PaymentsPage() {
 							<div className="card min-w-0 bg-base-200 lg:col-span-3">
 								<div className="card-body min-w-0 gap-3 p-4 sm:p-6">
 									{earnings.data ? (
-										<CycleEarningsChart earnings={earnings.data} />
+										<Suspense
+											fallback={
+												<div
+													className="h-[320px] animate-pulse rounded-lg bg-base-300"
+													aria-hidden="true"
+												/>
+											}
+										>
+											<CycleEarningsChart earnings={earnings.data} />
+										</Suspense>
 									) : earnings.error ? (
 										<p className="text-sm text-base-content/70">
 											The chart could not load with your earnings.

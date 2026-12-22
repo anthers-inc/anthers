@@ -38,7 +38,7 @@ import {
 } from "@anthers/web-shared/types";
 import Skeleton, { SkeletonText } from "@anthers/web-shared/ui/Skeleton";
 import { hasSeveralOwners, ownerNames } from "@anthers/web-shared/work-owners";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { usePreviewQuery } from "../components/creator/preview";
 import SaveButton from "../components/library/SaveButton";
 import { PublicAccessWall } from "../components/media/PublicAccessNotice";
@@ -46,9 +46,9 @@ import InlineUnlock from "../components/post/InlineUnlock";
 import ProjectDownloads from "../components/project/ProjectDownloads";
 import ProjectPricing from "../components/project/ProjectPricing";
 import WorkReviews from "../components/project/WorkReviews";
+import CaptionsSummary from "../components/work/CaptionsSummary";
 import CoverCardStage, { CoverFallback } from "../components/work/CoverCardStage";
 import LockedWorkComposition from "../components/work/LockedWorkComposition";
-import OwnerWorkEditor, { CaptionsSummary } from "../components/work/OwnerWorkEditor";
 import PreReleaseComposition from "../components/work/PreReleaseComposition";
 import PreviewCarousel from "../components/work/PreviewCarousel";
 import SharedWorkNotice from "../components/work/SharedWorkNotice";
@@ -79,6 +79,9 @@ import { publicAccessSpent, useMeteredBudget } from "../lib/public-access";
 import { useShareToken, withShareToken } from "../lib/share-link";
 import { useWorkVersionHistory } from "../lib/version-history";
 import { RatingMatrixReadOnly } from "../studio/RatingMatrix";
+
+// The owner's editing surface, fetched only when the owner opens their own Work.
+const OwnerWorkEditor = lazy(() => import("../components/work/OwnerWorkEditor"));
 
 /**
  * The first slide of a downloadable Work's media area — the purchase card's place, with the
@@ -459,7 +462,11 @@ export default function WorkPage() {
 	if (ownerEdits) {
 		// No column of its own here: the editor renders the page's one WorkColumn, and a
 		// second would double its top padding against the topbar (Parker's fourth pass).
-		return <OwnerWorkEditor work={work} onRefetch={refetch} />;
+		return (
+			<Suspense fallback={<WorkPageSkeleton />}>
+				<OwnerWorkEditor work={work} onRefetch={refetch} />
+			</Suspense>
+		);
 	}
 
 	/**

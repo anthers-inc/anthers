@@ -32,6 +32,7 @@ import {
 	keyToPreview,
 	uploadImageSource,
 } from "@anthers/web-shared/post/mediaUpload";
+import ProseMarkdown from "@anthers/web-shared/post/ProseMarkdown";
 import ProjectCollaboratorsPanel from "@anthers/web-shared/project/ProjectCollaboratorsPanel";
 import { publishingPermissionMissing, usePublishingState } from "@anthers/web-shared/publishing";
 import { Link, useNavigate } from "@anthers/web-shared/router";
@@ -44,8 +45,6 @@ import Modal from "@anthers/web-shared/ui/Modal";
 import { hasSeveralOwners, ownerNames } from "@anthers/web-shared/work-owners";
 import { PhotoIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useEffect, useRef, useState } from "react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { InlineField } from "../work/Editing";
 import ProjectBreadcrumb from "./ProjectBreadcrumb";
 import ProjectChildren from "./ProjectChildren";
@@ -414,7 +413,7 @@ export default function OwnerProjectEditor({
 					renderRead={() =>
 						project.description ? (
 							<div className="prose prose-sm max-w-none">
-								<Markdown remarkPlugins={[remarkGfm]}>{project.description}</Markdown>
+								<ProseMarkdown markdown={project.description} />
 							</div>
 						) : (
 							<p className="text-sm text-base-content/40">No description yet.</p>

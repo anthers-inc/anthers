@@ -49,7 +49,7 @@ import { useSidebar } from "@anthers/web-shared/sidebar";
 import { isAccessResult, type Work } from "@anthers/web-shared/types";
 import EmptyState from "@anthers/web-shared/ui/EmptyState";
 import { EyeIcon, EyeSlashIcon, RectangleStackIcon, TrashIcon } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import FeedTile, { type FeedEntry } from "../components/cards/FeedTile";
 import TileMenu from "../components/cards/TileMenu";
 import SharedFilterSections, {
@@ -58,14 +58,17 @@ import SharedFilterSections, {
 import SharedLensesSection, { ALL_LENS_IDS } from "../components/layout/SharedLensesSection";
 import { useFilterable, useViewFilter } from "../components/layout/search/filter-context";
 import TabHeader from "../components/layout/TabHeader";
-import BookshelfLens from "../components/library/BookshelfLens";
-import ChannelGuideLens, {
-	channelGuideChannelsFromLibrary,
-} from "../components/library/ChannelGuideLens";
-import MusicLens, { type LensItem, type LensProject } from "../components/library/MusicLens";
-import SpokenWordLens from "../components/library/SpokenWordLens";
+import { channelGuideChannelsFromLibrary } from "../components/library/lens-utils";
+import type { LensItem, LensProject } from "../components/library/MusicLens";
 import TileSkeleton from "../components/ui/TileSkeleton";
 import { readIncludeSpoken } from "../lib/lens-preferences";
+
+// Each lens is its own chunk, fetched when the reader picks that lens.
+const BookshelfLens = lazy(() => import("../components/library/BookshelfLens"));
+const ChannelGuideLens = lazy(() => import("../components/library/ChannelGuideLens"));
+const MusicLens = lazy(() => import("../components/library/MusicLens"));
+const SpokenWordLens = lazy(() => import("../components/library/SpokenWordLens"));
+
 import { removeItem, setHidden } from "../lib/library";
 
 /*
@@ -572,21 +575,29 @@ export default function LibraryPage() {
 					   reorganizes what is in the Library, never fetches a different corpus.
 					   Drawing on `withTags` is what keeps "a lens is a view" true of the whole
 					   family of them. */
-					<MusicLens items={lensDraw as LensItem[]} includeSpoken={includeSpoken} />
+					<Suspense fallback={<TileSkeleton />}>
+						<MusicLens items={lensDraw as LensItem[]} includeSpoken={includeSpoken} />
+					</Suspense>
 				) : lens === "spoken" ? (
-					<SpokenWordLens items={lensDraw as LensItem[]} scope="library" />
+					<Suspense fallback={<TileSkeleton />}>
+						<SpokenWordLens items={lensDraw as LensItem[]} scope="library" />
+					</Suspense>
 				) : lens === "bookshelf" ? (
 					/* The reading shelf: book-like types as spines, alpha by title. The same
 					   drawn list as every lens — `withTags`, the Library's own narrowing. */
-					<BookshelfLens items={lensDraw as LensItem[]} />
+					<Suspense fallback={<TileSkeleton />}>
+						<BookshelfLens items={lensDraw as LensItem[]} />
+					</Suspense>
 				) : lens === "channel-guide" ? (
 					/* The TV-guide: a channel per creator with saved video, that channel's
 					   timeline of saved videos, latest first. Channels translate client-side
 					   from the same drawn list; the guide itself owns selection. */
-					<ChannelGuideLens
-						channels={channelGuideChannelsFromLibrary(lensDraw as LensItem[])}
-						source="library"
-					/>
+					<Suspense fallback={<TileSkeleton />}>
+						<ChannelGuideLens
+							channels={channelGuideChannelsFromLibrary(lensDraw as LensItem[])}
+							source="library"
+						/>
+					</Suspense>
 				) : filtered.length === 0 ? (
 					<EmptyState
 						icon={<RectangleStackIcon className="w-12 h-12" />}

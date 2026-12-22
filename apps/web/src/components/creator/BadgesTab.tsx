@@ -40,11 +40,12 @@ import {
 	PencilSquareIcon,
 	PlusCircleIcon,
 } from "@heroicons/react/24/outline";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { currentRungId } from "../../lib/badge-ladder";
-import SubscriptionPaymentModal, {
-	type SubscriptionPreview,
-} from "../subscribe/SubscriptionPaymentModal";
+import type { SubscriptionPreview } from "../subscribe/SubscriptionPaymentModal";
+
+// Payment UI (and Stripe's client) loads only when someone opens the change-support dialog.
+const SubscriptionPaymentModal = lazy(() => import("../subscribe/SubscriptionPaymentModal"));
 
 /** Which way one card moves the user's support. */
 type BadgeAction = "upgrade" | "downgrade" | "cancel";
@@ -473,19 +474,21 @@ export default function BadgesTab({
 			)}
 
 			{checkout && (
-				<SubscriptionPaymentModal
-					open
-					anthersSupport={checkout.anthersSupport}
-					directed={checkout.directed}
-					badgeName={checkout.badgeName}
-					owners={checkout.owners}
-					preview={checkout.preview}
-					onComplete={() => {
-						setCheckout(null);
-						navigate("/support");
-					}}
-					onClose={() => setCheckout(null)}
-				/>
+				<Suspense fallback={null}>
+					<SubscriptionPaymentModal
+						open
+						anthersSupport={checkout.anthersSupport}
+						directed={checkout.directed}
+						badgeName={checkout.badgeName}
+						owners={checkout.owners}
+						preview={checkout.preview}
+						onComplete={() => {
+							setCheckout(null);
+							navigate("/support");
+						}}
+						onClose={() => setCheckout(null)}
+					/>
+				</Suspense>
 			)}
 		</div>
 	);

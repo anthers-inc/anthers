@@ -44,7 +44,7 @@ import { useMediaPlayer } from "../../lib/media-player";
 import { isPlayable, type QueueTrack } from "../../lib/music-queue";
 import { trackFromWork } from "../../lib/tracks";
 import ChapterList from "../media/ChapterList";
-import { formatDuration } from "./ChannelGuideLens";
+import { formatDuration } from "./lens-utils";
 import type { LensItem } from "./MusicLens";
 
 /** One show, audiobook or single in the lens. */

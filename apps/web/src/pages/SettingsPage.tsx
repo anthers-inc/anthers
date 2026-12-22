@@ -50,7 +50,7 @@ import ParentalControlsSection from "../components/settings/ParentalControlsSect
 import PaymentInfoSection from "../components/settings/PaymentInfoSection";
 import { identityKind } from "../lib/identity-kind";
 import { isApplePlatform } from "../lib/platform";
-import { generateRecoveryKey, type RecoveryKeypair } from "../lib/recovery-key";
+import type { RecoveryKeypair } from "../lib/recovery-key";
 import {
 	setPreviewAudio,
 	setPreviewsEnabled,
@@ -1982,6 +1982,9 @@ function RecoveryKeyCard({
 	const begin = async () => {
 		setError(null);
 		setBusy(true);
+		// The secp256k1 key generator is only needed on this press, so fetch it alongside
+		// the request rather than carrying it in every Settings visit.
+		const keyModule = import("../lib/recovery-key");
 		try {
 			const res = await client.api.atproto["recovery-key"].request.$post();
 			const body = await res.json();
@@ -1989,6 +1992,7 @@ function RecoveryKeyCard({
 				setError(body.error);
 				return;
 			}
+			const { generateRecoveryKey } = await keyModule;
 			setPair(generateRecoveryKey());
 		} catch {
 			setError("Couldn't reach Anthers. Please try again.");

@@ -18,7 +18,6 @@
 import { useAuth } from "@anthers/web-shared/auth";
 import MentionTitleInput from "@anthers/web-shared/content/MentionTitleInput";
 import { RecordLinkButton } from "@anthers/web-shared/content/RecordLink";
-import RichTextEditor from "@anthers/web-shared/editor/RichTextEditor";
 import { isoToLocalInput, localInputToIso } from "@anthers/web-shared/local-datetime";
 import { usePageTitle } from "@anthers/web-shared/page-title";
 import { usePayoutsReady } from "@anthers/web-shared/payouts";
@@ -31,10 +30,11 @@ import { Link, useLocation, useNavigate, useParams } from "@anthers/web-shared/r
 import { client } from "@anthers/web-shared/rpc";
 import { studioUrl } from "@anthers/web-shared/studio";
 import type { Post, PostListItem } from "@anthers/web-shared/types";
+import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import Modal from "@anthers/web-shared/ui/Modal";
 import Skeleton, { SkeletonText } from "@anthers/web-shared/ui/Skeleton";
 import { XMarkIcon } from "@heroicons/react/24/outline";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import WorkCard from "../components/cards/WorkCard";
 import SaveButton from "../components/library/SaveButton";
 import CommentThread from "../components/post/CommentThread";
@@ -47,6 +47,9 @@ import { InlineField } from "../components/work/Editing";
 import { usePostRead } from "./page-reads";
 
 const SCHEDULE_FALLBACK = "Couldn't save this just now.";
+
+// The rich-text editor costs ~340 KB, so it is fetched only when a creator opens the edit state.
+const RichTextEditor = lazy(() => import("@anthers/web-shared/editor/RichTextEditor"));
 
 /** A post PATCH's wire shape: the row's own fields plus the editor's `bodyHtml`. */
 type PostPatch = Partial<Post> & { bodyHtml?: string };
@@ -310,11 +313,19 @@ export default function PostPage() {
 				)
 			}
 			renderEdit={(draft, setDraft) => (
-				<RichTextEditor
-					content={draft}
-					onChange={(html) => setDraft(html)}
-					placeholder="Write your post... (use #tags to categorize)"
-				/>
+				<Suspense
+					fallback={
+						<div className="flex min-h-40 items-center justify-center">
+							<LoadingSpinner size="lg" />
+						</div>
+					}
+				>
+					<RichTextEditor
+						content={draft}
+						onChange={(html) => setDraft(html)}
+						placeholder="Write your post... (use #tags to categorize)"
+					/>
+				</Suspense>
 			)}
 			// Tags derive from the body's own text (`lib/post-tags.ts`), so a body save
 			// recomputes them — there is no tag field to fall out of step.
