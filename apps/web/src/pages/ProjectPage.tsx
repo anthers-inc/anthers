@@ -228,7 +228,13 @@ export default function ProjectPage() {
 							>
 								{child.thumbnail ? (
 									<figure className="aspect-video overflow-hidden">
-										<img src={child.thumbnail} alt="" className="h-full w-full object-cover" />
+										<img
+											loading="lazy"
+											decoding="async"
+											src={child.thumbnail}
+											alt=""
+											className="h-full w-full object-cover"
+										/>
 									</figure>
 								) : (
 									<figure className="aspect-video bg-base-300/50" aria-hidden="true" />

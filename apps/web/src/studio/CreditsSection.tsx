@@ -563,12 +563,20 @@ function ContributorPicker({
 								</button>
 								{self && selfIdentity?.avatar ? (
 									<img
+										loading="lazy"
+										decoding="async"
 										src={selfIdentity.avatar}
 										alt=""
 										className="h-5 w-5 rounded-full object-cover"
 									/>
 								) : profile?.avatar ? (
-									<img src={profile.avatar} alt="" className="h-5 w-5 rounded-full object-cover" />
+									<img
+										loading="lazy"
+										decoding="async"
+										src={profile.avatar}
+										alt=""
+										className="h-5 w-5 rounded-full object-cover"
+									/>
 								) : profile ? (
 									<span className="flex h-5 w-5 items-center justify-center rounded-full bg-base-300 text-[10px] font-bold">
 										{name.charAt(0).toUpperCase()}
@@ -660,7 +668,13 @@ function ContributorPicker({
 									}}
 								>
 									{s.avatar ? (
-										<img src={s.avatar} alt="" className="h-6 w-6 rounded-full object-cover" />
+										<img
+											loading="lazy"
+											decoding="async"
+											src={s.avatar}
+											alt=""
+											className="h-6 w-6 rounded-full object-cover"
+										/>
 									) : (
 										<div className="flex h-6 w-6 items-center justify-center rounded-full bg-base-300 text-xs font-bold">
 											{(s.displayName ?? s.handle).charAt(0).toUpperCase()}

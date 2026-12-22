@@ -109,7 +109,13 @@ export default function WorkCard({ work: post }: { work: WorkCardItem }) {
 					className="z-10 aspect-video"
 				>
 					{coverArt ? (
-						<img src={coverArt} alt="" className="w-full h-full object-cover" />
+						<img
+							loading="lazy"
+							decoding="async"
+							src={coverArt}
+							alt=""
+							className="w-full h-full object-cover"
+						/>
 					) : (
 						<WorkPoster type={post.type} className="h-full w-full" />
 					)}
@@ -119,7 +125,13 @@ export default function WorkCard({ work: post }: { work: WorkCardItem }) {
 				   the creator's picture, or the kind's poster when they left none. */
 				<div className="relative aspect-video bg-base-300">
 					{coverArt ? (
-						<img src={coverArt} alt="" className="w-full h-full object-cover" />
+						<img
+							loading="lazy"
+							decoding="async"
+							src={coverArt}
+							alt=""
+							className="w-full h-full object-cover"
+						/>
 					) : (
 						<WorkPoster type={post.type} className="h-full w-full" />
 					)}
@@ -130,7 +142,13 @@ export default function WorkCard({ work: post }: { work: WorkCardItem }) {
 					</div>
 				</div>
 			) : coverArt ? (
-				<img src={coverArt} alt="" className="w-full aspect-video object-cover" />
+				<img
+					loading="lazy"
+					decoding="async"
+					src={coverArt}
+					alt=""
+					className="w-full aspect-video object-cover"
+				/>
 			) : (
 				/* No picture: the kind's own poster, so a card never reads as a broken
 				   thumbnail. A goods Work's store mockup, where the store has one, wins
@@ -148,7 +166,12 @@ export default function WorkCard({ work: post }: { work: WorkCardItem }) {
 					) : post.creator?.avatar ? (
 						<div className="avatar">
 							<div className="w-6 rounded-full">
-								<img src={post.creator.avatar} alt={post.creator.handle} />
+								<img
+									loading="lazy"
+									decoding="async"
+									src={post.creator.avatar}
+									alt={post.creator.handle}
+								/>
 							</div>
 						</div>
 					) : (

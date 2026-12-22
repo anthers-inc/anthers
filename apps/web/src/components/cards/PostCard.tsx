@@ -19,6 +19,8 @@ export default function PostCard({ post }: { post: PostListItem }) {
 				<div className="flex items-center gap-2">
 					{post.creator?.avatar ? (
 						<img
+							loading="lazy"
+							decoding="async"
 							src={post.creator.avatar}
 							alt={post.creator.handle}
 							className="w-8 h-8 rounded-full object-cover"

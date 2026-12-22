@@ -266,7 +266,13 @@ export default function ProjectChildren({
 							</span>
 							<div className="h-12 w-16 shrink-0 overflow-hidden rounded bg-base-200">
 								{child.thumbnail ? (
-									<img src={child.thumbnail} alt="" className="h-full w-full object-cover" />
+									<img
+										loading="lazy"
+										decoding="async"
+										src={child.thumbnail}
+										alt=""
+										className="h-full w-full object-cover"
+									/>
 								) : null}
 							</div>
 							<div className="min-w-0 flex-1">
@@ -344,6 +350,8 @@ export default function ProjectChildren({
 										<span className="h-10 w-14 shrink-0 overflow-hidden rounded bg-base-200">
 											{candidate.thumbnail ? (
 												<img
+													loading="lazy"
+													decoding="async"
 													src={candidate.thumbnail}
 													alt=""
 													className="h-full w-full object-cover"

@@ -253,6 +253,8 @@ export default function ChannelGuideLens({
 						<div className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-box bg-base-200">
 							{work.thumbnail ? (
 								<img
+									loading="lazy"
+									decoding="async"
 									src={work.thumbnail}
 									alt=""
 									className="absolute inset-0 h-full w-full object-cover opacity-40 blur-sm"
@@ -384,6 +386,8 @@ export default function ChannelGuideLens({
 						<span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-primary" />
 						{channel.avatar ? (
 							<img
+								loading="lazy"
+								decoding="async"
 								src={channel.avatar}
 								alt=""
 								className="size-9 shrink-0 rounded-lg object-cover ring-1 ring-base-300"
@@ -728,6 +732,8 @@ function ChannelBug({ channel }: { channel: GuideChannel }) {
 			<span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-primary" />
 			{channel.avatar ? (
 				<img
+					loading="lazy"
+					decoding="async"
 					src={channel.avatar}
 					alt=""
 					className="size-8 shrink-0 rounded-md object-cover ring-1 ring-base-300"

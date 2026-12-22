@@ -55,7 +55,13 @@ export default function PostRow({
 				<div className="flex items-center gap-3 max-w-md">
 					<div className="block w-24 aspect-video rounded bg-base-200 overflow-hidden shrink-0">
 						{post.thumbnail ? (
-							<img src={post.thumbnail} alt="" className="w-full h-full object-cover" />
+							<img
+								loading="lazy"
+								decoding="async"
+								src={post.thumbnail}
+								alt=""
+								className="w-full h-full object-cover"
+							/>
 						) : (
 							<span className="w-full h-full flex items-center justify-center">
 								<DocumentTextIcon className="w-6 h-6 text-base-content/30" />

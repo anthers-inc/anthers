@@ -769,6 +769,8 @@ export default function WorkReviews({
 							<div key={review.id} className="flex gap-3">
 								{review.avatar ? (
 									<img
+										loading="lazy"
+										decoding="async"
 										src={review.avatar}
 										alt={review.handle}
 										className="w-8 h-8 rounded-full object-cover flex-shrink-0"

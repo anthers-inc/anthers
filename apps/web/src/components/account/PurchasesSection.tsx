@@ -115,6 +115,8 @@ function PurchaseRow({ purchase: p }: { purchase: Purchase }) {
 						{p.work?.thumbnail && to ? (
 							<Link to={to}>
 								<img
+									loading="lazy"
+									decoding="async"
 									src={p.work.thumbnail}
 									alt=""
 									className="w-12 h-12 rounded object-cover flex-shrink-0"

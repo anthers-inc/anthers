@@ -124,7 +124,13 @@ export default function WorkRow({
 						className="block w-24 aspect-video rounded bg-base-200 overflow-hidden shrink-0"
 					>
 						{preview ? (
-							<img src={preview} alt="" className="w-full h-full object-cover" />
+							<img
+								loading="lazy"
+								decoding="async"
+								src={preview}
+								alt=""
+								className="w-full h-full object-cover"
+							/>
 						) : (
 							<WorkPoster type={item.type} variant="thumb" className="h-full w-full" />
 						)}
