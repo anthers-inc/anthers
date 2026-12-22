@@ -209,6 +209,8 @@ function CoverBand({
 	return (
 		<div className="relative aspect-video bg-base-300">
 			<img
+				loading="lazy"
+				decoding="async"
 				src={src}
 				alt=""
 				className="w-full h-full object-cover motion-safe:transition-transform motion-safe:duration-slow motion-safe:ease-settle motion-safe:group-hover:scale-[1.03]"
@@ -367,6 +369,8 @@ function PostBand({ post }: { post: FeedPost }) {
 		return (
 			<div className="relative aspect-video bg-base-300">
 				<img
+					loading="lazy"
+					decoding="async"
 					src={post.thumbnail}
 					alt=""
 					className="w-full h-full object-cover motion-safe:transition-transform motion-safe:duration-slow motion-safe:ease-settle motion-safe:group-hover:scale-[1.03]"
@@ -388,6 +392,8 @@ function ProjectBand({ project }: { project: FeedProject }) {
 		return (
 			<div className="relative aspect-video bg-base-300">
 				<img
+					loading="lazy"
+					decoding="async"
 					src={project.thumbnail}
 					alt=""
 					className="w-full h-full object-cover motion-safe:transition-transform motion-safe:duration-slow motion-safe:ease-settle motion-safe:group-hover:scale-[1.03]"
@@ -459,7 +465,7 @@ function MetaRow({
 			) : avatar ? (
 				<div className="avatar shrink-0">
 					<div className="w-6 rounded-full">
-						<img src={avatar} alt={name} />
+						<img loading="lazy" decoding="async" src={avatar} alt={name} />
 					</div>
 				</div>
 			) : handle ? (

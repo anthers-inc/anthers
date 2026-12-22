@@ -191,6 +191,8 @@ export default function WorkPicker({ open, onSelect, onClose, excludeIds = [] }:
 											<td>
 												{itemPreviewUrl(item) ? (
 													<img
+														loading="lazy"
+														decoding="async"
 														src={itemPreviewUrl(item) ?? ""}
 														alt=""
 														className="h-10 w-14 rounded object-cover"

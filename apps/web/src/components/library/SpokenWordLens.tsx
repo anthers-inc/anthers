@@ -442,6 +442,8 @@ export default function SpokenWordLens({ items, scope = "library" }: SpokenWordL
 				<header className="flex flex-col gap-4 rounded-box border border-base-300 bg-base-100 p-4 sm:flex-row sm:items-center">
 					{selected.thumbnail ? (
 						<img
+							loading="lazy"
+							decoding="async"
 							src={selected.thumbnail}
 							alt=""
 							className="size-32 shrink-0 rounded-xl object-cover shadow-sm"
@@ -632,6 +634,8 @@ function CollectionCard({
 				>
 					{collection.thumbnail ? (
 						<img
+							loading="lazy"
+							decoding="async"
 							src={collection.thumbnail}
 							alt=""
 							className="aspect-square w-full rounded-xl object-cover shadow-sm transition-shadow group-hover:shadow-lg"
@@ -691,7 +695,13 @@ function ContinueCard({
 			{link ? (
 				<Link to={link} className="shrink-0">
 					{work.thumbnail ? (
-						<img src={work.thumbnail} alt="" className="size-16 rounded-lg object-cover" />
+						<img
+							loading="lazy"
+							decoding="async"
+							src={work.thumbnail}
+							alt=""
+							className="size-16 rounded-lg object-cover"
+						/>
 					) : (
 						<span className="flex size-16 items-center justify-center rounded-lg bg-base-300">
 							<MicrophoneIcon className="size-6 text-base-content/20" />

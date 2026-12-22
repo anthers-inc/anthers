@@ -461,6 +461,8 @@ function CommentRow({
 		>
 			{comment.avatar ? (
 				<img
+					loading="lazy"
+					decoding="async"
 					src={comment.avatar}
 					alt={author}
 					className="w-8 h-8 rounded-full object-cover flex-shrink-0"

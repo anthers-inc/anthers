@@ -83,7 +83,7 @@ export default function CreatorCard({
 			{creator.avatar ? (
 				<div className="avatar shrink-0">
 					<div className="size-12 rounded-full">
-						<img src={creator.avatar} alt={name} />
+						<img loading="lazy" decoding="async" src={creator.avatar} alt={name} />
 					</div>
 				</div>
 			) : (
