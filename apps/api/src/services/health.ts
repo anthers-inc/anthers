@@ -131,6 +131,25 @@ export function queueDepthsFromRows(
 }
 
 /**
+ * Read the current non-idle queue depths, for the daily operations report.
+ *
+ * Throws when the queue schema is absent so the report says the queue could not be read
+ * rather than claiming it is empty.
+ */
+export async function readQueueDepths(): Promise<QueueDepth[]> {
+	const exists = await db.execute(sql`SELECT to_regclass('pgboss.job') IS NOT NULL AS present`);
+	const present = rowsOf<{ present: boolean }>(exists)[0]?.present === true;
+	if (!present) throw new Error("The job queue is not answering.");
+	const depthRows = await db.execute(sql`
+		SELECT name, state::text AS state, count(*)::int AS n
+		FROM pgboss.job
+		WHERE state IN ('created','retry','active','failed')
+		GROUP BY name, state
+	`);
+	return queueDepthsFromRows(rowsOf<{ name: string; state: string; n: number }>(depthRows));
+}
+
+/**
  * The queue probe: read the `pgboss` schema directly, the way the admin route does —
  * 🚨 **not `queue.getQueues()`**, which requires `boss.start()`, and `start()` is what the
  * worker process calls rather than this one; a process-local answer would read "down" on a
