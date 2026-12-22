@@ -4,7 +4,9 @@ import { cp, rm } from "node:fs/promises";
 import { basename } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 
-const outdir = `${import.meta.dir}/dist`;
+// An absolute override lets the bundle-budget test and the HTTP/2 measurement build
+// into a scratch directory without racing the preview server's `dist/`.
+const outdir = process.env.WEB_BUILD_OUTDIR ?? `${import.meta.dir}/dist`;
 
 // Wipe the output directory first. Chunk names are content-hashed, so a stale build
 // leaves orphans that nothing references and nothing ever cleans up — tolerable when
@@ -15,7 +17,7 @@ await rm(outdir, { recursive: true, force: true });
 
 const result = await Bun.build({
 	entrypoints: ["./index.html"],
-	outdir: "./dist",
+	outdir,
 	minify: true,
 	// React picks its development or production files by branching on
 	// `process.env.NODE_ENV`. NODE_ENV is set nowhere in the app, so leaving it
@@ -90,7 +92,7 @@ if (match[2] !== entryUrl) {
 // regenerated. Guarded below because public/ is committed content rather than generated,
 // so an absent directory should skip the copy rather than throw ENOENT.
 if (existsSync(`${import.meta.dir}/public`)) {
-	await cp(`${import.meta.dir}/public`, `${import.meta.dir}/dist`, { recursive: true });
+	await cp(`${import.meta.dir}/public`, outdir, { recursive: true });
 }
 
 // The reader body: one static render per standing page, so a document answers with its own

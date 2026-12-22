@@ -500,6 +500,9 @@ e2e-preflight: ## Assert the browser Playwright drives can launch
 screenshots: ## Screenshot routes and flag JS errors (ROUTES="/a /b" to override)
 	cd apps/web && bun run build.ts && bun run scripts/screenshot.ts $(ROUTES)
 
+measure-web: ## Measure the production web build's landing page over local HTTP/2 (decoded bytes per response)
+	bun run scripts/measure-web.ts
+
 test-e2e: e2e-preflight ## Run the Playwright e2e suite in its own session (heavy — waits behind another session's run when one is live)
 	@sh scripts/heavy-run.sh make --no-print-directory test-e2e-inner
 
