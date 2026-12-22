@@ -71,6 +71,26 @@ export interface ReleaseNotesEntry {
  */
 export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 	{
+		version: "2026.12.10",
+		date: "2026-12-21",
+		lede: "Pages across the site load less JavaScript, list images wait until they scroll into view, and fixes reached creator edits, the comic and video readers, and failed reads.",
+		entries: [
+			"The Work page, Creator profile, Post, Project, Support, Payments, Discovery, Library, and Settings pages now download much less JavaScript, because owner editors, media readers, lens views, charts, and payment dialogs load only when a page needs them.",
+			"Thumbnails and avatars in lists and cards now load as they scroll into view, and the entry bundle no longer carries the whole brand icon set, so pages start faster and use less data.",
+			"A Work page, a creator's Catalog, Discovery's global feed, the Library, open-works listings, and the Payments earnings report now do less repeated server work, so they need fewer database reads on each visit.",
+			"Discovery's feed, a creator's Works, the creator directory, a Post's comments, and a Work's reviews now load a page at a time with a Load More control.",
+			"Returning to the cart now checks only recent checkout sessions and ignores expired pending ones, and abandoned pending checkouts are cleared daily.",
+			"A comic's page and panel modes now keep the same page when switching, and touch swipes in page mode turn the page instead of moving the hidden panel position.",
+			"Leaving a video page or changing its source now cancels the old video stream and caption loads, so stale video or captions cannot arrive over new content.",
+			"Opening a Post or Project and then moving to another now ignores the older response, and a failed read shows an error instead of an old page or a stuck Not Found state.",
+			"The Library, the Creator side's Works and Projects listings, and Payments now show a read failure instead of appearing empty, crashing, or showing Stripe setup to a connected creator.",
+			"Editing a guided panel and selecting another page now keeps the unsaved changes and no longer reloads the page each time.",
+			"A Work edit that fails after a type change no longer wipes the Work's saved Rating and answers; the Rating resets only once the type change succeeds.",
+			"Reordering a Project's Posts now happens all at once and refuses duplicate Post IDs, so a failure cannot leave the order half changed.",
+			"A tile's hover preview now keeps playing when its card re-renders instead of restarting from the beginning.",
+		],
+	},
+	{
 		version: "2026.12.9",
 		date: "2026-12-18",
 		lede: "Work media edits, parental time limits, storage readings, refunds, Badges, checkout, and profile layout editing each received fixes, while every page began loading less JavaScript.",
