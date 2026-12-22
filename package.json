@@ -16,6 +16,7 @@
 		"dev:worker": "bun run --filter api dev:worker",
 		"dev:web": "bun run --filter web dev",
 		"build": "bun run --filter '*' build",
+		"measure:web": "bun run scripts/measure-web.ts",
 		"typecheck": "bun run --filter '*' typecheck",
 		"test": "bun test",
 		"lint": "biome check --error-on-warnings .",
