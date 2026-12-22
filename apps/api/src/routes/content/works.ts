@@ -40,6 +40,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { queueScansForWork } from "../../jobs/scan-media.js";
 import { accountByHandle, resolveHandle } from "../../lib/handles.js";
+import { readCursor, readLimit, readTimeCursor, timeCursor } from "../../lib/pagination.js";
 import {
 	displayPostTitle,
 	mentionableWorks,
@@ -339,13 +340,35 @@ const worksRoutes = new Hono()
 
 	.get("/works", requireAuth, async (c) => {
 		const user = c.get("user");
+		const parsedCursor = readCursor(c.req.query("cursor"));
+		const limit = readLimit(c.req.query("limit"));
+		const cursor = readTimeCursor(parsedCursor === "invalid" ? null : parsedCursor);
+		if (parsedCursor === "invalid" || cursor === "invalid") {
+			return c.json({ error: "Invalid cursor." }, 400);
+		}
+		if (limit === null) return c.json({ error: "limit must be a positive integer." }, 400);
 
-		const items = await db
+		const conditions: SQL[] = [workOwnedBy(user.id)];
+		// Order and compare on millisecond precision, the precision a JS Date carries, so a
+		// cursor built from the last row's timestamp matches the stored microseconds exactly.
+		const createdMs = sql`date_trunc('milliseconds', ${works.createdAt})`;
+		if (cursor) {
+			const at = cursor.at.toISOString();
+			conditions.push(
+				sql`(${createdMs} < ${at}::timestamptz OR (${createdMs} = ${at}::timestamptz AND ${works.id} < ${cursor.id}))`,
+			);
+		}
+		const fetched = await db
 			.select()
 			.from(works)
-			.where(workOwnedBy(user.id))
-			.orderBy(desc(works.createdAt));
-		if (items.length === 0) return c.json({ works: [] });
+			.where(and(...conditions))
+			.orderBy(desc(createdMs), desc(works.id))
+			.limit(limit + 1);
+		const hasMore = fetched.length > limit;
+		const items = hasMore ? fetched.slice(0, limit) : fetched;
+		const last = items[items.length - 1];
+		const nextCursor = hasMore && last ? timeCursor(last.createdAt, last.id) : null;
+		if (items.length === 0) return c.json({ works: [], nextCursor: null });
 
 		const ids = items.map((i) => i.id);
 		const [assetRows, jobRows, buildRows, buildFileRows, reviewRows] = await Promise.all([
@@ -432,6 +455,7 @@ const worksRoutes = new Hono()
 					),
 				),
 			),
+			nextCursor,
 		});
 	})
 

@@ -207,8 +207,8 @@ export function shapeThread<T extends ThreadNode>(root: ThreadRoot, nodes: T[]):
 			(a, b) =>
 				b.score - a.score ||
 				(newestFirst
-					? b.createdAt.getTime() - a.createdAt.getTime()
-					: a.createdAt.getTime() - b.createdAt.getTime()),
+					? b.createdAt.getTime() - a.createdAt.getTime() || b.id - a.id
+					: a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id),
 		);
 	}
 	const childrenOf = (node: T | null) =>

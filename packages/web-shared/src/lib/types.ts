@@ -1260,6 +1260,8 @@ export interface ReviewAggregate {
 	 * different answers.
 	 */
 	reviews: Review[];
+	/** Opaque cursor for the next page of written reviews, or null at the end. */
+	nextCursor?: string | null;
 }
 
 export interface MediaUploadResponse {
