@@ -1086,6 +1086,18 @@ const workMediaRoutes = new Hono()
 	// Serves the master + variant playlists for a video Work, rewriting segment refs to
 	// short-lived signed CDN URLs. Segments are always private, so EVERY accessible Work
 	// (free or gated) is pointed here by serializeWorkForUser; this check is the gate.
+	//
+	// ⭐ **Decision (2026-12-21): playlists stay served through this access-checked API,
+	// not through an edge cache.** Entitlement is evaluated live per request — the
+	// session or media token, Badge/purchase access, the Public Access meter, parental
+	// time limits and share-link budget — and a cached master or variant playlist would
+	// either reuse one viewer's access verdict for another or outlive the revocation,
+	// meter and household gate it was served under. The bytes do not justify that: a
+	// playlist is a few hundred bytes read straight from storage without an upstream
+	// fetch, while the large media (segments) already bypasses this route as short-lived
+	// signed CDN URLs. Revisit only if playlist requests themselves become a measured
+	// bottleneck, and then with an edge token whose cache key names the Work and the
+	// entitlement window.
 	.get("/works/:id/hls/:file", requireUserOrShareLink, async (c) => {
 		const file = c.req.param("file");
 		// Playlists only — segments are fetched straight from the CDN via signed URLs.
