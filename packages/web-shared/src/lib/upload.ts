@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createSHA256 } from "hash-wasm";
 import { apiAuthHeaders, apiBaseUrl, apiSendsCookies, client } from "./rpc";
 
 /**
@@ -37,6 +36,7 @@ const PART_CONCURRENCY = 3;
  * a multi-gigabyte file cannot offer; a chained hasher takes slices instead and yields
  * between them, so the page stays alive while a read pass ahead of the upload runs. */
 export async function wholeFileSha256Hex(file: File, signal?: AbortSignal): Promise<string> {
+	const { createSHA256 } = await import("hash-wasm");
 	const hasher = await createSHA256();
 	hasher.init();
 	const CHUNK = 8 * 1024 * 1024;

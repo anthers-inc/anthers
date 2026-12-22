@@ -55,7 +55,9 @@ import {
 } from "@heroicons/react/24/outline";
 import {
 	type ComponentType,
+	lazy,
 	type KeyboardEvent as ReactKeyboardEvent,
+	Suspense,
 	useCallback,
 	useEffect,
 	useMemo,
@@ -71,17 +73,18 @@ import SharedFilterSections, {
 import SharedLensesSection, { ALL_LENS_IDS } from "../components/layout/SharedLensesSection";
 import { useFilterable, useViewFilter } from "../components/layout/search/filter-context";
 import TabHeader from "../components/layout/TabHeader";
-import BookshelfLens from "../components/library/BookshelfLens";
-import ChannelGuideLens, {
-	channelGuideChannelsFromLibrary,
-} from "../components/library/ChannelGuideLens";
-import MusicLens from "../components/library/MusicLens";
-import SpokenWordLens from "../components/library/SpokenWordLens";
+import { channelGuideChannelsFromLibrary } from "../components/library/lens-utils";
 import TileSkeleton from "../components/ui/TileSkeleton";
 import { feedLensItems } from "../lib/feed-lenses";
 import { readIncludeSpoken } from "../lib/lens-preferences";
 import { useMediaPlayer } from "../lib/media-player";
 import { USER_GUIDE_URL } from "../lib/wiki";
+
+// Each lens is its own chunk, fetched when the reader picks that lens.
+const BookshelfLens = lazy(() => import("../components/library/BookshelfLens"));
+const ChannelGuideLens = lazy(() => import("../components/library/ChannelGuideLens"));
+const MusicLens = lazy(() => import("../components/library/MusicLens"));
+const SpokenWordLens = lazy(() => import("../components/library/SpokenWordLens"));
 
 /** One entry of the feed's stream, as `?scope=global` sends it. */
 type FeedEntry = {
@@ -791,25 +794,33 @@ export default function DiscoverPage() {
 				) : lens === "music" ? (
 					/* A lens reorganizes the stream, never refetches it: the corpus is the
 					   same entries the grid draws. */
-					<MusicLens
-						items={lensDraw}
-						includeSpoken={includeSpoken}
-						scope={drawsEveryone ? "discovery" : "feed"}
-					/>
+					<Suspense fallback={<TileSkeleton />}>
+						<MusicLens
+							items={lensDraw}
+							includeSpoken={includeSpoken}
+							scope={drawsEveryone ? "discovery" : "feed"}
+						/>
+					</Suspense>
 				) : lens === "spoken" ? (
-					<SpokenWordLens items={lensDraw} scope={drawsEveryone ? "discovery" : "feed"} />
+					<Suspense fallback={<TileSkeleton />}>
+						<SpokenWordLens items={lensDraw} scope={drawsEveryone ? "discovery" : "feed"} />
+					</Suspense>
 				) : lens === "bookshelf" ? (
 					/* The same shelf metaphor over the stream's written Works: spines instead
 					   of tiles, alphabetical by title. */
-					<BookshelfLens items={lensDraw} source={drawsEveryone ? "discovery" : "network"} />
+					<Suspense fallback={<TileSkeleton />}>
+						<BookshelfLens items={lensDraw} source={drawsEveryone ? "discovery" : "network"} />
+					</Suspense>
 				) : lens === "channel-guide" ? (
 					/* The stream's videos as creator channels, latest at the top of each
 					   column. The feed ships no payload, so the guide reads the delivery
 					   address `feedLensItems` composes for it. */
-					<ChannelGuideLens
-						channels={channelGuideChannelsFromLibrary(lensDraw)}
-						source={drawsEveryone ? "discovery" : "feed"}
-					/>
+					<Suspense fallback={<TileSkeleton />}>
+						<ChannelGuideLens
+							channels={channelGuideChannelsFromLibrary(lensDraw)}
+							source={drawsEveryone ? "discovery" : "feed"}
+						/>
+					</Suspense>
 				) : visibleEntries.length === 0 ? (
 					<EmptyState
 						icon={<MagnifyingGlassIcon className="w-12 h-12" />}

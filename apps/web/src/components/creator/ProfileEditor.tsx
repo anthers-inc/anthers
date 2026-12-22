@@ -43,7 +43,6 @@ import {
 	removeProfileBlock,
 	updateProfileBlock,
 } from "@anthers/shared/profile-layout";
-import RichTextEditor from "@anthers/web-shared/editor/RichTextEditor";
 import { markdownToEditorHtml } from "@anthers/web-shared/post-body";
 import {
 	ArrowDownIcon,
@@ -66,9 +65,13 @@ import {
 	TrashIcon,
 	TrophyIcon,
 } from "@heroicons/react/24/outline";
-import { type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
+import { lazy, type PointerEvent as ReactPointerEvent, Suspense, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import ProfileBackgroundSettings from "./ProfileBackgroundSettings";
+
+// The Tiptap editor loads only when a Text block is actually being edited.
+const RichTextEditor = lazy(() => import("@anthers/web-shared/editor/RichTextEditor"));
+
 import {
 	ProfileBlockBody,
 	type ProfileBlockData,
@@ -321,12 +324,20 @@ function BlockSettings({
 			<div className="grid gap-3 border-t border-base-300 bg-base-200/50 p-3 sm:grid-cols-2">
 				<div className="flex flex-col gap-1 text-xs font-semibold text-base-content/70 sm:col-span-2">
 					<span>Text</span>
-					<RichTextEditor
-						key={block.id}
-						content={markdownToEditorHtml(block.body)}
-						onChange={(html) => update({ body: editorHtmlToPostMarkdown(html) })}
-						placeholder="Write something for your page..."
-					/>
+					<Suspense
+						fallback={
+							<div className="flex min-h-40 items-center justify-center">
+								<span className="loading loading-spinner loading-md" />
+							</div>
+						}
+					>
+						<RichTextEditor
+							key={block.id}
+							content={markdownToEditorHtml(block.body)}
+							onChange={(html) => update({ body: editorHtmlToPostMarkdown(html) })}
+							placeholder="Write something for your page..."
+						/>
+					</Suspense>
 				</div>
 				<SizeSettings block={block} onChange={update} />
 			</div>

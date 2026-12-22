@@ -94,7 +94,6 @@ import {
 	WORK_TYPE_DESCRIPTIONS,
 } from "@anthers/web-shared/content/works";
 import { TakeHomeInline } from "@anthers/web-shared/economics/TakeHome";
-import RichTextEditor from "@anthers/web-shared/editor/RichTextEditor";
 import { isoToLocalInput, localInputToIso } from "@anthers/web-shared/local-datetime";
 import TranscodingStatus from "@anthers/web-shared/media/TranscodingStatus";
 import { usePayoutsReady } from "@anthers/web-shared/payouts";
@@ -154,7 +153,7 @@ import {
 	XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { PauseIcon, PlayIcon } from "@heroicons/react/24/solid";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useMediaPlayer } from "../../lib/media-player";
 import { useExclusivePlayback } from "../../lib/playback";
 import CreditsSection from "../../studio/CreditsSection";
@@ -167,6 +166,7 @@ import TransportButton from "../media/transport/TransportButton";
 import ProjectPricing from "../project/ProjectPricing";
 import WorkReviews from "../project/WorkReviews";
 import { contentTypeMeta } from "../ui/ContentTypeBadge";
+import CaptionsSummary from "./CaptionsSummary";
 import { InlineField, SectionPencil, useSectionEdit } from "./Editing";
 import { LyricsBody } from "./LyricsPanel";
 import MediaStatusCard from "./MediaStatusCard";
@@ -195,6 +195,9 @@ import WorkMediaManager, { type MediaManagerTab } from "./WorkMediaManager";
 import WorkSideColumn, { ShowingsStub } from "./WorkSideColumn";
 import { WorkTagChips, WorkTagPicker } from "./WorkTags";
 import WorkVersionsSection from "./WorkVersionsSection";
+
+// The Tiptap body editor loads only when a writing Work's body field opens for edit.
+const RichTextEditor = lazy(() => import("@anthers/web-shared/editor/RichTextEditor"));
 
 const IN_PLACE =
 	"rounded-md border border-transparent bg-transparent px-2 -mx-2 hover:border-base-300 focus:border-primary focus:outline-none";
@@ -1457,12 +1460,20 @@ export default function OwnerWorkEditor({
 				);
 			}}
 			renderEdit={(draft, setDraft) => (
-				<RichTextEditor
-					variant="article"
-					content={draft}
-					onChange={(html) => setDraft(html)}
-					placeholder="Start writing…"
-				/>
+				<Suspense
+					fallback={
+						<div className="flex min-h-40 items-center justify-center">
+							<span className="loading loading-spinner loading-md" />
+						</div>
+					}
+				>
+					<RichTextEditor
+						variant="article"
+						content={draft}
+						onChange={(html) => setDraft(html)}
+						placeholder="Start writing…"
+					/>
+				</Suspense>
 			)}
 			save={async (draft) => {
 				// The plain-text shadow, computed at save the way every keystroke did.
@@ -3086,25 +3097,6 @@ function RatingSummary({
 			)}
 			{/* The "users see no rating" line is gone (Parker, 2026-10-19): the badge says
 			    General, and the table below answers the rest. */}
-		</div>
-	);
-}
-
-/** The accessibility read view: the caption tracks, said as what a viewer can turn on. */
-export function CaptionsSummary({
-	captions,
-}: {
-	captions: Array<{ label: string | null; language: string }>;
-}) {
-	if (captions.length === 0) {
-		return <p className="text-sm text-base-content/60">No caption tracks yet.</p>;
-	}
-	return (
-		<div className="flex flex-wrap items-center gap-2 text-sm">
-			<span className="badge badge-sm badge-ghost mr-2">CC</span>
-			<span className="text-base-content/60">
-				Closed captions in {captions.map((c) => c.label || c.language).join(", ")}.
-			</span>
 		</div>
 	);
 }
