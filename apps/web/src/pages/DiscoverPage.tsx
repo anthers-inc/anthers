@@ -483,7 +483,9 @@ export default function DiscoverPage() {
 	useFilterable("Discovery");
 
 	const [entries, setEntries] = useState<FeedEntry[]>([]);
+	const [nextCursor, setNextCursor] = useState<string | null>(null);
 	const [loading, setLoading] = useState(false);
+	const [loadingMore, setLoadingMore] = useState(false);
 	const [refreshKey, setRefreshKey] = useState(0);
 
 	const contentType = searchParams.get("media_type") ?? "";
@@ -613,32 +615,62 @@ export default function DiscoverPage() {
 	// The refresh control bumps this counter; the feed route has no cache buster, so the
 	// value exists only to make the dependency real to the linter. `mediaType` is empty
 	// under a lens, so the lens draws on every type it covers.
+	const feedQuery = useCallback(
+		(cursor?: string | null) => {
+			const query = recipeQuery(recipe.candidates, recipe.mix);
+			return {
+				...query,
+				...(cursor ? { cursor } : {}),
+				...(mediaType === "posts" ? { kind: "posts" } : mediaType ? { media_type: mediaType } : {}),
+				...(access ? { access } : {}),
+				...(tags ? { tags } : {}),
+				...(viewFilter.query ? { q: viewFilter.query } : {}),
+			};
+		},
+		[recipe.candidates, recipe.mix, mediaType, access, tags, viewFilter.query],
+	);
+
 	useEffect(() => {
 		void refreshKey;
-		const query = recipeQuery(recipe.candidates, recipe.mix);
 		setLoading(true);
+		setNextCursor(null);
 		client.api.accounts.me.feed
-			.$get({
-				query: {
-					...query,
-					...(mediaType === "posts"
-						? { kind: "posts" }
-						: mediaType
-							? { media_type: mediaType }
-							: {}),
-					...(access ? { access } : {}),
-					...(tags ? { tags } : {}),
-					...(viewFilter.query ? { q: viewFilter.query } : {}),
-				},
-			})
+			.$get({ query: feedQuery() })
 			.then(async (res) => {
 				if (!res.ok) return;
-				const data = (await res.json()) as unknown as { entries: FeedEntry[] };
+				const data = (await res.json()) as unknown as {
+					entries?: FeedEntry[];
+					nextCursor?: string | null;
+				};
 				setEntries(data.entries ?? []);
+				setNextCursor(data.nextCursor ?? null);
 			})
 			.catch(() => {})
 			.finally(() => setLoading(false));
-	}, [recipe.candidates, recipe.mix, mediaType, access, tags, viewFilter.query, refreshKey]);
+	}, [feedQuery, refreshKey]);
+
+	const loadMore = useCallback(async () => {
+		if (!nextCursor || loadingMore) return;
+		setLoadingMore(true);
+		try {
+			const res = await client.api.accounts.me.feed.$get({ query: feedQuery(nextCursor) });
+			if (!res.ok) return;
+			const data = (await res.json()) as unknown as {
+				entries?: FeedEntry[];
+				nextCursor?: string | null;
+			};
+			const incoming = data.entries ?? [];
+			setEntries((prev) => {
+				const seen = new Set(prev.map((entry) => `${entry.kind}-${entry.id}`));
+				return [...prev, ...incoming.filter((entry) => !seen.has(`${entry.kind}-${entry.id}`))];
+			});
+			setNextCursor(data.nextCursor ?? null);
+		} catch {
+			/* Keep the current page and cursor so the next press can retry. */
+		} finally {
+			setLoadingMore(false);
+		}
+	}, [feedQuery, nextCursor, loadingMore]);
 
 	// The window narrows the page the route returned. It is a presentation filter rather
 	// than a request parameter, and `windowStart` owns the calendar boundaries so the
@@ -815,6 +847,18 @@ export default function DiscoverPage() {
 								menu={<DiscoveryMenu entry={entry} onHidden={hideFromDiscovery} />}
 							/>
 						))}
+					</div>
+				)}
+				{!loading && nextCursor && (
+					<div className="mt-8 flex justify-center">
+						<button
+							type="button"
+							className="btn btn-outline btn-sm"
+							onClick={() => void loadMore()}
+							disabled={loadingMore}
+						>
+							{loadingMore ? "Loading…" : "Load more"}
+						</button>
 					</div>
 				)}
 			</div>

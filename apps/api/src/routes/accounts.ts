@@ -110,7 +110,13 @@ import { deleteCookie } from "hono/cookie";
 import { z } from "zod";
 import { deploymentOrigin } from "../lib/deployment.js";
 import { accountByHandle, embedCreator, resolveHandle } from "../lib/handles.js";
-import { readCursor, readLimit, readTimeCursor, timeCursor } from "../lib/pagination.js";
+import {
+	encodeCursor,
+	readCursor,
+	readLimit,
+	readTimeCursor,
+	timeCursor,
+} from "../lib/pagination.js";
 import { displayPostTitles, mentionableWorks } from "../lib/post-title-mentions.js";
 import { PG_WORK_URL_PATTERN, workPublicIdsFromBody } from "../lib/post-work-links.js";
 import { getOptionalUserId, requireAuth } from "../middleware/auth.js";
@@ -1162,6 +1168,28 @@ const accountRoutes = new Hono()
 		// what it got before this parameter existed.
 		const mix = asRecipeMix(c.req.query("mix"), scope === "global" ? "spread" : "straight");
 
+		const parsedCursor = readCursor(c.req.query("cursor"));
+		const limit = readLimit(c.req.query("limit"));
+		if (parsedCursor === "invalid") return c.json({ error: "Invalid cursor." }, 400);
+		if (limit === null) return c.json({ error: "limit must be a positive integer." }, 400);
+		let feedCursor: { at: string; kind: "post" | "release"; id: number } | null = null;
+		if (parsedCursor) {
+			const at =
+				typeof parsedCursor.at === "string" && !Number.isNaN(new Date(parsedCursor.at).getTime())
+					? new Date(parsedCursor.at).toISOString()
+					: null;
+			const kind =
+				parsedCursor.k === "post" || parsedCursor.k === "release" ? parsedCursor.k : null;
+			const id =
+				typeof parsedCursor.id === "number" &&
+				Number.isInteger(parsedCursor.id) &&
+				parsedCursor.id > 0
+					? parsedCursor.id
+					: null;
+			if (!at || !kind || id === null) return c.json({ error: "Invalid cursor." }, 400);
+			feedCursor = { at, kind, id };
+		}
+
 		// The feed's sources (2026-10-19): the creators this account follows, the
 		// creators whose Badge it holds, and the creators behind the posts and Works it
 		// saved or purchased. A creator who reaches the feed by more than one route is
@@ -1344,6 +1372,11 @@ const accountRoutes = new Hono()
 			parentalVisibility(sessionUser.id),
 		]);
 
+		// The shared timestamp sort key, at the millisecond precision a JS Date carries so
+		// a cursor built from the last entry compares exactly against stored microseconds.
+		const postTimeMs = sql`date_trunc('milliseconds', COALESCE(${posts.publishedAt}, ${posts.createdAt}))`;
+		const workTimeMs = sql`date_trunc('milliseconds', COALESCE(${works.releasedAt}, ${works.createdAt}))`;
+
 		const feedPosts =
 			kind === "releases"
 				? []
@@ -1401,10 +1434,20 @@ const accountRoutes = new Hono()
 											)`,
 										]
 									: []),
+								// Entries older than the page boundary. Posts sort before releases on a
+								// shared timestamp, so a release boundary skips same-time posts while a
+								// post boundary keeps posts only strictly older on the timestamp.
+								...(feedCursor
+									? [
+											feedCursor.kind === "post"
+												? sql`(${postTimeMs} < ${feedCursor.at}::timestamptz OR (${postTimeMs} = ${feedCursor.at}::timestamptz AND ${posts.id} < ${feedCursor.id}))`
+												: sql`${postTimeMs} < ${feedCursor.at}::timestamptz`,
+										]
+									: []),
 							),
 						)
-						.orderBy(sql`COALESCE(${posts.publishedAt}, ${posts.createdAt}) DESC`)
-						.limit(50);
+						.orderBy(desc(postTimeMs), desc(posts.id))
+						.limit(limit + 1);
 
 		const feedWorks =
 			kind === "posts"
@@ -1458,10 +1501,20 @@ const accountRoutes = new Hono()
 											]),
 										]
 									: []),
+								// Entries older than the page boundary. Releases sort after posts on a
+								// shared timestamp, so a post boundary keeps same-time releases while a
+								// release boundary keeps only strictly older releases/id ties.
+								...(feedCursor
+									? [
+											feedCursor.kind === "release"
+												? sql`(${workTimeMs} < ${feedCursor.at}::timestamptz OR (${workTimeMs} = ${feedCursor.at}::timestamptz AND ${works.id} < ${feedCursor.id}))`
+												: sql`${workTimeMs} <= ${feedCursor.at}::timestamptz`,
+										]
+									: []),
 							),
 						)
-						.orderBy(sql`COALESCE(${works.releasedAt}, ${works.createdAt}) DESC`)
-						.limit(50);
+						.orderBy(desc(workTimeMs), desc(works.id))
+						.limit(limit + 1);
 
 		// Resolve every stored cover before it becomes a card. A thumbnail column holds
 		// either a URL or, in older rows (the physical listing used to copy its cover's
@@ -1642,47 +1695,63 @@ const accountRoutes = new Hono()
 		];
 
 		// The chronological order every feed shares, before Discovery's own mixing pass.
-		const newestFirst = entries
-			.sort((a, b) => b.at.localeCompare(a.at))
-			// The viewer's ACCESS filter, over the verdicts resolved above — this
-			// account's own standing over the deliverable, in the ACCESS section's
-			// language: it can open it (the free verdict, its own work, a past
-			// purchase), or a physical Work it bought once; a store-page verdict never
-			// says canAccess, so the receipt is what counts there. A post is accessible
-			// by construction, so it rides "unlocked" and drops from "locked". Applied
-			// before the cap, so a filtered page is a page of matches rather than 50
-			// with the matches among them.
-			.filter((e) => {
-				if (!accessFilter) return true;
-				if (e.kind === "post") return accessFilter === "unlocked";
-				const unlocked =
-					e.access?.canAccess ||
-					(e.type === "physical" && (accessCtx?.purchasedWorkIds.has(e.id) ?? false));
-				return accessFilter === "unlocked" ? unlocked : !unlocked;
-			});
+		// Kind and id break a shared timestamp so the keyset cursor walks ties deterministically.
+		const ordered = entries.sort((a, b) => {
+			const byTime = b.at.localeCompare(a.at);
+			if (byTime !== 0) return byTime;
+			if (a.kind !== b.kind) return a.kind === "post" ? -1 : 1;
+			return b.id - a.id;
+		});
+		// The viewer's ACCESS filter, over the verdicts resolved above — this
+		// account's own standing over the deliverable, in the ACCESS section's
+		// language: it can open it (the free verdict, its own work, a past
+		// purchase), or a physical Work it bought once; a store-page verdict never
+		// says canAccess, so the receipt is what counts there. A post is accessible
+		// by construction, so it rides "unlocked" and drops from "locked". Applied
+		// before the page boundary, and the boundary still walks every candidate.
+		const newestFirst = ordered.filter((e) => {
+			if (!accessFilter) return true;
+			if (e.kind === "post") return accessFilter === "unlocked";
+			const unlocked =
+				e.access?.canAccess ||
+				(e.type === "physical" && (accessCtx?.purchasedWorkIds.has(e.id) ?? false));
+			return accessFilter === "unlocked" ? unlocked : !unlocked;
+		});
 
-		// 🚨 **Discovery's mix is a recipe value, and it runs before the cap.** Strictly
-		// newest-first hands the page to whoever posts most: one creator's run of ten
-		// fills a quarter of a 4-column grid. `spread` gives every creator one card
+		// 🚨 **Discovery's mix is a recipe value, applied to the chronological page.**
+		// Strictly newest-first hands the page to whoever posts most: one creator's run of
+		// ten fills a quarter of a 4-column grid. `spread` gives every creator one card
 		// before anyone gets a second — the first round is one per creator, then the
 		// next — and because the input was newest-first, it reads as "the newest of
 		// everyone, then the next of everyone" rather than as a re-ranking. `straight`
 		// is the recipe with no mixing pass, and the network feed's own default, because
 		// that feed is a record of what the people you chose did. `shuffle` is True
-		// Shuffle: the whole candidate set in a random order, with no ranking claim.
+		// Shuffle: the page in a random order, with no ranking claim.
+		const pageEntries = newestFirst.slice(0, limit);
+		const rawHasMore = feedPosts.length > limit || feedWorks.length > limit;
+		const hasMore = newestFirst.length > limit || rawHasMore;
+		const boundary =
+			pageEntries[pageEntries.length - 1] ??
+			newestFirst[newestFirst.length - 1] ??
+			ordered[ordered.length - 1] ??
+			null;
+		const nextCursor =
+			hasMore && boundary
+				? encodeCursor({ at: boundary.at, k: boundary.kind, id: boundary.id })
+				: null;
 		const mixed =
 			mix === "spread"
-				? interleaveByAuthor(newestFirst, (e) => e.creatorId)
+				? interleaveByAuthor(pageEntries, (e) => e.creatorId)
 				: mix === "shuffle"
-					? shuffleEntries(newestFirst)
-					: newestFirst;
-		const capped = mixed.slice(0, 50);
+					? shuffleEntries(pageEntries)
+					: pageEntries;
 
 		return c.json({
-			entries: capped,
+			entries: mixed,
 			// `posts` kept as the posts-only projection so an older client keeps working
 			// rather than rendering an empty feed against a key it doesn't know.
-			posts: capped.filter((e) => e.kind === "post"),
+			posts: mixed.filter((e) => e.kind === "post"),
+			nextCursor,
 		});
 	})
 
