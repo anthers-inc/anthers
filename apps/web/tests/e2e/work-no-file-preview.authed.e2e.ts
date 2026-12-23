@@ -74,9 +74,8 @@ test("a fileless draft's editor draws its silhouette with the picker in it", asy
 	await mkdir("../../test-artifacts", { recursive: true });
 
 	// The media box both surfaces draw for an empty draft: the silhouette's status
-	// live region, whose label is per kind ("The player starts here.", "The picture
-	// hangs here.").
-	const emptyBox = page.getByRole("status").filter({ hasText: /starts here|hangs here/i });
+	// live region, whose screen-reader text names the kind ("Video.", "Audio.").
+	const emptyBox = page.getByRole("status").filter({ hasText: /Video\.|Audio\./ });
 
 	for (const kind of ["video", "audio"] as const) {
 		await page.goto(`/works/${await filelessWork(kind, `${STEM} ${kind}`)}`);
@@ -105,7 +104,7 @@ test("a fileless draft's preview draws the same silhouette instead of nothing", 
 	session = await signInAsMediaFixture(context);
 	await mkdir("../../test-artifacts", { recursive: true });
 
-	const emptyBox = page.getByRole("status").filter({ hasText: /starts here|hangs here/i });
+	const emptyBox = page.getByRole("status").filter({ hasText: /Video\.|Audio\./ });
 
 	for (const kind of ["video", "audio"] as const) {
 		await page.goto(`/works/${await filelessWork(kind, `${STEM} ${kind} preview`)}`);
@@ -142,7 +141,7 @@ test("a fileless draft's locked and signed-out previews end with a gate or a sil
 	context,
 }) => {
 	session = await signInAsMediaFixture(context);
-	const emptyBox = page.getByRole("status").filter({ hasText: /starts here|hangs here/i });
+	const emptyBox = page.getByRole("status").filter({ hasText: /Video\.|Audio\./ });
 
 	/** Wait out a mode change by the row's own pressed state, then the content's arrival. */
 	const press = async (mode: string) => {

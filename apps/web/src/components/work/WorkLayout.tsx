@@ -197,8 +197,11 @@ export function isGoods(type: string): boolean {
 /**
  * The empty deliverable's silhouette, for a draft the creator is looking at before any
  * file has arrived: an outlined area in the shape and aspect their Work will occupy, so
- * the page reads as a page rather than nothing, and the one line that says how the box
- * gets filled. A draft is private, so the note here is never shown to a user.
+ * the page reads as a page rather than nothing. Visually it is the icon and the box
+ * alone; the only words are the kind's name in screen-reader text, because a screen
+ * reader does not see the shape or the icon (UI copy's no-filler rule: the status
+ * region's accessible text may name the kind, once and plainly). A draft is private, so
+ * the note here is never shown to a user.
  *
  * `status` is the shape's second tenant (the placeholder task, 2026-10-16): the state
  * between "nothing attached" and "the deliverable exists" — the landed file under
@@ -206,29 +209,30 @@ export function isGoods(type: string): boolean {
  * creator was looking at keeps its proportions and the progress lives inside it
  * (SoundCloud's greyed cloud, status inside, while the track processes). Visitors see
  * this form too, on a Work whose pages are still being made; with no note passed, the
- * label alone says what the box becomes.
+ * accessible text alone names what the box becomes.
  */
 type PlaceholderShape = {
 	icon: typeof PhotoIcon;
+	/** The status region's screen-reader text: the kind, named as the kind badge names it. */
 	label: string;
 };
 
 /**
- * The silhouette's tenant and its line, per kind — and only those two. The shapes
+ * The silhouette's tenant and its name, per kind — and only those two. The shapes
  * themselves are not per kind anymore (the media-frame task, 2026-10-16): the
  * silhouette mounts inside the page's `WorkMediaFrame`, whose one profile is every
  * kind's shape, so the aspect a draft's box draws no longer moves between kinds.
  */
 const PLACEHOLDER_SHAPES: Record<string, PlaceholderShape> = {
-	video: { icon: VideoCameraIcon, label: "The player starts here" },
-	music: { icon: SpeakerWaveIcon, label: "The player starts here — the lyrics sit under it" },
-	audio: { icon: SpeakerWaveIcon, label: "The player starts here" },
-	image: { icon: PhotoIcon, label: "The picture hangs here" },
-	comic: { icon: BookOpenIcon, label: "The pages open here" },
-	ebook: { icon: BookOpenIcon, label: "The book opens here" },
-	text: { icon: DocumentTextIcon, label: "The article reads here" },
-	game: { icon: PuzzlePieceIcon, label: "The game plays here" },
-	software: { icon: PuzzlePieceIcon, label: "The program runs here" },
+	video: { icon: VideoCameraIcon, label: "Video" },
+	music: { icon: SpeakerWaveIcon, label: "Music" },
+	audio: { icon: SpeakerWaveIcon, label: "Audio" },
+	image: { icon: PhotoIcon, label: "Image" },
+	comic: { icon: BookOpenIcon, label: "Comic" },
+	ebook: { icon: BookOpenIcon, label: "Book" },
+	text: { icon: DocumentTextIcon, label: "Writing" },
+	game: { icon: PuzzlePieceIcon, label: "Game" },
+	software: { icon: PuzzlePieceIcon, label: "Software" },
 };
 
 export function WorkPlaceholder({
@@ -251,7 +255,7 @@ export function WorkPlaceholder({
 }) {
 	const shape = PLACEHOLDER_SHAPES[type] ?? {
 		icon: DocumentTextIcon,
-		label: "The Work goes here",
+		label: "Work",
 	};
 	const Icon = shape.icon;
 	return (
@@ -263,7 +267,7 @@ export function WorkPlaceholder({
 			className="flex h-full w-full flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed border-base-300 bg-base-100/50 p-6 text-center"
 		>
 			<Icon className="size-10 text-base-content/30" aria-hidden />
-			<p className="text-sm text-base-content/60">{shape.label}.</p>
+			<p className="sr-only">{shape.label}.</p>
 			{note && <p className="max-w-prose text-xs text-base-content/40">{note}</p>}
 			{status}
 			{action && <div className="w-full max-w-2xl">{action}</div>}

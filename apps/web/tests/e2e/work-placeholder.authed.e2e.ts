@@ -71,8 +71,11 @@ test("a Work mid-processing holds its shape on both surfaces", async ({ page, co
 	});
 
 	// ── The editor: the box keeps the kind's proportions, the progress rides inside it ──
+	// The silhouette is visually silent and its screen-reader text names the kind, so the
+	// box is read through the status region that carries that text and the progress.
 	await page.reload();
-	await expect(page.getByText("The pages open here.")).toBeVisible({ timeout: 20_000 });
+	const comicBox = page.getByRole("status").filter({ hasText: /Comic\./ });
+	await expect(comicBox).toBeVisible({ timeout: 20_000 });
 	// The status's spinner line and its percent are separate text nodes (the progress
 	// walk reads the percent alone for the same reason).
 	await expect(page.getByText("Processing…")).toBeVisible();
@@ -84,7 +87,7 @@ test("a Work mid-processing holds its shape on both surfaces", async ({ page, co
 	// viewer of a free Work holds.)
 	await page.getByRole("button", { name: "User (Locked)" }).click();
 	await page.waitForTimeout(1_500);
-	await expect(page.getByText("The pages open here.")).toBeVisible();
+	await expect(comicBox).toBeVisible();
 	await expect(page.getByText("Processing…")).toBeVisible();
 	await expect(page.getByText("40%", { exact: true })).toBeVisible();
 

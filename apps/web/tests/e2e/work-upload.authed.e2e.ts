@@ -285,7 +285,7 @@ test("a video Work takes its file on the page and edits while the file uploads",
 
 	// The empty media card is the intake now: the dropper rides inside the box the Work
 	// will fill (the media-area task, 2026-10-23).
-	const box = page.getByRole("status").filter({ hasText: /player starts here/i });
+	const box = page.getByRole("status").filter({ hasText: /Video\./ });
 	await box.locator('input[type="file"]').setInputFiles({
 		name: `${STEM}.mp4`,
 		mimeType: "video/mp4",
@@ -394,7 +394,7 @@ for (const source of [
 		await expect(page).toHaveURL(/\/works\/[a-z0-9-]+$/, { timeout: 15_000 });
 		const box = page
 			.getByRole("status")
-			.filter({ hasText: source.type === "comic" ? /pages open here/i : /book opens here/i });
+			.filter({ hasText: source.type === "comic" ? /Comic\./ : /Book\./ });
 		await box.locator('input[type="file"]').setInputFiles({
 			name: source.name,
 			mimeType: source.mimeType,

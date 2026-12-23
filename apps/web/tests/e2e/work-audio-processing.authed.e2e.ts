@@ -96,7 +96,7 @@ test("a music Work plays its original while processing runs", async ({ page, con
 	// card's dropper (Parker, 2026-10-23).
 	const draft = await createDraftWork(page, { type: "music", title: STEM });
 	await page.goto(draft.url);
-	const box = page.getByRole("status").filter({ hasText: /player starts here/i });
+	const box = page.getByRole("status").filter({ hasText: /Music\./ });
 	await box.locator('input[type="file"]').setInputFiles({
 		name: `${STEM}.wav`,
 		mimeType: "audio/wav",

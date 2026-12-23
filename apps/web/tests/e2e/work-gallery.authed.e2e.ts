@@ -75,7 +75,7 @@ test("an image Work's set grows, reorders, refuses a non-image, and displays", a
 	const draft = await createDraftWork(page, { type: "image", title: TITLE });
 	await page.goto(draft.url);
 	await expect(page).toHaveURL(/\/works\/[a-z0-9-]+$/, { timeout: 15_000 });
-	const box = page.getByRole("status").filter({ hasText: /hangs here/i });
+	const box = page.getByRole("status").filter({ hasText: /Image\./ });
 	await box.locator('input[type="file"][multiple]').setInputFiles(stubImage("gallery cover.png"));
 	// Once the first picture lands the card shows the gallery, so the set editor is the
 	// media manager's Source section rather than the page body.
