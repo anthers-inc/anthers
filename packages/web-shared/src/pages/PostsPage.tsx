@@ -168,7 +168,7 @@ export default function PostsPage() {
 	return (
 		<div className="w-full px-6 py-6">
 			<div className="flex items-center justify-between mb-4">
-				<h2 className="text-lg font-semibold">Posts</h2>
+				<h1 className="text-lg font-semibold">Posts</h1>
 				<Link to={studioNewPostUrl()} className="btn btn-primary btn-sm">
 					<PlusIcon className="w-4 h-4" /> New Post
 				</Link>

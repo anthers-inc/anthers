@@ -181,7 +181,7 @@ export default function ProjectsPage() {
 	return (
 		<div className="w-full px-6 py-6">
 			<div className="flex items-center justify-between mb-4">
-				<h2 className="text-lg font-semibold">Projects</h2>
+				<h1 className="text-lg font-semibold">Projects</h1>
 				<Link to={studioNewProjectUrl()} className="btn btn-primary btn-sm">
 					<PlusIcon className="w-4 h-4" /> New Project
 				</Link>

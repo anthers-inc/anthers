@@ -305,7 +305,7 @@ export default function LoginPage() {
 								{/* The one thing an emailed code still does: move an unfinished signup to
 								    this browser. It is a link to the signup ceremony, never a second way
 								    to sign in. */}
-								<div className="text-center text-xs text-base-content/55">
+								<div className="text-center text-xs text-base-content/70">
 									<Link to="/finish/resume" className="link">
 										Finishing a signup from another device?
 									</Link>

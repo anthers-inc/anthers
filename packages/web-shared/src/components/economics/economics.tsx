@@ -162,17 +162,17 @@ function Breakdown({ segments, approxLast }: { segments: Seg[]; approxLast?: boo
 			<dl className="flex flex-col gap-2.5 text-sm">
 				{segments.map((r, i) => (
 					<div key={r.label} className="flex items-baseline justify-between gap-3">
-						<span className="flex items-baseline gap-2 text-base-content/75">
+						<dt className="flex items-baseline gap-2 text-base-content/75">
 							<span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${r.dot}`} />
 							<span>
 								<span className="font-medium text-base-content/90">{r.label}</span>
-								<span className="text-base-content/55"> — {r.desc}</span>
+								<span className="text-base-content/70"> — {r.desc}</span>
 							</span>
-						</span>
-						<span className="shrink-0 font-mono tabular-nums">
+						</dt>
+						<dd className="shrink-0 font-mono tabular-nums">
 							{approxLast && i === segments.length - 1 ? "~" : ""}
 							{money(r.amount)}
-						</span>
+						</dd>
 					</div>
 				))}
 			</dl>
@@ -442,7 +442,7 @@ export function PurchaseExample({
 	return (
 		<div className="relative rounded-3xl border border-base-content/10 bg-base-100 p-7 text-left shadow-sm">
 			<div className="mb-5 flex items-baseline justify-between gap-3">
-				<span className="text-sm text-base-content/55">
+				<span className="text-sm text-base-content/70">
 					Example — a {money(price)} indie game, {sizeGiB} GB
 				</span>
 				<span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
@@ -461,13 +461,13 @@ export function PurchaseExample({
 						~{money(total)}
 					</span>
 				</div>
-				<p className="mt-1 text-sm text-base-content/65">
+				<p className="mt-1 text-sm text-base-content/70">
 					the {money(price)} listed, plus your state's sales tax — of which{" "}
 					<span className="font-semibold text-primary tabular-nums">{money(creator)}</span> reaches
 					the creator.
 				</p>
 			</div>
-			<p className="mt-4 text-xs text-base-content/45">
+			<p className="mt-4 text-xs text-base-content/70">
 				That's it — the price you see is the price you pay, and Anthers keeps none of it. Card
 				processing goes to the payment processor. Downloading it costs nothing, now or ever, on as
 				many devices as you like.

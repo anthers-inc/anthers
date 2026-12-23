@@ -41,10 +41,10 @@ function Figure({
 }) {
 	return (
 		<div>
-			<div className="text-xs uppercase text-base-content/50">{label}</div>
+			<div className="text-xs uppercase text-base-content/70">{label}</div>
 			<div className="text-xl font-semibold tabular-nums">{value}</div>
 			{delta !== undefined && (
-				<div className="text-xs text-base-content/60 tabular-nums">{delta}</div>
+				<div className="text-xs text-base-content/70 tabular-nums">{delta}</div>
 			)}
 		</div>
 	);
@@ -70,7 +70,7 @@ export function EarningsSummary({
 		>
 			<div>
 				<h3 className="text-sm font-semibold">{window}</h3>
-				<div className="mt-2 text-xs uppercase tracking-wide text-base-content/50">Total</div>
+				<div className="mt-2 text-xs uppercase tracking-wide text-base-content/70">Total</div>
 				<div className="text-4xl font-bold tabular-nums">${earnings.total}</div>
 				<p className="mt-2 text-sm text-base-content/70">
 					<EarningsBasis earnings={earnings} />
@@ -81,7 +81,7 @@ export function EarningsSummary({
 					</p>
 				)}
 				{empty && (
-					<p className="mt-2 text-sm text-base-content/60">
+					<p className="mt-2 text-sm text-base-content/70">
 						{earnings.scope === "lifetime"
 							? "No earnings are recorded yet."
 							: `No earnings are recorded for ${window}.`}
@@ -90,11 +90,11 @@ export function EarningsSummary({
 			</div>
 
 			<div>
-				<h4 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
+				<h4 className="text-xs font-semibold uppercase tracking-wide text-base-content/70">
 					By Source
 				</h4>
 				{previousWindow && (
-					<p className="mt-1 text-xs text-base-content/50">Change from {previousWindow}</p>
+					<p className="mt-1 text-xs text-base-content/70">Change from {previousWindow}</p>
 				)}
 				<div className="mt-2 grid grid-cols-2 gap-4">
 					<Figure

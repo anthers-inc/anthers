@@ -38,9 +38,9 @@ export default function EmptyState({ icon, title, description, action }: EmptySt
 					</div>
 				</div>
 			)}
-			<h3 className="text-lg font-semibold text-base-content/80">{title}</h3>
+			<h2 className="text-lg font-semibold text-base-content/80">{title}</h2>
 			{description && (
-				<p className="mt-1.5 max-w-md text-sm leading-relaxed text-base-content/55">
+				<p className="mt-1.5 max-w-md text-sm leading-relaxed text-base-content/70">
 					{description}
 				</p>
 			)}

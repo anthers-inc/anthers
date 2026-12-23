@@ -35,7 +35,7 @@ export default function AccessFilterSection({
 			    heading selector — the sidebar specs' `getByRole("heading", { exact: true })`
 			    and the Library spec's `h3.textContent === name` — stops matching. */}
 			<div className="flex items-center gap-1.5 mb-2">
-				<h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/40">
+				<h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/70">
 					Access
 				</h3>
 				<InfoTip
@@ -51,7 +51,7 @@ export default function AccessFilterSection({
 						className={`flex-1 text-xs py-1.5 rounded-md transition-colors font-medium ${
 							access === mode.id
 								? "bg-base-100 text-base-content shadow-sm"
-								: "text-base-content/50 hover:text-base-content/70"
+								: "text-base-content/70 hover:text-base-content/90"
 						}`}
 						onClick={() => onAccess(mode.id)}
 					>

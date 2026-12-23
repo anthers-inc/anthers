@@ -82,7 +82,7 @@ export function HostedHandleField({
 				htmlFor={id}
 				className="input input-bordered flex w-full items-center gap-0 overflow-hidden"
 			>
-				<span aria-hidden="true" className="shrink-0 text-base-content/40">
+				<span aria-hidden="true" className="shrink-0 text-base-content/70">
 					@
 				</span>
 				<span className="relative min-w-0 shrink">
@@ -113,7 +113,7 @@ export function HostedHandleField({
 				{/* The suffix is not editable and not part of what anybody types, so it is text
 				    rather than a value — which is also what lets an empty field read as the domain a
 				    handle will hang under. */}
-				<span aria-hidden="true" className="shrink-0 text-base-content/40">
+				<span aria-hidden="true" className="shrink-0 text-base-content/70">
 					.{suffix || "anthers.social"}
 				</span>
 			</label>
@@ -164,7 +164,7 @@ export function BlueskyHandleField({
 			    stripped on submit rather than fought with while typing. The box is a `<label>` so a
 			    click anywhere in it, the `@` included, lands in the field. */}
 			<label htmlFor={id} className="input input-bordered flex w-full items-center gap-0">
-				<span aria-hidden="true" className="shrink-0 text-base-content/40">
+				<span aria-hidden="true" className="shrink-0 text-base-content/70">
 					@
 				</span>
 				<input

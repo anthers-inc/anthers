@@ -455,9 +455,9 @@ export default function WorkReviews({
 		<div>
 			{isAuthenticated && (
 				<section aria-labelledby="your-review-heading" className="mb-6 flex flex-col gap-2">
-					<h3 id="your-review-heading" className={WORK_DETAILS_HEADING_CLASS}>
+					<h2 id="your-review-heading" className={WORK_DETAILS_HEADING_CLASS}>
 						Your Review
-					</h3>
+					</h2>
 					{/* One card, one floor, three modes: closed with the reason, open for a new
 					    review, and holding the review already written. The composer is the
 					    tallest, so the other two borrow its height — a section that grew only
@@ -608,9 +608,9 @@ export default function WorkReviews({
 			)}
 
 			<section aria-labelledby="other-reviews-heading" className="flex flex-col gap-4">
-				<h3 id="other-reviews-heading" className={WORK_DETAILS_HEADING_CLASS}>
+				<h2 id="other-reviews-heading" className={WORK_DETAILS_HEADING_CLASS}>
 					Other Reviews
-				</h3>
+				</h2>
 
 				{/* The review bar (Parker, 2026-11-07): the two shares and the controls that read
 				    the words below them, one card under the composer. The shares used to share a

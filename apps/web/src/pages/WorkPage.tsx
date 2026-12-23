@@ -761,12 +761,12 @@ function VisitorRecord({
 									// when it came out.
 									<div className="flex flex-col gap-6">
 										<section className="flex flex-col gap-2">
-											<h3 className={WORK_DETAILS_HEADING_CLASS}>Description</h3>
+											<h2 className={WORK_DETAILS_HEADING_CLASS}>Description</h2>
 											<WorkDescription work={work} />
 										</section>
 										{(work.tags?.length ?? 0) > 0 && (
 											<section className="flex flex-col gap-2">
-												<h3 className={WORK_DETAILS_HEADING_CLASS}>Tags</h3>
+												<h2 className={WORK_DETAILS_HEADING_CLASS}>Tags</h2>
 												<WorkTagChips tags={work.tags ?? []} />
 											</section>
 										)}
@@ -776,7 +776,7 @@ function VisitorRecord({
 											// file or reaches an earlier original; those stay in the creator's
 											// media manager.
 											<section className="flex flex-col gap-2">
-												<h3 className={WORK_DETAILS_HEADING_CLASS}>Versions</h3>
+												<h2 className={WORK_DETAILS_HEADING_CLASS}>Versions</h2>
 												<ol className="flex flex-col gap-1 text-sm">
 													{versions.map((version) => (
 														<li
@@ -795,7 +795,7 @@ function VisitorRecord({
 											</section>
 										)}
 										<section className="flex flex-col gap-2">
-											<h3 className={WORK_DETAILS_HEADING_CLASS}>Access</h3>
+											<h2 className={WORK_DETAILS_HEADING_CLASS}>Access</h2>
 											{/* The chip names this in the byline strip; the line says the terms. */}
 											<p className="text-sm">
 												{publicAccess ? (

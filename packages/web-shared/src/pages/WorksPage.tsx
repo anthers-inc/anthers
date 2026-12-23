@@ -344,7 +344,7 @@ export default function WorksPage() {
 	return (
 		<div className="w-full px-6 py-6">
 			<div className="flex items-center justify-between mb-4">
-				<h2 className="text-lg font-semibold">Works</h2>
+				<h1 className="text-lg font-semibold">Works</h1>
 				<Link to={studioNewWorkUrl()} className="btn btn-primary btn-sm">
 					<PlusIcon className="w-4 h-4" /> New Work
 				</Link>

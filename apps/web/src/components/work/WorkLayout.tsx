@@ -1399,7 +1399,7 @@ export function WorkCredits({
 	if (credits.length === 0) return null;
 	return (
 		<section className="flex flex-col gap-2">
-			<h3 className={WORK_DETAILS_HEADING_CLASS}>Credits</h3>
+			<h2 className={WORK_DETAILS_HEADING_CLASS}>Credits</h2>
 			<div className="overflow-x-auto">
 				<table className="table table-sm w-full table-fixed">
 					<tbody>

@@ -161,7 +161,7 @@ function FactCard({ title, note, items }: { title: string; note: string; items: 
 			<h3 style={serif} className="text-xl font-medium">
 				{title}
 			</h3>
-			<p className="mt-1 text-sm text-base-content/50">{note}</p>
+			<p className="mt-1 text-sm text-base-content/70">{note}</p>
 			<ul className="mt-5 space-y-4 leading-relaxed text-base-content/70">
 				{items.map((item) => (
 					<li key={item} className="flex gap-3">
