@@ -2,10 +2,11 @@
 /**
  * The creator profile's month grouping.
  *
- * The two rules a user notices are the ones pinned here: a month with nothing in it
- * gains no heading, and a stretch of empty months is one spacer rather than one per
- * month. The renderer draws what this returns, so a defect here is a timeline that
- * says the wrong thing about when a creator published.
+ * The rules a user notices are the ones pinned here: a month with nothing in it gains no
+ * heading, a stretch of empty months is one spacer rather than one per month, and a
+ * pinned entry leads the timeline in its own section ahead of the months. The renderer
+ * draws what this returns, so a defect here is a timeline that says the wrong thing about
+ * when a creator published or what they pinned.
  */
 import { describe, expect, it } from "bun:test";
 import { monthSections } from "./month-sections";
@@ -13,13 +14,18 @@ import { monthSections } from "./month-sections";
 interface Item {
 	title: string;
 	date: string;
+	pinned?: boolean;
 }
 
 /** A local-midday timestamp, so the month it groups into is the same in every timezone. */
 const at = (year: number, month: number, day = 10): string =>
 	new Date(year, month, day, 12).toISOString();
 
-const item = (title: string, date: string): Item => ({ title, date });
+const item = (title: string, date: string, pinned = false): Item => ({
+	title,
+	date,
+	...(pinned ? { pinned: true } : {}),
+});
 
 describe("monthSections", () => {
 	it("groups a month's entries together and orders months newest first", () => {
@@ -37,6 +43,27 @@ describe("monthSections", () => {
 		expect(newest).toMatchObject({ key: "2026-11", label: "November 2026", kind: "month" });
 		if (newest.kind !== "month" || oldest.kind !== "month") throw new Error("expected months");
 		expect(newest.items.map((i) => i.title)).toEqual(["november late", "november early"]);
+		expect(oldest.items.map((i) => i.title)).toEqual(["october"]);
+	});
+
+	it("leads with a pinned entry in its own section, without repeating it in its month", () => {
+		const sections = monthSections(
+			[
+				item("pinned october", at(2026, 9, 2), true),
+				item("november", at(2026, 10, 2)),
+				item("october", at(2026, 9, 20)),
+			],
+			(i) => i.date,
+			(i) => i.pinned === true,
+		);
+
+		expect(sections.map((section) => section.kind)).toEqual(["pinned", "month", "month"]);
+		const [pinned, newest, oldest] = sections;
+		if (pinned.kind !== "pinned") throw new Error("expected a pinned section");
+		expect(pinned).toMatchObject({ key: "pinned", label: "Pinned" });
+		expect(pinned.items.map((i) => i.title)).toEqual(["pinned october"]);
+		if (newest.kind !== "month" || oldest.kind !== "month") throw new Error("expected months");
+		expect(newest.items.map((i) => i.title)).toEqual(["november"]);
 		expect(oldest.items.map((i) => i.title)).toEqual(["october"]);
 	});
 
