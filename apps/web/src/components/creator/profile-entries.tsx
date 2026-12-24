@@ -56,6 +56,13 @@ export type ProfileEntry =
 
 export const entryDate = (entry: ProfileEntry): string => entry.date;
 
+/**
+ * Whether an entry is the creator's pinned post, so the content block can lead the
+ * timeline with it ahead of the month sections. A post is the only kind a creator can pin.
+ */
+export const entryPinned = (entry: ProfileEntry): boolean =>
+	entry.kind === "post" && entry.item.isPinned;
+
 /** The tile for one entry — the same switch every content block renders through. */
 export function tileFor(entry: ProfileEntry) {
 	if (entry.kind === "project") {

@@ -61,6 +61,7 @@ const blockSpinner = (
 import {
 	type CatalogWork,
 	entryDate,
+	entryPinned,
 	type ProfileEntry,
 	projectEntry,
 	tileFor,
@@ -240,7 +241,13 @@ function ContentBlockBody({
 	}
 	return (
 		<div>
-			<ContentMonths items={items} dateOf={entryDate} renderItem={tileFor} leading={leading} />
+			<ContentMonths
+				items={items}
+				dateOf={entryDate}
+				renderItem={tileFor}
+				leading={leading}
+				pinnedOf={entryPinned}
+			/>
 		</div>
 	);
 }

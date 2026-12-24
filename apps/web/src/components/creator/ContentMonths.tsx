@@ -23,20 +23,23 @@ export default function ContentMonths<T>({
 	dateOf,
 	renderItem,
 	leading,
+	pinnedOf,
 }: {
 	items: readonly T[];
 	dateOf: (item: T) => string;
 	renderItem: (item: T) => ReactNode;
 	/** The grid's first slot — the profile owner's create tile, when this is their page. */
 	leading?: ReactNode;
+	/** A pinned entry leads the timeline in its own section ahead of the months. */
+	pinnedOf?: (item: T) => boolean;
 }) {
-	const sections = monthSections(items, dateOf);
+	const sections = monthSections(items, dateOf, pinnedOf);
 	// A creator with nothing to show still gets the create tile: the empty list renders
 	// one bare grid rather than falling through to an empty state with no way in.
 	if (sections.length === 0) {
 		return leading ? <div className={GRID}>{leading}</div> : null;
 	}
-	const firstMonth = sections.find((section) => section.kind === "month")?.key;
+	const firstSection = sections.find((section) => section.kind !== "gap")?.key;
 
 	return (
 		<>
@@ -77,7 +80,7 @@ export default function ContentMonths<T>({
 							/>
 						</div>
 						<div className={GRID}>
-							{section.key === firstMonth && leading}
+							{section.key === firstSection && leading}
 							{section.items.map(renderItem)}
 						</div>
 					</section>
