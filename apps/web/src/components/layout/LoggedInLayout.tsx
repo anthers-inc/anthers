@@ -171,7 +171,7 @@ function ProfileRow({ rail, active }: { rail: boolean; active: boolean }) {
 			) : (
 				<span className="flex min-w-0 flex-col leading-tight">
 					<span className="truncate">{name}</span>
-					<span className="truncate text-xs text-base-content/50">
+					<span className="truncate text-xs text-base-content/70">
 						{displayHandle(user.handle)}
 					</span>
 				</span>
@@ -531,7 +531,7 @@ export default function LoggedInLayout() {
 									to="/cart"
 									className="btn btn-ghost btn-sm btn-circle"
 									aria-label={
-										cartCount > 0 ? `Cart (${cartCount} item${cartCount > 1 ? "s" : ""})` : "Cart"
+										cartCount > 0 ? `Cart ${cartCount} item${cartCount > 1 ? "s" : ""}` : "Cart"
 									}
 								>
 									<span className="indicator">

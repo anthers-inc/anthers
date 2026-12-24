@@ -100,10 +100,10 @@ export default function WorkSideColumn({ tabs, work }: { tabs: SideTab[]; work: 
 function PostedAbout({ work }: { work: WorkDetail }) {
 	return (
 		<section className="border-t border-base-300 pt-4">
-			<h3 className={`${WORK_DETAILS_HEADING_CLASS} mb-2 flex items-center gap-2`}>
+			<h2 className={`${WORK_DETAILS_HEADING_CLASS} mb-2 flex items-center gap-2`}>
 				<MegaphoneIcon className="size-4" />
 				Posted about
-			</h3>
+			</h2>
 			<ul className="space-y-1.5">
 				{work.postedIn
 					?.filter((p) => p.isPublished)

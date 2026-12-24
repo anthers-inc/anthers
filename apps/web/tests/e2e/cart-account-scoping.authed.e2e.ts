@@ -224,9 +224,7 @@ test("account A's cart stays account A's, and account B starts empty", async ({ 
 	await expect(page.getByRole("heading", { name: "Pricing" })).toBeVisible({ timeout: 15_000 });
 	await page.getByRole("button", { name: /Add to Cart/ }).click();
 	await expect(page.getByText("In your cart")).toBeVisible();
-	await expect(
-		page.getByRole("banner").getByRole("link", { name: /Cart \(1 item\)/ }),
-	).toBeVisible();
+	await expect(page.getByRole("banner").getByRole("link", { name: /Cart 1 item/ })).toBeVisible();
 
 	// Sign out. A's cart survives on the SERVER — the browser holds nothing.
 	await signOutThroughUi(page);
@@ -281,7 +279,7 @@ test("an anonymous scratch cart survives sign-in — the merge, then the scratch
 	await signInThroughCallback(scratchPage, buyerACreatedId);
 	await scratchPage.goto("/discovery");
 	await expect(
-		scratchPage.getByRole("banner").getByRole("link", { name: /Cart \(1 item\)/ }),
+		scratchPage.getByRole("banner").getByRole("link", { name: /Cart 1 item/ }),
 		"the merged item never reached the header badge",
 	).toBeVisible();
 
@@ -383,7 +381,7 @@ test("a mixed-creator sign-in merge keeps both the account's and the scratch's i
 	await signInThroughCallback(scratchPage, buyerACreatedId);
 	await scratchPage.goto("/discovery");
 	await expect(
-		scratchPage.getByRole("banner").getByRole("link", { name: /Cart \(2 items\)/ }),
+		scratchPage.getByRole("banner").getByRole("link", { name: /Cart 2 items/ }),
 	).toBeVisible();
 	const after = await serverCart(buyerACookie);
 	expect(after.workIds).toEqual([workX.id, otherWork.id]);

@@ -90,7 +90,7 @@ export default function WorksFilterSections({
 			    selectors stop matching. */}
 			<section>
 				<div className="flex items-center gap-1.5 mb-2">
-					<h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/40">
+					<h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/70">
 						Visibility
 					</h3>
 					<InfoTip

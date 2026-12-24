@@ -312,6 +312,25 @@
 	color: var(--color-base-content);
 }
 
+/* DaisyUI's secondary label surfaces — a form `.label`, a stat's title or description, and
+   a `.table`'s head/foot row — mix their ink at 60% of base-content (the `.label` against
+   `currentColor`). On the light Meadow base that lands around 3.6:1, under the 4.5:1 floor
+   for small text, while the same mix clears it comfortably in dark. One step up to 70% is
+   the lowest step that passes 4.5:1 against the light theme's base-100 and base-200
+   surfaces, and it keeps the muted look rather than turning the label into body ink.
+
+   Unlayered, like the palette above, so it wins over DaisyUI's layered component rules.
+   It targets those components and never the `text-base-content/*` utilities, which stay
+   explicit at their call sites. */
+.label {
+	color: color-mix(in oklab, currentcolor 70%, transparent);
+}
+.stat-title,
+.stat-desc,
+.table :where(thead, tfoot) {
+	color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}
+
 /* The CSS-mask primitive behind <BrandGlyph>. Sized/recolored by utilities
    (h-/w-/text-*); the mask itself is set inline per instance by the component
    (the data-URI is content-specific). Lives in the `components` layer so a

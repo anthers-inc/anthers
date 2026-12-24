@@ -269,7 +269,7 @@ export function ProfileIdentityBlock({
 			    more-actions answer "who is this", which is what the handle and follower count
 			    are already answering. */}
 			<div className="mt-1 flex flex-wrap items-center gap-2">
-				<p className="text-base-content/60">
+				<p className="text-base-content/70">
 					@{creator.handle} · {followerCount} followers
 				</p>
 				{isAuthenticated && !isOwnProfile && (
@@ -371,7 +371,7 @@ export function ProfileIdentityBlock({
 				<div className="mt-2">{bioRead()}</div>
 			) : null}
 
-			<div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-base-content/60">
+			<div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-base-content/70">
 				{editing ? (
 					<>
 						<input

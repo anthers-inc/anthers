@@ -295,7 +295,7 @@ export function WorkPlaceholder({
 			<Icon className="size-10 text-base-content/30" aria-hidden />
 			<p className="sr-only">{shape.label}.</p>
 			{viewerState && (
-				<p className="text-sm text-base-content/60">{VIEWER_STATUS_LINE[viewerState]}</p>
+				<p className="text-sm text-base-content/70">{VIEWER_STATUS_LINE[viewerState]}</p>
 			)}
 			{note && <p className="max-w-prose text-xs text-base-content/40">{note}</p>}
 			{status}
@@ -1432,7 +1432,7 @@ export function WorkCredits({
 	if (credits.length === 0) return null;
 	return (
 		<section className="flex flex-col gap-2">
-			<h3 className={WORK_DETAILS_HEADING_CLASS}>Credits</h3>
+			<h2 className={WORK_DETAILS_HEADING_CLASS}>Credits</h2>
 			<div className="overflow-x-auto">
 				<table className="table table-sm w-full table-fixed">
 					<tbody>

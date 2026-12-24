@@ -332,12 +332,12 @@ export default function LoggedOutLayout({ quiet = false }: { quiet?: boolean }) 
 						<div className="grid grid-cols-2 gap-x-8 gap-y-7 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-7">
 							{FOOTER_NAV.map((col) => (
 								<nav key={col.title} className="flex flex-col items-center gap-2">
-									<h6
+									<p
 										style={serif}
-										className="text-xs font-semibold uppercase tracking-wider text-base-content/50"
+										className="text-xs font-semibold uppercase tracking-wider text-base-content/70"
 									>
 										{col.title}
-									</h6>
+									</p>
 									{col.links.map(([label, href]) => (
 										<Link
 											key={label}
@@ -350,7 +350,7 @@ export default function LoggedOutLayout({ quiet = false }: { quiet?: boolean }) 
 								</nav>
 							))}
 						</div>
-						<p className="mt-9 text-center text-xs text-base-content/45">
+						<p className="mt-9 text-center text-xs text-base-content/70">
 							© 2026 Anthers, Inc. · growing a creative garden for free, forever
 						</p>
 					</div>

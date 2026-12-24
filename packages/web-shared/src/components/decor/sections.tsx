@@ -35,7 +35,7 @@ export function Section({ children, tint }: { children: React.ReactNode; tint?: 
 /** Small uppercase primary label above a heading. */
 export function Eyebrow({ children }: { children: React.ReactNode }) {
 	return (
-		<p className="mb-3 text-sm font-semibold uppercase tracking-[0.2em] text-primary/80">
+		<p className="mb-3 text-sm font-semibold uppercase tracking-[0.2em] text-primary/90">
 			{children}
 		</p>
 	);

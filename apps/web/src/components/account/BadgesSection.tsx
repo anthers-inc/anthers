@@ -158,7 +158,7 @@ function BadgeDetailCard({
 			<div className="flex items-center gap-4">
 				{mark}
 				<div className="min-w-0 flex-1">
-					<h4 className="text-xl font-bold leading-tight">{label}</h4>
+					<h3 className="text-xl font-bold leading-tight">{label}</h3>
 					<p className="mt-1 text-2xl font-semibold leading-none">
 						{fmt(threshold)}
 						<span className="ml-0.5 text-sm font-normal text-base-content/70">/mo</span>

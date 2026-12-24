@@ -308,7 +308,7 @@ export default function ForUsersPage() {
 									A Badge on your profile, Root to Blossom, that says you hold the garden open.
 								</FreeItem>
 							</ul>
-							<p className="mt-4 border-t border-base-content/10 pt-3 text-xs leading-relaxed text-base-content/55">
+							<p className="mt-4 border-t border-base-content/10 pt-3 text-xs leading-relaxed text-base-content/70">
 								{/* The ladder's range is a claim about the seeded rungs, so it reads the
 								    rows — bottom rung through top — rather than the constants. A not-yet-
 								    seeded answer renders nothing rather than a made-up range. */}

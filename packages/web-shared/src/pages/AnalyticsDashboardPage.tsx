@@ -273,9 +273,9 @@ function PopularWorks({
 		<section aria-labelledby="analytics-popular-works" className="card bg-base-200 mb-8">
 			<div className="card-body p-4">
 				<div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-					<h3 id="analytics-popular-works" className="font-semibold text-sm">
+					<h2 id="analytics-popular-works" className="font-semibold text-sm">
 						Popular Works
-					</h3>
+					</h2>
 					{content.length > 0 && (
 						<div className="flex items-center gap-2">
 							<span

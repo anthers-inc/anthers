@@ -263,7 +263,7 @@ function EarningsTooltip({ active, payload }: TooltipContentProps) {
 function ChartEmpty({ children }: { children: ReactNode }) {
 	return (
 		<div className="flex min-h-[220px] items-center justify-center rounded-lg border border-dashed border-base-content/20 px-6 text-center">
-			<p className="text-sm text-base-content/60">{children}</p>
+			<p className="text-sm text-base-content/70">{children}</p>
 		</div>
 	);
 }
