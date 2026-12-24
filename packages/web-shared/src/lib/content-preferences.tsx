@@ -28,6 +28,7 @@ import {
 	requiresAdultVerification,
 } from "@anthers/shared/content-rating";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { useAuth } from "./auth";
 import { apiFetch } from "./rpc";
 
 export interface ContentPreferences {
@@ -68,9 +69,24 @@ const PreferencesContext = createContext<{
  * A context rather than a hook per card, because a Catalog page renders dozens of covers and
  * each one needs the same answer — and because the settings page has to be able to push a
  * change through without a reload.
+ *
+ * 🚨 **The read waits for auth to settle, because a packaged shell carries its session in a
+ * header that arrives asynchronously.** `AuthProvider` asks the Android shell for the stored
+ * session token before it asks who the user is, and a fetch issued before that resolves has
+ * no bearer header — so the server answers as a signed-out visitor, with the cautious
+ * defaults. That response is indistinguishable from a real answer, so keeping it for the
+ * life of the page leaves the phone showing Mature blurred and Adult hidden no matter what
+ * the account has saved, and a change holds only until the next launch. Waiting for
+ * `isLoading` to clear and re-reading per signed-in user is the same rule
+ * `LanguageFilterProvider` follows.
+ *
+ * ⚠️ **A signed-out visitor resets to the defaults rather than keeping the last account's
+ * answer**, which matters when a session ends without a page reload.
  */
 export function ContentPreferencesProvider({ children }: { children: ReactNode }) {
 	const [prefs, setPrefs] = useState<ContentPreferences>(DEFAULT_PREFERENCES);
+	const { isAuthenticated, isLoading, user } = useAuth();
+	const userId = isAuthenticated ? (user?.id ?? null) : null;
 
 	const refresh = useCallback(async () => {
 		try {
@@ -87,8 +103,13 @@ export function ContentPreferencesProvider({ children }: { children: ReactNode }
 	}, []);
 
 	useEffect(() => {
+		if (isLoading) return;
+		if (!isAuthenticated || userId == null) {
+			setPrefs(DEFAULT_PREFERENCES);
+			return;
+		}
 		void refresh();
-	}, [refresh]);
+	}, [isLoading, isAuthenticated, userId, refresh]);
 
 	return (
 		<PreferencesContext.Provider value={{ prefs, refresh }}>{children}</PreferencesContext.Provider>
