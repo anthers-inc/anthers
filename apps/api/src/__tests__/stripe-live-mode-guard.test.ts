@@ -65,12 +65,12 @@ afterEach(() => {
 /** The configuration endpoint, as the browser calls it. */
 async function stripeConfig(): Promise<{
 	status: number;
-	body: { publishableKey?: string; error?: string; code?: string };
+	body: { publishableKey?: string; refusal?: string; code?: string };
 }> {
 	const res = await app.fetch(new Request("http://localhost/api/payments/stripe/config"));
 	return {
 		status: res.status,
-		body: (await res.json()) as { publishableKey?: string; error?: string; code?: string },
+		body: (await res.json()) as { publishableKey?: string; refusal?: string; code?: string },
 	};
 }
 
@@ -171,10 +171,13 @@ describe("the configuration endpoint the browser asks for the publishable key", 
 		globalThis.fetch = spy.fetch;
 		try {
 			const { status, body } = await stripeConfig();
-			expect(status).toBe(403);
+			// ⚠️ A 2xx on purpose: a correctly refused key is not a client mistake, and an
+			// error status makes every browser on a payment surface log a console error.
+			expect(status).toBe(200);
 			expect(body.publishableKey ?? "").toBe("");
 			expect(body.publishableKey ?? "").not.toContain("pk_live_");
-			expect(body.error).toContain("refusing");
+			expect(JSON.stringify(body)).not.toContain("pk_live_");
+			expect(body.refusal).toContain("refusing");
 			expect(body.code).toBe("stripe_key_refused");
 			expect(spy.calls).toEqual([]);
 		} finally {
@@ -187,8 +190,11 @@ describe("the configuration endpoint the browser asks for the publishable key", 
 		process.env.STRIPE_PUBLISHABLE_KEY = FAKE_LIVE_PUBLISHABLE;
 
 		const { status, body } = await stripeConfig();
-		expect(status).toBe(403);
+		expect(status).toBe(200);
 		expect(body.publishableKey ?? "").toBe("");
+		expect(JSON.stringify(body)).not.toContain("pk_live_");
+		expect(body.refusal).toContain("refusing");
+		expect(body.code).toBe("stripe_key_refused");
 	});
 
 	it("hands the same live key to the public deployment, so the refusal is about where the process runs", async () => {

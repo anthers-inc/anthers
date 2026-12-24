@@ -1765,12 +1765,18 @@ const paymentRoutes = new Hono()
 	// from `make dev` offered one on 2026-12-23. The refusal is an answer of its own so the
 	// reason is visible, and the empty `publishableKey` is what keeps the browser from mounting
 	// the form at all.
+	//
+	// ⚠️ **Answered 200, not an error status.** A refused key is the route doing its job, not a
+	// client mistake; a browser that loads this on every payment surface logs a non-2xx as a
+	// console error, and the specs that fail on any console error read that as a defect on the
+	// page. The refusal travels in `refusal` — the page reads only `publishableKey`, which is
+	// empty, and mounts no form.
 	.get("/stripe/config", (c) => {
 		const key = process.env.STRIPE_PUBLISHABLE_KEY?.trim() ?? "";
 		const refusal = stripeKeyRefusal(key);
 		if (refusal) {
 			warnStripeRefusalOnce(refusal);
-			return c.json({ publishableKey: "", error: refusal, code: "stripe_key_refused" }, 403);
+			return c.json({ publishableKey: "", refusal, code: "stripe_key_refused" });
 		}
 		return c.json({ publishableKey: key });
 	})
