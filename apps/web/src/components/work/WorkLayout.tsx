@@ -146,7 +146,7 @@ export const WORK_DESCRIPTION_CLASS = "max-w-none text-base-content/80";
  *  of them: small, named, uppercased (Parker, 2026-10-13; conformed across every tab as
  *  the page's one heading style, 2026-10-16). */
 export const WORK_DETAILS_HEADING_CLASS =
-	"text-xs font-semibold uppercase tracking-wider text-base-content/50";
+	"text-xs font-semibold uppercase tracking-wider text-base-content/70";
 
 /**
  * Whether a Work is a piece of writing, which reads as an article rather than as a player.
