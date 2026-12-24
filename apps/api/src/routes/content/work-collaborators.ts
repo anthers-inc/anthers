@@ -29,6 +29,7 @@ import { requireAuth } from "../../middleware/auth.js";
 import { notSuspendedAccount } from "../../services/account-visibility.js";
 import { notBlockedBy } from "../../services/blocks.js";
 import { removeCreatorSpace } from "../../services/creator-space.js";
+import { mediaMutabilityRefusal } from "../../services/media-mutability.js";
 import { purgeWorkMedia } from "../../services/media-purge.js";
 import { notify } from "../../services/notifications.js";
 import { forgetWorkOwners, isWorkOwner, isWorkPublisher } from "../../services/work-owners.js";
@@ -391,6 +392,10 @@ export const workCollaboratorRoutes = new Hono()
 		// This was the last owner. The existing delete rules decide whether the Work may go:
 		// a sold Work is withdrawn rather than destroyed, and a preserved Work is a user's
 		// Library entry. Both are the Studio delete's business, not a collaboration leave's.
+		// A quarantine, a takedown, or a preservation hold refuses the delete before any
+		// media is purged, the same refusal the Studio delete route answers with.
+		const deleteRefusal = await mediaMutabilityRefusal(work);
+		if (deleteRefusal) return c.json(deleteRefusal.body, deleteRefusal.status);
 		const [sold] = await db
 			.select({ count: sql<number>`count(*)::int` })
 			.from(purchases)

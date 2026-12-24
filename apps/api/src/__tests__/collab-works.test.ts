@@ -9,9 +9,10 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
-import { workCollaborators, works } from "@anthers/db/schema";
+import { workAssets, workCollaborators, works } from "@anthers/db/schema";
 import { eq } from "drizzle-orm";
 import app from "../index";
+import { storage } from "../services/storage/index.js";
 import { createAccount } from "./account-fixture";
 import { purgeAccountsCreatedHere } from "./cleanup";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
@@ -46,6 +47,7 @@ let publisher: Awaited<ReturnType<typeof createAccount>>;
 let collaborator: Awaited<ReturnType<typeof createAccount>>;
 let outsider: Awaited<ReturnType<typeof createAccount>>;
 let workId = 0;
+const storedKeys: string[] = [];
 
 beforeAll(async () => {
 	publisher = await createAccount(`cw_pub_${RUN}`, { fields: { creatorMode: true } });
@@ -62,6 +64,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	if (workId) await db.delete(works).where(eq(works.id, workId));
+	for (const key of storedKeys) await storage.delete(key).catch(() => {});
 });
 
 describe("an invitation", () => {
@@ -222,6 +225,38 @@ describe("leaving and handover", () => {
 		});
 		expect(left.status).toBe(204);
 		expect(await db.select().from(works).where(eq(works.id, lonely.id))).toHaveLength(0);
+	});
+
+	it("refuses a taken-down Work when its last owner leaves, keeping the Work and its media", async () => {
+		const held = await insertWork({
+			creatorId: publisher.userId,
+			type: "game",
+			title: `Taken down leave ${RUN}`,
+			visibility: "private",
+		});
+		const key = `creators/${publisher.userId}/assets/${held.id}/build.zip`;
+		await storage.upload(key, new Uint8Array(2048), "application/octet-stream", "private");
+		storedKeys.push(key);
+		await db.insert(workAssets).values({
+			workId: held.id,
+			file: key,
+			filename: "build.zip",
+			fileSize: 2048,
+			platform: "windows",
+		});
+		await db.update(works).set({ takedownStatus: "taken_down" }).where(eq(works.id, held.id));
+
+		const left = await req(`/api/content/works/${held.id}/collaborators/${publisher.userId}`, {
+			method: "DELETE",
+			headers: { Origin: ORIGIN, Cookie: publisher.cookie },
+		});
+		expect(left.status).toBe(404);
+		expect(await left.json()).toEqual({ error: "Work not found" });
+
+		// The row survives, and so do the bytes — the refusal is what keeps held media.
+		const [row] = await db.select({ id: works.id }).from(works).where(eq(works.id, held.id));
+		expect(row).toBeDefined();
+		expect(await storage.exists(key)).toBe(true);
 	});
 });
 
