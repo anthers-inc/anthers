@@ -175,6 +175,11 @@ export default function EmbedWorkPage() {
 							<WorkPlaceholder
 								type={work.type}
 								note=""
+								// A pending or processing file is still being prepared; a canceled job
+								// is stopped, so the read view may not claim progress is happening.
+								viewerState={
+									jobStatus === "pending" || jobStatus === "processing" ? "preparing" : "canceled"
+								}
 								status={
 									<TranscodingStatus
 										status={work.transcoding?.status ?? "pending"}

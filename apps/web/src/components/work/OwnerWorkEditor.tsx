@@ -1012,9 +1012,10 @@ export default function OwnerWorkEditor({
 	 */
 	const deliverableIntake = !writing && !isGoods(current.type);
 	/**
-	 * The silhouette's note, said per kind — what fills the box, and where. The intake's
-	 * own controls say what to do, so a media Work's note is silent; an upload in flight
-	 * says so. A writing's empty article names itself and the pencil stands in its corner.
+	 * The silhouette's note: silent in the ordinary empty box, because the intake's own
+	 * controls say what to do, and one sentence while an upload is in flight, because
+	 * keeping the tab open is the one thing a creator could otherwise get wrong. A
+	 * writing's empty article names itself and the pencil stands in its corner.
 	 */
 	const deliverableNote = fileUploading
 		? "It's uploading now — keep this tab open until it lands."
@@ -1454,7 +1455,7 @@ export default function OwnerWorkEditor({
 				return (
 					<p className="text-sm text-base-content/60">
 						{words > 0
-							? `${words.toLocaleString("en-US")} ${words === 1 ? "word" : "words"} written — the full read is above, where users meet it.`
+							? `${words.toLocaleString("en-US")} ${words === 1 ? "word" : "words"} written.`
 							: "Nothing written yet."}
 					</p>
 				);
