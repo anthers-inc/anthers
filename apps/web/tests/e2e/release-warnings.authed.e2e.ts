@@ -93,7 +93,7 @@ test("the Work checklist starts open, names what is missing, and gets out of the
 	// It collapses to a button that keeps the progress visible, and opens again from it.
 	await page.getByRole("button", { name: "Collapse the Work Setup Checklist" }).click();
 	await expect(card).toBeHidden();
-	const fab = page.getByRole("button", { name: /Open the Work Setup Checklist: \d+ of \d+ done/ });
+	const fab = page.getByRole("button", { name: /Open the Work Setup Checklist: \d+\/\d+ done/ });
 	await expect(fab).toBeVisible();
 	await fab.click();
 	await expect(card).toBeVisible();

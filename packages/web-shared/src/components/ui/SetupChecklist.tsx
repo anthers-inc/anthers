@@ -265,10 +265,14 @@ export default function SetupChecklist({
 				</section>
 			</Appear>
 			<Appear show={!open} distance={0} className="absolute bottom-0 right-0">
+				{/* ⚠️ **The name counts in the badge's own `done/total` form**: the spoken name has to
+				    contain the text the button shows, and `aria-hidden` on the badge does not keep it
+				    out of the visible text an accessibility check reads. One count, said once, in the
+				    form a sighted user reads. */}
 				<button
 					type="button"
 					className="btn btn-circle btn-primary relative size-14 shadow-lg"
-					aria-label={`Open the ${title}: ${done} of ${total} done`}
+					aria-label={`Open the ${title}: ${done}/${total} done`}
 					title={title}
 					onClick={() => setOpen(true)}
 				>
