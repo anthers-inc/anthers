@@ -73,6 +73,7 @@
 		"@playwright/test": "1.61.1",
 		"@tauri-apps/cli": "2.11.4",
 		"@types/bun": "latest",
+		"axe-core": "4.14.1",
 		"drizzle-kit": "0.31.9",
 		"pg": "8.13.1",
 		"stripe": "22.3.2"
