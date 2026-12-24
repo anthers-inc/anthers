@@ -1706,11 +1706,16 @@ export default function OwnerWorkEditor({
 				notes={contentNotes}
 				incomplete={!!storedMaturity && !fromRows}
 			/>
-			{ratingsEdit.editing ? (
-				<RatingMatrix grid={grid} rows={ratingsEdit.draft} onChange={ratingsEdit.setDraft} />
-			) : (
-				<RatingMatrixReadOnly grid={grid} rows={rows} />
-			)}
+			{/* The action pair rides the panel's top-right beside the summary, so the tab content
+			    reserves `pr-12`; the matrix below it reclaims that padding to take the panel's
+			    full width, which is what the five columns need at a 1440-wide window. */}
+			<div className="-mr-12">
+				{ratingsEdit.editing ? (
+					<RatingMatrix grid={grid} rows={ratingsEdit.draft} onChange={ratingsEdit.setDraft} />
+				) : (
+					<RatingMatrixReadOnly grid={grid} rows={rows} />
+				)}
+			</div>
 			{maturityLocked && (
 				<div className="alert alert-info text-sm">
 					<span>

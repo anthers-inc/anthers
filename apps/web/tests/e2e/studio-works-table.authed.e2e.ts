@@ -13,7 +13,14 @@
  * Runs on `media_fixture`, which has Works of several kinds and nothing else reset.
  */
 import { rowsRatedAs } from "@anthers/shared/content-rating-fixtures";
-import { API_URL, expect, signInAsMediaFixture, test, WEB_ORIGIN } from "./fixtures";
+import {
+	API_URL,
+	CREATED_CREDIT,
+	expect,
+	signInAsMediaFixture,
+	test,
+	WEB_ORIGIN,
+} from "./fixtures";
 
 const TITLE_PREFIX = `Table walk ${Date.now()}`;
 
@@ -171,4 +178,69 @@ test("the column headers sort, and repeat clicks flip the direction", async ({ p
 	await expect(dateHeader.locator("xpath=ancestor-or-self::th[1]")).not.toHaveAttribute(
 		"aria-sort",
 	);
+});
+
+test("a scheduled Release Date fits its cell without running under the pencil", async ({
+	page,
+	context,
+}) => {
+	session = await signInAsMediaFixture(context);
+	const title = `${TITLE_PREFIX} scheduled`;
+
+	const created = await fetch(`${API_URL}/api/content/works`, {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			Cookie: `session=${session}`,
+			Origin: WEB_ORIGIN,
+		},
+		body: JSON.stringify({
+			type: "service",
+			title,
+			maturityRows: rowsRatedAs("general"),
+			credits: CREATED_CREDIT,
+		}),
+	});
+	expect(created.status).toBe(201);
+	const { work } = (await created.json()) as { work: { id: number } };
+	const scheduled = new Date();
+	scheduled.setDate(scheduled.getDate() + 4);
+	scheduled.setHours(18, 0, 0, 0);
+	const patched = await fetch(`${API_URL}/api/content/works/${work.id}`, {
+		method: "PATCH",
+		headers: {
+			"Content-Type": "application/json",
+			Cookie: `session=${session}`,
+			Origin: WEB_ORIGIN,
+		},
+		body: JSON.stringify({ visibility: "private", scheduledReleaseAt: scheduled.toISOString() }),
+	});
+	expect(patched.status, await patched.text()).toBe(200);
+
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto("/studio/works");
+	const row = rowFor(page, title);
+	await expect(row).toContainText("Scheduled for");
+	// At the list's common 1440 window with the signed-in sidebar open, the scheduled
+	// line wraps inside the Release Date cell and ends before the pencil, which stands
+	// beside it rather than over it.
+	expect(
+		await row.evaluate((tr) => {
+			const cell = (tr as HTMLTableRowElement).children[3] as HTMLElement;
+			const read = cell.querySelector("div")!;
+			const span = read.querySelector("span")!;
+			const pencil = read.querySelector("button")!;
+			const range = document.createRange();
+			range.selectNodeContents(span);
+			const text = range.getBoundingClientRect();
+			const pencilBox = pencil.getBoundingClientRect();
+			const sidebar = document.querySelector("#app-sidebar")?.getBoundingClientRect();
+			return {
+				sidebarOpen: (sidebar?.width ?? 0) > 100,
+				textFitsSpan: span.scrollWidth <= span.clientWidth,
+				textEndsBeforePencil: text.right <= pencilBox.left,
+			};
+		}),
+		"at 1440 wide with the sidebar open, the scheduled date should wrap inside its cell and end before the pencil",
+	).toEqual({ sidebarOpen: true, textFitsSpan: true, textEndsBeforePencil: true });
 });

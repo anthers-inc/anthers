@@ -78,7 +78,7 @@ function RowCells({
 				const line = level === "none" ? null : row.rungs[grid][level];
 				if (level !== "none" && line === null) {
 					return (
-						<td key={level}>
+						<td key={level} className="px-1">
 							<div className="rounded-md border border-dashed border-base-300 p-2 text-[11px] text-base-content/30">
 								N/A
 							</div>
@@ -107,9 +107,9 @@ function RowCells({
 				);
 				const word = <span className={on ? "" : "text-base-content/70"}>{answerLabel[level]}</span>;
 				return (
-					<td key={level}>
+					<td key={level} className="px-1">
 						<div
-							className={`flex h-full items-center gap-1.5 rounded-md border p-2 text-xs ${
+							className={`flex h-full items-center gap-1.5 rounded-md border px-1.5 py-2 text-xs ${
 								level === "none" ? "justify-center " : ""
 							}${on ? chosenClass(level) : "border-base-300"}`}
 						>
@@ -189,14 +189,16 @@ function RatingTable({
 			<RatingsLearnMore />
 
 			{/* Wider than a phone, so it scrolls sideways there rather than squeezing each cell
-			    into a column too narrow to read. */}
+			    into a column too narrow to read. The minimum fits the editor's Ratings panel at
+			    a 1440-wide window with the sidebar open (~551px); the cells' narrower inline
+			    padding is what buys the room, not smaller text. */}
 			<div className="overflow-x-auto">
-				<table className="table table-sm table-fixed w-full min-w-[36rem]">
+				<table className="table table-sm table-fixed w-full min-w-[34rem]">
 					<thead>
 						<tr>
-							<th className="w-36" aria-label="Kind of content" />
+							<th className="w-32 px-1" aria-label="Kind of content" />
 							{COLUMNS.map((level) => (
-								<th key={level} scope="col" className={level === "none" ? "w-24" : ""}>
+								<th key={level} scope="col" className={`px-1 ${level === "none" ? "w-20" : ""}`}>
 									{editable ? (
 										<button
 											type="button"
@@ -220,7 +222,7 @@ function RatingTable({
 								<tr key={row.note} className="align-top">
 									<th
 										scope="row"
-										className={`text-sm font-medium ${pick === undefined ? "border-l-2 border-warning" : ""}`}
+										className={`px-1 text-sm font-medium ${pick === undefined ? "border-l-2 border-warning" : ""}`}
 									>
 										{row.label}
 										{/* The line past the row's last rung is an (i) beside its heading

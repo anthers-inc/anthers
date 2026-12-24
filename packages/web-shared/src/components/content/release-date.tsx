@@ -149,7 +149,10 @@ export function WorkReleaseCell({
 
 	if (!editing) {
 		return (
-			<div className="flex items-center gap-1 whitespace-nowrap text-sm text-base-content/70">
+			// The line wraps inside the Release Date column's fixed width rather than
+			// running past its span under the pencil: a scheduled date is long enough to
+			// overflow nowrap at the table's width.
+			<div className="flex items-center gap-1 text-sm text-base-content/70">
 				<span className="min-w-0">{releaseDateText(item)}</span>
 				<button
 					type="button"
