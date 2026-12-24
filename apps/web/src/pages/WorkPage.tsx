@@ -603,6 +603,11 @@ export default function WorkPage() {
 						<WorkPlaceholder
 							type={work.type}
 							note=""
+							// A pending or processing file is still being prepared; a canceled job
+							// is stopped, so the read view may not claim progress is happening.
+							viewerState={
+								jobStatus === "pending" || jobStatus === "processing" ? "preparing" : "canceled"
+							}
 							status={
 								<TranscodingStatus
 									status={work.transcoding?.status ?? "pending"}
@@ -638,12 +643,11 @@ export default function WorkPage() {
 					// the editor's deliverable draws — the page keeps its proportions and the
 					// box names what will fill it — rather than showing nothing at all
 					// (Parker, 2026-10-17, after a previewed unreleased video's media area
-					// was gone entirely). Silent on purpose: the editor's own silhouette is
-					// the one whose corner pencil opens the card, and this surface cannot
-					// know whose reading it is.
+					// was gone entirely). The read view draws no pencil or intake, and one
+					// muted line says what is true of the box without an editor's note.
 					<WorkMediaFrame overlay={shareNotice}>
 						{isWriting(work.type) && <WorkDescription work={work} />}
-						<WorkPlaceholder type={work.type} note="" />
+						<WorkPlaceholder type={work.type} note="" viewerState="empty" />
 					</WorkMediaFrame>
 				) : (
 					<WorkDeliverable

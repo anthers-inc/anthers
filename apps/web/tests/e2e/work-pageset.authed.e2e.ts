@@ -62,7 +62,7 @@ test("a comic's set grows by a multi-pick, reorders and removes", async ({ page,
 	const draft = await createDraftWork(page, { type: "comic", title: TITLE });
 	await page.goto(draft.url);
 	await expect(page).toHaveURL(/\/works\/[a-z0-9-]+$/, { timeout: 15_000 });
-	const box = page.getByRole("status").filter({ hasText: /pages open here/i });
+	const box = page.getByRole("status").filter({ hasText: /Comic\./ });
 	await box.locator('input[type="file"][multiple]').setInputFiles(stubImage("lead page.png"));
 	// The set editor is the manager's Source section once the set exists.
 	await page.getByRole("button", { name: "Edit Media" }).click();

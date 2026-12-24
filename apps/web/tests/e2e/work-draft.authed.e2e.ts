@@ -59,8 +59,8 @@ test("a Work is drafted from a kind and a name, and its kind changes on its page
 	// 2026-10-14) — with the deliverable's silhouette and the set editor now in the
 	// empty media card (the media-area task, 2026-10-23).
 	await expect(page).toHaveURL(/\/works\/[a-z0-9-]+$/, { timeout: 15_000 });
-	await expect(page.getByText(/the pages open here/i)).toBeVisible();
-	const box = page.getByRole("status").filter({ hasText: /the pages open here/i });
+	await expect(page.getByRole("status").filter({ hasText: /Comic\./ })).toBeVisible();
+	const box = page.getByRole("status").filter({ hasText: /Comic\./ });
 	await expect(box.getByRole("button", { name: /drop page images/i })).toBeVisible();
 	await page.getByRole("button", { name: "Edit Title and Dates" }).click();
 	await page.getByLabel("Anthers Release Date").fill("2020-01-01T09:00");
@@ -88,7 +88,7 @@ test("a Work is drafted from a kind and a name, and its kind changes on its page
 	await expect(kind).toHaveAccessibleName("Change the kind, currently Book", {
 		timeout: 15_000,
 	});
-	await expect(page.getByText(/the book opens here/i)).toBeVisible();
+	await expect(page.getByRole("status").filter({ hasText: /Book\./ })).toBeVisible();
 
 	const [row] = await db.select().from(works).where(eq(works.title, TITLE));
 	expect(row?.type).toBe("ebook");
@@ -109,7 +109,7 @@ test("a fileless audio draft picks its file from the empty media card", async ({
 
 	// The empty card is the intake now (Parker, 2026-10-23): its dropper is where a
 	// fileless audio Work picks its source, the same way a video's does.
-	const box = page.getByRole("status").filter({ hasText: /the player starts here/i });
+	const box = page.getByRole("status").filter({ hasText: /Audio\./ });
 	await expect(box).toBeVisible();
 	const picker = box.getByRole("button", { name: /drop an audio file or click to browse/i });
 	await expect(picker).toBeVisible();
