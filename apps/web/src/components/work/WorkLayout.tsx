@@ -197,24 +197,43 @@ export function isGoods(type: string): boolean {
 /**
  * The empty deliverable's silhouette, for a draft the creator is looking at before any
  * file has arrived: an outlined area in the shape and aspect their Work will occupy, so
- * the page reads as a page rather than nothing. Visually it is the icon and the box
- * alone; the only words are the kind's name in screen-reader text, because a screen
- * reader does not see the shape or the icon (UI copy's no-filler rule: the status
- * region's accessible text may name the kind, once and plainly). A draft is private, so
- * the note here is never shown to a user.
+ * the page reads as a page rather than nothing. The kind's name is screen-reader text,
+ * because a screen reader does not see the shape or the icon (UI copy's no-filler rule:
+ * the status region's accessible text may name the kind, once and plainly), and the
+ * creator's editor draws nothing else of its own — its note and intake say what is
+ * happening. A draft is private, so the note here is never shown to a user.
  *
  * `status` is the shape's second tenant (the placeholder task, 2026-10-16): the state
  * between "nothing attached" and "the deliverable exists" — the landed file under
  * processing — renders here rather than in the deliverable's place, so the box the
  * creator was looking at keeps its proportions and the progress lives inside it
  * (SoundCloud's greyed cloud, status inside, while the track processes). Visitors see
- * this form too, on a Work whose pages are still being made; with no note passed, the
- * accessible text alone names what the box becomes.
+ * this form too, on a Work whose pages are still being made or a draft previewed through
+ * View As; the read view passes `viewerState` because a box with only an icon reads as
+ * blank to someone who did not just leave the editor.
  */
 type PlaceholderShape = {
 	icon: typeof PhotoIcon;
 	/** The status region's screen-reader text: the kind, named as the kind badge names it. */
 	label: string;
+};
+
+/**
+ * What the read view's placeholder says under the icon, for a user who is not the
+ * creator. Decided from facts the page already holds: `"empty"` when the Work has no
+ * deliverable yet (`deliverableIsEmpty`), `"preparing"` while its landed file is waiting
+ * to process or processing, and `"canceled"` when processing was stopped before the file
+ * was ready — nothing is running there, so it may not claim progress.
+ *
+ * The creator's editor passes nothing: its own intake, note and upload status already
+ * say what is happening.
+ */
+type ViewerPlaceholderState = "empty" | "preparing" | "canceled";
+
+const VIEWER_STATUS_LINE: Record<ViewerPlaceholderState, string> = {
+	empty: "Nothing has been added to this Work yet.",
+	preparing: "This Work's file is still being prepared.",
+	canceled: "This Work isn't ready to open yet.",
 };
 
 /**
@@ -240,6 +259,7 @@ export function WorkPlaceholder({
 	note,
 	status,
 	action,
+	viewerState,
 }: {
 	type: string;
 	note: string;
@@ -252,6 +272,12 @@ export function WorkPlaceholder({
 	 * when the box is the creator's to fill; the visitor's silhouette passes nothing.
 	 */
 	action?: ReactNode;
+	/**
+	 * Set by the read-view call sites (WorkPage and EmbedWorkPage) and never by the
+	 * creator's editor — see {@link ViewerPlaceholderState}. One muted line under the
+	 * icon, so the non-owner's box does not read as blank.
+	 */
+	viewerState?: ViewerPlaceholderState;
 }) {
 	const shape = PLACEHOLDER_SHAPES[type] ?? {
 		icon: DocumentTextIcon,
@@ -268,6 +294,9 @@ export function WorkPlaceholder({
 		>
 			<Icon className="size-10 text-base-content/30" aria-hidden />
 			<p className="sr-only">{shape.label}.</p>
+			{viewerState && (
+				<p className="text-sm text-base-content/60">{VIEWER_STATUS_LINE[viewerState]}</p>
+			)}
 			{note && <p className="max-w-prose text-xs text-base-content/40">{note}</p>}
 			{status}
 			{action && <div className="w-full max-w-2xl">{action}</div>}

@@ -84,6 +84,9 @@ test("a fileless draft's editor draws its silhouette with the picker in it", asy
 
 		// The box, in the deliverable's slot, whatever the kind.
 		await expect(emptyBox).toBeVisible();
+		// The creator's editor keeps the silent box: its note and intake say what is
+		// happening, and the read view's status line belongs to the non-owner only.
+		await expect(emptyBox.getByText("Nothing has been added to this Work yet.")).toHaveCount(0);
 		// And the box carries the picker for both kinds: the empty media card is where a
 		// Work's file arrives (the media-area task, 2026-10-23), rather than a section
 		// below or beside it.
@@ -122,6 +125,7 @@ test("a fileless draft's preview draws the same silhouette instead of nothing", 
 			{ timeout: 15_000 },
 		);
 		await expect(emptyBox).toBeVisible();
+		await expect(emptyBox.getByText("Nothing has been added to this Work yet.")).toBeVisible();
 		await expect(emptyBox.getByText(/Manage/i)).toHaveCount(0);
 		await expect(emptyBox.getByRole("button", { name: /drop /i })).toHaveCount(0);
 
@@ -178,6 +182,7 @@ test("a fileless draft's locked and signed-out previews end with a gate or a sil
 		});
 		await press("User (Locked)");
 		await expect(emptyBox).toBeVisible();
+		await expect(emptyBox.getByText("Nothing has been added to this Work yet.")).toBeVisible();
 
 		// Signed-out, the deliverable is refused on the account alone, and the
 		// account card rides a cover box that must exist: with no thumbnail and no
