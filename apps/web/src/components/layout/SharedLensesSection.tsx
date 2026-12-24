@@ -16,7 +16,11 @@
  * this component does not have.
  */
 
-import { activeMenuRowClass, unavailableRowClass } from "@anthers/web-shared/sidebar-row-class";
+import {
+	activeMenuRowClass,
+	menuRowFocusClass,
+	unavailableRowClass,
+} from "@anthers/web-shared/sidebar-row-class";
 import InfoTip from "@anthers/web-shared/ui/InfoTip";
 import {
 	MicrophoneIcon,
@@ -86,7 +90,7 @@ export default function SharedLensesSection({
 											? unavailableRowClass
 											: lens === lensItem.id
 												? activeMenuRowClass
-												: undefined
+												: menuRowFocusClass
 									}
 									onClick={() => onLens(lensItem.id)}
 								>
