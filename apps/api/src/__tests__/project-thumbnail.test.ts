@@ -15,7 +15,7 @@
 
 import { beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
-import { works } from "@anthers/db/schema";
+import { projects, works } from "@anthers/db/schema";
 import { eq, sql } from "drizzle-orm";
 import app from "../index";
 import { storage } from "../services/storage/index.js";
@@ -282,5 +282,40 @@ describe("a Project's thumbnail chosen from one of its Works", () => {
 		expect(row.thumbnail).toBe(uploadedThumbnail);
 		// The list is empty of visible members, which is its own ordinary shape.
 		expect((row.works ?? []).length).toBe(0);
+	});
+
+	it("resolves a bare storage key in the column to the address the browser can load", async () => {
+		const key = `projects/${projectId}/thumbnails/keyed-${run}.webp`;
+		const url = await storage.getUrl(key);
+		await db.update(projects).set({ thumbnail: key }).where(eq(projects.id, projectId));
+		try {
+			expect((await detail()).thumbnail).toBe(url);
+			expect((await detail(creator.cookie)).thumbnail).toBe(url);
+
+			const publicList = await req(`/api/content/projects`);
+			const listed = ((await publicList.json()) as { projects: ProjectRow[] }).projects.find(
+				(project) => project.slug === SLUG,
+			);
+			expect(listed?.thumbnail).toBe(url);
+
+			const mine = await authed("GET", "/api/content/projects?mine=true");
+			const owned = ((await mine.json()) as { projects: ProjectRow[] }).projects.find(
+				(project) => project.slug === SLUG,
+			);
+			expect(owned?.thumbnail).toBe(url);
+
+			const library = await authed("GET", "/api/content/library");
+			expect(library.status).toBe(200);
+			const { items } = (await library.json()) as {
+				items: { kind: string; project?: ProjectRow }[];
+			};
+			const entry = items.find((item) => item.kind === "project" && item.project?.slug === SLUG);
+			expect(entry?.project?.thumbnail).toBe(url);
+		} finally {
+			await db
+				.update(projects)
+				.set({ thumbnail: uploadedThumbnail })
+				.where(eq(projects.id, projectId));
+		}
 	});
 });
