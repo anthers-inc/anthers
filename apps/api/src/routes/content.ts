@@ -484,7 +484,7 @@ export async function resolveWorkThumbnail(item: WorkRow): Promise<void> {
 }
 
 /**
- * Resolve the Projects whose thumbnail is one of their Works.
+ * Resolve the thumbnail each of these Projects shows to the address a browser renders.
  *
  * ⭐ **A Project's thumbnail-by-Work is a reference, not a copy** (`projects.thumbnail_work_id`):
  * the Project follows the Work's own thumbnail, and the Work's visibility and rating decide
@@ -492,6 +492,11 @@ export async function resolveWorkThumbnail(item: WorkRow): Promise<void> {
  * to a stranger, Adult-rated to somebody who has not opted in, blocked by a guardian —
  * contributes no thumbnail at all, so the Project falls back to its uploaded `thumbnail`
  * rather than leaking the thing the viewer may not see.
+ *
+ * ⚠️ **The uploaded `thumbnail` is resolved through `resolveThumbnailUrl` too**, for the same
+ * reason a Work's is: the column holds either a URL or — in rows written before Project image
+ * adoption stopped storing the bare key — a storage key, and a key in an `<img src>` resolves
+ * as a relative path rather than the picture.
  *
  * ⚠️ **Membership is part of the query, not an assumption about the write path.** A Project's
  * thumbnail Work must be in its list; joining through `project_items` means a row left behind
@@ -506,6 +511,13 @@ export async function resolveProjectThumbnails(
 ): Promise<Map<number, string>> {
 	const thumbnails = new Map<number, string>();
 	if (rows.length === 0) return thumbnails;
+
+	await Promise.all(
+		rows.map(async (row) => {
+			const url = await resolveThumbnailUrl(row.thumbnail);
+			if (url) thumbnails.set(row.id, url);
+		}),
+	);
 
 	const wanted = rows.filter((row) => row.thumbnailWorkId != null);
 	if (wanted.length === 0) return thumbnails;

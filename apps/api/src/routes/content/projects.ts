@@ -50,6 +50,7 @@ import {
 	isOwnProjectStorageRef,
 	isOwnStorageRef,
 } from "../../services/storage/keys.js";
+import { resolveThumbnailUrl } from "../../services/thumbnails.js";
 import { workOwnedBy, workOwnerProfiles } from "../../services/work-owners.js";
 import {
 	allowanceSpent,
@@ -797,6 +798,11 @@ const projectsRoutes = new Hono()
 		// `thumbnailSource` key at all rather than an empty one.
 		const { thumbnailSource, thumbnailCrop, ...publicProject } = row.project;
 		const ownersByProject = await projectOwnerProfiles([row.project.id], userId);
+		// The uploaded cover is resolved like a Work's: a stored row may still carry a bare
+		// key from before Project image adoption stored the URL, and an `<img src>` needs an
+		// address. A chosen Work's thumbnail was already resolved with its Work above.
+		const projectThumbnail =
+			thumbnailWork?.thumbnail || (await resolveThumbnailUrl(row.project.thumbnail));
 
 		// The bundle is computed for this viewer: the completion price depends on what
 		// they have bought, and a buyer's view refuses rather than sells a member their
@@ -816,7 +822,7 @@ const projectsRoutes = new Hono()
 				...publicProject,
 				bundle: projectBundleView(bundle),
 				...(isOwner ? { thumbnailSource, thumbnailCrop } : {}),
-				thumbnail: thumbnailWork?.thumbnail || row.project.thumbnail,
+				thumbnail: projectThumbnail,
 				/**
 				 * The project's public record link, beside the thing it is (the widening task,
 				 * 2026-10-10) — same link a Work's and a post's page carry. Null while there is
