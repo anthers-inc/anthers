@@ -170,8 +170,9 @@ describe("the create form's pre-creation upload", () => {
 		const thumbnail = (await framed.json()) as { key: string; url: string };
 		storedKeys.push(thumbnail.key);
 
+		const slug = `pi-adopt-${RUN}`;
 		const created = await createProject(owner.cookie, {
-			slug: `pi-adopt-${RUN}`,
+			slug,
 			thumbnail: thumbnail.url,
 			thumbnailSource: source.url,
 		});
@@ -180,13 +181,30 @@ describe("the create form's pre-creation upload", () => {
 			project: { id: number; thumbnail: string; thumbnailSource: string };
 		};
 
-		expect(project.thumbnail.startsWith(projectKeyPrefix(project.id))).toBe(true);
-		expect(project.thumbnailSource.startsWith(projectKeyPrefix(project.id))).toBe(true);
-		storedKeys.push(urlToKey(project.thumbnail), urlToKey(project.thumbnailSource));
+		const thumbnailKey = urlToKey(project.thumbnail);
+		const sourceKey = urlToKey(project.thumbnailSource);
+		expect(thumbnailKey.startsWith(projectKeyPrefix(project.id))).toBe(true);
+		expect(sourceKey.startsWith(projectKeyPrefix(project.id))).toBe(true);
+		// 🚨 The row holds the address the reads render, not the bare storage key: a key in an
+		// `<img src>` is a relative path the browser resolves within the Project's page, which
+		// showed the cover as a broken image on the Project page, the Library card and the lens.
+		expect(project.thumbnail).toBe(await storage.getUrl(thumbnailKey));
+		expect(project.thumbnailSource).toBe(await storage.getUrl(sourceKey));
+		storedKeys.push(thumbnailKey, sourceKey);
 		expect(await storage.exists(thumbnail.key)).toBe(false);
 		expect(await storage.exists(source.key)).toBe(false);
-		expect(await storage.exists(urlToKey(project.thumbnail))).toBe(true);
-		expect(await storage.exists(urlToKey(project.thumbnailSource))).toBe(true);
+		expect(await storage.exists(thumbnailKey)).toBe(true);
+		expect(await storage.exists(sourceKey)).toBe(true);
+
+		// The Project page reads that same address back for its viewer.
+		const detail = await req(`/api/content/projects/${slug}`, {
+			headers: { Cookie: owner.cookie },
+		});
+		expect(detail.status).toBe(200);
+		const { project: read } = (await detail.json()) as {
+			project: { thumbnail: string };
+		};
+		expect(read.thumbnail).toBe(project.thumbnail);
 	});
 });
 
