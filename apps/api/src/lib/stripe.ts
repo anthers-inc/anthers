@@ -12,6 +12,10 @@
  * "Payments are not configured." 503 and nothing can reach the live account. The public
  * deployment is unchanged: its https origin is what `isPublicDeployment()` reads.
  *
+ * ⭐ **The one deliberate door through that guard is `stripeProductionClient()`** — a checked
+ * operator tool run from a developer's machine against the production account
+ * (`scripts/repair-badge-recurrences.ts`), never a route.
+ *
  * **Read it through `getStripe()`, never as a module-level binding.** This used to be
  * `export const stripe`, which made "are payments configured?" a property of the
  * process rather than something a test could choose: with a local `.env` the client
@@ -50,6 +54,28 @@ function fromEnv(): Stripe | null {
 	return stripeClientFromEnv();
 }
 
+/**
+ * The Stripe client for a deliberate production operation — an operator tool's own door through
+ * the live-account guard, never the server's.
+ *
+ * 🛑 **`stripeClientFromEnv()` refuses a live key off a public deployment, and that stays the
+ * default.** This is the one deliberate exception: an operator tool run by a person from a
+ * developer's machine against the production account has no https origin — the production
+ * secrets are injected by the secrets store, not by anything naming a deployment — so the
+ * default builder would refuse the live key the tool exists to use. The caller opens this door
+ * itself: `apps/api/src/scripts/repair-badge-recurrences.ts` is the only caller, and its own
+ * checks refuse `--apply` without a live-shaped key and the production database. Nothing in the
+ * server calls this, and the routes, the config endpoint and `stripeClientFromEnv()` keep the
+ * refusal.
+ */
+export function stripeProductionClient(
+	env: Record<string, string | undefined> = process.env,
+	config?: Stripe.StripeConfig,
+): Stripe | null {
+	const secretKey = env.STRIPE_SECRET_KEY?.trim();
+	return secretKey ? new Stripe(secretKey, config) : null;
+}
+
 let client: Stripe | null = fromEnv();
 
 /** The shared Stripe client, or null when payments aren't configured. */
@@ -58,8 +84,13 @@ export function getStripe(): Stripe | null {
 }
 
 /**
- * Replace the shared client. **Tests only** — production builds it once from the
- * environment above. Returns the previous value so a test can restore it.
+ * Replace the shared client. **For tests, and for the one deliberate production repair** —
+ * otherwise production builds it once from the environment above. Returns the previous value
+ * so a caller can restore it.
+ *
+ * ⚠️ **The one non-test caller is `apps/api/src/scripts/repair-badge-recurrences.ts`**, which
+ * installs the client it built through `stripeProductionClient()` for the length of one repair
+ * and restores the previous one in its `finally`. Nothing in the server calls this.
  */
 export function setStripeClient(next: Stripe | null): Stripe | null {
 	const previous = client;
