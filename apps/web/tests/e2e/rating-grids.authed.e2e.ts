@@ -135,3 +135,36 @@ test("a game is rated on the visual grid, where language never rates", async ({
 	// and Horror's Adult cells, four cells on this grid say N/A.
 	await expect(matrix.getByText("N/A")).toHaveCount(4);
 });
+
+test("the rating matrix fits its panel at a 1440-wide window with the sidebar open", async ({
+	page,
+	context,
+}) => {
+	session = await signInAsMediaFixture(context);
+	const work = await create({ type: "text", title: `${STEM} fit` });
+
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto(`/studio/works/${work.publicId}/edit`);
+	await page.getByRole("tab", { name: "Ratings" }).click();
+	const panel = page.getByRole("tabpanel", { name: "Ratings" });
+	await expect(panel.locator("table")).toBeVisible();
+
+	// The matrix is wider than a phone, not than the panel it sits in: at the editor's
+	// common 1440 window, with the signed-in sidebar open, every column is readable
+	// without the panel scrolling sideways and the table's right edge stays in the panel.
+	expect(
+		await panel.evaluate((el) => {
+			const table = el.querySelector("table");
+			const scroller = table?.parentElement;
+			const panelBox = el.getBoundingClientRect();
+			const tableBox = table?.getBoundingClientRect();
+			return {
+				sidebarOpen:
+					(document.querySelector("#app-sidebar")?.getBoundingClientRect().width ?? 0) > 100,
+				scrollsSideways: (scroller?.scrollWidth ?? 0) > (scroller?.clientWidth ?? 0),
+				tableInsidePanel: (tableBox?.right ?? Number.POSITIVE_INFINITY) <= panelBox.right + 0.5,
+			};
+		}),
+		"at 1440 wide with the sidebar open, the ratings matrix should fit its panel",
+	).toEqual({ sidebarOpen: true, scrollsSideways: false, tableInsidePanel: true });
+});
