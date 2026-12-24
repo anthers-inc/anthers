@@ -101,6 +101,36 @@ function recordingConfig(spy: ReturnType<typeof spyFetch>): Stripe.StripeConfig 
 	return { httpClient: Stripe.createFetchHttpClient(spy.fetch), maxNetworkRetries: 0 };
 }
 
+/**
+ * A bare EventTarget for one Stripe client's request emitter.
+ *
+ * ⚠️ **Why this exists.** The SDK's emitter builds its events from whichever `Event` class
+ * was global when the SDK loaded and its target from `EventTarget` when the client is built.
+ * One Bun process runs every suite, and a web hook suite registers a DOM globally
+ * (`apps/web/src/components/payments/test-dom.ts`), so in a full run those are two different
+ * classes and the SDK's `dispatchEvent` throws mid-request. Nothing here registers a listener,
+ * so a target that accepts the SDK's own event is all the client needs to make the request
+ * land in the spy.
+ */
+class ClientEventTarget {
+	addEventListener(): void {}
+	removeEventListener(): void {}
+	dispatchEvent(): boolean {
+		return true;
+	}
+}
+
+/** Build a client with {@link ClientEventTarget} in place for the `new Stripe()` call. */
+function withClientEventTarget<T>(build: () => T): T {
+	const original = globalThis.EventTarget;
+	globalThis.EventTarget = ClientEventTarget as unknown as typeof EventTarget;
+	try {
+		return build();
+	} finally {
+		globalThis.EventTarget = original;
+	}
+}
+
 describe("which keys a deployment may use", () => {
 	it("reads live, test and unreadable prefixes, and never treats an unreadable key as safe", () => {
 		expect(stripeKeyMode(FAKE_LIVE_SECRET)).toBe("live");
@@ -247,9 +277,8 @@ describe("the Stripe client every payment operation goes through", () => {
 
 	it("builds the client from the same live key on a public deployment, and the recording fetch sees it", async () => {
 		const spy = spyFetch();
-		const client = stripeClientFromEnv(
-			{ STRIPE_SECRET_KEY: FAKE_LIVE_SECRET, ...PUBLIC },
-			recordingConfig(spy),
+		const client = withClientEventTarget(() =>
+			stripeClientFromEnv({ STRIPE_SECRET_KEY: FAKE_LIVE_SECRET, ...PUBLIC }, recordingConfig(spy)),
 		);
 		expect(client).not.toBeNull();
 		await client?.balance.retrieve();
@@ -262,9 +291,8 @@ describe("the Stripe client every payment operation goes through", () => {
 
 	it("builds a client from a test-mode key on a developer's machine, which reaches the sandbox", async () => {
 		const spy = spyFetch();
-		const client = stripeClientFromEnv(
-			{ STRIPE_SECRET_KEY: FAKE_TEST_SECRET, ...LOCAL },
-			recordingConfig(spy),
+		const client = withClientEventTarget(() =>
+			stripeClientFromEnv({ STRIPE_SECRET_KEY: FAKE_TEST_SECRET, ...LOCAL }, recordingConfig(spy)),
 		);
 		expect(client).not.toBeNull();
 		await client?.balance.retrieve();
