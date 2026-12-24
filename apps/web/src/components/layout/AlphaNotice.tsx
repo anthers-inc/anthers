@@ -29,7 +29,12 @@ export default function AlphaNotice() {
 		// sentence be centered on the strip's own width while the button keeps the header's
 		// right gutter. The equal side gutters (`px-10`) keep the text clear of the button at
 		// every width, since they add up to more than the button's own width plus its gutter.
-		<div className="relative bg-base-200 border-b border-base-300/60 text-sm">
+		// A named section, so the notice's content belongs to a landmark rather than sitting
+		// orphaned above the header (`region`).
+		<section
+			aria-label="Alpha notice"
+			className="relative bg-base-200 border-b border-base-300/60 text-sm"
+		>
 			<div className="max-w-7xl mx-auto px-4 py-2">
 				<p className="px-10 text-center text-base-content/80">
 					Anthers is in alpha, and might still have some rough edges. If you have any trouble, email
@@ -50,6 +55,6 @@ export default function AlphaNotice() {
 			>
 				<XMarkIcon className="w-4 h-4" />
 			</button>
-		</div>
+		</section>
 	);
 }

@@ -18,10 +18,19 @@
 export const activeRowRing =
 	"relative before:absolute before:inset-y-2 before:left-1 before:w-0.5 before:rounded-full before:bg-primary before:animate-ring-in";
 
+/**
+ * The focus ring a daisyUI `menu` row in the shell wears — the sidebar's rows and the theme
+ * palette list. daisyUI suppresses the browser outline on a menu item and paints only a
+ * background tint for focus, and a selected `menu-active` row shows no focus signal at all;
+ * `outline-solid` restates the style daisyUI's menu rule clears on `:focus-visible`.
+ */
+export const menuRowFocusClass =
+	"focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+
 /** The complete class string a selected daisyUI menu row wears — a literal so no class
  *  is assembled at render time. */
 export const activeMenuRowClass =
-	"menu-active font-medium text-primary relative before:absolute before:inset-y-2 before:left-1 before:w-0.5 before:rounded-full before:bg-primary before:animate-ring-in";
+	"menu-active font-medium text-primary relative before:absolute before:inset-y-2 before:left-1 before:w-0.5 before:rounded-full before:bg-primary before:animate-ring-in focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
 
 /** The complete class string a row whose view cannot be entered wears. */
 export const unavailableRowClass = "opacity-40 pointer-events-none";

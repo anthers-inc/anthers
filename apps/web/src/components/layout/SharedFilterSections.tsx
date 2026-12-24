@@ -30,7 +30,11 @@
  * outlived Browse's retired filter machinery.
  */
 
-import { activeMenuRowClass, unavailableRowClass } from "@anthers/web-shared/sidebar-row-class";
+import {
+	activeMenuRowClass,
+	menuRowFocusClass,
+	unavailableRowClass,
+} from "@anthers/web-shared/sidebar-row-class";
 import InfoTip from "@anthers/web-shared/ui/InfoTip";
 import {
 	CubeTransparentIcon,
@@ -133,7 +137,7 @@ export default function SharedFilterSections({
 												? unavailableRowClass
 												: type === typeItem.id
 													? activeMenuRowClass
-													: undefined
+													: menuRowFocusClass
 										}
 										onClick={() => onType(typeItem.id)}
 									>
@@ -174,12 +178,19 @@ export default function SharedFilterSections({
 						))}
 					</div>
 				)}
-				<label className="input input-bordered input-xs flex items-center gap-1.5 w-full">
-					<MagnifyingGlassIcon className="w-3 h-3 text-base-content/40" />
+				{/* The field carries daisyUI's `input` class itself rather than sitting inside a
+				    `label.input`: daisyUI draws the focus outline on the wrapping label and
+				    suppresses the inner input's own outline, so the focused element reported no
+				    indicator. The class on the input keeps the same field box and puts the ring on
+				    the control that receives focus; the icon sits in the input's left padding. */}
+				<div className="relative w-full">
+					<MagnifyingGlassIcon className="pointer-events-none absolute left-[0.8125rem] top-1/2 w-3 h-3 -translate-y-1/2 text-base-content/40" />
 					<input
 						type="text"
-						className="grow min-w-0 bg-transparent text-xs outline-none"
+						className="input input-bordered input-xs w-full pl-[1.875rem] pr-3 text-xs"
 						placeholder="Search tags…"
+						// The field's only visible content is a placeholder hint, so it needs a real name.
+						aria-label="Search tags"
 						value={query}
 						onChange={(e) => setQuery(e.target.value)}
 						// Enter on a typed token that names no suggestion adds it anyway — a
@@ -191,7 +202,7 @@ export default function SharedFilterSections({
 							}
 						}}
 					/>
-				</label>
+				</div>
 				{matches.length > 0 && (
 					<div className="flex flex-wrap gap-1.5 mt-2">
 						{matches.map((t) => (

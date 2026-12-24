@@ -8,6 +8,7 @@
  * the typed name, the label that makes the whole box clickable, and the status line that must
  * never change height — and a second copy is where one of those would be quietly lost.
  */
+import { useLayoutEffect, useRef } from "react";
 import { type HandleStatus, handleStatusLine, handleStatusTone } from "../../lib/hosted-handle";
 
 /**
@@ -51,6 +52,23 @@ export function HostedHandleField({
 	 */
 	refusal?: string | null;
 }) {
+	// The `<input>` spans the whole field box so the focus outline it draws frames the
+	// control; its text still begins after the `@`, whose advance width is measured rather
+	// than assumed because the UI font is the platform's system-ui.
+	const fieldRef = useRef<HTMLLabelElement>(null);
+	useLayoutEffect(() => {
+		const field = fieldRef.current;
+		if (!field) return;
+		const apply = () => {
+			const prefix = field.firstElementChild;
+			if (prefix) {
+				field.style.setProperty("--handle-prefix", `${prefix.getBoundingClientRect().width}px`);
+			}
+		};
+		apply();
+		document.fonts?.ready.then(apply).catch(() => {});
+	}, []);
+
 	return (
 		<>
 			<label className="label px-0 pb-1" htmlFor={id}>
@@ -65,27 +83,32 @@ export function HostedHandleField({
 			    and showing it means an empty field already reads `.anthers.social` and a filled
 			    one reads the whole handle as it will exist.
 
-			    ⚠️ **The input sizes itself to its own content, which is what puts the suffix
-			    immediately after what somebody typed instead of against the far edge.** An
-			    invisible copy of the value holds the box open and the input is laid over it, taken
-			    OUT of flow. Sharing a grid cell with the sizer does not work, because a text input
+			    ⚠️ **The name's width is held open by an invisible copy of the value, which is what
+			    puts the suffix immediately after what somebody typed instead of against the far
+			    edge.** Sharing a grid cell with the sizer does not work, because a text input
 			    contributes its own intrinsic width to that cell and wins whenever the value is
 			    short, which leaves a character of dead space between the name and a suffix that
 			    should be flush against it. `whitespace-pre` is load-bearing too: without it a
 			    trailing space collapses and the suffix jumps left while the caret does not.
 
 			    🚨 **The box is a `<label>` for the field, and that is what makes it clickable.**
-			    The input itself is only as wide as what has been typed — a single space's width
-			    while empty — so without the label nearly every click in the box lands on the
-			    `@`, the suffix or the padding and focuses nothing. */}
+			    The typeable `<input>` is positioned over the whole field box (so its own focus
+			    outline frames the control rather than sitting on a wrapper the keyboard did not
+			    focus), and its left padding is the `@`'s measured width so the text still starts
+			    after the visible prefix. Without the label, a click on the `@`, the suffix or the
+			    padding would land outside the input. */}
+			{/* The field-wide input is transparent, so the `@` and suffix ride above it (the
+			    first and last child spans) and stay the topmost text where they sit; a click on
+			    either still reaches the input through the label. */}
 			<label
+				ref={fieldRef}
 				htmlFor={id}
-				className="input input-bordered flex w-full items-center gap-0 overflow-hidden"
+				className="input input-bordered relative flex w-full items-center gap-0 overflow-hidden focus-within:outline-none [&>span:first-child]:relative [&>span:first-child]:z-10 [&>span:last-child]:relative [&>span:last-child]:z-10"
 			>
 				<span aria-hidden="true" className="shrink-0 text-base-content/70">
 					@
 				</span>
-				<span className="relative min-w-0 shrink">
+				<span className="min-w-0 shrink">
 					<input
 						id={id}
 						type="text"
@@ -93,13 +116,9 @@ export function HostedHandleField({
 						autoComplete="off"
 						spellCheck={false}
 						autoCapitalize="none"
-						// ⚠️ **`size={1}` is what lets the sizer decide the width.** An input carries an
-						// intrinsic width of about twenty characters, and that intrinsic width would win
-						// over an empty sizer and put the suffix against the far edge of the box.
-						size={1}
 						aria-label="The handle you'd like"
 						aria-describedby={`${id}-status`}
-						className="absolute inset-0 w-full bg-transparent p-0 outline-none"
+						className="absolute inset-0 h-auto w-auto rounded-[var(--radius-field)] bg-transparent py-0 pr-0 pl-[calc(0.75rem_+_var(--handle-prefix,0.9em))] outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
 						value={name}
 						onChange={(e) => onNameChange(e.target.value)}
 					/>

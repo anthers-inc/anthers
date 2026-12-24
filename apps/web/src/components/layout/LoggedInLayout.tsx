@@ -9,7 +9,7 @@ import CreatorChecklist from "@anthers/web-shared/onboarding/CreatorChecklist";
 import { displayHandle, profileUrl } from "@anthers/web-shared/profile";
 import { Link, NavLink, Outlet, useLocation } from "@anthers/web-shared/router";
 import { useSidebar, useSidebarBeside } from "@anthers/web-shared/sidebar";
-import { activeMenuRowClass } from "@anthers/web-shared/sidebar-row-class";
+import { activeMenuRowClass, menuRowFocusClass } from "@anthers/web-shared/sidebar-row-class";
 import Logo from "@anthers/web-shared/ui/Logo";
 import ThemeSelect from "@anthers/web-shared/ui/ThemeSelect";
 import {
@@ -38,6 +38,7 @@ import NotificationBell from "./NotificationBell";
 import PublishingPermissionBanner from "./PublishingPermissionBanner";
 import RouteSuspense from "./RouteSuspense";
 import SearchBar from "./SearchBar";
+import SkipLink, { MAIN_CONTENT_ID } from "./SkipLink";
 import { ViewFilterProvider } from "./search/filter-context";
 
 /**
@@ -367,7 +368,7 @@ export default function LoggedInLayout() {
 	 * menu's own row. The rail's hover label rides `title` on the link itself.
 	 */
 	const menuRowClass = ({ isActive }: { isActive: boolean }) =>
-		isActive ? activeMenuRowClass : "";
+		isActive ? activeMenuRowClass : menuRowFocusClass;
 
 	/**
 	 * The sidebar's own key, bound from the same account map the Settings card edits
@@ -407,6 +408,9 @@ export default function LoggedInLayout() {
 					phoneTabbed ? "phone-tabbed" : ""
 				}`}
 			>
+				{/* The first Tab stop in the signed-in shell: reveal the skip link and jump past the
+				    top bar, sidebar and banners to the main landmark. */}
+				<SkipLink />
 				{/* The phone's status bar and camera cutout, claimed once at the top of the shell
 				    rather than inside the header. The alpha notice sits above the top bar now, so
 				    the inset has to sit above that too, while the notice's ground is what the
@@ -625,6 +629,9 @@ export default function LoggedInLayout() {
 				    keep the tint; the phone gets the solid `base-200` panel. */}
 					<aside
 						id="app-sidebar"
+						// Named so it is distinguishable from a page's own aside (the Cart's column
+						// is the case that made the duplicate `complementary` role fail).
+						aria-label="Sidebar"
 						className={`${!chromeHidden && sidebarOpen ? "w-64 border-r" : chromeHidden ? "w-0" : "w-0 md:w-16 md:border-r"} absolute inset-y-0 left-0 z-30 md:static md:z-auto shrink-0 transition-all duration-base overflow-hidden border-base-300/50 bg-base-200 md:bg-base-200/60`}
 					>
 						<div className={`${rail ? "w-16" : "w-64"} h-full flex flex-col overflow-y-auto`}>
@@ -763,7 +770,11 @@ export default function LoggedInLayout() {
 					<div className="relative isolate flex flex-1 min-w-0 flex-col">
 						<MeadowBackdrop />
 						<main
-							className={`flex flex-1 min-h-0 flex-col overflow-y-auto [scrollbar-gutter:stable] transition-[padding-bottom] duration-base ease-settle ${
+							id={MAIN_CONTENT_ID}
+							// The skip link's target: focusable for the skip, never in the Tab order itself.
+							tabIndex={-1}
+							aria-label="Main content"
+							className={`flex flex-1 min-h-0 flex-col overflow-y-auto [scrollbar-gutter:stable] transition-[padding-bottom] duration-base ease-settle focus:outline-none ${
 								phoneTabbed ? "phone-tabs-space" : ""
 							} ${currentTrack ? `pb-16 ${phoneTabbed ? "phone-tabs-space-player" : ""}` : ""}`}
 						>

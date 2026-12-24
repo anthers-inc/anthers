@@ -41,10 +41,13 @@ export default function VolumeControl({
 					collapsible
 						? // `group-focus-within` as well as `group-hover`, and it is not decoration:
 							// without it a keyboard user tabs to a zero-width control and cannot see
-							// what they are changing. A touch device has no hover at all, which is
-							// why the caller hides this below `sm` and leaves the mute button —
-							// phone volume is an OS control there anyway.
-							"w-0 opacity-0 transition-[width,opacity] duration-200 group-hover/vol:w-20 group-hover/vol:opacity-100 group-focus-within/vol:w-20 group-focus-within/vol:opacity-100"
+							// what they are changing. The width transition belongs to hover alone: a
+							// transitioned width starts at 0 on the focus frame, so Tab landed on a
+							// zero-width box at first; the keyboard reveal jumps straight to size.
+							// A touch device has no hover at all, which is why the caller hides this
+							// below `sm` and leaves the mute button — phone volume is an OS control
+							// there anyway.
+							"w-0 opacity-0 transition-[width,opacity] duration-200 group-hover/vol:w-20 group-hover/vol:opacity-100 group-focus-within/vol:w-20 group-focus-within/vol:opacity-100 group-focus-within/vol:transition-none"
 						: "w-20"
 				}`}
 			/>

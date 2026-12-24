@@ -9,6 +9,7 @@
 // family's primary in the currently selected variant. Nothing here repeats a color value,
 // and a palette adjustment in theme.css moves the swatch with the rest of the site.
 
+import { menuRowFocusClass } from "../../lib/sidebar-row-class";
 import type { Theme, ThemeFamily, ThemeGroup } from "../../lib/theme";
 import { themeFamilies, themeFamily, themeVariant, withVariant } from "../../lib/theme";
 import { useThemeChoice } from "../../lib/theme-choice";
@@ -75,7 +76,7 @@ export default function ThemePicker() {
 										type="button"
 										aria-pressed={active}
 										onClick={() => choose(value)}
-										className={active ? "bg-primary/10 font-semibold text-primary" : ""}
+										className={`${menuRowFocusClass} ${active ? "bg-primary/10 font-semibold text-primary" : ""}`}
 									>
 										<ThemeSwatch value={value} />
 										<span>{option.label}</span>
