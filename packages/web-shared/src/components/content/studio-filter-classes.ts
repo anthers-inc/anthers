@@ -10,7 +10,7 @@
  */
 
 export const sectionHeadingClass =
-	"text-xs font-semibold uppercase tracking-wider text-base-content/40 flex items-center gap-1.5";
+	"text-xs font-semibold uppercase tracking-wider text-base-content/70 flex items-center gap-1.5";
 export const sectionTitleRowClass = "flex items-center gap-1.5 mb-2";
 export const sectionTitleClass = `${sectionHeadingClass} mb-2`;
 

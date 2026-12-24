@@ -258,7 +258,7 @@ test("the header's cart badge counts what the cart holds and drops when the serv
 	// 🚨 **A tab coming back into view re-reads the server** — no reload. The count must
 	// not wait for a full page load to notice a cart that changed elsewhere.
 	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-	const link = header(page).getByRole("link", { name: /Cart \(1 item\)/ });
+	const link = header(page).getByRole("link", { name: /Cart 1 item/ });
 	await expect(link, "the cart count did not appear in the header").toBeVisible();
 	await expect(link).toHaveAttribute("href", "/cart");
 	// The count badge is the load-bearing part — the link alone says a cart exists, not
@@ -311,7 +311,7 @@ test("the cart link reaches the cart page and shows the seeded item", async ({ b
 	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
 	await header(page)
-		.getByRole("link", { name: /Cart \(1 item\)/ })
+		.getByRole("link", { name: /Cart 1 item/ })
 		.click();
 	await expect(page).toHaveURL("/cart");
 	// The item the seed put on the server is what the page reads — a count from a
@@ -332,7 +332,7 @@ test("the header cart is the one door on a phone", async ({ browser }) => {
 	// The header link is visible and is the only Cart link on the page — the sidebar row
 	// that used to share this job is gone, and this is the width where losing it would
 	// have stranded a buyer.
-	const link = header(page).getByRole("link", { name: /Cart \(1 item\)/ });
+	const link = header(page).getByRole("link", { name: /Cart 1 item/ });
 	await expect(link).toBeVisible();
 	await expect(page.getByRole("link", { name: /Cart/ })).toHaveCount(1);
 	await link.click();

@@ -206,7 +206,7 @@ function PayoutCard({
 		<div className="card h-full min-w-0 bg-base-200">
 			<div className="card-body flex h-full flex-col gap-3 p-5">
 				<div className="flex items-start justify-between gap-2">
-					<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
+					<h3 className="text-xs font-semibold uppercase tracking-wide text-base-content/70">
 						{title}
 					</h3>
 					<InfoTip text={explanation} unclipped label={`About ${title}`} />
@@ -222,7 +222,7 @@ function PayoutCard({
 function PayoutFact({ label, children }: { label: string; children: ReactNode }) {
 	return (
 		<div className="grid grid-cols-[auto_1fr] gap-x-2 text-sm">
-			<dt className="text-base-content/50">{label}</dt>
+			<dt className="text-base-content/70">{label}</dt>
 			<dd className="min-w-0 text-base-content/70">{children}</dd>
 		</div>
 	);
@@ -533,7 +533,7 @@ export default function PaymentsPage() {
 													<p className="text-4xl font-bold tabular-nums">
 														{money(b.amount / 100, b.currency)}
 													</p>
-													<span className="text-xs font-semibold uppercase tracking-wide text-base-content/50">
+													<span className="text-xs font-semibold uppercase tracking-wide text-base-content/70">
 														{b.currency.toUpperCase()}
 													</span>
 												</div>
@@ -565,7 +565,7 @@ export default function PaymentsPage() {
 														<p className="text-2xl font-bold tabular-nums">
 															{money(b.amount / 100, b.currency)}
 														</p>
-														<p className="text-xs text-base-content/60">
+														<p className="text-xs text-base-content/70">
 															{availabilitySentence(b.availableOn)}
 														</p>
 													</div>

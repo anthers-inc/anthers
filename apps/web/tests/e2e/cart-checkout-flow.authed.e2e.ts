@@ -261,7 +261,7 @@ test.describe("the cart purchase flow", () => {
 		// Landed on the cart, with the item in it and the badge moved.
 		await expect(page).toHaveURL(/\/cart$/);
 		await expect(page.getByText(TITLE)).toBeVisible();
-		await expect(header.getByRole("link", { name: /Cart \(1 item\)/ })).toBeVisible();
+		await expect(header.getByRole("link", { name: /Cart 1 item/ })).toBeVisible();
 
 		// The receipt renders real numbers from the quote — subtotal and at-cost fee, with
 		// tax named as coming (never estimated).
@@ -380,7 +380,7 @@ test.describe("the cart purchase flow", () => {
 		await expect(page).not.toHaveURL(/\/cart\/?(\?.*)?$/);
 		await expect(page.getByText("In your cart")).toBeVisible();
 		const header = page.getByRole("banner");
-		await expect(header.getByRole("link", { name: /Cart \(1 item\)/ })).toBeVisible();
+		await expect(header.getByRole("link", { name: /Cart 1 item/ })).toBeVisible();
 	});
 
 	test("a failed checkout session surfaces the server's own message and offers a retry", async ({

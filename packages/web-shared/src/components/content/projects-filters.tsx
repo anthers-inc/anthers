@@ -88,7 +88,7 @@ export default function ProjectsFilterSections({
 							className={`flex-1 text-xs py-1.5 rounded-md transition-colors font-medium ${
 								status === mode.id
 									? "bg-base-100 text-base-content shadow-sm"
-									: "text-base-content/50 hover:text-base-content/70"
+									: "text-base-content/70 hover:text-base-content/90"
 							}`}
 							onClick={() => onUpdateParams({ status: mode.id })}
 						>

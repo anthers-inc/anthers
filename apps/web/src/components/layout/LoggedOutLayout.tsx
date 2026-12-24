@@ -369,12 +369,12 @@ export default function LoggedOutLayout({ quiet = false }: { quiet?: boolean }) 
 									aria-label={col.title}
 									className="flex flex-col items-center gap-2"
 								>
-									<h6
+									<p
 										style={serif}
-										className="text-xs font-semibold uppercase tracking-wider text-base-content/50"
+										className="text-xs font-semibold uppercase tracking-wider text-base-content/70"
 									>
 										{col.title}
-									</h6>
+									</p>
 									{col.links.map(([label, href]) => (
 										<Link
 											key={label}
@@ -387,7 +387,7 @@ export default function LoggedOutLayout({ quiet = false }: { quiet?: boolean }) 
 								</nav>
 							))}
 						</div>
-						<p className="mt-9 text-center text-xs text-base-content/45">
+						<p className="mt-9 text-center text-xs text-base-content/70">
 							© 2026 Anthers, Inc. · growing a creative garden for free, forever
 						</p>
 					</div>
