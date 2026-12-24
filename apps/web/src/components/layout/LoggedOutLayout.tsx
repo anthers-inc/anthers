@@ -13,6 +13,7 @@ import { useLocation } from "react-router-dom";
 import { useMediaPlayer } from "../../lib/media-player";
 import PlayerBar from "../media/PlayerBar";
 import RouteSuspense from "./RouteSuspense";
+import SkipLink, { MAIN_CONTENT_ID } from "./SkipLink";
 
 const serif = { fontFamily: FONTS.fraunces };
 
@@ -131,6 +132,9 @@ export default function LoggedOutLayout({ quiet = false }: { quiet?: boolean }) 
 		// mounts the signed-in `MeadowBackdrop` behind everything at `-z-10`. The sticky nav
 		// stays on top either way (z-40).
 		<div className="relative isolate min-h-dvh flex flex-col safe-bottom safe-sides">
+			{/* The first Tab stop on every marketing page: reveal the skip link and jump past the
+			    header to the main landmark. */}
+			<SkipLink />
 			{/* A Work read signed out uses the app's quiet meadow rather than the marketing
 			    composition's full-strength vines and floor (Parker, 2026-11-06). The blurred
 			    layer paints beneath the page; the marketing chrome above and below is unchanged. */}
@@ -308,7 +312,13 @@ export default function LoggedOutLayout({ quiet = false }: { quiet?: boolean }) 
 				read as behind its content rather than painted across it). A page without
 				its own z keeps today's ordering — at the root context's zero level, below
 				the vines. */}
-			<main className={`relative flex min-w-0 flex-1 flex-col ${currentTrack ? "pb-16" : ""}`}>
+			<main
+				id={MAIN_CONTENT_ID}
+				// The skip link's target: focusable for the skip, never in the Tab order itself.
+				tabIndex={-1}
+				aria-label="Main content"
+				className={`relative flex min-w-0 flex-1 flex-col focus:outline-none ${currentTrack ? "pb-16" : ""}`}
+			>
 				<RouteSuspense>
 					<Outlet />
 				</RouteSuspense>
@@ -331,7 +341,13 @@ export default function LoggedOutLayout({ quiet = false }: { quiet?: boolean }) 
 						</div>
 						<div className="grid grid-cols-2 gap-x-8 gap-y-7 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-7">
 							{FOOTER_NAV.map((col) => (
-								<nav key={col.title} className="flex flex-col items-center gap-2">
+								// Each column is its own named navigation landmark, so the footer's
+								// columns are distinguishable (and not duplicate `navigation` roles).
+								<nav
+									key={col.title}
+									aria-label={col.title}
+									className="flex flex-col items-center gap-2"
+								>
 									<h6
 										style={serif}
 										className="text-xs font-semibold uppercase tracking-wider text-base-content/50"
