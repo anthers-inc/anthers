@@ -183,13 +183,18 @@ export default function WorkCollaboratorsPanel({
 	};
 
 	const remove = async (creatorId: number, leaving: boolean) => {
-		if (
-			leaving &&
-			!window.confirm(
-				"Leave this Work? It stays with the other owners, and your share of future earnings stops. If you are the last owner the Work is deleted, subject to its buyers and Library saves.",
-			)
-		)
-			return;
+		if (leaving) {
+			const leavingPublisher = creatorId === user?.id && data?.publisher?.id === creatorId;
+			const otherOwners = (data?.collaborators ?? []).filter(
+				(row) => row.status === "accepted" && row.creatorId !== creatorId,
+			);
+			const message = leavingPublisher
+				? otherOwners.length > 0
+					? "Leave this Work? The publisher role passes to the owner who has been on the Work the longest, the Work stays with the other owners, and your share of future earnings stops."
+					: "Leave this Work? Leaving deletes the Work, along with its page and its media, unless it has buyers or is in a user's Library."
+				: "Leave this Work? It stays with the other owners, and your share of future earnings stops. If you are the last owner the Work is deleted, subject to its buyers and Library saves.";
+			if (!window.confirm(message)) return;
+		}
 		setBusy(`remove:${creatorId}`);
 		setError(null);
 		try {
@@ -287,7 +292,8 @@ export default function WorkCollaboratorsPanel({
 	if (loadError) return <p className="text-sm text-error">{loadError}</p>;
 	if (!data) return <p className="text-sm text-base-content/50">Reading the collaborators…</p>;
 
-	const isPublisher = data.publisher?.id === user?.id;
+	const publisher = data.publisher;
+	const isPublisher = publisher?.id === user?.id;
 	const accepted = data.collaborators.filter((row) => row.status === "accepted");
 	const pending = data.collaborators.filter((row) => row.status === "pending");
 	const declined = data.collaborators.filter((row) => row.status === "declined");
@@ -311,13 +317,23 @@ export default function WorkCollaboratorsPanel({
 
 			<section className="space-y-2">
 				<h4 className="text-sm font-semibold">Owners</h4>
-				{data.publisher && (
+				{publisher && (
 					<PersonLine
-						handle={data.publisher.handle}
-						displayName={data.publisher.displayName}
-						avatar={data.publisher.avatar}
+						handle={publisher.handle}
+						displayName={publisher.displayName}
+						avatar={publisher.avatar}
 					>
 						<span className="badge badge-sm badge-outline">Publisher</span>
+						{publisher.id === user?.id && (
+							<button
+								type="button"
+								className="btn btn-xs btn-error btn-outline"
+								disabled={busy !== null}
+								onClick={() => void remove(publisher.id, true)}
+							>
+								Leave
+							</button>
+						)}
 					</PersonLine>
 				)}
 				{accepted.map((row) => (
