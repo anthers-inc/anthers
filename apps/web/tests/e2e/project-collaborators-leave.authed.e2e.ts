@@ -147,7 +147,7 @@ test("the publisher's row carries Leave, and its confirmation names the next pub
 	await expect
 		.poll(() => message)
 		.toBe(
-			"Leave this Project? The publisher role passes to the oldest other owner, and the Project stays with the other owners.",
+			"Leave this Project? The publisher role passes to the owner who has been on the Project the longest, and the Project stays with the other owners.",
 		);
 });
 

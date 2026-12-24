@@ -195,7 +195,7 @@ export default function ProjectCollaboratorsPanel({
 			);
 			const message = leavingPublisher
 				? otherOwners.length > 0
-					? "Leave this Project? The publisher role passes to the oldest other owner, and the Project stays with the other owners."
+					? "Leave this Project? The publisher role passes to the owner who has been on the Project the longest, and the Project stays with the other owners."
 					: "Leave this Project? Leaving deletes the Project, along with its page and any Library saves of it."
 				: "Leave this Project? It stays with the other owners. If you are the last owner the Project is deleted, along with its page and any Library saves of it.";
 			if (!window.confirm(message)) return;
