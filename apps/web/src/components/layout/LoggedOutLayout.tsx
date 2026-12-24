@@ -5,6 +5,7 @@ import { MeadowVines } from "@anthers/web-shared/decor/MeadowVines";
 import { FONTS } from "@anthers/web-shared/fonts";
 import { Link, Outlet } from "@anthers/web-shared/router";
 import { isNative } from "@anthers/web-shared/rpc";
+import { menuRowFocusClass } from "@anthers/web-shared/sidebar-row-class";
 import Logo from "@anthers/web-shared/ui/Logo";
 import ThemeSelect from "@anthers/web-shared/ui/ThemeSelect";
 import { Bars3Icon, GlobeAltIcon } from "@heroicons/react/24/outline";
@@ -196,22 +197,32 @@ export default function LoggedOutLayout({ quiet = false }: { quiet?: boolean }) 
 							</button>
 							<ul className="menu menu-sm dropdown-content mt-3 z-50 p-2 shadow bg-base-200 rounded-box w-52">
 								<li>
-									<Link to="/">For Users</Link>
+									<Link to="/" className={menuRowFocusClass}>
+										For Users
+									</Link>
 								</li>
 								<li>
-									<Link to="/for-creators">For Creators</Link>
+									<Link to="/for-creators" className={menuRowFocusClass}>
+										For Creators
+									</Link>
 								</li>
 								<li>
-									<Link to="/resources">Resources</Link>
+									<Link to="/resources" className={menuRowFocusClass}>
+										Resources
+									</Link>
 								</li>
 								<li>
-									<Link to="/about">About Us</Link>
+									<Link to="/about" className={menuRowFocusClass}>
+										About Us
+									</Link>
 								</li>
 								{/* Log In lives here as well as in the corner, because the corner button is
 								    hidden below `sm` — two buttons plus the hamburger and the wordmark do
 								    not fit a 390px navbar. Sign Up Free keeps the corner at every width. */}
 								<li className="sm:hidden">
-									<Link to="/login">Log In</Link>
+									<Link to="/login" className={menuRowFocusClass}>
+										Log In
+									</Link>
 								</li>
 								{/* Theme picker for mobile (the corner utilities are desktop-only) */}
 								<li className="mt-1 border-t border-base-content/10 pt-1">
@@ -240,17 +251,27 @@ export default function LoggedOutLayout({ quiet = false }: { quiet?: boolean }) 
 					    link and a button side by side going to one destination under two labels
 					    is a question for the user with no useful answer. */}
 					<ul className="translate-y-0.5 scale-105 menu menu-horizontal hidden gap-8 lg:flex">
+						{/* Both nav lists are daisyUI `menu`s, which suppress the browser outline
+						    and show focus only as a tint; every link wears the shell's focus ring. */}
 						<li>
-							<Link to="/">For Users</Link>
+							<Link to="/" className={menuRowFocusClass}>
+								For Users
+							</Link>
 						</li>
 						<li>
-							<Link to="/for-creators">For Creators</Link>
+							<Link to="/for-creators" className={menuRowFocusClass}>
+								For Creators
+							</Link>
 						</li>
 						<li>
-							<Link to="/resources">Resources</Link>
+							<Link to="/resources" className={menuRowFocusClass}>
+								Resources
+							</Link>
 						</li>
 						<li>
-							<Link to="/about">About Us</Link>
+							<Link to="/about" className={menuRowFocusClass}>
+								About Us
+							</Link>
 						</li>
 					</ul>
 
