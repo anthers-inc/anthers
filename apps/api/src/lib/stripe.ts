@@ -6,6 +6,12 @@
  * routes can return a clean 503 instead of the module throwing at import time. The
  * SDK picks its own pinned API version; we don't override it.
  *
+ * 🛑 **Null too when this process may not use the key it holds.** A live-mode key is refused
+ * outside the public deployment (`lib/stripe-mode.ts` owns the rule), so a developer's machine
+ * holding a live secret key gets no client at all — every route falls back to its existing
+ * "Payments are not configured." 503 and nothing can reach the live account. The public
+ * deployment is unchanged: its https origin is what `isPublicDeployment()` reads.
+ *
  * **Read it through `getStripe()`, never as a module-level binding.** This used to be
  * `export const stripe`, which made "are payments configured?" a property of the
  * process rather than something a test could choose: with a local `.env` the client
@@ -15,10 +21,33 @@
  * and lets the money path be exercised against a fake with no network.
  */
 import Stripe from "stripe";
+import { stripeKeyRefusal, warnStripeRefusalOnce } from "./stripe-mode.js";
+
+/**
+ * The client this process may build from `STRIPE_SECRET_KEY`, or null when the key is absent
+ * or refused.
+ *
+ * The environment is injectable so the mode rule can be tested against a fixture rather than
+ * against whatever this machine's `.env` holds; `config` is how a guard test hands the client
+ * a recording fetch instead of the network, so a call made with a live key would be observed
+ * rather than sent. Nothing in the app passes it.
+ */
+export function stripeClientFromEnv(
+	env: Record<string, string | undefined> = process.env,
+	config?: Stripe.StripeConfig,
+): Stripe | null {
+	const secretKey = env.STRIPE_SECRET_KEY?.trim();
+	if (!secretKey) return null;
+	const refusal = stripeKeyRefusal(secretKey, env);
+	if (refusal) {
+		warnStripeRefusalOnce(refusal);
+		return null;
+	}
+	return new Stripe(secretKey, config);
+}
 
 function fromEnv(): Stripe | null {
-	const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
-	return secretKey ? new Stripe(secretKey) : null;
+	return stripeClientFromEnv();
 }
 
 let client: Stripe | null = fromEnv();

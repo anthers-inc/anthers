@@ -71,6 +71,7 @@ import {
 	retrieveSubscription,
 	verifyWebhookSignature,
 } from "../lib/processor.js";
+import { stripeKeyRefusal, warnStripeRefusalOnce } from "../lib/stripe-mode.js";
 import { getOptionalUserId, requireAuth, requireVerified } from "../middleware/auth.js";
 import { resolveAccess } from "../services/access.js";
 import { oweAccessReceipt } from "../services/access-receipts.js";
@@ -1758,8 +1759,20 @@ const paymentRoutes = new Hono()
 	// ── Public config ────────────────────────────────────────────────────────
 	// The publishable key is meant to be public (it ships in client JS); serving it
 	// keeps the key in one place (server env) with no build-time injection to maintain.
+	//
+	// 🛑 **Never a live key off a public deployment** (`lib/stripe-mode.ts` owns the rule). A
+	// browser handed the live publishable key mounts the live payment form — how a copy started
+	// from `make dev` offered one on 2026-12-23. The refusal is an answer of its own so the
+	// reason is visible, and the empty `publishableKey` is what keeps the browser from mounting
+	// the form at all.
 	.get("/stripe/config", (c) => {
-		return c.json({ publishableKey: process.env.STRIPE_PUBLISHABLE_KEY?.trim() ?? "" });
+		const key = process.env.STRIPE_PUBLISHABLE_KEY?.trim() ?? "";
+		const refusal = stripeKeyRefusal(key);
+		if (refusal) {
+			warnStripeRefusalOnce(refusal);
+			return c.json({ publishableKey: "", error: refusal, code: "stripe_key_refused" }, 403);
+		}
+		return c.json({ publishableKey: key });
 	})
 
 	// ── Stripe Connect Onboarding ────────────────────────────────────────────
