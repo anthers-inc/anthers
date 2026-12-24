@@ -265,14 +265,14 @@ export default function SetupChecklist({
 				</section>
 			</Appear>
 			<Appear show={!open} distance={0} className="absolute bottom-0 right-0">
-				{/* ⚠️ **The name ends with the badge's own `done/total` text** as well as the spelled-out
-				    count: axe's label-content-name-mismatch reads visible text from the DOM, and
-				    `aria-hidden` does not keep the badge out of it, so the spoken name has to
-				    contain what the button shows. The natural phrase stays first. */}
+				{/* ⚠️ **The name counts in the badge's own `done/total` form**: the spoken name has to
+				    contain the text the button shows, and `aria-hidden` on the badge does not keep it
+				    out of the visible text an accessibility check reads. One count, said once, in the
+				    form a sighted user reads. */}
 				<button
 					type="button"
 					className="btn btn-circle btn-primary relative size-14 shadow-lg"
-					aria-label={`Open the ${title}: ${done} of ${total} done, ${done}/${total}`}
+					aria-label={`Open the ${title}: ${done}/${total} done`}
 					title={title}
 					onClick={() => setOpen(true)}
 				>

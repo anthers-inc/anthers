@@ -109,7 +109,7 @@ test.describe("the onboarding checklists", () => {
 		// The vocabulary's own gesture — the card folds into the round button and back.
 		await page.getByRole("button", { name: "Collapse the Getting Around Anthers" }).click();
 		const collapsed = page.getByRole("button", {
-			name: "Open the Getting Around Anthers: 0 of 4 done, 0/4",
+			name: "Open the Getting Around Anthers: 0/4 done",
 		});
 		await expect(collapsed).toBeVisible();
 		await collapsed.click();
@@ -163,12 +163,10 @@ test.describe("the onboarding checklists", () => {
 		// The same collapse gesture as the user's card.
 		await page.getByRole("button", { name: "Collapse the Creator First Steps" }).click();
 		await expect(
-			page.getByRole("button", { name: "Open the Creator First Steps: 0 of 6 done, 0/6" }),
+			page.getByRole("button", { name: "Open the Creator First Steps: 0/6 done" }),
 		).toBeVisible();
 
-		await page
-			.getByRole("button", { name: "Open the Creator First Steps: 0 of 6 done, 0/6" })
-			.click();
+		await page.getByRole("button", { name: "Open the Creator First Steps: 0/6 done" }).click();
 
 		const dismissed = page.waitForResponse(
 			(res) =>
@@ -195,7 +193,7 @@ test.describe("the onboarding checklists", () => {
 		// card that covers most of the page.
 		await expect(card).toHaveCount(0);
 		const pill = page.getByRole("button", {
-			name: "Open the Getting Around Anthers: 0 of 4 done, 0/4",
+			name: "Open the Getting Around Anthers: 0/4 done",
 		});
 		await expect(pill).toBeVisible();
 
