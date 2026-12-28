@@ -47,6 +47,78 @@ async function shownPages(page: Page): Promise<number[]> {
 	);
 }
 
+/** Which pages have finished decoding — a broken image is still "visible" to Playwright. */
+async function decodedPages(page: Page): Promise<number[]> {
+	return page.evaluate(() =>
+		[...document.querySelectorAll<HTMLImageElement>('section[aria-label^="Comic reader:"] img')]
+			.filter((img) => img.complete && img.naturalWidth > 0)
+			.map((img) => Number(/page (\d+)$/.exec(img.alt)?.[1] ?? 0))
+			.filter((n) => n > 0),
+	);
+}
+
+interface CapturedTurn {
+	stage: "page" | "panel" | null;
+	duration: number;
+	easing: string;
+	from: string | undefined;
+	to: string | undefined;
+}
+
+/**
+ * Click one reader control and record every Web Animation the turn starts.
+ *
+ * ⚠️ Reading `getAnimations()` after a round trip races the 200ms turn; capturing the calls
+ * synchronously at the source is both deterministic and the only way to prove the absence
+ * a reduced-motion reader expects. The original still runs, so the reader behaves normally.
+ */
+async function animationsForTurn(page: Page, control: string): Promise<CapturedTurn[]> {
+	return page.evaluate(
+		async ({ control, reader }) => {
+			const root = document.querySelector(reader);
+			if (!root) throw new Error(`no reader at ${reader}`);
+			const button = [...root.querySelectorAll("button")].find(
+				(el) => el.getAttribute("aria-label") === control,
+			);
+			if (!button) throw new Error(`no ${control} control`);
+
+			const proto = Element.prototype as unknown as {
+				animate: (this: Element, keyframes: unknown, options?: unknown) => Animation;
+			};
+			const original = proto.animate;
+			const calls: CapturedTurn[] = [];
+			proto.animate = function (this: Element, keyframes: unknown, options: unknown) {
+				const timing = (typeof options === "number" ? { duration: options } : (options ?? {})) as {
+					duration?: number;
+					easing?: string;
+				};
+				const frames = Array.isArray(keyframes) ? (keyframes as Record<string, unknown>[]) : [];
+				calls.push({
+					stage: this.hasAttribute("data-page-stage")
+						? "page"
+						: this.hasAttribute("data-panel-stage")
+							? "panel"
+							: null,
+					duration: timing.duration ?? -1,
+					easing: timing.easing ?? "",
+					from: frames[0]?.transform as string | undefined,
+					to: frames[frames.length - 1]?.transform as string | undefined,
+				});
+				return original.call(this, keyframes, options);
+			};
+			try {
+				button.click();
+				// Let React commit the state change and its layout effect start the turn.
+				await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+			} finally {
+				proto.animate = original;
+			}
+			return calls;
+		},
+		{ control, reader: READER },
+	);
+}
+
 /**
  * Put the reader on page one before a test measures a turn.
  *
@@ -123,6 +195,47 @@ test("arrow keys turn pages once the reader has focus", async ({ page }) => {
 	await expect.poll(() => shownPages(page)).toEqual([4]);
 	await page.keyboard.press("Home");
 	await expect.poll(() => shownPages(page)).toEqual([1]);
+});
+
+test("a page turn slides in the direction of travel and lands on the next page", async ({
+	page,
+}) => {
+	await resetReadingPosition(page, COMIC);
+	await openReader(page);
+	await startAtPageOne(page);
+
+	const forward = await animationsForTurn(page, "Next page");
+	expect(forward).toHaveLength(1);
+	expect(forward[0]).toMatchObject({
+		stage: "page",
+		duration: 200,
+		easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+		from: "translateX(16px)",
+		to: "none",
+	});
+	await expect.poll(() => decodedPages(page)).toEqual([2]);
+
+	const back = await animationsForTurn(page, "Previous page");
+	expect(back).toHaveLength(1);
+	expect(back[0]).toMatchObject({ stage: "page", from: "translateX(-16px)", to: "none" });
+	await expect.poll(() => decodedPages(page)).toEqual([1]);
+
+	// Turning faster than the animation never queues: the latest page wins and renders.
+	await page.locator(READER).focus();
+	await page.keyboard.press("ArrowRight");
+	await page.keyboard.press("ArrowRight");
+	await page.keyboard.press("ArrowRight");
+	await expect.poll(() => decodedPages(page)).toEqual([4]);
+});
+
+test("reduced motion turns the page with no transition", async ({ page }) => {
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await resetReadingPosition(page, COMIC);
+	await openReader(page);
+	await startAtPageOne(page);
+
+	expect(await animationsForTurn(page, "Next page")).toEqual([]);
+	await expect.poll(() => decodedPages(page)).toEqual([2]);
 });
 
 test("the spread view shows two pages at once", async ({ page }) => {
