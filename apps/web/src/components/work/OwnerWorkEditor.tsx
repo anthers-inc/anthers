@@ -2170,7 +2170,7 @@ export default function OwnerWorkEditor({
 							// for the arrival and never on opening an already-released Work.
 							<span
 								key={releaseBeat.key}
-								className={`inline-flex ${releaseBeat.pulsing ? "animate-tick" : ""}`}
+								className={releaseBeat.pulsing ? "inline-flex animate-tick" : "inline-flex"}
 							>
 								{datesRead}
 							</span>

@@ -181,7 +181,7 @@ export default function WorkRow({
 						<div className="mt-1 flex flex-wrap items-center gap-1">
 							<span
 								key={releaseBeat.key}
-								className={`inline-flex ${releaseBeat.pulsing ? "animate-pop" : ""}`}
+								className={releaseBeat.pulsing ? "inline-flex animate-pop" : "inline-flex"}
 							>
 								<AccessBadge item={item} />
 							</span>

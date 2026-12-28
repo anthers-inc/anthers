@@ -119,6 +119,15 @@ export function useReleaseBeat(released: boolean): ReleaseBeat {
 }
 
 /**
+ * The confirmation line's two complete class strings — one lit, one fading — spelled
+ * whole rather than assembled, so the scanner sees every utility it uses.
+ */
+const CONFIRM_LIT_CLASS =
+	"inline-flex items-center gap-1 text-xs font-medium text-success transition-opacity duration-slow ease-settle opacity-100";
+const CONFIRM_LEAVING_CLASS =
+	"inline-flex items-center gap-1 text-xs font-medium text-success transition-opacity duration-slow ease-settle opacity-0";
+
+/**
  * The short-lived line beside the status chip that says the release landed. The chip's
  * own words carry the fact for good; this is the acknowledgment that fades, and it is a
  * status region so a screen reader hears the arrival too.
@@ -132,12 +141,7 @@ export function ReleaseConfirmation({
 }) {
 	if (!confirming) return null;
 	return (
-		<span
-			role="status"
-			className={`inline-flex items-center gap-1 text-xs font-medium text-success transition-opacity duration-slow ease-settle ${
-				leaving ? "opacity-0" : "opacity-100"
-			}`}
-		>
+		<span role="status" className={leaving ? CONFIRM_LEAVING_CLASS : CONFIRM_LIT_CLASS}>
 			<CheckIcon aria-hidden="true" className="size-3.5 shrink-0" />
 			Released
 		</span>
