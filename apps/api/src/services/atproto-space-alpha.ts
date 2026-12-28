@@ -65,8 +65,8 @@ export function betaPolicyForAlpha(input: {
 			return { $type: "com.atproto.managedspace.policy", managingApp };
 		}
 	}
-	// The app's two owner-only spaces. The user space and the studio are personal; a gated
-	// Work's space is managed by the branch above.
+	// The app's two owner-only spaces. The user space and the creator's own space are
+	// personal; a gated Work's space is managed by the branch above.
 	if (input.spaceType === "org.anthers.userSpace") {
 		return { $type: "com.atproto.personalspace.policy" };
 	}

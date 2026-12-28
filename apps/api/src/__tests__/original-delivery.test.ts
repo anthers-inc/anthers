@@ -283,7 +283,7 @@ async function runDeliveryModeSuite(): Promise<void> {
 			expect(res.headers.get("Location")).not.toBeNull();
 		});
 
-		it("the owner's shape carries the original too, for the Studio's own preview", async () => {
+		it("the owner's shape carries the original too, for the Creator side's own preview", async () => {
 			const work = await fetchWork(videoId, creatorCookie);
 			expect(work.originalUrl).toBe(`${ORIGIN}/api/content/works/${videoId}/original`);
 		});
@@ -307,7 +307,7 @@ async function runDeliveryModeSuite(): Promise<void> {
 			}
 		});
 
-		it("the owner reaches their own track's original through the Studio's shape", async () => {
+		it("the owner reaches their own track's original through the Creator side's shape", async () => {
 			const work = await fetchWork(musicWorkId, creatorCookie);
 			expect(work.originalUrl).toBe(`${ORIGIN}/api/content/works/${musicWorkId}/original`);
 			const res = await req(`/api/content/works/${musicWorkId}/original`, {

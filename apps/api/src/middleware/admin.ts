@@ -4,7 +4,7 @@
  *
  * 🚨 **Neither reads anything the main site's auth reads.** Not the `session` cookie, which a
  * browser sends to `admin.anthers.org` because it is scoped to `.anthers.org`, and not a bearer
- * token, which is how the desktop Studio signs in. Every way into an Anthers account is a way that
+ * token, which is how the desktop app signs in. Every way into an Anthers account is a way that
  * must not open the admin app, and the reliable way to hold that is for these gates to have no
  * code path that looks at either.
  */
@@ -21,7 +21,7 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
  * anything that changes state.
  *
  * The site-wide `csrfProtection` skips the admin paths, because it admits the site and the desktop
- * Studio and this check must admit neither. So this middleware is the CSRF check for every route
+ * app and this check must admit neither. So this middleware is the CSRF check for every route
  * it sits in front of, and a route under `/api/admin` that is mounted without it has none.
  */
 export const adminHostOnly = createMiddleware(async (c, next) => {

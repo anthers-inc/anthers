@@ -159,7 +159,7 @@ export interface AttachCaptionInput {
  * language and kind (replacement is re-upload, never a merge — a creator correcting a
  * typo in one cue does not want the old file served from a second row).
  *
- * The returned row is the attached one; the caller serializes it back to the Studio.
+ * The returned row is the attached one; the caller serializes it back to the Creator side.
  */
 export async function attachCaptionTrack(input: AttachCaptionInput): Promise<CaptionTrackRow> {
 	const { work, requesterId } = input;
@@ -313,7 +313,7 @@ export async function deleteCaptionTrack(
 	}
 }
 
-/** List a Work's caption tracks, oldest first — the Studio's editor order. */
+/** List a Work's caption tracks, oldest first — the Creator side's editor order. */
 export async function listCaptionTracks(workId: number): Promise<CaptionTrackRow[]> {
 	return db
 		.select()

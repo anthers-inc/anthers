@@ -76,7 +76,7 @@ function paragraphs(text: string): string {
 }
 
 /**
- * The kinds' human labels, matching the Studio's type pickers.
+ * The kinds' human labels, matching the Creator side's type pickers.
  *
  * `packages/web-shared` owns the labels, but that module imports React icons and cannot be
  * reached from the API. The list is short and the shared `ContentType` union is the thing

@@ -67,7 +67,7 @@ function call(
 	);
 }
 
-/** Drive a build through the whole upload ceremony, as the Studio does. */
+/** Drive a build through the whole upload ceremony, as the Creator side does. */
 async function createBuildWithFiles(
 	workId: number,
 	cookie: string,

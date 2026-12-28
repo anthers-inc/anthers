@@ -475,7 +475,7 @@ const workEditorRoutes = new Hono()
 		// name it carried then.
 		if (data.versionLabel !== undefined) updates.versionLabel = data.versionLabel.trim();
 		// A physical Work carries no stream/download flags — delivery is being bought
-		// (the goods-works rule), the Studio hides the switches, and any value a raw
+		// (the goods-works rule), the Creator side hides the switches, and any value a raw
 		// PATCH or a stale client still sends is dropped rather than stored: a shirt
 		// marked streamable would be a store page pretending to be a player.
 		if (work.type !== "physical") {
@@ -736,7 +736,7 @@ const workEditorRoutes = new Hono()
 		}
 
 		await resolveWorkThumbnail(updated);
-		// The Studio adopts this response, and its player drives `transcoding.hlsManifestUrl`,
+		// The Creator side adopts this response, and its player drives `transcoding.hlsManifestUrl`,
 		// whose raw stored value points at the private bucket — a browser 404 with no CORS
 		// headers, and the console noise Parker reported (2026-10-16). The save answers
 		// through the same delivery rewrite the owner read branch carries below: the row is
@@ -1089,7 +1089,7 @@ const workEditorRoutes = new Hono()
 		await purgeWorkMedia(item, assetRows, jobRows);
 
 		// The creator's own records go before the row that names them. A gated space for a Work
-		// nobody kept has no audience left, so it is deleted with the Work; a studio space
+		// nobody kept has no audience left, so it is deleted with the Work; a private space
 		// belongs to the creator and survives, because it may hold other drafts. Best effort:
 		// the creator asked for the Work to go, and being unable to reach a second server is not
 		// a reason to refuse. Whatever is left is recorded under the account-deletion and backup
@@ -1440,7 +1440,7 @@ const workEditorRoutes = new Hono()
  *
  * 🚨 **This closes an asymmetry rather than adding a feature.** `services/account-deletion.ts`
  * has notified buyers since 2026-08-10 when a departing creator's Works are withdrawn.
- * The ordinary withdrawal — a creator deleting a preserved Work from the Studio — reached
+ * The ordinary withdrawal — a creator deleting a preserved Work from the Creator side — reached
  * the same outcome for the same buyer and told them **nothing**. One path told them and
  * the other did not, and which one you got depended on why the creator did it.
  *

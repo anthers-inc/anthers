@@ -309,11 +309,11 @@ describe("analytics survive the prune", () => {
 	});
 
 	it("calls a Work a Work, and gives it the address a link can be built from", async () => {
-		// 🚨 **These rows said `post` until 2026-09-11 and the Studio believed the label.**
+		// 🚨 **These rows said `post` until 2026-09-11 and the Creator side believed the label.**
 		// Attention is recorded against `attention_events.work_id` — a post announces and is
 		// never consumed — so every row here is joined to `works`, titled from `works` and
 		// grouped by `works.id`, and the mapper labeling them `post` predated the split.
-		// The Studio then built `/@name/posts/{id}` out of a Work's ROW id, which resolves
+		// The Creator side then built `/@name/posts/{id}` out of a Work's ROW id, which resolves
 		// to nothing: `findPostRow` reads a bare number as a publicId and those are nine
 		// digits, while a Work id is a small serial. Every row in the creator's analytics
 		// table linked to a 404, and no suite could see it because nothing asserted where a

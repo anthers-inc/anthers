@@ -2,7 +2,7 @@
 /**
  * A Work exists before its file does, and release waits for the file.
  *
- * The Studio creates a Work the moment its file is picked and uploads into it while the creator
+ * The Creator side creates a Work the moment its file is picked and uploads into it while the creator
  * fills in the rest (Parker, 2026-09-16), so a video with no `sourceKey` is an ordinary state
  * rather than a malformed one. What makes that safe is the refusal this suite is about:
  * `unreadyWorks` reads only transcoding jobs, and a Work whose file never arrived has none, so
