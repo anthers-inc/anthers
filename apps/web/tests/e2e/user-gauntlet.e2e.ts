@@ -3,7 +3,7 @@
  * The User Gauntlet spec pass — one user's whole arc with one creator, walked in order,
  * asserting every cell of the expected-access staircase after every transition.
  *
- * The staircase (`EXPECTED_STAIRCASE`) and the nine posts come from `@anthers/db` — the
+ * The staircase (`EXPECTED_STAIRCASE`) and the seven posts come from `@anthers/db` — the
  * staircase from `@anthers/db/gauntlet` (one definition, shared with the access-staircase
  * unit test, never forked per instance) and the posts from `@anthers/db/gauntlet-walk`,
  * the walk's OWN instance of the fixture. This spec adds what neither can: the real app,
@@ -26,7 +26,7 @@
  * and there is no ordering constraint against the `authed` project at all. A retry
  * restarts the whole file, and beforeAll's fixture reset makes that (and re-runs) safe.
  *
- * Spec: the Anthers wiki, `70-79 Testing & QA/70 - User Gauntlet.md`
+ * Spec: the Anthers wiki, `80-89 Development/81 Testing/81.03 The User Gauntlet.md`
  */
 
 import { execFileSync } from "node:child_process";
@@ -94,8 +94,8 @@ function staircaseRow(state: string): StaircaseState {
 }
 
 /**
- * Assert one whole row of the staircase: the observed reason for all nine posts, in one
- * comparison so a failure shows the full observed-vs-expected row. Also pins G9's quoted
+ * Assert one whole row of the staircase: the observed reason for all seven posts, in one
+ * comparison so a failure shows the full observed-vs-expected row. Also pins G7's quoted
  * price whenever the row expects `payment_required`.
  */
 async function expectStaircase(page: Page, stateName: string): Promise<void> {
