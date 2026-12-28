@@ -121,6 +121,14 @@ test("the Save button settles only after the request lands, and settles back on 
 		await expect(fill).toHaveCSS("opacity", "0");
 		await expect(fill).toHaveCSS("transition-duration", "0s");
 		expect(await fillScale(fill)).toBeCloseTo(0.82, 2);
+		// The icon's own box is fixed: the stacked fill never changes the button's size.
+		const iconBox = async () =>
+			fill.evaluate((el) => {
+				const box = (el.parentElement as Element).getBoundingClientRect();
+				return { width: box.width, height: box.height };
+			});
+		const boxAtRest = await iconBox();
+		expect(boxAtRest.width).toBeGreaterThan(0);
 
 		// One route for every Library write in this walk: a refused save returns 500 with the
 		// API's own CORS headers so the client sees the response rather than a network error.
@@ -186,6 +194,7 @@ test("the Save button settles only after the request lands, and settles back on 
 		await expect(fill).toHaveCSS("transition-duration", "0.2s");
 		await expect(fill).toHaveCSS("transition-timing-function", "cubic-bezier(0.16, 1, 0.3, 1)");
 		await expect.poll(() => fillScale(fill)).toBeCloseTo(1, 2);
+		expect(await iconBox()).toEqual(boxAtRest);
 
 		// ── A held unsave stays "Saved" until the delete answers, then settles back. ──
 		pending = hold();
@@ -206,6 +215,7 @@ test("the Save button settles only after the request lands, and settles back on 
 		await expect(fill).toHaveCSS("transition-duration", "0.2s");
 		await expect(fill).toHaveCSS("transition-timing-function", "cubic-bezier(0.16, 1, 0.3, 1)");
 		await expect.poll(() => fillScale(fill)).toBeCloseTo(0.82, 2);
+		expect(await iconBox()).toEqual(boxAtRest);
 	} finally {
 		await purgeAccountIds([account.id]);
 	}

@@ -6,42 +6,46 @@
  * state with no transition classes at all.
  */
 import { describe, expect, test } from "bun:test";
-import { SAVE_FILL_MOTION, SAVE_FILL_RECEDED, SAVE_FILL_REST, saveFillClass } from "./save-settle";
+import { saveFillClass } from "./save-settle";
+
+const MOTION = "transition-[opacity,transform] duration-base ease-settle";
 
 describe("saveFillClass", () => {
 	test("an unsaved, unarmed fill sits receded behind the outline with no motion", () => {
 		const cls = saveFillClass(false, false);
-		expect(cls).toContain(SAVE_FILL_RECEDED);
-		expect(cls).not.toContain(SAVE_FILL_MOTION);
-		expect(cls).not.toContain("scale(1)");
+		expect(cls).toContain("[transform:scale(0.82)]");
+		expect(cls).not.toContain("transition-[opacity,transform]");
+		expect(cls).not.toContain("duration-base");
 	});
 
 	test("a saved, unarmed fill covers the outline with no motion", () => {
 		const cls = saveFillClass(true, false);
-		expect(cls).toContain(SAVE_FILL_REST);
-		expect(cls).not.toContain(SAVE_FILL_MOTION);
+		expect(cls).toContain("[transform:scale(1)]");
+		expect(cls).not.toContain("transition-[opacity,transform]");
 	});
 
 	test("an armed confirmed save carries the settle motion at rest", () => {
 		const cls = saveFillClass(true, true);
-		expect(cls).toContain(SAVE_FILL_MOTION);
-		expect(cls).toContain(SAVE_FILL_REST);
+		expect(cls).toContain(MOTION);
+		expect(cls).toContain("[transform:scale(1)]");
 	});
 
 	test("an armed confirmed unsave carries the same motion, receded", () => {
 		const cls = saveFillClass(false, true);
-		expect(cls).toContain(SAVE_FILL_MOTION);
-		expect(cls).toContain(SAVE_FILL_RECEDED);
+		expect(cls).toContain(MOTION);
+		expect(cls).toContain("[transform:scale(0.82)]");
 	});
 
 	test("the motion uses the base duration and the house curve", () => {
-		expect(SAVE_FILL_MOTION).toContain("duration-base");
-		expect(SAVE_FILL_MOTION).toContain("ease-settle");
-		expect(SAVE_FILL_MOTION).toContain("transition-[opacity,transform]");
+		const cls = saveFillClass(true, true);
+		expect(cls).toContain("duration-base");
+		expect(cls).toContain("ease-settle");
+		expect(cls).not.toContain("duration-slow");
 	});
 
 	test("the fill scales between a quiet press and rest, never past rest", () => {
-		expect(SAVE_FILL_RECEDED).toContain("scale(0.82)");
-		expect(SAVE_FILL_REST).toContain("scale(1)");
+		expect(saveFillClass(false, false)).toContain("scale(0.82)");
+		expect(saveFillClass(true, false)).toContain("scale(1)");
+		expect(saveFillClass(true, true)).not.toContain("scale(1.1");
 	});
 });

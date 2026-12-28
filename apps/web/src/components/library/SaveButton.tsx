@@ -62,6 +62,13 @@ export default function SaveButton({
 					? library.posts.get(postId)
 					: undefined;
 	const saved = itemId != null;
+	const buttonClass = saved
+		? size === "xs"
+			? "btn btn-xs btn-primary gap-1.5"
+			: "btn btn-sm btn-primary gap-1.5"
+		: size === "xs"
+			? "btn btn-xs btn-outline gap-1.5"
+			: "btn btn-sm btn-outline gap-1.5";
 
 	// Signed out there is no Library to put anything in, and a control that prompts a
 	// sign-in from every card is noise. The Library is reachable from the nav.
@@ -103,7 +110,7 @@ export default function SaveButton({
 				disabled={busy}
 				aria-pressed={saved}
 				title={saved ? "Remove from your Library" : "Save to your Library"}
-				className={`btn btn-${size} ${saved ? "btn-primary" : "btn-outline"} gap-1.5 ${className}`}
+				className={[buttonClass, className].filter(Boolean).join(" ")}
 			>
 				<span aria-hidden="true" className="inline-grid size-4 place-items-center">
 					<BookmarkOutline className="col-start-1 row-start-1 size-4" />

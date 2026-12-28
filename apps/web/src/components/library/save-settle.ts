@@ -13,25 +13,25 @@
  * `theme.css` zeroes the transition so both land on their final state at once.
  */
 
-/** The fill's own motion: opacity and transform, on the house duration and curve. */
-export const SAVE_FILL_MOTION = "transition-[opacity,transform] duration-base ease-settle";
-
-/** The solid fill at rest, covering the outline. */
-export const SAVE_FILL_REST = "[transform:scale(1)] opacity-100";
-
-/** The solid fill receded behind the outline. */
-export const SAVE_FILL_RECEDED = "[transform:scale(0.82)] opacity-0";
+/**
+ * The fill's classes by state: each is a complete static string so Tailwind and the
+ * Blueprint see the full class list rather than a value assembled at runtime.
+ */
+const FILL_CLASSES = {
+	"unsaved-resting":
+		"col-start-1 row-start-1 size-4 origin-center [transform:scale(0.82)] opacity-0",
+	"saved-resting": "col-start-1 row-start-1 size-4 origin-center [transform:scale(1)] opacity-100",
+	"saved-settling":
+		"col-start-1 row-start-1 size-4 origin-center transition-[opacity,transform] duration-base ease-settle [transform:scale(1)] opacity-100",
+	"unsaved-settling":
+		"col-start-1 row-start-1 size-4 origin-center transition-[opacity,transform] duration-base ease-settle [transform:scale(0.82)] opacity-0",
+} as const;
 
 /**
  * The classes on the solid bookmark. `saved` is the Library's confirmed state; `armed` is
  * whether this button's own request has been confirmed (see the note above).
  */
 export function saveFillClass(saved: boolean, armed: boolean): string {
-	return [
-		"col-start-1 row-start-1 size-4 origin-center",
-		armed ? SAVE_FILL_MOTION : "",
-		saved ? SAVE_FILL_REST : SAVE_FILL_RECEDED,
-	]
-		.filter(Boolean)
-		.join(" ");
+	if (saved) return armed ? FILL_CLASSES["saved-settling"] : FILL_CLASSES["saved-resting"];
+	return armed ? FILL_CLASSES["unsaved-settling"] : FILL_CLASSES["unsaved-resting"];
 }
