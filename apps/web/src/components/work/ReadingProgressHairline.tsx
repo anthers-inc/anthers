@@ -6,7 +6,7 @@
  * `lib/reading-positions.ts`; this draws that same 0–1 fraction as a two-pixel line along
  * the top edge of the media stage, so a reader can see how far through a Work they are
  * without leaving the page. It takes no layout (`absolute` on the stage, or `sticky` with a
- * cancelling negative margin on the bare embed) and ignores the pointer, so it shifts
+ * canceling negative margin on the bare embed) and ignores the pointer, so it shifts
  * nothing and blocks nothing the reader does.
  *
  * 🚨 **Decorative, and deliberately not a second progress bar.** The line is `aria-hidden`:
