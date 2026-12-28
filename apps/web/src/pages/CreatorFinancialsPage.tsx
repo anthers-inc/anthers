@@ -60,6 +60,7 @@ import {
 } from "../lib/creator-financials";
 import { cent, crossover, money2 } from "../lib/media-month";
 import { useTimePoolFund } from "../lib/time-pool-fund";
+import { WIKI_HOW_CREATORS_GET_PAID_URL, WIKI_WHAT_YOU_KEEP_URL } from "../lib/wiki";
 
 // ─── The scenario defaults ─────────────────────────────────────────────────────
 
@@ -89,6 +90,10 @@ export default function CreatorFinancialsPage() {
 			<CalcPageHeader
 				eyebrow="For creators · the financials calculator"
 				title="Your Financials on Anthers"
+				backLink={{
+					href: WIKI_HOW_CREATORS_GET_PAID_URL,
+					label: "How Creators Get Paid",
+				}}
 				lede={
 					<>
 						How money reaches a creator on Anthers, explained and then computed on numbers you
@@ -672,11 +677,13 @@ function Notes() {
 				tier's published slice speaks for itself.
 			</p>
 			<p>
-				The head-to-head per-price table against incumbent platforms is the{" "}
-				<em>How Our Pay Compares</em> resource, and the wiki's <em>What a Creator Takes Home</em>{" "}
-				pages carry the fixed cases in prose. The support model behind every line on this page is
-				the model the checkout charges against. Hold any figure you doubt against{" "}
-				<code>@anthers/shared</code>.
+				The head-to-head per-price table against incumbent platforms is the wiki's{" "}
+				<a href={WIKI_WHAT_YOU_KEEP_URL} target="_blank" rel="noopener noreferrer" className="link">
+					What You Keep on Each Platform
+				</a>{" "}
+				page, and the wiki's <em>What a Creator Takes Home</em> pages carry the fixed cases in
+				prose. The support model behind every line on this page is the model the checkout charges
+				against. Hold any figure you doubt against <code>@anthers/shared</code>.
 			</p>
 		</CalcNotes>
 	);

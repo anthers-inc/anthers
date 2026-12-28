@@ -72,3 +72,36 @@ export const WIKI_WHAT_ANTHERS_IS_URL = "https://anthers.wiki/introduction/what-
  */
 export const WIKI_WHAT_YOU_KEEP_URL =
 	"https://anthers.wiki/getting-paid/what-you-keep-on-each-platform";
+
+/**
+ * What You Give, and Where It Goes, the wiki page the `/resources/how-money-moves`
+ * calculator links back to.
+ *
+ * The page is `11.01 What You Give, and Where It Goes` under `11 How It Works` in the
+ * vault, and the publishing host's two-level slug strips the Johnny.Decimal prefixes
+ * from the category and the page alike.
+ */
+export const WIKI_WHAT_YOU_GIVE_URL =
+	"https://anthers.wiki/how-it-works/what-you-give-and-where-it-goes";
+
+/**
+ * How Creators Get Paid, the wiki page the `/resources/creator-financials` calculator
+ * links back to.
+ *
+ * The page is `11.03 How Creators Get Paid` under `11 How It Works` in the vault, and
+ * the publishing host's two-level slug strips the Johnny.Decimal prefixes from the
+ * category and the page alike.
+ */
+export const WIKI_HOW_CREATORS_GET_PAID_URL =
+	"https://anthers.wiki/how-it-works/how-creators-get-paid";
+
+/**
+ * What It Costs, Against What You Pay Now, the wiki page the `/resources/media-month`
+ * calculator links back to.
+ *
+ * The page is `11.05 What It Costs, Against What You Pay Now` under `11 How It Works`
+ * in the vault, and the publishing host's two-level slug strips the Johnny.Decimal
+ * prefixes from the category and the page alike.
+ */
+export const WIKI_WHAT_IT_COSTS_URL =
+	"https://anthers.wiki/how-it-works/what-it-costs-against-what-you-pay-now";

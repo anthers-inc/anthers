@@ -51,6 +51,7 @@ import { usePageTitle } from "@anthers/web-shared/page-title";
 import { Link } from "@anthers/web-shared/router";
 import { FAQBlock } from "../components/ui/FAQ";
 import { useAnthersLadder } from "../lib/anthers-ladder";
+import { WIKI_WHAT_ANTHERS_IS_URL } from "../lib/wiki";
 
 const serif = { fontFamily: FONTS.fraunces };
 
@@ -184,11 +185,16 @@ export default function ForUsersPage() {
 						Anthers' charitable programs, free access included.
 					</p>
 					<p className="mx-auto mt-4 max-w-4xl text-lg leading-relaxed text-base-content/65">
-						Still curious about where exactly it all goes? See our{" "}
-						<Link to="/resources" className="link text-primary decoration-primary/40">
-							financial transparency page
-						</Link>
-						.
+						Still curious about where exactly it all goes? See the wiki's{" "}
+						<a
+							href={WIKI_WHAT_ANTHERS_IS_URL}
+							target="_blank"
+							rel="noopener noreferrer"
+							className="link text-primary decoration-primary/40"
+						>
+							What Anthers Is
+						</a>{" "}
+						page.
 					</p>
 				</Reveal>
 			</Section>

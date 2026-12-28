@@ -106,6 +106,7 @@ import {
 import { useState } from "react";
 import { FAQBlock } from "../components/ui/FAQ";
 import { useAnthersLadder } from "../lib/anthers-ladder";
+import { WIKI_WHAT_YOU_KEEP_URL } from "../lib/wiki";
 
 const serif = { fontFamily: FONTS.fraunces };
 
@@ -171,14 +172,16 @@ export default function ForCreatorsPage() {
 							    visitor following this button would land on the login wall rather
 							    than on the work. The secondary CTA answers the paragraph above it
 							    instead — the page has just claimed 0%, and this is where a
-							    skeptic goes to check it. It points at the pay comparison directly
-							    rather than the resources hub, so the answer is one click away. */}
-							<Link
-								to="/resources/pay-comparison"
+							    skeptic goes to check it. It points at the wiki's per-platform
+							    comparison, so the answer is one click away. */}
+							<a
+								href={WIKI_WHAT_YOU_KEEP_URL}
+								target="_blank"
+								rel="noopener noreferrer"
 								className="btn btn-outline btn-lg rounded-lg border-base-content/20 px-7 transition duration-200 motion-safe:hover:-translate-y-0.5"
 							>
 								Check Our Math
-							</Link>
+							</a>
 						</div>
 						<BrandGlyph
 							name="divider-botanical"
@@ -1014,12 +1017,14 @@ export default function ForCreatorsPage() {
 							>
 								Create Your Account
 							</Link>
-							<Link
-								to="/resources/pay-comparison"
+							<a
+								href={WIKI_WHAT_YOU_KEEP_URL}
+								target="_blank"
+								rel="noopener noreferrer"
 								className="btn btn-outline rounded-lg border-base-content/20 px-7 transition duration-200 motion-safe:hover:-translate-y-0.5"
 							>
 								Check Our Math
-							</Link>
+							</a>
 						</div>
 					</Reveal>
 				</div>
