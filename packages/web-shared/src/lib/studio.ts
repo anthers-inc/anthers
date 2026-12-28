@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Paths into the Creator Studio — the ONE place the `/studio` prefix is written.
+ * Paths into the Creator side — the ONE place the `/creator` prefix is written.
  *
  * 🚨 **Most of the Studio's pages live in this package while its ROUTES are mounted by the
  * consuming app, so a page here cannot see where it was mounted.** The exception is a Work's Edit
@@ -19,7 +19,7 @@
  */
 
 /** The Studio's root path. */
-export const STUDIO_ROOT = "/studio";
+export const STUDIO_ROOT = "/creator";
 
 /** Path to a location within the Studio (e.g. "/", "/analytics", "/settings"). */
 export function studioUrl(path = "/"): string {

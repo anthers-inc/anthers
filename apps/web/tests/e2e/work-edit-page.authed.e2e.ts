@@ -96,7 +96,7 @@ test("a video's editing surface is its own page, and the two lead to each other"
 	expect(video, "the media fixture's video is missing").toBeTruthy();
 
 	// The Studio route REDIRECTS: the creator lands on the Work's own page, in editor mode.
-	await page.goto(`/studio/works/${video.publicId}/edit`);
+	await page.goto(`/creator/works/${video.publicId}/edit`);
 	await expect(page).toHaveURL(/\/works\/[^/?]+$/);
 	// The editing banner is gone (the View As task, 2026-10-16): the editor mode is
 	// what the page is, and the View As control in the top bar is its one marker.
@@ -175,7 +175,7 @@ test("a field saves itself alone, and Cancel puts back what is saved", async ({
 	});
 	const { work } = (await created.json()) as { work: { publicId: number } };
 
-	await page.goto(`/studio/works/${work.publicId}/edit`);
+	await page.goto(`/creator/works/${work.publicId}/edit`);
 	// The Studio route redirected; the page under test is the Work's own.
 	await expect(page).toHaveURL(/\/works\/[^/?]+$/);
 	// The editing banner is gone (the View As task, 2026-10-16): the editor mode is
@@ -334,7 +334,7 @@ test("a comic's media manager carries Thumbnail before Pages", async ({ page, co
 	expect(comic, "the media fixture's comic is missing").toBeTruthy();
 	if (!comic) return;
 
-	await page.goto(`/studio/works/${comic.publicId}/edit`);
+	await page.goto(`/creator/works/${comic.publicId}/edit`);
 	// The View As control is in the top bar now (Parker, 2026-11-07); the thumbnail and
 	// the pages are the media manager's sections (Parker, 2026-10-23).
 	await expect(page.getByRole("group", { name: "View this Work as" })).toBeVisible();
@@ -423,7 +423,7 @@ test("a Work's tags are added and removed from the Details tab", async ({ page, 
 	const fresh = `walk-new-${suffix}`;
 	expect(fresh).not.toBe(existing);
 
-	await page.goto(`/studio/works/${work.publicId}/edit`);
+	await page.goto(`/creator/works/${work.publicId}/edit`);
 	await page.getByRole("button", { name: "Edit Details" }).click();
 	const input = page.getByPlaceholder("Search tags, or type a new one…");
 
@@ -469,7 +469,7 @@ test("the creator's own comic page renders the book, not the no-pages placeholde
 	expect(comic, "the media fixture's comic is missing").toBeTruthy();
 	if (!comic) return;
 
-	await page.goto(`/studio/works/${comic.publicId}/edit`);
+	await page.goto(`/creator/works/${comic.publicId}/edit`);
 	await expect(page.locator(`[aria-label='Comic reader: ${FIXTURE_COMIC}']`)).toBeVisible();
 	await expect(page.getByText("This book has no pages yet")).toHaveCount(0);
 });

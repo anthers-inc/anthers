@@ -125,7 +125,7 @@ async function refusalFor(
 	const standing = await publishRefusal(creator, "release");
 	if (standing) return { ...standing, resolves: "creator" };
 
-	// 🚨 **The file has to have arrived before its processing can be waited on.** The Studio
+	// 🚨 **The file has to have arrived before its processing can be waited on.** The Creator side
 	// creates a Work the moment its file is picked and uploads into it afterwards, so a video with
 	// no source is an upload in flight or one that never finished — and `unreadyWorks` reads only
 	// transcoding jobs, which a Work with no file never has, so without this it would read as ready

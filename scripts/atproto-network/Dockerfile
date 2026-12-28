@@ -11,5 +11,5 @@ WORKDIR /network
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
-COPY network.mjs ./
+COPY network.mjs rehearsal-account.json ./
 CMD ["node", "network.mjs"]

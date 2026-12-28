@@ -53,7 +53,7 @@ test("hover audio disables with previews without discarding its remembered value
 	await expect(previewAudio(page)).not.toBeChecked();
 });
 
-test("a Studio arrival explains an unconfirmed address instead of offering a dead toggle", async ({
+test("a creator-side arrival explains an unconfirmed address instead of offering a dead toggle", async ({
 	page,
 }) => {
 	await page.route("**/api/auth/me", async (route) => {
@@ -67,7 +67,7 @@ test("a Studio arrival explains an unconfirmed address instead of offering a dea
 		await route.fulfill({ response, json: body });
 	});
 
-	await page.goto("/studio");
+	await page.goto("/creator");
 	await expect(page).toHaveURL(/\/settings\?tab=account$/);
 
 	await expect(

@@ -19,8 +19,6 @@ const PATHS = [
 	"/terms",
 	"/creator-terms",
 	"/copyright",
-	"/resources",
-	"/resources/pay-comparison",
 	"/resources/creator-financials",
 	"/resources/how-money-moves",
 	"/resources/media-month",
@@ -62,7 +60,7 @@ describe("pageMeta", () => {
 	});
 
 	it("answers nothing for a page it does not carry", () => {
-		expect(pageMeta("/studio/works")).toBeNull();
+		expect(pageMeta("/creator/works")).toBeNull();
 		expect(pageMeta("/no-such-page")).toBeNull();
 		expect(pageMeta("/resources/no-such-resource")).toBeNull();
 	});

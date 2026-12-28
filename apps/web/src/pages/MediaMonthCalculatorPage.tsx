@@ -64,6 +64,7 @@ import {
 	startLines,
 	supportFloor,
 } from "../lib/media-month";
+import { WIKI_WHAT_IT_COSTS_URL, WIKI_WHAT_YOU_KEEP_URL } from "../lib/wiki";
 
 // ─── Static labels and rival rows ──────────────────────────────────────────────
 
@@ -134,6 +135,10 @@ export default function MediaMonthCalculatorPage() {
 			<CalcPageHeader
 				eyebrow="For users · the spend calculator"
 				title="Your Media Month"
+				backLink={{
+					href: WIKI_WHAT_IT_COSTS_URL,
+					label: "What It Costs, Against What You Pay Now",
+				}}
 				lede={
 					<>
 						You already pay for media — a video subscription, a music subscription, items bought
@@ -864,7 +869,11 @@ function Notes() {
 			<p>
 				The wiki's fixed cases, in prose, live at its{" "}
 				<em>What It Costs, Against What You Pay Now</em> page; the head-to-head pay table for
-				creators is the pay comparison among the resources.
+				creators is the wiki's{" "}
+				<a href={WIKI_WHAT_YOU_KEEP_URL} target="_blank" rel="noopener noreferrer" className="link">
+					What You Keep on Each Platform
+				</a>{" "}
+				page.
 			</p>
 		</CalcNotes>
 	);

@@ -34,6 +34,16 @@ const BLUESKY_PORT = Number(process.env.BLUESKY_PORT ?? 2586);
 /** Where `lexicons/` is mounted, so the network can resolve the permission sets Anthers asks for — published or still a draft in-session. */
 const LEXICONS_DIR = process.env.LEXICONS_DIR;
 
+/**
+ * The schema-authority account's login on this local network. The password is a fixed,
+ * dev-only value so a person can rehearse the Lexicon publisher against the network:
+ * `anthers.bsky.test` on the Bluesky stand-in with `anthers-rehearsal`. It gates nothing
+ * outside this in-memory network, which answers on loopback only and exists for one session.
+ */
+const REHEARSAL_ACCOUNT = JSON.parse(
+	readFileSync(new URL("./rehearsal-account.json", import.meta.url), "utf8"),
+);
+
 const network = await TestNetworkNoAppView.create({
 	plc: { port: PLC_PORT },
 	pds: {
@@ -92,11 +102,14 @@ for (const server of servers) {
  * exercised ahead of the deliberate publish step.
  */
 async function publishAnthersLexicons(server, dir) {
-	const password = crypto.randomUUID();
 	const created = await fetch(`${server.url}/xrpc/com.atproto.server.createAccount`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ handle: "anthers.bsky.test", email: "anthers@example.com", password }),
+		body: JSON.stringify({
+			handle: REHEARSAL_ACCOUNT.handle,
+			email: "anthers@example.com",
+			password: REHEARSAL_ACCOUNT.password,
+		}),
 	});
 	const account = await created.json();
 	if (!created.ok)

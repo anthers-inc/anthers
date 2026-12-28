@@ -354,7 +354,7 @@ describe("a Project's Works", () => {
 	});
 
 	it("the owner's listing rides worksSummary in list order; the public listing carries none", async () => {
-		// The Studio's Projects table renders each project's works as a thumbnail grid
+		// The Creator side's Projects table renders each project's works as a thumbnail grid
 		// beside the project block, and this is the only call it fetches them with — the
 		// owner's serialization needs no maturity hiding, but it must not leak onto the
 		// public one, where a private member's existence is a disclosure.

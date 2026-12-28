@@ -471,7 +471,7 @@ describe("a pending account has no hidden public existence", () => {
 		expect((await list()).some((c) => c.id === row.id)).toBe(false);
 
 		// ⭐ Turning creator mode on is not being a creator (Parker, 2026-10-24): it is
-		// somebody asking for the Studio, and the listing answers standing rather than
+		// somebody asking for the Creator side, and the listing answers standing rather than
 		// intent. This half is the one the old predicate got wrong — it listed the account
 		// here, which put every person who flipped the switch into discovery and the signup
 		// finder.

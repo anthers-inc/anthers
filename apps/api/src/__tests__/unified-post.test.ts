@@ -572,7 +572,7 @@ describe("The feed carries the creator's own content", () => {
 	it("keeps the maker's drafts and unreleased work out of their own feed", async () => {
 		const res = await req("/api/accounts/me/feed", { headers: { Cookie: makerCookie } });
 		const { entries } = await res.json();
-		// The feed shows what the world can see; the Studio is where the rest lives.
+		// The feed shows what the world can see; the Creator side is where the rest lives.
 		expect(
 			entries.some(
 				(e: { kind: string; title?: string }) =>

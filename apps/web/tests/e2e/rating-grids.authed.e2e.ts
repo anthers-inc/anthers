@@ -61,7 +61,7 @@ test("a piece of writing is rated on the light grid, where its language can make
 		bodyHtml: "<p>Words a creator would call explicit.</p>",
 	});
 
-	await page.goto(`/studio/works/${work.publicId}/edit`);
+	await page.goto(`/creator/works/${work.publicId}/edit`);
 	// The Studio route is a redirect for every kind now (the kinds pass, 2026-10-14);
 	// the Ratings tab opens on the visitor's read-only table, and its pencil enters the
 	// edit state (Parker, 2026-11-07).
@@ -117,7 +117,7 @@ test("a game is rated on the visual grid, where language never rates", async ({
 	session = await signInAsMediaFixture(context);
 	const work = await create({ type: "game", title: `${STEM} game` });
 
-	await page.goto(`/studio/works/${work.publicId}/edit`);
+	await page.goto(`/creator/works/${work.publicId}/edit`);
 	// Same redirect, same tab: the visual grid asserts itself in the read-only table.
 	await page.getByRole("tab", { name: "Ratings" }).click();
 	const matrix = page.getByRole("tabpanel", { name: "Ratings" }).locator("table");
@@ -144,7 +144,7 @@ test("the rating matrix fits its panel at a 1440-wide window with the sidebar op
 	const work = await create({ type: "text", title: `${STEM} fit` });
 
 	await page.setViewportSize({ width: 1440, height: 900 });
-	await page.goto(`/studio/works/${work.publicId}/edit`);
+	await page.goto(`/creator/works/${work.publicId}/edit`);
 	await page.getByRole("tab", { name: "Ratings" }).click();
 	const panel = page.getByRole("tabpanel", { name: "Ratings" });
 	await expect(panel.locator("table")).toBeVisible();

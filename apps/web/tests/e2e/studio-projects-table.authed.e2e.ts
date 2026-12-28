@@ -39,7 +39,7 @@ async function makeProject(slug: string, title: string, isPublished: boolean): P
 
 test.describe.configure({ mode: "serial" });
 test.afterAll(async () => {
-	// Leave no Project behind; the slugs are unique per run as the studio-routes walk's are.
+	// Leave no Project behind; the slugs are unique per run as the creator-routes walk's are.
 	if (!session) return;
 	for (const slug of [PUBLISHED_SLUG, DRAFT_SLUG]) {
 		await fetch(`${API_URL}/api/content/projects/${slug}`, {
@@ -57,8 +57,8 @@ test("the Projects table renders tall rows that carry the project block and its 
 	await makeProject(PUBLISHED_SLUG, PUBLISHED_TITLE, true);
 	await makeProject(DRAFT_SLUG, DRAFT_TITLE, false);
 
-	await page.goto("/studio/projects");
-	await expect(page).toHaveURL(/\/studio\/projects$/);
+	await page.goto("/creator/projects");
+	await expect(page).toHaveURL(/\/creator\/projects$/);
 
 	const publishedRow = page.locator("tbody tr").filter({ hasText: PUBLISHED_TITLE });
 	const draftRow = page.locator("tbody tr").filter({ hasText: DRAFT_TITLE });
@@ -76,7 +76,7 @@ test("the Projects filters sit below the sidebar divider and move the rows", asy
 	context,
 }) => {
 	session = await signInAsMediaFixture(context);
-	await page.goto("/studio/projects");
+	await page.goto("/creator/projects");
 
 	const aside = page.locator("aside");
 	const nav = aside.getByRole("navigation", { name: "Creator", exact: true });
@@ -106,7 +106,7 @@ test("the Projects filters sit below the sidebar divider and move the rows", asy
 	await expect(page.locator("tbody tr").filter({ hasText: DRAFT_TITLE })).toHaveCount(0);
 
 	// And the URL is the shareable state — a fresh navigation onto it shows the same.
-	await page.goto(`/studio/projects?status=published&q=${encodeURIComponent(TITLE_PREFIX)}`);
+	await page.goto(`/creator/projects?status=published&q=${encodeURIComponent(TITLE_PREFIX)}`);
 	await expect(page.locator("tbody tr").filter({ hasText: PUBLISHED_TITLE })).toBeVisible();
 	await expect(page.locator("tbody tr").filter({ hasText: DRAFT_TITLE })).toHaveCount(0);
 });
@@ -136,12 +136,12 @@ test("the works grid renders the project's summary thumbnails as a way into each
 	});
 	expect(added.status).toBe(201);
 
-	await page.goto("/studio/projects");
+	await page.goto("/creator/projects");
 	const publishedRow = page.locator("tbody tr").filter({ hasText: PUBLISHED_TITLE });
 	// A tile carries the Work's title, and it is the way into the Work — scoped to the
 	// title itself rather than a cell index, so the row's column order can move without it.
 	const tile = publishedRow.getByTitle(/Chapter one/);
 	await expect(tile).toHaveCount(1);
 	await tile.click();
-	await expect(page).toHaveURL(new RegExp(`/studio/works/${made.publicId}/edit$`));
+	await expect(page).toHaveURL(new RegExp(`/creator/works/${made.publicId}/edit$`));
 });

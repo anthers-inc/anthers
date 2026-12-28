@@ -232,7 +232,7 @@ const resumeVerifySchema = z.object({
 
 /**
  * The one failure response every spender of an emailed code returns, wherever the
- * code is spent — signup, a signup resumed elsewhere, and the desktop app's in-app verify alike.
+ * code is spent — signup and a signup resumed elsewhere alike.
  * Distinguishing "no code for this address" from "wrong code" would confirm
  * registration to anyone who asked, which is the leak `/signup/start` is careful to
  * avoid; closing it there and reopening it anywhere else would be worse than never
@@ -315,7 +315,7 @@ async function serializeUser(user: typeof users.$inferSelect) {
 	// Creator standing — completed creator setup, asked once here because this is the shell's
 	// boot payload and every surface that claims somebody is a creator reads it rather than
 	// deriving its own answer. `creatorMode` is the separate, weaker fact: whether to offer the
-	// Studio and the setup that finishes the job.
+	// Creator side and the setup that finishes the job.
 	const creator = await isCreator(user.id);
 	return {
 		id: user.id,
@@ -363,7 +363,7 @@ async function serializeUser(user: typeof users.$inferSelect) {
 		// the bar and the players never register against the defaults and then swap them.
 		keyboardShortcuts: prefs?.keyboardShortcuts ?? null,
 		// Whether each onboarding checklist has been put away. Read at boot so the shell
-		// and the Studio's Works page never draw a card the person has already closed.
+		// and the Creator side's Works page never draw a card the person has already closed.
 		readerChecklistDismissedAt: prefs?.readerChecklistDismissedAt?.toISOString() ?? null,
 		creatorChecklistDismissedAt: prefs?.creatorChecklistDismissedAt?.toISOString() ?? null,
 		atprotoDid: user.atprotoDid,
@@ -880,9 +880,9 @@ const authRoutes = new Hono()
 
 	// ── Resuming a signup in another browser ─────────────────────────────────
 	//
-	// 🚨 **The emailed code is not a way to sign in any more.** Sign-in is the identity's own
-	// password (`/login`) for an identity Anthers hosts, or OAuth (`/api/atproto/auth`) for one
-	// it does not. What survives here is the one job the code still does on this side: proving
+	// 🚨 **The emailed code is not a way to sign in any more.** Sign-in is OAuth at the
+	// identity's own server for every identity, whether Anthers hosts it or not. What
+	// survives here is the one job the code still does on this side: proving
 	// the address on an unfinished signup so its row can be handed to this browser, where
 	// `/signup/complete` finishes it. This route never signs an existing account in, and it
 	// never creates one.
@@ -1022,13 +1022,13 @@ const authRoutes = new Hono()
 	})
 
 	// ── Desktop Enrollment ────────────────────────────────────────────────────
-	// The desktop app signs in two ways and one ceremony: the in-app emailed-code
-	// pair below is the default (the person types the code from their mailbox straight
-	// into the app — the same proof the site's own signup and login accept), and the
-	// SYSTEM-browser handoff remains for Bluesky, whose OAuth cannot complete inside
-	// the app's webview. Both carry a PKCE challenge through the same steps 1 and 4,
-	// and both land in `authorizeDesktopAuth`, so the session is the same
-	// independently-revocable desktop credential either way. See `apps/api/src/middleware/bearer.ts`.
+	// The desktop app signs in through the SYSTEM browser only — the packaged shell
+	// never collects a password or an emailed code in its own window. The app opens
+	// the `/desktop/authorize` page with a PKCE challenge and polls its own challenge;
+	// the browser confirms under its normal session, and the app redeems the one-time
+	// code with the verifier only it holds. Sign-in and the publishing grant share the
+	// enrollment and the code. See `apps/api/src/middleware/bearer.ts` and
+	// `apps/web/src/pages/DesktopAuthorizePage.tsx`.
 
 	// Step 1 — the app opens the flow with a PKCE challenge. A sign-in start is
 	// unauthenticated because no session exists yet and the browser chooses the account. A

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-/** Which Studio tab a page belongs to, and the top-level pages the sidebar draws, so the sidebar says where the creator is. */
+/** Which creator-side tab a page belongs to, and the top-level pages the sidebar draws, so the sidebar says where the creator is. */
 import { describe, expect, it } from "bun:test";
 import { isStudioNavActive, STUDIO_ADMIN_PAGES, STUDIO_NAV } from "./studio-nav";
 
@@ -27,32 +27,32 @@ describe("STUDIO_NAV", () => {
 });
 
 describe("isStudioNavActive", () => {
-	it("marks exactly one top-level page on each Studio page", () => {
-		expect(active("/studio/projects")).toEqual(["Projects"]);
-		expect(active("/studio/works")).toEqual(["Works"]);
-		expect(active("/studio/posts")).toEqual(["Posts"]);
-		expect(active("/studio/admin")).toEqual(["Admin"]);
-		expect(active("/studio/analytics")).toEqual(["Admin"]);
-		expect(active("/studio/orders")).toEqual(["Admin"]);
-		expect(active("/studio/payments")).toEqual(["Admin"]);
-		expect(active("/studio/settings")).toEqual(["Settings"]);
+	it("marks exactly one top-level page on each creator-side page", () => {
+		expect(active("/creator/projects")).toEqual(["Projects"]);
+		expect(active("/creator/works")).toEqual(["Works"]);
+		expect(active("/creator/posts")).toEqual(["Posts"]);
+		expect(active("/creator/admin")).toEqual(["Admin"]);
+		expect(active("/creator/analytics")).toEqual(["Admin"]);
+		expect(active("/creator/orders")).toEqual(["Admin"]);
+		expect(active("/creator/payments")).toEqual(["Admin"]);
+		expect(active("/creator/settings")).toEqual(["Settings"]);
 	});
 
-	it("leaves the Studio root to the profile tab that now leads the nav", () => {
-		// `/studio` redirects to the creator's own profile, whose Dashboard is the page; the
+	it("leaves the creator root to the profile tab that now leads the nav", () => {
+		// `/creator` redirects to the creator's own profile, whose Dashboard is the page; the
 		// tab standing for it is the profile row in `LoggedInLayout`, not an entry here.
-		expect(active("/studio")).toEqual([]);
+		expect(active("/creator")).toEqual([]);
 	});
 
 	it("counts an object's own pages as its tab's", () => {
-		expect(active("/studio/works/new")).toEqual(["Works"]);
-		expect(active("/studio/works/123456789/edit")).toEqual(["Works"]);
-		expect(active("/studio/projects/an-album/edit")).toEqual(["Projects"]);
-		expect(active("/studio/posts/a-post/edit")).toEqual(["Posts"]);
+		expect(active("/creator/works/new")).toEqual(["Works"]);
+		expect(active("/creator/works/123456789/edit")).toEqual(["Works"]);
+		expect(active("/creator/projects/an-album/edit")).toEqual(["Projects"]);
+		expect(active("/creator/posts/a-post/edit")).toEqual(["Posts"]);
 	});
 
 	it("leaves the split Catalog's old paths owned by nothing, since they redirect", () => {
-		expect(active("/studio/catalog")).toEqual([]);
-		expect(active("/studio/library")).toEqual([]);
+		expect(active("/creator/catalog")).toEqual([]);
+		expect(active("/creator/library")).toEqual([]);
 	});
 });

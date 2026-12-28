@@ -11,7 +11,7 @@
  *   pair-scoped and not global.
  * - **Suspended accounts are absent** from a suggestion list, the same rule the
  *   creator listing runs.
- * - **Signed out means refused** — credits are written in the Studio, so there is no
+ * - **Signed out means refused** — credits are written on the Creator side, so there is no
  *   signed-out use for the door.
  * - **The answer carries the DID**, which is what a picked suggestion writes into the
  *   credit row — the acceptance keys on it, and the editor sends the field back verbatim.

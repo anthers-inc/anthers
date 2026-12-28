@@ -6,6 +6,7 @@ import {
 	publishingPermissionMissing,
 	usePublishingState,
 } from "@anthers/web-shared/publishing";
+import { studioUrl } from "@anthers/web-shared/studio";
 import { ExclamationTriangleIcon } from "@heroicons/react/24/outline";
 import { useState } from "react";
 import { useLocation } from "react-router-dom";
@@ -47,10 +48,10 @@ export default function PublishingPermissionBanner() {
 	// does not state the condition, so the banner stays there.
 	const params = new URLSearchParams(search);
 	const onAtprotoTab =
-		pathname === "/studio/settings" &&
+		pathname === studioUrl("/settings") &&
 		(params.get("tab") === "atproto" || params.has("publishing"));
 	if (onAtprotoTab && (publishing || interactions)) return null;
-	const showPublishing = publishing && pathname !== "/studio/works";
+	const showPublishing = publishing && pathname !== studioUrl("/works");
 	const showInteractions = interactions;
 	if (!showPublishing && !showInteractions) return null;
 

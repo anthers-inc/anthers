@@ -5,7 +5,7 @@
  * 🚨 **An admin account is a separate identity from an Anthers account, and nothing in this
  * file references `users`.** Platform authority — the legal queues, moderation, operations and
  * the books — lives here, on an email identity that signs in only at the admin host. An Anthers
- * account can be entered by an emailed code, by Bluesky, or by a desktop Studio's bearer token,
+ * account can be entered by an emailed code, by Bluesky, or by a desktop app's bearer token,
  * and if any of those also opened the console, taking over somebody's Anthers account would be
  * a route to platform authority. Keeping the two in separate tables, with separate codes and
  * separate sessions, is what makes that route not exist rather than merely be guarded.
