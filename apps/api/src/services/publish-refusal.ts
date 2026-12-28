@@ -73,7 +73,7 @@ export async function publishRefusal(
 		body: {
 			error: payoutRefusalMessage(standing, act),
 			code: "payouts_required",
-			// So the Studio can send them to the right place rather than guessing which half of
+			// So the Creator side can send them to the right place rather than guessing which half of
 			// the problem they have.
 			connected: standing.connected,
 		},

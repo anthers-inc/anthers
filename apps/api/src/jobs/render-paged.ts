@@ -472,7 +472,7 @@ async function runPagedRender(jobId: number) {
 				progress: 100,
 				etaSeconds: null,
 				// A retry that lands after an earlier attempt failed must not leave its
-				// error text on a row that is now finished — that is what the Studio reads.
+				// error text on a row that is now finished — that is what the Creator side reads.
 				errorMessage: "",
 				updatedAt: new Date(),
 			})

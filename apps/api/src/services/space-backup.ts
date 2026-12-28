@@ -324,9 +324,9 @@ export async function readSpaceArtifacts(
 /**
  * Capture every space one account owns, resolving its session once.
  *
- * ⭐ **One account is the unit, not one space.** A creator owns a Library space, a studio and
- * a gated space per published Work; resolving a session per space would multiply the PDS's
- * login budget by the number of things somebody published. The enumeration is
+ * ⭐ **One account is the unit, not one space.** A creator owns a Library space, a private space
+ * and a gated space per published Work; resolving a session per space would multiply the
+ * PDS's login budget by the number of things somebody published. The enumeration is
  * `ownedSpacesFor`, so "every space" means what the server says it is rather than what this
  * deployment remembers creating.
  */
@@ -489,8 +489,8 @@ export async function pruneSpaceBackups(
  * The storage prefix for one capture.
  *
  * ⚠️ **The key comes from the space URI, not from a constant.** The prefix is
- * `space-backups/{did}/{type}/{skey}/{stamp}` so a creator's studio (`self`) and a gated Work's
- * space (its public id) are different folders under one owner; interpolating a fixed
+ * `space-backups/{did}/{type}/{skey}/{stamp}` so a creator's private space (`self`) and a gated
+ * Work's space (its public id) are different folders under one owner; interpolating a fixed
  * `USER_SPACE_SKEY` here put every creator space on top of the Library's captures. DIDs, NSIDs
  * and record keys are all path-safe by their own grammars.
  */

@@ -20,7 +20,7 @@
  * one would be a lie a third party could not verify.
  */
 
-/** The creator-space type: the studio keyed `self`, a gated Work keyed by its public id. */
+/** The creator-space type: the creator's own space keyed `self`, a gated Work keyed by its public id. */
 export const CREATOR_SPACE_TYPE = "org.anthers.creatorSpace";
 
 /**
@@ -74,10 +74,10 @@ export interface DraftWorkState {
  * One `org.anthers.draft` record.
  *
  * ⚠️ **The draft is a copy of the Work's private half, not a second editable copy.** The
- * Studio still writes the row, and this record is the projection the creator owns; two
- * editable homes would be two answers to what a draft says. Publishing creates a different
- * record in the public repository, and `publishedAs` is the pointer that keeps the pair
- * legible without pretending their URIs are the same.
+ * Creator side still writes the row, and this record is the projection the creator owns;
+ * two editable homes would be two answers to what a draft says. Publishing creates a
+ * different record in the public repository, and `publishedAs` is the pointer that keeps
+ * the pair legible without pretending their URIs are the same.
  */
 export type DraftWorkRecord = {
 	$type: typeof CREATOR_SPACE_COLLECTIONS.draft;

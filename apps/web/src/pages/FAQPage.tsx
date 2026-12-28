@@ -24,6 +24,7 @@ import { Link, useLocation } from "@anthers/web-shared/router";
 import { useEffect } from "react";
 import { FAQAccordion } from "../components/ui/FAQ";
 import { ALL_FAQ_ITEMS, FAQ_CATEGORIES } from "../content/faq";
+import { WIKI_WHAT_ANTHERS_IS_URL } from "../lib/wiki";
 
 const serif = { fontFamily: FONTS.fraunces };
 
@@ -106,12 +107,14 @@ export default function FAQPage() {
 							<Link to="/about" className="btn btn-primary rounded-lg px-7">
 								About Anthers
 							</Link>
-							<Link
-								to="/resources"
+							<a
+								href={WIKI_WHAT_ANTHERS_IS_URL}
+								target="_blank"
+								rel="noopener noreferrer"
 								className="btn btn-outline rounded-lg border-base-content/20 px-7"
 							>
-								Resources
-							</Link>
+								Wiki
+							</a>
 						</div>
 					</Reveal>
 				</div>

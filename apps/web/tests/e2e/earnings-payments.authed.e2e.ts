@@ -773,7 +773,7 @@ test("Payments leads with the payout flow in the order a creator can act on it",
 
 	// A wide screen puts all five stages in one row, where equal widths are measurable.
 	await page.setViewportSize({ width: 1600, height: 1000 });
-	await page.goto("/studio/payments");
+	await page.goto("/creator/payments");
 
 	// One section for the window's earnings, never a separate cycle and lifetime section.
 	await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Payout Flow", "Earnings"]);
@@ -879,7 +879,7 @@ test("Stripe Status does not say Ready when payouts cannot reach the bank", asyn
 	await mockStripeStatus(page, stripeStatus({ payoutsEnabled: false }));
 	await mockEarnings(page);
 
-	await page.goto("/studio/payments");
+	await page.goto("/creator/payments");
 	const status = page.getByRole("region", { name: "Payout Flow" });
 	await expect(status.getByText("Payouts Not Ready", { exact: true })).toBeVisible();
 	await expect(status.getByText("Stripe cannot send money to your bank yet.")).toBeVisible();
@@ -900,7 +900,7 @@ test("pending money without a date says Stripe has not provided one", async ({ p
 	);
 	await mockEarnings(page);
 
-	await page.goto("/studio/payments");
+	await page.goto("/creator/payments");
 
 	const pending = page
 		.getByRole("region", { name: "Payout Flow" })
@@ -920,7 +920,7 @@ test("This Cycle opens on Daily, requests the pair, and names its own month and 
 	const asked: AskedPair[] = [];
 	await mockEarnings(page, asked);
 
-	await page.goto("/studio/payments");
+	await page.goto("/creator/payments");
 
 	const section = page.getByRole("region", { name: "Earnings" });
 	await expect(section.getByLabel("Scope", { exact: true })).toHaveValue("cycle");
@@ -979,7 +979,7 @@ test("This Quarter resets the grain to Monthly and asks for the new pair", async
 	const asked: AskedPair[] = [];
 	await mockEarnings(page, asked);
 
-	await page.goto("/studio/payments");
+	await page.goto("/creator/payments");
 	const section = page.getByRole("region", { name: "Earnings" });
 	await expect(section.getByText("$7.75")).toBeVisible();
 
@@ -1028,7 +1028,7 @@ test("Weekly changes only the chart; the scope summary keeps the quarter's total
 	const asked: AskedPair[] = [];
 	await mockEarnings(page, asked);
 
-	await page.goto("/studio/payments");
+	await page.goto("/creator/payments");
 	const section = page.getByRole("region", { name: "Earnings" });
 	await section.getByLabel("Scope", { exact: true }).selectOption("quarter");
 	await expect(section.getByText("$13.55")).toBeVisible();
@@ -1065,7 +1065,7 @@ test("the chart pairs a Minutes bar with each money stack and prints both values
 	await mockStripeStatus(page);
 	await mockEarnings(page);
 
-	await page.goto("/studio/payments");
+	await page.goto("/creator/payments");
 	const section = page.getByRole("region", { name: "Earnings" });
 
 	// A dated chart: Minutes are their own bar series beside the money stack, never a line.
@@ -1130,7 +1130,7 @@ test("a long monthly chart thins its value labels without hiding them", async ({
 	await mockStripeStatus(page);
 	await mockEarnings(page);
 
-	await page.goto("/studio/payments");
+	await page.goto("/creator/payments");
 	const section = page.getByRole("region", { name: "Earnings" });
 	await section.getByLabel("Scope", { exact: true }).selectOption("lifetime");
 
@@ -1174,7 +1174,7 @@ test("By Work uses the scope summary and the scope's own Work rows", async ({ pa
 	const asked: AskedPair[] = [];
 	await mockEarnings(page, asked);
 
-	await page.goto("/studio/payments");
+	await page.goto("/creator/payments");
 	const section = page.getByRole("region", { name: "Earnings" });
 	const sourceButton = section.getByRole("button", { name: "By Source" });
 	const workButton = section.getByRole("button", { name: "By Work" });
@@ -1298,7 +1298,7 @@ test("Lifetime has no comparison and keeps money movement inside the one Earning
 	const asked: AskedPair[] = [];
 	await mockEarnings(page, asked);
 
-	await page.goto("/studio/payments");
+	await page.goto("/creator/payments");
 	const section = page.getByRole("region", { name: "Earnings" });
 	await section.getByLabel("Scope", { exact: true }).selectOption("lifetime");
 
@@ -1373,7 +1373,7 @@ test("a late answer for an abandoned scope cannot replace the current pair", asy
 		});
 	});
 
-	await page.goto("/studio/payments");
+	await page.goto("/creator/payments");
 	const section = page.getByRole("region", { name: "Earnings" });
 	await expect(section.getByText("$7.75")).toBeVisible();
 
@@ -1423,7 +1423,7 @@ test("a late weekly answer cannot replace the monthly chart the creator chose", 
 		await route.fulfill({ json: earningsFor("quarter", grain) });
 	});
 
-	await page.goto("/studio/payments");
+	await page.goto("/creator/payments");
 	const section = page.getByRole("region", { name: "Earnings" });
 	await section.getByLabel("Scope", { exact: true }).selectOption("quarter");
 	await expect(section.getByText("Q4 2026, month by month")).toBeVisible();
@@ -1460,7 +1460,7 @@ test("a failed earnings read is not a scope that earned nothing, and Retry re-as
 		return route.fulfill({ json: earningsFor("cycle", "daily") });
 	});
 
-	await page.goto("/studio/payments");
+	await page.goto("/creator/payments");
 	const section = page.getByRole("region", { name: "Earnings" });
 
 	await expect(section.getByText(/could not load your earnings/i)).toBeVisible();
@@ -1481,7 +1481,7 @@ test("a scope with nothing recorded says so without fake bars", async ({ page, c
 		route.fulfill({ json: zeroEarnings() }),
 	);
 
-	await page.goto("/studio/payments");
+	await page.goto("/creator/payments");
 	const section = page.getByRole("region", { name: "Earnings" });
 
 	await expect(section.getByText("No earnings are recorded for November 2026.")).toBeVisible();
@@ -1508,7 +1508,7 @@ test("all-zero money with attention keeps the Minutes bars", async ({ page, cont
 		route.fulfill({ json: zeroEarnings(45) }),
 	);
 
-	await page.goto("/studio/payments");
+	await page.goto("/creator/payments");
 	const section = page.getByRole("region", { name: "Earnings" });
 
 	// Money is zero, but the days were watched: the Minutes bars are drawn and labeled, and
@@ -1542,7 +1542,7 @@ test("scope and grain changes keep the Stripe return parameter and an existing c
 	const asked: AskedPair[] = [];
 	await mockEarnings(page, asked);
 
-	await page.goto("/studio/payments?stripe=refresh&cycle=2026-10-01");
+	await page.goto("/creator/payments?stripe=refresh&cycle=2026-10-01");
 
 	const section = page.getByRole("region", { name: "Earnings" });
 	await expect.poll(() => asked.length).toBeGreaterThan(0);
@@ -1575,9 +1575,9 @@ test("the old Earnings address redirects to Payments", async ({ page, context })
 	await signInAsCreator(context);
 	await mockEarnings(page);
 
-	await page.goto("/studio/settings?tab=earnings");
+	await page.goto("/creator/settings?tab=earnings");
 
-	await expect(page).toHaveURL(/\/studio\/payments$/);
+	await expect(page).toHaveURL(/\/creator\/payments$/);
 });
 
 test("Analytics has no Revenue card and asks for no earnings", async ({ page, context }) => {
@@ -1605,7 +1605,7 @@ test("Analytics has no Revenue card and asks for no earnings", async ({ page, co
 		route.fulfill({ json: { timeseries: [] } }),
 	);
 
-	await page.goto("/studio/analytics");
+	await page.goto("/creator/analytics");
 
 	await expect(page.getByRole("heading", { name: "Analytics" })).toBeVisible();
 	await expect(page.getByText("Total Views")).toBeVisible();
@@ -1619,7 +1619,7 @@ test("Communications names the Stripe movement, not the later bank payout", asyn
 }) => {
 	await signInAsCreator(context);
 
-	await page.goto("/studio/settings?tab=communications");
+	await page.goto("/creator/settings?tab=communications");
 
 	await expect(page.getByText("Balance Transfers", { exact: true })).toBeVisible();
 	await expect(page.getByText("Payouts", { exact: true })).toHaveCount(0);

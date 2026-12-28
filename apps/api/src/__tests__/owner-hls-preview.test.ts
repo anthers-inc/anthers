@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * A creator plays their own finished video Work from the Studio, through the same
+ * A creator plays their own finished video Work from the Creator side, through the same
  * access-checked delivery route every other viewer gets.
  *
  * 🚨 **The owner branch of `GET /works/:id` was the one branch that returned the transcode
@@ -26,7 +26,7 @@
  * playlists are share-link-hls.test.ts's subject; this file is about who is handed the
  * route URL.
  *
- * The save routes are held to the same rewrite (Parker, 2026-10-16 — the Studio's video
+ * The save routes are held to the same rewrite (Parker, 2026-10-16 — the Creator side's video
  * player flipped to the raw URL the moment a thumbnail save adopted the response, and the
  * console filled with 404s): the work edit (`PATCH /works/:id`), and the read a frame take
  * leaves the creator's page on once the queued extraction lands.
@@ -246,7 +246,7 @@ async function runDeliveryModeSuite(): Promise<void> {
 			const { work } = await res.json();
 
 			// The owner shape itself answered — the editable access table, not a verdict,
-			// is what the Studio's editor round-trips.
+			// is what the Creator side's editor round-trips.
 			expect(Array.isArray(work.access)).toBe(true);
 			expect(work.transcoding.hlsManifestUrl).toBe(
 				`${ORIGIN}/api/content/works/${videoId}/hls/master.m3u8`,
@@ -268,7 +268,7 @@ async function runDeliveryModeSuite(): Promise<void> {
 
 		it("a save's response runs the same rewrite, so the player never flips to the raw URL", async () => {
 			// The edit route passes the job row through `serializeWork` whole, and the
-			// Studio adopts the response — this save is where the leak showed.
+			// Creator side adopts the response — this save is where the leak showed.
 			const res = await req(`/api/content/works/${videoId}`, {
 				method: "PATCH",
 				headers: { Cookie: creatorCookie, "Content-Type": "application/json", Origin: ORIGIN },

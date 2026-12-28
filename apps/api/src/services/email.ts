@@ -1045,7 +1045,7 @@ export async function sendCreatorRefundReceiptEmail(args: {
  * its own fee. This email marks the first, so it says the money is in their balance and
  * waiting, not "sent to your bank" — that step is theirs, and these accounts pay out
  * manually. The line they'll match it against is the transfer record shown on their
- * Studio Payments page.
+ * Creator Payments page.
  *
  * Deliberately a receipt and not a notification (Parker, 2026-10-08): money stays out of
  * the in-app feed, the bell is for people, not payments. The transfer row is the money
@@ -1070,7 +1070,7 @@ export function renderPayoutReceiptEmail(args: {
 				total: args.amount,
 			})}
 			<p style="margin:0 0 18px;"><strong style="color:${MEADOW.ink};">${usd(args.amount)}</strong> is in your account's balance now. Moving it to your bank is your choice, whenever you like — that payout, and its fee, stays yours.</p>
-			<p style="margin:0 0 18px;"><a href="${frontendUrl()}/studio/payments" style="color:${BRAND};">Your balance and transfer record</a> are on your Creator Payments page.</p>
+			<p style="margin:0 0 18px;"><a href="${frontendUrl()}/creator/payments" style="color:${BRAND};">Your balance and transfer record</a> are on your Creator Payments page.</p>
 			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">You're receiving this because receipt emails are on for your creator account; you can turn them off in Creator Settings. Anthers keeps none of this money.</p>`,
 		),
 	};

@@ -402,14 +402,15 @@ export interface SpaceEnumerationOptions extends RegistryOptions {
 }
 
 /**
- * Every space an account owns: its Library, its studio, and each gated Work's space.
+ * Every space an account owns: its Library, its creator space, and each gated Work's space.
  *
  * ⭐ **The PDS's `listSpaces` is the address of record for creator spaces.** `works.draft_uri`,
  * `gated_space_uri` and `manifest_uri` are pointers to records *inside* those spaces, written
  * after the record is verified; they are not the enumeration source. Asking the server is what
- * picks up a studio whose Work rows are gone, a gated space whose pointer a failed write never
- * stored, and an empty space that was created and holds nothing yet — and it is what keeps a
- * deleted space out, rather than leaving a row for the nightly sweep to fail against forever.
+ * picks up a creator space whose Work rows are gone, a gated space whose pointer a failed
+ * write never stored, and an empty space that was created and holds nothing yet — and it is
+ * what keeps a deleted space out, rather than leaving a row for the nightly sweep to fail
+ * against forever.
  * The 71.05 rule already says this: the registry is an index, and `listSpaces` rebuilds it.
  *
  * Registered rows come first, so a caller that wants "the Library" keeps finding it there. The
@@ -496,10 +497,10 @@ export async function ownedSpacesFromSource(
  *
  * ⚠️ **The two sources are deliberately different questions.** A registry row is a space this
  * deployment knows it created; a Work with a draft or gated address is a creator whose space
- * the Studio has written into. Neither alone reaches every owner — a creator who never saved
- * anything has no registry row, and a user who saved but published nothing has no Work. The
- * union is the smallest set that can hold an owned space, and `ownedSpacesFor` decides which
- * spaces each account actually has.
+ * the Creator side has written into. Neither alone reaches every owner — a creator who never
+ * saved anything has no registry row, and a user who saved but published nothing has no
+ * Work. The union is the smallest set that can hold an owned space, and `ownedSpacesFor`
+ * decides which spaces each account actually has.
  */
 export async function accountsOwningSpaces(limit = 100): Promise<number[]> {
 	const [registered, creators] = await Promise.all([

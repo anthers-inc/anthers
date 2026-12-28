@@ -71,7 +71,7 @@ const creatorName = `dmca_creator_${id}`;
 const otherCreatorName = `dmca_other_${id}`;
 
 let creator: string;
-/** The creator's session token, sent as the desktop Studio would send it. */
+/** The creator's session token, sent as the desktop app would send it. */
 let creatorToken: string;
 let operator: AdminFixture;
 /** The admin session cookie every console request below is made with. */

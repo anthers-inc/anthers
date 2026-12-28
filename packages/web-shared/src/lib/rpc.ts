@@ -119,7 +119,7 @@ export function apiSendsCookies(): boolean {
  *
  * There was a `studio.<host>` branch until 2026-08-11 that stripped the label to reach
  * the apex API, because the Studio was a separate cross-origin subdomain. It merged into
- * this app at `/studio`; the subdomain is gone and nothing serves it.
+ * this app at `/creator`; the subdomain is gone and nothing serves it.
  */
 export function apiBaseUrl(): string {
 	const native = nativeRuntime();

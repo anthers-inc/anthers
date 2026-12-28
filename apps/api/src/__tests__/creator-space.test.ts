@@ -13,10 +13,10 @@ import { db } from "@anthers/db/client";
 import { workAssets, works } from "@anthers/db/schema";
 import { eq } from "drizzle-orm";
 import {
+	creatorSpaceUri,
 	gatedSpaceUri,
 	linkCreatorSpace,
 	removeCreatorSpace,
-	studioSpaceUri,
 	syncCreatorSpace,
 } from "../services/creator-space.js";
 import {
@@ -79,19 +79,19 @@ describe("creator spaces", () => {
 		});
 
 		const result = await sync(ctx, row.id);
-		const studio = studioSpaceUri(ctx.did);
+		const ownSpace = creatorSpaceUri(ctx.did);
 		expect(result.refs.draftUri).toBe(
-			`${studio}/${ctx.did}/${CREATOR_SPACE_COLLECTIONS.draft}/${row.publicId}`,
+			`${ownSpace}/${ctx.did}/${CREATOR_SPACE_COLLECTIONS.draft}/${row.publicId}`,
 		);
 		expect(result.refs.spaceUri).toBeNull();
 		expect(result.refs.manifestUri).toBeNull();
 
 		// The space is the creator's alone: the personal policy, which has no member list.
-		expect(ctx.pds.spaces.get(studio)?.policy).toEqual({
+		expect(ctx.pds.spaces.get(ownSpace)?.policy).toEqual({
 			$type: "com.atproto.personalspace.policy",
 		});
 
-		const drafts = ctx.pds.recordsIn(studio, CREATOR_SPACE_COLLECTIONS.draft);
+		const drafts = ctx.pds.recordsIn(ownSpace, CREATOR_SPACE_COLLECTIONS.draft);
 		expect(drafts).toHaveLength(1);
 		expect(drafts[0]?.value).toMatchObject({
 			$type: CREATOR_SPACE_COLLECTIONS.draft,
@@ -185,7 +185,7 @@ describe("creator spaces", () => {
 		expect(result.refs.spaceUri).toBeNull();
 		// Only the creator's own space (`self`), never one keyed by the Work.
 		expect(ctx.pds.spaces.has(gatedSpaceUri(ctx.did, row.publicId))).toBe(false);
-		expect(ctx.pds.spaces.has(studioSpaceUri(ctx.did))).toBe(true);
+		expect(ctx.pds.spaces.has(creatorSpaceUri(ctx.did))).toBe(true);
 	});
 
 	it("converges on a second run and fills the one pointer the order of writes defers", async () => {
@@ -198,13 +198,13 @@ describe("creator spaces", () => {
 		});
 
 		const first = await sync(ctx, row.id);
-		const studio = studioSpaceUri(ctx.did);
-		expect(ctx.pds.recordsIn(studio, CREATOR_SPACE_COLLECTIONS.draft)).toHaveLength(1);
+		const ownSpace = creatorSpaceUri(ctx.did);
+		expect(ctx.pds.recordsIn(ownSpace, CREATOR_SPACE_COLLECTIONS.draft)).toHaveLength(1);
 
 		const listing = `at://${ctx.did}/org.anthers.work/3kabc`;
 		await linkCreatorSpace(first, listing, null, { fetchImpl: ctx.pds.fetch });
 
-		const draft = ctx.pds.recordsIn(studio, CREATOR_SPACE_COLLECTIONS.draft)[0];
+		const draft = ctx.pds.recordsIn(ownSpace, CREATOR_SPACE_COLLECTIONS.draft)[0];
 		expect((draft?.value as { publishedAs?: string }).publishedAs).toBe(listing);
 		const manifest = ctx.pds.recordsIn(
 			gatedSpaceUri(ctx.did, row.publicId),
@@ -219,15 +219,15 @@ describe("creator spaces", () => {
 			[...ctx.pds.spaces.keys()].filter((uri) => uri.endsWith(`/${CREATOR_SPACE_TYPE}/self`)),
 		).toHaveLength(1);
 		expect(ctx.pds.spaces.has(gatedSpaceUri(ctx.did, row.publicId))).toBe(true);
-		expect(ctx.pds.recordsIn(studio, CREATOR_SPACE_COLLECTIONS.draft)).toHaveLength(1);
+		expect(ctx.pds.recordsIn(ownSpace, CREATOR_SPACE_COLLECTIONS.draft)).toHaveLength(1);
 
 		// Taking the listing down clears the pointer; it does not delete the creator's copy.
 		await linkCreatorSpace(second, null, listing, { fetchImpl: ctx.pds.fetch });
-		const cleared = ctx.pds.recordsIn(studio, CREATOR_SPACE_COLLECTIONS.draft)[0];
+		const cleared = ctx.pds.recordsIn(ownSpace, CREATOR_SPACE_COLLECTIONS.draft)[0];
 		expect((cleared?.value as { publishedAs?: string }).publishedAs).toBeUndefined();
 	});
 
-	it("removes a deleted Work's gated space and draft, and keeps the creator's studio", async () => {
+	it("removes a deleted Work's gated space and draft, and keeps the creator's own space", async () => {
 		const ctx = await context();
 		const row = await work(ctx, {
 			type: "text",
@@ -236,24 +236,24 @@ describe("creator spaces", () => {
 			access: [{ threshold: 0, allow: true, price: "5.00" }],
 		});
 		await sync(ctx, row.id);
-		const studio = studioSpaceUri(ctx.did);
+		const ownSpace = creatorSpaceUri(ctx.did);
 		const gated = gatedSpaceUri(ctx.did, row.publicId);
-		expect(ctx.pds.spaces.has(studio)).toBe(true);
+		expect(ctx.pds.spaces.has(ownSpace)).toBe(true);
 		expect(ctx.pds.spaces.has(gated)).toBe(true);
 
 		await removeCreatorSpace(
 			{
 				creatorId: ctx.userId,
 				publicId: row.publicId,
-				draftUri: `${studio}/${ctx.did}/${CREATOR_SPACE_COLLECTIONS.draft}/${row.publicId}`,
+				draftUri: `${ownSpace}/${ctx.did}/${CREATOR_SPACE_COLLECTIONS.draft}/${row.publicId}`,
 				gatedSpaceUri: gated,
 			},
 			{ resolveSession: ctx.resolveSession, fetchImpl: ctx.pds.fetch },
 		);
 
 		expect(ctx.pds.spaces.has(gated)).toBe(false);
-		expect(ctx.pds.recordsIn(studio, CREATOR_SPACE_COLLECTIONS.draft)).toHaveLength(0);
-		expect(ctx.pds.spaces.has(studio)).toBe(true);
+		expect(ctx.pds.recordsIn(ownSpace, CREATOR_SPACE_COLLECTIONS.draft)).toHaveLength(0);
+		expect(ctx.pds.spaces.has(ownSpace)).toBe(true);
 	});
 
 	it("treats a server with no space endpoints as an ordinary skip", async () => {

@@ -73,7 +73,7 @@ beforeAll(async () => {
 		chargesEnabled: true,
 	});
 
-	// The other direction: fully payable, but the person turned the Studio off, which is them
+	// The other direction: fully payable, but the person turned the Creator side off, which is them
 	// saying they are not a creator here. A Stripe account does not overrule that.
 	modeOffWithPayouts = await createAccount(`cs_off_${run}`);
 	await enablePayoutsFor(modeOffWithPayouts.userId);

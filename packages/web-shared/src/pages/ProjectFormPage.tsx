@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The **creation** form for a Project — one route, `/studio/projects/new`, and the only
+ * The **creation** form for a Project — one route, `/creator/projects/new`, and the only
  * screen left at which a Project is built rather than seen (the unified-editor pass,
  * 2026-10-17). Editing happens on the Project's own page, where the shelves and the
  * pencilled fields live; this route's edit form folded away to the redirect below.

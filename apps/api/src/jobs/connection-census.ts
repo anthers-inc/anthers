@@ -6,7 +6,7 @@
  * because nothing else notices its failure: the 2026-09-18 crash, where a restarted worker
  * was refused by a cluster whose slots dead workers were still holding, and the 2026-10-10
  * burst stall, where pg-boss's pool timed out acquiring for five minutes and nothing alerted
- * — the Studio stopped advancing and the only reason anybody knew was that Parker looked.
+ * — the Creator side stopped advancing and the only reason anybody knew was that Parker looked.
  *
  * The job answers the standing-check question in two directions. **The census sweep** reads
  * the cluster's limits from `pg_settings` and its current backends from `pg_stat_activity`,

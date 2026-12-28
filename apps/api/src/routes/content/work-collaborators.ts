@@ -140,7 +140,7 @@ export const workCollaboratorRoutes = new Hono()
 				kind: "work_collab_invite",
 				title: `${user.displayName || user.handle} invited you to co-own ${work.title || "a Work"}`,
 				body: "Both of you can edit it, each of you can leave, and its earnings are split evenly.",
-				linkPath: "/studio/settings?tab=collabs",
+				linkPath: "/creator/settings?tab=collabs",
 				dedupeKey: `work-collab-invite:${workId}:${target.id}:${row.createdAt.getTime()}`,
 			});
 
@@ -315,7 +315,7 @@ export const workCollaboratorRoutes = new Hono()
 				kind: "work_collab_declined",
 				title: `${user.displayName || user.handle} declined the Work collaboration`,
 				body: "The Work stays with its current owners. You can send another invitation later.",
-				linkPath: "/studio/settings?tab=collabs",
+				linkPath: "/creator/settings?tab=collabs",
 				dedupeKey: `work-collab-declined:${row.id}:${Date.now()}`,
 			});
 		}
@@ -504,7 +504,7 @@ export const workCollaboratorRoutes = new Hono()
 				kind: "work_publisher_handover",
 				title: `${user.displayName || user.handle} wants to make you the publisher of ${work.title || "a Work"}`,
 				body: "The publisher holds the Work's listing home. Your share, editing rights and the split do not change.",
-				linkPath: "/studio/settings?tab=collabs",
+				linkPath: "/creator/settings?tab=collabs",
 				dedupeKey: `work-publisher-handover:${handover.id}`,
 			});
 
@@ -608,7 +608,7 @@ export const workCollaboratorRoutes = new Hono()
 			kind: "work_publisher_handover_declined",
 			title: `${user.displayName || user.handle} declined the publisher role`,
 			body: "The Work stays as it is. Ownership, editing and the split are unchanged.",
-			linkPath: "/studio/settings?tab=collabs",
+			linkPath: "/creator/settings?tab=collabs",
 			dedupeKey: `work-publisher-handover-declined:${handover.id}`,
 		});
 		return c.json({ declined: true });

@@ -338,7 +338,7 @@ test("a video Work takes its file on the page and edits while the file uploads",
 	await expect(page.getByText("Written while it uploaded.")).toBeVisible();
 
 	// ── And the server holds the same ───────────────────────────────────────
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 	await expect(rowFor(page)).not.toContainText("No file");
 
 	const [work] = (await ownWorks()).filter((w) => w.title === STEM);
@@ -456,7 +456,7 @@ test("a Work's page and the Works list follow its processing", async ({ page, co
 		etaSeconds: 150,
 	});
 
-	await page.goto(`/studio/works/${work.publicId}/edit`);
+	await page.goto(`/creator/works/${work.publicId}/edit`);
 	// The editing surface is the Work's own page (2026-10-13); the processing reads in the
 	// media manager's Source section, where the file's machinery lives (2026-10-23).
 	await expect(page).toHaveURL(/\/works\/[^/?]+$/);
@@ -469,12 +469,12 @@ test("a Work's page and the Works list follow its processing", async ({ page, co
 	// (Parker, 2026-10-17): the original and the ladder — each yellow while the run has
 	// not produced it — and the estimate a line of its own, because a chip has no room
 	// for it.
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 	const row = page.locator("tbody tr").filter({ hasText: `${STEM} processing` });
 	await expect(row.getByText("Original", { exact: true })).toBeVisible();
 	await expect(row.getByText("Ladder", { exact: true })).toBeVisible();
 	await expect(row.getByText("About 3 minutes left")).toBeVisible();
-	await page.goto(`/studio/works/${work.publicId}/edit`);
+	await page.goto(`/creator/works/${work.publicId}/edit`);
 	// The fresh page opens on the Work's own page; the processing lives in the media
 	// manager's Source section, which each visit opens on Delivery.
 	await page.getByRole("button", { name: "Edit Media" }).click();

@@ -100,7 +100,7 @@ export async function publishScheduled(now: Date = new Date()): Promise<number> 
 					kind: "scheduled_publish_refused",
 					title: `“${post.title || "Your post"}” wasn't published as scheduled`,
 					body: `${refusal.body.error} The schedule has been cleared, so nothing goes out until you publish or schedule it again.`,
-					linkPath: `/studio/posts/${post.slug}/edit`,
+					linkPath: `/creator/posts/${post.slug}/edit`,
 					// Per schedule rather than per post: rescheduling and being refused again is news.
 					dedupeKey: `scheduled-publish-refused:${post.id}:${scheduledFor.toISOString()}`,
 				});

@@ -19,9 +19,9 @@
  * ⭐ **The profile row above all of this is not in the list, and cannot be** (2026-10-23). The
  * creator's own profile leads the nav, carrying their thumbnail and name, and it lives in
  * `LoggedInLayout.tsx` because its label is the signed-in account's rather than a constant.
- * `/studio` is a redirect to the Works page, the creator's front door.
+ * `/creator` is a redirect to the Works page, the creator's front door.
  *
- * Every path comes from `studioUrl`, the one place the `/studio` prefix is written.
+ * Every path comes from `studioUrl`, the one place the `/creator` prefix is written.
  */
 
 import { studioUrl } from "@anthers/web-shared/studio";
@@ -78,7 +78,7 @@ export const STUDIO_NAV: readonly StudioNavPlace[] = [
 		owns: [studioUrl("/projects")],
 	},
 	// Works, NOT a "Library" tab. Library is the bound term for the USER's own owned content,
-	// and `/studio/library` redirects to the Works page — kept for bookmarks predating the
+	// and `/creator/library` redirects to the Works page — kept for bookmarks predating the
 	// 2026-08-13 rename. "Catalog" is the noun for the whole body of work; a Work's own pages
 	// count as this tab's.
 	{

@@ -23,7 +23,7 @@ test.describe("third-party requests", () => {
 	// Marketing routes reachable with no API behind them (the preview is static).
 	// Deliberately includes the heaviest ones — decor, charts, and the wiki's own
 	// MDX pipeline are where an external asset would most plausibly sneak in.
-	const ROUTES = ["/", "/about", "/for-creators", "/for-users", "/resources"];
+	const ROUTES = ["/", "/about", "/for-creators", "/for-users", "/faq"];
 
 	for (const route of ROUTES) {
 		test(`${route} requests nothing off-origin`, async ({ page }) => {

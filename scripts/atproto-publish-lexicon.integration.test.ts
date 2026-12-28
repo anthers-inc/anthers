@@ -32,6 +32,10 @@ import { type SessionWriter, sessionWriter } from "./atproto-writer.js";
 import { publishedPath } from "./lexicon-evolution.js";
 
 const SERVICE = process.env.ATPROTO_TEST_PDS;
+const BLUESKY_STAND_IN = process.env.BLUESKY_STAND_IN_URL;
+const rehearsalAccount = JSON.parse(
+	readFileSync(join(import.meta.dir, "atproto-network/rehearsal-account.json"), "utf8"),
+) as { handle: string; password: string };
 const handle = `lex-${Date.now().toString(36)}${SERVICE ? await offeredDomain(SERVICE) : ""}`;
 
 /** The first handle domain a server offers, with its leading dot. */
@@ -62,6 +66,30 @@ afterAll(async () => {
 	if (scratch) rmSync(scratch, { recursive: true, force: true });
 	for (const plan of plans)
 		await writer?.deleteRecord(SCHEMA_COLLECTION, plan.rkey).catch(() => {});
+});
+
+describe.skipIf(!BLUESKY_STAND_IN)("the rehearsal account a make dev session creates", () => {
+	it("accepts the documented login and runs a rehearsal publish against its repo", async () => {
+		const writer = await sessionWriter({
+			service: BLUESKY_STAND_IN as string,
+			identifier: rehearsalAccount.handle,
+			password: rehearsalAccount.password,
+		});
+		expect(writer.did).toStartWith("did:");
+
+		const plan = plans.find((p) => p.nsid === "org.anthers.work");
+		if (!plan) throw new Error("org.anthers.work is missing from lexicons/");
+		const target: PublishTarget = {
+			writer,
+			rehearsal: true,
+			resolveTxt: async () => [],
+			copies: publishedCopies(),
+		};
+		expect(await publishPlan(plan, target)).toMatchObject({
+			nsid: plan.nsid,
+			status: "published",
+		});
+	});
 });
 
 describe.skipIf(!SERVICE)("publishing Anthers' schemas to a real server", () => {

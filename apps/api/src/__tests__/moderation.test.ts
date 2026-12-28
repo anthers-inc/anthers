@@ -93,7 +93,7 @@ let admin: string;
 let operator: AdminFixture;
 let userA: string;
 let userB: string;
-/** userB's session token, sent as the desktop Studio would send it. */
+/** userB's session token, sent as the desktop app would send it. */
 let userBToken: string;
 let slug: string;
 let workId: number;

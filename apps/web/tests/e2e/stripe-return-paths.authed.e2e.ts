@@ -12,7 +12,7 @@
  *
  * ⚠️ **Assert what is on the page, never only the URL.** A wrong path here resolves — that is
  * the whole trap — so `toHaveURL` would pass on the broken version. The same lesson
- * `studio-routes.authed.e2e.ts` learned when three Studio buttons went to real, wrong pages.
+ * `creator-routes.authed.e2e.ts` learned when three creator-side buttons went to real, wrong pages.
  */
 
 import { STRIPE_RETURN_PATHS } from "@anthers/shared/redirect-paths";
@@ -110,3 +110,20 @@ for (const [key, path] of Object.entries(STRIPE_RETURN_PATHS)) {
 		expect(errors, `${path} threw`).toEqual([]);
 	});
 }
+
+test("a Stripe return addressed to the old creator prefix still lands on Payments with its parameter", async ({
+	page,
+	context,
+}) => {
+	// Checkout sessions created before the address moved carry the old return legs in
+	// Stripe's own session, so the redirect has to keep `?stripe=` intact for them.
+	await signInAsCreator(context);
+
+	const errors: string[] = [];
+	page.on("pageerror", (e) => errors.push(e.message));
+
+	await page.goto("/studio/payments?stripe=refresh");
+	await expect(page).toHaveURL(/\/creator\/payments\?stripe=refresh$/);
+	await EXPECTATIONS.connectRefresh(page);
+	expect(errors, "the old return path threw").toEqual([]);
+});

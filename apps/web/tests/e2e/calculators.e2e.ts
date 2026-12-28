@@ -23,42 +23,37 @@ function trackErrors(page: Page): string[] {
 }
 
 test.describe("Resources calculators", () => {
-	test("landing groups its resources and cards navigate", async ({ page }) => {
-		const errors = trackErrors(page);
-		await page.goto("/resources");
-		await expect(page.getByRole("heading", { name: "Check our math" })).toBeVisible();
+	// The Resources hub and the all-in-one pay comparison live on the wiki now, so both
+	// old addresses leave the app for the pages that replaced them. The wiki is stubbed at
+	// the route so the test never depends on the network.
+	for (const [path, url] of [
+		["/resources", "https://anthers.wiki/introduction/what-anthers-is"],
+		[
+			"/resources/pay-comparison",
+			"https://anthers.wiki/getting-paid/what-you-keep-on-each-platform",
+		],
+	]) {
+		test(`the retired ${path} lands on the wiki`, async ({ page }) => {
+			await page.route("https://anthers.wiki/**", (route) =>
+				route.fulfill({ contentType: "text/html", body: "<h1>wiki</h1>" }),
+			);
+			await page.goto(path);
+			await expect(page).toHaveURL(url);
+		});
+	}
 
-		// The groups the page is organized into — one per audience, flagship-led, with the
-		// comparisons as the strip both audiences read. These headings are the structure, so
-		// guard them against a silent regression.
-		// (<Reveal> only fades content in on scroll, but it animates opacity — which
-		// Playwright still counts as visible — so below-fold assertions hold here.)
-		await expect(page.getByRole("heading", { name: "Follow your own money" })).toBeVisible();
-		await expect(page.getByRole("heading", { name: "What working here pays" })).toBeVisible();
-		await expect(page.getByRole("heading", { name: "The mechanism, drawn" })).toBeVisible();
-		await expect(page.getByRole("heading", { name: "How we stack up" })).toBeVisible();
-
-		// 🚨 **A dangling `/demo-*` card is not visible from this page's other assertions.**
-		// Every one of them looks at what rendered; a link nobody clicks renders fine. So the
-		// count below is the only thing here that would notice one, and it is cheap enough to
-		// keep even though those paths now answer with a 404 rather than a plausible page.
-		const demoLinks = await page.locator('a[href*="/demo-"]').count();
-		expect(demoLinks, "the resources index links to a retired demo page").toBe(0);
-
-		// Each audience category opens on its flagship card. The creator category's two
-		// staging calculators were absorbed by their flagship (2026-10-18) — so a staging
-		// link returning is this suite's way of noticing.
-		await expect(page.getByRole("link", { name: "Your Media Month" }).first()).toBeVisible();
-		await expect(page.getByRole("link", { name: "How the Money Moves" }).first()).toBeVisible();
-		await expect(page.getByRole("link", { name: "Your Financials on Anthers" })).toBeVisible();
-		const absorbed = await page
-			.locator('a[href*="/resources/creator-monetization"], a[href*="/resources/video-storage"]')
-			.count();
-		expect(absorbed, "the resources index links to a retired staging calculator").toBe(0);
-
-		await page.getByRole("link", { name: "Your Financials on Anthers" }).click();
-		await expect(page).toHaveURL(/\/resources\/creator-financials$/);
-		expect(errors).toEqual([]);
+	// The hub's place in the shell is a Wiki link now, on every signed-out surface that
+	// carried Resources: nothing in the page may still send a user to /resources, which
+	// leaves the site.
+	test("the signed-out shell links the Wiki and nothing to /resources", async ({ page }) => {
+		await page.goto("/faq");
+		await expect(page.locator("h1").first()).toBeVisible();
+		// The phone menu carries its own copy of the link, hidden at desktop width, so
+		// the assertion asks for the first one a person can actually see.
+		await expect(
+			page.locator('a[href^="https://anthers.wiki/"]:visible', { hasText: /^\s*Wiki\s*$/ }).first(),
+		).toBeVisible();
+		await expect(page.locator('a[href="/resources"]')).toHaveCount(0);
 	});
 
 	// 🚨 **A retired URL is a redirect, not a removal** — both staging calculators were

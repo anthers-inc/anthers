@@ -6,7 +6,7 @@
 // no-backend API noise (there's no API in the static preview).
 //
 //   make screenshots                         # default route list
-//   make screenshots ROUTES="/ /resources"   # custom routes
+//   make screenshots ROUTES="/ /for-creators"   # custom routes
 //   bun run scripts/screenshot.ts /resources/creator-financials
 //
 // Output PNGs land in apps/web/.screenshots/ (gitignored). Exit code is
@@ -21,7 +21,8 @@ const OUT_DIR = `${WEB_ROOT}/.screenshots`;
 const PORT = Number(process.env.SHOT_PORT ?? 4177);
 const BASE = `http://localhost:${PORT}`;
 
-const DEFAULT_ROUTES = ["/resources"];
+// The homepage: the main marketing surface and the first page a visitor meets.
+const DEFAULT_ROUTES = ["/"];
 
 const args = process.argv.slice(2);
 const routes = args.length ? args : DEFAULT_ROUTES;
