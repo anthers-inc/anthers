@@ -56,6 +56,11 @@ test("the Share button offers Share Link and Embed Code, minted from one token",
 	const token = linkUrl.split("/s/")[1];
 	expect(token).toMatch(/^[0-9a-f]{8,64}$/);
 
+	// The allowance copy names the same ten hours and the one-hour relay ceiling inside them,
+	// not a second pool beside them.
+	await expect(page.getByText(/draws on your 10 free hours, up to an hour a month/i)).toBeVisible();
+	await expect(page.getByText(/never touches your/i)).toHaveCount(0);
+
 	// The Embed Code shape is a peer of the link, and its iframe names the SAME token —
 	// one share, two renderings, rather than a second thing to meter and revoke.
 	await page.getByRole("tab", { name: "Embed Code" }).click();
@@ -65,6 +70,9 @@ test("the Share button offers Share Link and Embed Code, minted from one token",
 	expect(snippet).toContain("/embed/");
 	expect(snippet).toContain(token);
 	expect(snippet).toMatch(/^<iframe /);
+	await expect(
+		page.getByText(/counts as your share and draws on your 10 free hours/i),
+	).toBeVisible();
 });
 
 test("an embed keeps its share note inert until the media is hovered", async ({ page }) => {
