@@ -20,20 +20,22 @@ export { isDesktop, isMobile, isNative };
  * Where the desktop app opens after sign-in.
  *
  * A **per-install** preference rather than an account setting, deliberately: the same
- * person reasonably wants the Studio on the machine they author on and the user's tabs on
+ * person reasonably wants the creator side on the machine they author on and the user's tabs on
  * the one they read on, and an account-level setting would force one answer onto both.
  * That is also why it lives in `localStorage` beside `anthers_theme` rather than on the
  * user record. ⭐ **Which tab on the user side is the account's answer, not this one's** —
  * `homeDefaultTab` decides that, and this only decides between the user's tabs and the
- * Studio.
+ * creator side.
  *
  * Meaningless in a browser — nothing reads it there, because the browser has a real
  * homepage and an address bar.
  */
-export type DesktopHome = "user" | "studio";
+export type DesktopHome = "user" | "creator";
 
 const HOME_KEY = "anthers_desktop_home";
-const HOMES: readonly DesktopHome[] = ["user", "studio"];
+const HOMES: readonly DesktopHome[] = ["user", "creator"];
+/** The value installs wrote for the creator side before the surface was renamed. */
+const LEGACY_CREATOR = "studio";
 
 /**
  * The stored preference, defaulting to the user's tabs.
@@ -47,12 +49,20 @@ const HOMES: readonly DesktopHome[] = ["user", "studio"];
  * mean "not set".
  *
  * ⚠️ **`"feed"` is the value installs wrote before the user side was renamed** (2026-10-20),
- * when the choice was between a feed and the Studio. It reads as never answered, which
+ * when the choice was between a feed and the creator side. It reads as never answered, which
  * today means the same place: the user's tabs, starting at the account's chosen tab.
+ *
+ * ⚠️ **Installs also wrote the legacy creator-side value before the surface was renamed**, and
+ * it reads as the creator side and is rewritten to the new value once, so an install that chose
+ * the creator side is not dropped onto the user's tabs by the deploy that renamed it.
  */
 export function desktopHome(): DesktopHome {
 	try {
 		const raw = globalThis.localStorage?.getItem(HOME_KEY);
+		if (raw === LEGACY_CREATOR) {
+			globalThis.localStorage?.setItem(HOME_KEY, "creator");
+			return "creator";
+		}
 		return HOMES.includes(raw as DesktopHome) ? (raw as DesktopHome) : "user";
 	} catch {
 		// Storage can throw outright (Safari private mode, a locked-down webview). A
@@ -152,7 +162,7 @@ export async function desktopSignOut(): Promise<void> {
 
 /**
  * Subscribe to codes delivered while the app is already running — the common case,
- * since the creator usually leaves the Studio open while confirming in their browser.
+ * since the creator usually leaves the creator side open while confirming in their browser.
  * Cold starts are covered by `takePendingCode()` instead. Returns an unsubscribe.
  */
 export function onAuthCode(handler: (code: string) => void): () => void {
