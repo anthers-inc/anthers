@@ -15,11 +15,14 @@
  * Runs on `media_fixture`, whose Works nothing else resets, and whose seeded video is a real
  * processed file. Works made here are titled with this spec's prefix and swept in `afterAll`.
  */
+import { rowsRatedAs } from "@anthers/shared/content-rating-fixtures";
 import {
 	API_URL,
+	CREATED_CREDIT,
 	createDraftWork,
 	expect,
 	signInAsMediaFixture,
+	signInAsWalker,
 	test,
 	WEB_ORIGIN,
 } from "./fixtures";
@@ -103,6 +106,8 @@ test("a video's editing surface is its own page, and the two lead to each other"
 	await expect(page.getByRole("group", { name: "View this Work as" })).toBeVisible();
 	// The Work itself, the player — the same page a user is drawn.
 	await expect(page.locator("video")).toHaveCount(1);
+	// A video is not a reading surface: the reading hairline never appears on it.
+	await expect(page.locator("[data-reading-progress]")).toHaveCount(0);
 
 	// The description reads as prose under the byline without opening a tab, and the
 	// record is one tab row: Reviews stands beneath it and the Showings stub is gone.
@@ -494,4 +499,205 @@ test("the creator's own comic page renders the book, not the no-pages placeholde
 	await page.goto(`/creator/works/${comic.publicId}/edit`);
 	await expect(page.locator(`[aria-label='Comic reader: ${FIXTURE_COMIC}']`)).toBeVisible();
 	await expect(page.getByText("This book has no pages yet")).toHaveCount(0);
+});
+
+/**
+ * A released piece of writing, created through the API for the read-view walks — the
+ * owner's editor is not where a reading surface's hairline is measured. Its title carries
+ * the file's prefix, so the shared `afterAll` sweeps it.
+ */
+async function releaseWriting(title: string, bodyHtml: string) {
+	const created = await fetch(`${API_URL}/api/content/works`, {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			Cookie: `session=${session}`,
+			Origin: WEB_ORIGIN,
+		},
+		body: JSON.stringify({
+			type: "text",
+			title,
+			bodyHtml,
+			maturityRows: rowsRatedAs("general"),
+			streamEnabled: true,
+			access: [{ threshold: 0, allow: true, price: "0" }],
+			credits: CREATED_CREDIT,
+		}),
+	});
+	expect(created.status, "creating the writing Work").toBe(201);
+	const { work } = (await created.json()) as {
+		work: { id: number; slug: string; publicId: number };
+	};
+	const released = await fetch(`${API_URL}/api/content/works/${work.id}`, {
+		method: "PATCH",
+		headers: {
+			"Content-Type": "application/json",
+			Cookie: `session=${session}`,
+			Origin: WEB_ORIGIN,
+		},
+		body: JSON.stringify({ visibility: "released" }),
+	});
+	expect(released.status, "releasing the writing Work").toBe(200);
+	return work;
+}
+
+/** The stage hairline's fill as a 0–1 fraction of its track, from the rendered boxes. */
+function writingHairlineFraction(page: import("@playwright/test").Page): Promise<number> {
+	return page.evaluate(() => {
+		const track = document.querySelector("[data-reading-progress]");
+		const fill = document.querySelector("[data-reading-progress-fill]");
+		if (!track || !fill) return -1;
+		const width = track.getBoundingClientRect().width;
+		return width > 0 ? fill.getBoundingClientRect().width / width : -1;
+	});
+}
+
+/**
+ * A Writing Work draws its scroll depth as the same hairline a book draws — at the top of
+ * the stage, the fraction `reading-positions` already records, and no layout shift.
+ */
+test("a writing Work shows reading progress as a hairline at the top of the stage", async ({
+	page,
+	context,
+}) => {
+	session = await signInAsMediaFixture(context);
+	const body = Array.from(
+		{ length: 24 },
+		(_, i) =>
+			`<p>Paragraph ${i + 1}. The first hard frost came early this year, and the sentence keeps running so the article stands well past one screen of the reading stage.</p>`,
+	).join("");
+	const work = await releaseWriting(`${STEM} long reading`, body);
+
+	// Read it as a visitor rather than its owner: the owner's page is the editing surface.
+	await signInAsWalker(context);
+	await page.goto(`/works/${work.slug}-${work.publicId}`);
+	const article = page.locator("[data-media-scroll] article");
+	await expect(article).toBeVisible({ timeout: 15_000 });
+	await expect(article).toContainText("Paragraph 24.");
+	const track = page.locator("[data-reading-progress]");
+	await expect(track).toBeVisible();
+
+	// It rides the stage's top edge, spans it, takes no layout, ignores the pointer, is
+	// hidden from assistive tech, and moves on the site's own 200 ms settle.
+	const placement = await page.evaluate(() => {
+		const stage = document.querySelector("[data-media-stage]")!.getBoundingClientRect();
+		const trackEl = document.querySelector("[data-reading-progress]")!;
+		const rect = trackEl.getBoundingClientRect();
+		const fillStyle = getComputedStyle(document.querySelector("[data-reading-progress-fill]")!);
+		return {
+			topOffset: Math.abs(rect.top - stage.top),
+			widthDiff: Math.abs(rect.width - stage.width),
+			height: rect.height,
+			pointerEvents: getComputedStyle(trackEl).pointerEvents,
+			ariaHidden: trackEl.getAttribute("aria-hidden"),
+			transitionDuration: fillStyle.transitionDuration,
+			transitionEasing: fillStyle.transitionTimingFunction,
+		};
+	});
+	expect(placement.topOffset).toBeLessThanOrEqual(1);
+	expect(placement.widthDiff).toBeLessThanOrEqual(2);
+	expect(placement.height).toBeLessThanOrEqual(2);
+	expect(placement.pointerEvents).toBe("none");
+	expect(placement.ariaHidden).toBe("true");
+	expect(parseFloat(placement.transitionDuration)).toBeCloseTo(0.2, 2);
+	expect(placement.transitionEasing).toContain("cubic-bezier(0.16, 1, 0.3, 1)");
+
+	// No layout shift: take the hairline out of rendering and the stage and article stay put.
+	const geometry = () =>
+		page.evaluate(() => {
+			const stage = document.querySelector("[data-media-stage]")!.getBoundingClientRect();
+			const articleEl = document
+				.querySelector("[data-media-scroll] article")!
+				.getBoundingClientRect();
+			const scrollEl = document.querySelector("[data-media-scroll]")!;
+			return {
+				stageTop: stage.top,
+				stageWidth: stage.width,
+				stageHeight: stage.height,
+				articleTop: articleEl.top,
+				articleWidth: articleEl.width,
+				scrollHeight: scrollEl.scrollHeight,
+			};
+		});
+	const withLine = await geometry();
+	const withoutLine = await page.evaluate(() => {
+		const trackEl = document.querySelector("[data-reading-progress]") as HTMLElement;
+		trackEl.style.display = "none";
+		const stage = document.querySelector("[data-media-stage]")!.getBoundingClientRect();
+		const articleEl = document
+			.querySelector("[data-media-scroll] article")!
+			.getBoundingClientRect();
+		const scrollEl = document.querySelector("[data-media-scroll]")!;
+		const out = {
+			stageTop: stage.top,
+			stageWidth: stage.width,
+			stageHeight: stage.height,
+			articleTop: articleEl.top,
+			articleWidth: articleEl.width,
+			scrollHeight: scrollEl.scrollHeight,
+		};
+		trackEl.style.display = "";
+		return out;
+	});
+	for (const key of Object.keys(withLine) as (keyof typeof withLine)[]) {
+		expect(
+			Math.abs(withLine[key] - withoutLine[key]),
+			`${key} moves when the hairline renders`,
+		).toBeLessThanOrEqual(2);
+	}
+
+	// At the top of a long piece the line already shows the first screen's depth; scrolling
+	// to the end brings it to full, and the stored scroll fraction agrees with it.
+	const opened = await writingHairlineFraction(page);
+	expect(opened, "a long article's opening depth").toBeGreaterThan(0.05);
+	expect(opened).toBeLessThan(0.95);
+	await page.evaluate(() => {
+		const scroller = document.querySelector("[data-media-scroll]")!;
+		scroller.scrollTo({ top: scroller.scrollHeight });
+	});
+	await expect.poll(() => writingHairlineFraction(page), { timeout: 5_000 }).toBeGreaterThan(0.99);
+	const atEnd = await writingHairlineFraction(page);
+	expect(atEnd).toBeLessThanOrEqual(1);
+	await expect
+		.poll(
+			async () => {
+				const stored = await page.evaluate((id) => {
+					const raw = localStorage.getItem("anthers_scroll_progress");
+					return raw ? ((JSON.parse(raw) as Record<string, number>)[String(id)] ?? null) : null;
+				}, work.id);
+				return stored == null ? -1 : Math.abs(stored - atEnd);
+			},
+			{ timeout: 5_000 },
+		)
+		.toBeLessThan(0.02);
+});
+
+test("with reduced motion the writing hairline is at its final width at once", async ({
+	page,
+	context,
+}) => {
+	session = await signInAsMediaFixture(context);
+	const work = await releaseWriting(
+		`${STEM} reduced motion`,
+		"<p>The first hard frost came early this year.</p>",
+	);
+	await signInAsWalker(context);
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await page.goto(`/works/${work.slug}-${work.publicId}`);
+	const article = page.locator("[data-media-scroll] article");
+	await expect(article).toContainText("hard frost", { timeout: 15_000 });
+	await expect(page.locator("[data-reading-progress]")).toBeVisible();
+
+	const state = await page.evaluate(() => {
+		const trackEl = document.querySelector("[data-reading-progress]")!;
+		const fillEl = document.querySelector("[data-reading-progress-fill]")!;
+		return {
+			ratio: fillEl.getBoundingClientRect().width / trackEl.getBoundingClientRect().width,
+			duration: getComputedStyle(fillEl).transitionDuration,
+		};
+	});
+	// The blanket reduced-motion contract lands the transition instantly, and a short piece
+	// that fits one screen is read in full — the line stands at full width with no draw.
+	expect(parseFloat(state.duration)).toBeLessThan(0.001);
+	await expect.poll(() => writingHairlineFraction(page), { timeout: 2_000 }).toBeGreaterThan(0.99);
 });

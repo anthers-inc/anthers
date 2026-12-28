@@ -46,6 +46,7 @@ import {
 import { isApplePlatform } from "@/lib/platform";
 import {
 	onReadingPositionsChange,
+	pageFraction,
 	readPage,
 	readStoredPage,
 	readStoredPanel,
@@ -74,6 +75,7 @@ export default function ComicReader({
 	apiBase,
 	title,
 	shareToken = null,
+	onProgress,
 }: {
 	workId: number;
 	pageCount: number;
@@ -89,6 +91,11 @@ export default function ComicReader({
 	 * explanation — the dead-player failure the whole meter design exists to avoid.
 	 */
 	shareToken?: string | null;
+	/**
+	 * Reports the page position as a 0–1 whole-book fraction upward, so the stage's
+	 * page-level hairline draws the same number `writePage` / `writePanel` store.
+	 */
+	onProgress?: (fraction: number) => void;
 }) {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const theater = useWorkTheater();
@@ -208,6 +215,13 @@ export default function ComicReader({
 		),
 		{ pageNumber: initialPanel.page, panelNumber: initialPanel.panel },
 	);
+
+	// The stage's page-level hairline draws the same page-over-count fraction the store
+	// writes; panel mode reports the page that panel belongs to.
+	const shownPage = mode === "panel" && panelNav.page ? panelNav.page.pageNumber : page;
+	useEffect(() => {
+		onProgress?.(pageFraction(shownPage, pageCount));
+	}, [onProgress, shownPage, pageCount]);
 
 	// Restore the saved panel position when panel geometry first arrives — once, not on
 	// every render. Read at restore time rather than mount time, so a position adopted
