@@ -97,16 +97,16 @@ describe("readerChecklistItems", () => {
 			follow: null,
 			save: "/library",
 			profile: "/settings?tab=account",
-			studio: "/studio",
+			studio: "/creator",
 		});
 	});
 
 	// The row Parker asked for by name: every creator starts as a user, so the door has
-	// to be on the user's list, and it must be the Studio's own gate rather than a
+	// to be on the user's list, and it must be the Creator side's own gate rather than a
 	// settings page the person has to interpret.
-	it("opens the Studio for somebody who wants to make something", () => {
+	it("opens the Creator side for somebody who wants to make something", () => {
 		const studio = readerChecklistItems(NO_FACTS, BARE).find((item) => item.key === "studio");
-		expect(studio?.href).toBe("/studio");
+		expect(studio?.href).toBe("/creator");
 	});
 });
 

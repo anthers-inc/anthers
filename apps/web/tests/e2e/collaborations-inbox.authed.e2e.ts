@@ -100,7 +100,7 @@ test("one inbox labels the three sources and counts what is waiting", async ({ p
 		route.fulfill({ json: projectInvites() }),
 	);
 
-	await page.goto("/studio/settings?tab=collabs");
+	await page.goto("/creator/settings?tab=collabs");
 
 	await expect(page.getByRole("heading", { name: "Collaborations" })).toBeVisible();
 	await expect(page.getByRole("link", { name: /Collabs/ })).toHaveText(/Collabs\s*3/);
@@ -149,7 +149,7 @@ test("an answered invitation leaves at once, and a failed refresh says so separa
 		await route.fulfill({ json: { accepted: true } });
 	});
 
-	await page.goto("/studio/settings?tab=collabs");
+	await page.goto("/creator/settings?tab=collabs");
 	const badges = page.getByRole("region", { name: "Badges", exact: true });
 	await badges.getByRole("button", { name: "Accept", exact: true }).click();
 
@@ -179,7 +179,7 @@ test("a source that fails leaves the other sources' invitations on screen", asyn
 		route.fulfill({ json: empty }),
 	);
 
-	await page.goto("/studio/settings?tab=collabs");
+	await page.goto("/creator/settings?tab=collabs");
 
 	await expect(page.getByText("Badge Owner invited you to co-own Supporter")).toBeVisible();
 	const works = page.getByRole("region", { name: "Works", exact: true });
@@ -203,7 +203,7 @@ test("the shared empty state appears once when every source answers with nothing
 		route.fulfill({ json: empty }),
 	);
 
-	await page.goto("/studio/settings?tab=collabs");
+	await page.goto("/creator/settings?tab=collabs");
 
 	await expect(page.getByText("No collaboration invitations are waiting.")).toHaveCount(1);
 	await expect(page.getByRole("link", { name: /Collabs/ })).not.toHaveText(/\d/);

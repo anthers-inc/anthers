@@ -101,7 +101,7 @@ function ModeSwitch({
 }) {
 	const here = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
 	const onUserSettings = here === "/settings";
-	const onCreatorSettings = here === "/studio/settings";
+	const onCreatorSettings = here === studioUrl("/settings");
 
 	const sides = [
 		{ to: onCreatorSettings ? "/settings" : userHome, label: "User", on: mode === "user" },
@@ -330,8 +330,8 @@ export default function LoggedInLayout() {
 	const tabTo = (to: string) => (lens ? `${to}?lens=${encodeURIComponent(lens)}` : to);
 
 	/**
-	 * Where creator mode begins: `/studio`, which forwards to the creator's own profile with
-	 * the Dashboard tab open. Keeping the switch pointed at the Studio root rather than at the
+	 * Where creator mode begins: `/creator`, which forwards to the creator's own profile with
+	 * the Dashboard tab open. Keeping the switch pointed at the creator root rather than at the
 	 * profile itself matters — a profile belongs to neither mode, so a link straight to it
 	 * would leave the sidebar on whichever side the person arrived from.
 	 */

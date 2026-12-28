@@ -542,7 +542,7 @@ test-gauntlet-inner:
 
 
 # ─── Desktop Studio (Tauri) ───
-# The desktop shell wraps the SAME apps/web build the site serves, opening it at /studio.
+# The desktop shell wraps the SAME apps/web build the site serves, opening it at /creator.
 # Its package scripts are deliberately not named dev/build, so the root's
 # `--filter '*'` globs can't launch a window during `make dev` or force a Rust
 # build on every web build — drive them from here instead.

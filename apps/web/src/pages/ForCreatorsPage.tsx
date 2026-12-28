@@ -106,6 +106,7 @@ import {
 import { useState } from "react";
 import { FAQBlock } from "../components/ui/FAQ";
 import { useAnthersLadder } from "../lib/anthers-ladder";
+import { studioUrl } from "../lib/studio";
 
 const serif = { fontFamily: FONTS.fraunces };
 
@@ -126,7 +127,7 @@ export default function ForCreatorsPage() {
 	// redirect to it (the old URL is in circulation in marketing surfaces), and a hop
 	// through a redirect is not better than a direct link. Signed-in creators land on
 	// the creator side, which is their home.
-	const startHref = isAuthenticated ? "/studio" : "/signup";
+	const startHref = isAuthenticated ? studioUrl("/") : "/signup";
 
 	return (
 		<MeadowDecor floor={false} style={{ fontFamily: FONTS.nunito }}>

@@ -105,7 +105,7 @@ async function publishDuePreReleases(now: Date): Promise<number> {
 				kind: "pre_release_refused",
 				title: `“${work.title || "Your Work"}” hasn't opened its pre-release page`,
 				body: `${refusal.body.error} The page stays private until this is fixed; the pre-release date is still set.`,
-				linkPath: `/studio/works/${work.publicId}/edit`,
+				linkPath: `/creator/works/${work.publicId}/edit`,
 				// Per pre-release date rather than per Work: moving the date and being refused
 				// again is news; the minute sweep retrying is not.
 				dedupeKey: `pre-release-refused:${work.id}:${preReleaseAt.toISOString()}`,
@@ -173,7 +173,7 @@ export async function releaseScheduled(now: Date = new Date()): Promise<ReleaseS
 				kind: "scheduled_release_refused",
 				title: `“${work.title || "Your Work"}” wasn't released as scheduled`,
 				body: `${refusal.body.error} The schedule has been cleared, so nothing goes out until you release or schedule it again.`,
-				linkPath: `/studio/works/${work.publicId}/edit`,
+				linkPath: `/creator/works/${work.publicId}/edit`,
 				// Per schedule rather than per Work: rescheduling and being refused again is news.
 				dedupeKey: `scheduled-release-refused:${work.id}:${scheduledFor.toISOString()}`,
 			});

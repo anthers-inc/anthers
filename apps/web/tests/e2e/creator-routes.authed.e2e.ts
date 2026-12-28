@@ -1,11 +1,10 @@
-// SPDX-License-Identifier: Apache-2.0
 /**
- * The Studio is a SECTION of this app, not a separate origin.
+ * The creator side is a SECTION of this app, not a separate origin.
  *
- * `apps/studio-web` served it from `studio.anthers.org` until 2026-08-11, for cross-origin
- * isolation that turned out to be dormant (`@ffmpeg/core-mt` hangs at pthread spawn
- * in-browser) and never to have required a second origin anyway — isolation is a
- * per-DOCUMENT property. It is `/studio` here now.
+ * A separate app served it from its own subdomain until 2026-08-11, for cross-origin isolation
+ * that turned out to be dormant (`@ffmpeg/core-mt` hangs at pthread spawn in-browser) and never
+ * to have required a second origin anyway — isolation is a per-DOCUMENT property. It is
+ * `/creator` here now.
  *
  * 🚨 **These run in the `gauntlet` project because they need a real session.** Signed out,
  * every route on this app renders the same marketing page, so a `chromium`-project version
@@ -14,34 +13,34 @@
  *
  * What they pin:
  *
- *   - **That `/studio` resolves to the Studio at all.** The gauntlet user is NOT a
+ *   - **That `/creator` resolves to the creator side at all.** The gauntlet user is NOT a
  *     creator, so the creator gate redirects them to `/settings`; that redirect is the
- *     observable proof the Studio route matched, because any other match renders
- *     something that is not the Studio.
+ *     observable proof the creator-side route matched, because any other match renders
+ *     something that is not the creator side.
  *
  *     ⚠️ These do NOT pin route ORDER, and an earlier version of this comment claimed they
- *     did. Moving the `/studio` block below the catch-all was tried and every test still
+ *     did. Moving the `/creator` block below the catch-all was tried and every test still
  *     passed: React Router v6 ranks matches by specificity, so a static segment beats a
  *     dynamic one wherever it is registered. Worth knowing before someone "fixes" an
  *     ordering bug that cannot exist — and worth remembering that the sabotage is what
  *     found this, not the green run.
  *   - **The legacy `/dashboard/*` tree** still lands somewhere sensible. It used to
  *     hard-navigate across origins; it is an in-app redirect now.
- *   - **That the Studio's own buttons GO there** — added 2026-08-17, and the gap they close
- *     is the point. Every test above reaches a route by typing its URL, which is precisely
- *     what cannot see a wrong `<Link to>`. Most of the Studio's pages live in
- *     `@anthers/web-shared` while its routes are mounted in `apps/web`, so the merge re-prefixed the shell's nav
- *     and left the pages linking to the pre-merge root paths, none of which announced
- *     themselves as broken. ⚠️ **A wrong in-app link still need not 404** — `/settings`,
- *     `/library` and `/@somebody` are all real destinations a stale Studio link could
- *     reach. So these tests click, and they assert the Studio shell is still on screen
- *     afterwards rather than only checking the URL.
+ *   - **That the creator side's own buttons GO there** — added 2026-08-17, and the gap they
+ *     close is the point. Every test above reaches a route by typing its URL, which is
+ *     precisely what cannot see a wrong `<Link to>`. Most of the creator side's pages live in
+ *     `@anthers/web-shared` while its routes are mounted in `apps/web`, so the merge re-prefixed
+ *     the shell's nav and left the pages linking to the pre-merge root paths, none of which
+ *     announced themselves as broken. ⚠️ **A wrong in-app link still need not 404** —
+ *     `/settings`, `/library` and `/@somebody` are all real destinations a stale creator-side
+ *     link could reach. So these tests click, and they assert the creator side's shell is
+ *     still on screen afterwards rather than only checking the URL.
  */
 import { expect, type Page, test } from "@playwright/test";
 import { API_URL, signInAsCreator, WEB_ORIGIN } from "./fixtures";
 
 /**
- * The Studio chrome. Asserting on it is what distinguishes "the link went to the Studio
+ * The creator side chrome. Asserting on it is what distinguishes "the link went to the creator
  * page" from "the link fell through to a page that happens to render". A URL check alone
  * passes on any destination at all, including the ones that look like a page.
  *
@@ -52,11 +51,11 @@ function studioNav(page: Page) {
 	return page.getByRole("navigation", { name: "Creator", exact: true });
 }
 
-test("/studio resolves to the Studio and its creator gate", async ({ page }) => {
+test("/creator resolves to the creator side and its creator gate", async ({ page }) => {
 	const errors: string[] = [];
 	page.on("pageerror", (e) => errors.push(e.message));
 
-	await page.goto("/studio");
+	await page.goto("/creator");
 
 	// Signed in but not a creator → the gate sends us to account settings, in-app.
 	//
@@ -69,39 +68,80 @@ test("/studio resolves to the Studio and its creator gate", async ({ page }) => 
 	expect(errors).toEqual([]);
 });
 
-test("legacy /dashboard paths redirect into /studio", async ({ page }) => {
+test("legacy /dashboard paths redirect into /creator", async ({ page }) => {
 	await page.goto("/dashboard/analytics");
-	// StudioRedirect strips /dashboard → /studio/analytics, then the creator gate applies,
+	// StudioRedirect strips /dashboard → /creator/analytics, then the creator gate applies,
 	// and the page's own `?creator=1` → `tab=account` swap runs after that.
 	await expect(page).toHaveURL(/\/settings\?tab=account$/);
 });
 
-test("a creator's Studio root opens the Works page", async ({ page, context }) => {
+test("the creator root opens the Works page", async ({ page, context }) => {
 	await signInAsCreator(context);
 
-	await page.goto("/studio");
-	// The Studio's root is the catalog since 2026-11-06: the Dashboard tab is gone, and the
+	await page.goto("/creator");
+	// The creator side's root is the catalog since 2026-11-06: the Dashboard tab is gone, and the
 	// creator's Works page is its front door.
-	await expect(page).toHaveURL(/\/studio\/works$/);
+	await expect(page).toHaveURL(/\/creator\/works$/);
 	await expect(studioNav(page)).toBeVisible();
 	await expect(page.getByRole("heading", { name: "Works", exact: true })).toBeVisible();
 });
 
+test("every address under the old creator prefix forwards to /creator with query and hash", async ({
+	page,
+	context,
+}) => {
+	await signInAsCreator(context);
+
+	// The old front door still reaches the creator side's Works page.
+	await page.goto("/studio");
+	await expect(page).toHaveURL(/\/creator\/works$/);
+
+	// A nested address with no query or fragment.
+	await page.goto("/studio/projects");
+	await expect(page).toHaveURL(/\/creator\/projects$/);
+
+	// A query string: the settings tab is carried across, not dropped.
+	await page.goto("/studio/settings?tab=atproto");
+	await expect(page).toHaveURL(/\/creator\/settings\?tab=atproto$/);
+
+	// A fragment: the hash is carried across, not dropped.
+	await page.goto("/studio/works#recent");
+	await expect(page).toHaveURL(/\/creator\/works#recent$/);
+
+	// Both at once, as the Stripe return legs arrive.
+	await page.goto("/studio/payments?stripe=refresh#transfers");
+	await expect(page).toHaveURL(/\/creator\/payments\?stripe=refresh#transfers$/);
+});
+
+test("an old creator-side address signed out lands on /creator and takes its login redirect", async ({
+	page,
+	context,
+}) => {
+	await context.clearCookies();
+
+	// The old address forwards to `/creator/works`, whose own gate sends a signed-out visitor
+	// to `/login` — the redirect is outside the gate so the legacy address is handled once
+	// rather than twice. A missing redirect would render the 404 page instead.
+	await page.goto("/studio/works");
+	await expect(page).toHaveURL(/\/login$/);
+});
+
 /**
- * The Studio has chrome of its own, and keeps it on a page that belongs to neither mode.
+ * The creator side has chrome of its own, and keeps it on a page that belongs to neither mode.
  *
- * The Studio's header and tabs used to render INSIDE the signed-in layout, under its header and
+ * Its header and tabs used to render INSIDE the signed-in layout, under its header and
  * beside a sidebar still offering Feed, Library and Discover. Parker's direction (2026-09-17) is
  * two modes, each with its own sidebar and neither showing the other's options, switched from the
  * header beside the logo (it sat at the top of the sidebar until 2026-10-23). ⚠️ **Most of what this
  * pins is an absence**, which nothing else in the repository can see: the user nav and the search
- * box are simply not there in studio mode.
+ * box are simply not there in creator mode.
  *
  * ⭐ **The mode is sticky.** A profile or a Work page belongs to neither mode, so arriving on one
- * from the Studio keeps the Studio's sidebar and arriving from the Feed keeps the user's. It is
+ * from the creator side keeps the creator side's sidebar and arriving from the Feed keeps the
+ * user's. It is
  * kept per tab rather than in React state, and the reload below is the step that proves it.
  */
-test("the Studio has its own chrome, and keeps it where neither mode owns the page", async ({
+test("the creator side has its own chrome, and keeps it where neither mode owns the page", async ({
 	page,
 	context,
 }) => {
@@ -116,13 +156,13 @@ test("the Studio has its own chrome, and keeps it where neither mode owns the pa
 	const modeSwitch = page.getByRole("navigation", { name: "User or Creator" });
 	const header = page.getByRole("banner");
 
-	await page.goto("/studio");
+	await page.goto("/creator");
 	await expect(studioSidebar).toBeVisible();
 	await expect(userSidebar).toHaveCount(0);
 	await expect(header.getByPlaceholder("Search...")).toHaveCount(0);
 
-	// A profile belongs to neither mode, so arriving on one from the Studio stays in the Studio.
-	// The profile row leads the Studio nav, and it is the creator's door to that page now that
+	// A profile belongs to neither mode, so arriving on one from the creator side stays there.
+	// The profile row leads the creator-side nav, and it is the creator's door to that page now that
 	// the header carries no account menu (2026-10-26).
 	await studioNav(page).getByRole("link").first().click();
 	await expect(page).toHaveURL(/\/@[^/]+$/);
@@ -130,7 +170,7 @@ test("the Studio has its own chrome, and keeps it where neither mode owns the pa
 	const profileHref = page.url();
 	// ⚠️ **Wait for the profile's own Customize Layout button before asking about the sidebar.**
 	// The URL changes before React renders the new page, so asking straight away read the
-	// Studio's sidebar off the page being left, and passed with the mode broken. "Customize Layout" exists only
+	// creator side's sidebar off the page being left, and passed with the mode broken. "Customize Layout" exists only
 	// on the walker's own loaded profile, and the sidebar renders in the same pass. The allowance
 	// is generous because the page waits on the profile fetch, and a loaded CI runner can be
 	// slow to answer it.
@@ -140,7 +180,7 @@ test("the Studio has its own chrome, and keeps it where neither mode owns the pa
 	await expect(studioSidebar).toBeVisible();
 	await expect(userSidebar).toHaveCount(0);
 
-	// Still in the Studio after a reload, which starts every component from nothing.
+	// Still in the creator side after a reload, which starts every component from nothing.
 	await page.reload();
 	await expect(studioSidebar).toBeVisible();
 
@@ -158,9 +198,9 @@ test("the Studio has its own chrome, and keeps it where neither mode owns the pa
 	await expect(userSidebar).toBeVisible();
 	await expect(studioSidebar).toHaveCount(0);
 
-	// And back again, from the same switch. Creator mode's home is the Studio's Works page.
+	// And back again, from the same switch. Creator mode's home is the creator side's Works page.
 	await modeSwitch.getByRole("link", { name: "Creator", exact: true }).click();
-	await expect(page).toHaveURL(/\/studio\/works$/);
+	await expect(page).toHaveURL(/\/creator\/works$/);
 	await expect(studioSidebar).toBeVisible();
 });
 
@@ -171,14 +211,14 @@ test("the Studio has its own chrome, and keeps it where neither mode owns the pa
  * managing their account who flips to the other half wants the same job there, so the two
  * settings pages point at each other. Everywhere else each side goes to its mode's home.
  * Before this, flipping to User from Creator Settings landed on Discovery and flipping to
- * Creator from User Settings landed on the Studio root — in both cases, out of the settings
+ * Creator from User Settings landed on the creator root — in both cases, out of the settings
  * the person was working in.
  */
 test("the mode switch lands on the other settings page", async ({ page, context }) => {
 	await signInAsCreator(context);
 	const modeSwitch = page.getByRole("navigation", { name: "User or Creator" });
 
-	await page.goto("/studio/settings");
+	await page.goto("/creator/settings");
 	await expect(page.getByRole("heading", { name: "Creator Settings" })).toBeVisible();
 	await modeSwitch.getByRole("link", { name: "User", exact: true }).click();
 	await expect(page).toHaveURL(/\/settings$/);
@@ -187,19 +227,19 @@ test("the mode switch lands on the other settings page", async ({ page, context 
 	).toHaveAttribute("aria-current", "page");
 
 	await modeSwitch.getByRole("link", { name: "Creator", exact: true }).click();
-	await expect(page).toHaveURL(/\/studio\/settings$/);
+	await expect(page).toHaveURL(/\/creator\/settings$/);
 	await expect(page.getByRole("heading", { name: "Creator Settings" })).toBeVisible();
 });
 
-test("an account without creator mode has no Studio to switch to", async ({ page }) => {
-	// The gauntlet user is not a creator. The switch is the only way into the Studio from
+test("an account without creator mode has no Creator side to switch to", async ({ page }) => {
+	// The gauntlet user is not a creator. The switch is the only way into the creator side from
 	// anywhere, so its absence is also the absence of a door they would be turned back from.
 	await page.goto("/discovery");
 	await expect(page.getByRole("navigation", { name: "Anthers", exact: true })).toBeVisible();
 	await expect(page.getByRole("navigation", { name: "User or Creator" })).toHaveCount(0);
 });
 
-test("every Studio top-level page and Admin subpage lands on its own route", async ({
+test("every creator-side top-level page and Admin subpage lands on its own route", async ({
 	page,
 	context,
 }) => {
@@ -215,14 +255,14 @@ test("every Studio top-level page and Admin subpage lands on its own route", asy
 	// endpoints all return "not yet implemented", so a creator who reached the page found a
 	// form that always failed. Restore the row when the itch.io importer's backend is built.
 	const tabs = [
-		{ name: "Projects", url: /\/studio\/projects$/ },
-		{ name: "Works", url: /\/studio\/works$/ },
-		{ name: "Posts", url: /\/studio\/posts$/ },
-		{ name: "Admin", url: /\/studio\/payments$/ },
-		{ name: "Settings", url: /\/studio\/settings$/ },
+		{ name: "Projects", url: /\/creator\/projects$/ },
+		{ name: "Works", url: /\/creator\/works$/ },
+		{ name: "Posts", url: /\/creator\/posts$/ },
+		{ name: "Admin", url: /\/creator\/payments$/ },
+		{ name: "Settings", url: /\/creator\/settings$/ },
 	];
 
-	await page.goto("/studio");
+	await page.goto("/creator");
 	await expect(studioNav(page)).toBeVisible();
 
 	// The first row is the creator's own profile, carrying their thumbnail and name.
@@ -230,50 +270,53 @@ test("every Studio top-level page and Admin subpage lands on its own route", asy
 	await expect(page, "the profile row did not land on the creator's profile").toHaveURL(
 		/\/@[^/?]+$/,
 	);
-	await expect(studioNav(page), "the profile row left the Studio shell").toBeVisible();
+	await expect(studioNav(page), "the profile row left the creator side shell").toBeVisible();
 
 	for (const { name, url } of tabs) {
 		await studioNav(page).getByRole("link", { name, exact: true }).click();
 		await expect(page, `the "${name}" page did not land on its route`).toHaveURL(url);
-		await expect(studioNav(page), `the "${name}" page left the Studio shell`).toBeVisible();
+		await expect(studioNav(page), `the "${name}" page left the creator side shell`).toBeVisible();
 	}
 
 	// Admin's subpages sit below the divider while an Admin page is open.
-	await page.goto("/studio/payments");
+	await page.goto("/creator/payments");
 	const adminSections = page.locator("aside").getByRole("navigation", { name: "Admin sections" });
 	const subpages = [
-		{ name: "Payments", url: /\/studio\/payments$/ },
-		{ name: "Orders", url: /\/studio\/orders$/ },
-		{ name: "Analytics", url: /\/studio\/analytics$/ },
+		{ name: "Payments", url: /\/creator\/payments$/ },
+		{ name: "Orders", url: /\/creator\/orders$/ },
+		{ name: "Analytics", url: /\/creator\/analytics$/ },
 	];
 	for (const { name, url } of subpages) {
 		await adminSections.getByRole("link", { name, exact: true }).click();
 		await expect(page, `the "${name}" subpage did not land on its route`).toHaveURL(url);
-		await expect(studioNav(page), `the "${name}" subpage left the Studio shell`).toBeVisible();
+		await expect(
+			studioNav(page),
+			`the "${name}" subpage left the creator side shell`,
+		).toBeVisible();
 	}
 });
 
-test("every New button lands inside the Studio", async ({ page, context }) => {
+test("every New button lands inside the creator side", async ({ page, context }) => {
 	await signInAsCreator(context);
 
 	// The New buttons live on each index rather than in the nav — one creation door per
 	// object, on the page that owns the object (Parker, 2026-10-10, as the Catalog split
 	// apart). Every one of these was root-absolute until 2026-08-17 and each resolved to a
 	// real, wrong page — `/settings`, `/library` and `/@somebody` are all real destinations
-	// a stale Studio link can reach — so the shell assertion is doing the actual work, not
+	// a stale creator-side link can reach — so the shell assertion is doing the actual work, not
 	// the URL check.
 	const buttons = [
-		{ from: "/studio/works", name: "New Work", url: /\/studio\/works\/new$/ },
-		{ from: "/studio/projects", name: "New Project", url: /\/studio\/projects\/new$/ },
-		{ from: "/studio/posts", name: "New Post", url: /\/studio\/posts\/new$/ },
+		{ from: "/creator/works", name: "New Work", url: /\/creator\/works\/new$/ },
+		{ from: "/creator/projects", name: "New Project", url: /\/creator\/projects\/new$/ },
+		{ from: "/creator/posts", name: "New Post", url: /\/creator\/posts\/new$/ },
 	];
 
 	for (const { from, name, url } of buttons) {
 		await page.goto(from);
 		await expect(studioNav(page)).toBeVisible();
 		await page.getByRole("link", { name, exact: true }).first().click();
-		await expect(page, `"${name}" did not land on its Studio route`).toHaveURL(url);
-		await expect(studioNav(page), `"${name}" left the Studio shell`).toBeVisible();
+		await expect(page, `"${name}" did not land on its creator-side route`).toHaveURL(url);
+		await expect(studioNav(page), `"${name}" left the creator side shell`).toBeVisible();
 	}
 });
 
@@ -283,16 +326,16 @@ test("the pre-rename paths redirect to the Works page rather than rendering", as
 }) => {
 	await signInAsCreator(context);
 
-	// Two of them now: `/studio/library` is the pre-2026-08-13 name, and `/studio/catalog`
+	// Two of them now: `/creator/library` is the pre-2026-08-13 name, and `/creator/catalog`
 	// is the pre-2026-10-10 tab before the Catalog split. Each used to mount its page a
 	// second time, so the address bar could read one word while the heading read another —
 	// the confusion each rename was for. Both are REDIRECTS, and both go to the Works page,
 	// which carries the substance the old page's Works grid was.
-	await page.goto("/studio/library");
-	await expect(page).toHaveURL(/\/studio\/works$/);
+	await page.goto("/creator/library");
+	await expect(page).toHaveURL(/\/creator\/works$/);
 	await expect(page.getByRole("heading", { name: "Works", exact: true })).toBeVisible();
-	await page.goto("/studio/catalog");
-	await expect(page).toHaveURL(/\/studio\/works$/);
+	await page.goto("/creator/catalog");
+	await expect(page).toHaveURL(/\/creator\/works$/);
 	await expect(page.getByRole("heading", { name: "Works", exact: true })).toBeVisible();
 });
 
@@ -306,9 +349,9 @@ test("a creator can create a Project and lands on its page, which is the editor"
 	const slug = `e2e-project-${Date.now()}`;
 
 	try {
-		await page.goto("/studio/projects");
+		await page.goto("/creator/projects");
 		await page.getByRole("link", { name: "New Project", exact: true }).first().click();
-		await expect(page).toHaveURL(/\/studio\/projects\/new$/);
+		await expect(page).toHaveURL(/\/creator\/projects\/new$/);
 		await expect(page.getByRole("heading", { name: "New Project" })).toBeVisible();
 
 		// Located by PLACEHOLDER, not by label: `FormField` renders its label as a sibling of
@@ -321,7 +364,7 @@ test("a creator can create a Project and lands on its page, which is the editor"
 
 		// Creating ends on the Project's own page — which IS the editor now (the
 		// unified-editor pass, 2026-10-17): both shelves live there, the View As control
-		// rides the top bar, and the old studio edit route is a redirect to this place.
+		// rides the top bar, and the old creator-side edit route is a redirect to this place.
 		await expect(page).toHaveURL(new RegExp(`/@[^/]+/${slug}$`));
 		await expect(page.getByRole("heading", { name: "Works" })).toBeVisible();
 		await expect(page.getByRole("heading", { name: "Posts" })).toBeVisible();
@@ -330,7 +373,7 @@ test("a creator can create a Project and lands on its page, which is the editor"
 		// off the top, and that is exactly what happened here. `LoggedInLayout` scrolls an
 		// inner `<main>` rather than the window, so `ScrollToTop`'s `window.scrollTo(0, 0)`
 		// was a no-op for every signed-in page: this one arrived 222px down with its heading
-		// behind the sticky Studio header. Nothing errored and the URL was right.
+		// behind the sticky creator-side header. Nothing errored and the URL was right.
 		//
 		// ⚠️ **This asserts where the page ARRIVES, so it has to run before anything scrolls
 		// it.** The list walk below reaches the bottom of the form; putting it first made
@@ -339,15 +382,15 @@ test("a creator can create a Project and lands on its page, which is the editor"
 		// view; the group is still what marks the owner's page.
 		await expect(page.getByRole("group", { name: "View this Project as" })).toBeInViewport();
 
-		// The old studio edit route is a redirect now: the same Project's page.
-		await page.goto(`/studio/projects/${slug}/edit`);
+		// The old creator-side edit route is a redirect now: the same Project's page.
+		await page.goto(`/creator/projects/${slug}/edit`);
 		await expect(page).toHaveURL(new RegExp(`/@[^/]+/${slug}$`));
 		await expect(page.getByRole("group", { name: "View this Project as" })).toBeInViewport();
 
 		// 🚨 **The absence of the picker's mint is a tested absence.** The Works list's
 		// picker minted a Work through a ghost "New Work" button until 2026-10-10, when
 		// pickers became pickers only — a Project is edited by assigning existing Works, and
-		// making one is `/studio/works/new`'s job. A removed button looks like a renamed one
+		// making one is `/creator/works/new`'s job. A removed button looks like a renamed one
 		// to everything in the repository but this count.
 		await page.getByRole("button", { name: "Add a Work" }).click();
 		await expect(page.getByRole("heading", { name: "Add Works" })).toBeVisible();

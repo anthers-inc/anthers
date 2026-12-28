@@ -36,21 +36,21 @@ export const STRIPE_RETURN_PATHS = {
 	/**
 	 * A creator who has finished Connect onboarding.
 	 *
-	 * The Payments tab (`/studio/payments`) owns payout setup now, and a creator returning
+	 * The Payments tab (`/creator/payments`) owns payout setup now, and a creator returning
 	 * from the hosted flow lands where the thing they just finished lives. The page reads
 	 * the `stripe` query parameter this value carries, a contract with the API rather than
 	 * a local detail: it is the acknowledgment that the flow ended, read beside the live
 	 * account state the tab fetches. The former value pointed at the settings page, where
 	 * the payout section lived until the tab took it over.
 	 */
-	connectReturn: "/studio/payments?stripe=complete",
+	connectReturn: "/creator/payments?stripe=complete",
 	/**
 	 * A creator whose onboarding link expired before they finished.
 	 *
 	 * Stripe fetches this when the link it issued is stale, so the page has to offer a way to
 	 * start again rather than merely explaining. The Payments tab does.
 	 */
-	connectRefresh: "/studio/payments?stripe=refresh",
+	connectRefresh: "/creator/payments?stripe=refresh",
 	/** Somebody leaving the Stripe billing portal, back to the support record. */
 	billingPortalReturn: "/support",
 	/**

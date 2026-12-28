@@ -15,7 +15,7 @@
  * published, its page loads for the person checking, and no user can get in.
  *
  * Runs in the `authed` project. A signed-out version of these assertions would pass
- * whether or not any of it works — see the note at the top of `studio-routes.authed.e2e.ts`
+ * whether or not any of it works — see the note at the top of `creator-routes.authed.e2e.ts`
  * for why that vacuity is worth avoiding rather than tolerating.
  *
  * Uses a writing Work throughout: it needs no media, so nothing here waits on ffmpeg or
@@ -60,7 +60,7 @@ test.describe.configure({ mode: "serial" });
  * /api/accounts/me` refuses `creatorMode: true` unless `emailVerified` (routes/accounts.ts),
  * which a spec cannot satisfy without receiving an email. So an account the spec signs up
  * is a user the Studio bounces to /settings — the Studio never renders, and every
- * assertion below fails at the first `goto("/studio/works")`. The handoff that tried it
+ * assertion below fails at the first `goto("/creator/works")`. The handoff that tried it
  * landed on that redirect, which reads as a Studio bug and is a test-harness one.
  *
  * The earlier cause was the opposite mistake — borrowing `gauntlet_creator`. The
@@ -136,14 +136,14 @@ test("a creator creates, releases and re-gates a Work from the Creator side", as
 	// the Work's own page, since `POST /works` refuses `visibility: "released"` outright. The
 	// walk asserts on each step's heading because the heading is the claim that the flow asked
 	// its question.
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 	await expect(page.getByRole("heading", { name: "Works", exact: true })).toBeVisible();
 
 	await page
 		.getByRole("link", { name: /new work/i })
 		.first()
 		.click();
-	await expect(page).toHaveURL(/\/studio\/works\/new$/);
+	await expect(page).toHaveURL(/\/creator\/works\/new$/);
 	await expect(page.getByRole("heading", { name: "New Work" })).toBeVisible();
 
 	// Nothing on the way in asks the questions the Work's page owns.
@@ -185,7 +185,7 @@ test("a creator creates, releases and re-gates a Work from the Creator side", as
 	await expect(page.getByRole("button", { name: "Save Title and Dates" })).toBeDisabled();
 	await page.getByRole("button", { name: "Cancel editing Title and Dates" }).click();
 
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 	// Born private. Not a detail — it is why a Release control has to exist at all.
 	await expect(rowsFor(page)).toContainText("Private");
 
@@ -204,7 +204,7 @@ test("a creator creates, releases and re-gates a Work from the Creator side", as
 	// title already names the same link, so it is found by its place on the row, not by role.
 	await rowsFor(page).locator('a[aria-hidden="true"]').click();
 	await expect(page).toHaveURL(/\/works\/[a-z0-9-]+$/);
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 
 	// ── Rate it ─────────────────────────────────────────────────────────────
 	// ⭐ The row's blocked-release hint is a LINK now rather than a tooltip. It could not be
@@ -266,7 +266,7 @@ test("a creator creates, releases and re-gates a Work from the Creator side", as
 	await page.getByRole("button", { name: "Edit Title and Dates" }).click();
 	await page.getByRole("textbox", { name: "Original release date" }).fill("2015-01-15");
 	await page.getByRole("button", { name: "Save Title and Dates" }).click();
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 
 	// ── Release ─────────────────────────────────────────────────────────────
 	await rowsFor(page).getByRole("button", { name: "Edit Release Date" }).click();
@@ -336,7 +336,7 @@ test("a creator creates, releases and re-gates a Work from the Creator side", as
 	await expect(page.getByRole("dialog").getByLabel("Price for Everyone")).toBeDisabled();
 
 	await page.getByRole("button", { name: "Save Changes" }).click();
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 	await expect(rowsFor(page)).toContainText("Nobody Can Open");
 
 	// Still released, and now genuinely shut: the server drops it from what a user sees.

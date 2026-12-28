@@ -427,6 +427,7 @@ describe("the release-scheduled sweep", () => {
 			);
 		expect(notices).toHaveLength(1);
 		expect(notices[0].kind).toBe("scheduled_release_refused");
+		expect(notices[0].linkPath).toBe(`/creator/works/${stored.publicId}/edit`);
 	});
 
 	it("gives up the schedule and tells the creator when their payouts have lapsed", async () => {

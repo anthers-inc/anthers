@@ -71,7 +71,7 @@ A Bun workspace monorepo. Four packages, three apps, one deployment. (The deskto
 | Directory | What it is |
 |---|---|
 | `apps/api` | The hub: a Hono HTTP API on Bun, plus a separate background worker process. Owns auth, content, payments, access resolution, moderation, and every scheduled job. |
-| `apps/web` | The React SPA — the public site, the reader/viewer/player surfaces, and the creator **Studio** at `/studio`. |
+| `apps/web` | The React SPA — the public site, the reader/viewer/player surfaces, and the creator side at `/creator`. |
 | `apps/admin` | The admin app at `admin.anthers.org`: the legal and moderation queues, job health and admin accounts, signed into with a separate admin account by emailed code. |
 | `packages/db` | The whole schema as code, one Drizzle file per domain — auth, content, payments, subscriptions, integrations, moderation — plus the versioned migrations and the runner that applies them. |
 | `packages/shared` | The model itself: exact money math, the Time Pool eligibility policy, the Public Access meter, and the shared constants every dial lives in. |

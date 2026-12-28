@@ -70,7 +70,7 @@ test("a creator releasing rated work into Public Access is told who will see it"
 	});
 	const { work } = (await created.json()) as { work: { publicId: number } };
 
-	await page.goto(`/studio/works/${work.publicId}/edit`);
+	await page.goto(`/creator/works/${work.publicId}/edit`);
 	// The editing surface is the Work's page (the kinds pass, 2026-10-14); the release
 	// field, the rating matrix and the access table each carry their own edit state now,
 	// so the walk visits them in turn and re-opens the release read after each change.

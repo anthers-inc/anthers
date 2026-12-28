@@ -145,7 +145,7 @@ export const projectCollaboratorRoutes = new Hono()
 				kind: "project_collab_invite",
 				title: `${user.displayName || user.handle} invited you to co-own ${project.title || "a Project"}`,
 				body: "Both of you can edit it, each of you can leave, and the Project stays on both of your Creator pages.",
-				linkPath: "/studio/settings?tab=collabs",
+				linkPath: "/creator/settings?tab=collabs",
 				dedupeKey: `project-collab-invite:${project.id}:${target.id}:${row.createdAt.getTime()}`,
 			});
 
@@ -307,7 +307,7 @@ export const projectCollaboratorRoutes = new Hono()
 				kind: "project_collab_declined",
 				title: `${user.displayName || user.handle} declined the Project collaboration`,
 				body: "The Project stays with its current owners. You can send another invitation later.",
-				linkPath: "/studio/settings?tab=collabs",
+				linkPath: "/creator/settings?tab=collabs",
 				dedupeKey: `project-collab-declined:${row.id}:${Date.now()}`,
 			});
 		}
@@ -473,7 +473,7 @@ export const projectCollaboratorRoutes = new Hono()
 				kind: "project_publisher_handover",
 				title: `${user.displayName || user.handle} wants to make you the publisher of ${project.title || "a Project"}`,
 				body: "The publisher holds the Project's listing home. Editing rights and the owner set do not change.",
-				linkPath: "/studio/settings?tab=collabs",
+				linkPath: "/creator/settings?tab=collabs",
 				dedupeKey: `project-publisher-handover:${handover.id}`,
 			});
 
@@ -574,7 +574,7 @@ export const projectCollaboratorRoutes = new Hono()
 			kind: "project_publisher_handover_declined",
 			title: `${user.displayName || user.handle} declined the publisher role`,
 			body: "The Project stays as it is. Editing and the owner set are unchanged.",
-			linkPath: "/studio/settings?tab=collabs",
+			linkPath: "/creator/settings?tab=collabs",
 			dedupeKey: `project-publisher-handover-declined:${handover.id}`,
 		});
 		return c.json({ declined: true });

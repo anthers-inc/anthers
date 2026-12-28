@@ -91,7 +91,7 @@ test("the Works table renders with its filters below the sidebar divider", async
 	const title = `${TITLE_PREFIX} a`;
 	await createWork(title, "video");
 
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 	const aside = page.locator("aside");
 	const nav = aside.getByRole("navigation", { name: "Creator", exact: true });
 	await expect(aside.getByRole("heading", { name: "Search" })).toBeVisible();
@@ -128,7 +128,7 @@ test("the sidebar filters move the rows and ride the URL", async ({ page, contex
 	// in the filter list only because this row exists, so picking it isolates exactly one.
 	await createWork(title, "service");
 
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 
 	// Search narrows to the one row; then a search naming nothing narrows to the
 	// filtered-out state, whose remedy is a button rather than an upload.
@@ -145,7 +145,7 @@ test("the sidebar filters move the rows and ride the URL", async ({ page, contex
 
 	// And the URL is the shareable state — a fresh navigation onto the filtered URL
 	// shows the same single row, then the sidebar's All resets it.
-	await page.goto("/studio/works?type=service");
+	await page.goto("/creator/works?type=service");
 	await expect(page.locator("tbody tr")).toHaveCount(1);
 	await page.locator("aside").getByRole("button", { name: "All", exact: true }).click();
 	await expect(page).not.toHaveURL(/type=/);
@@ -154,7 +154,7 @@ test("the sidebar filters move the rows and ride the URL", async ({ page, contex
 
 test("the column headers sort, and repeat clicks flip the direction", async ({ page, context }) => {
 	session = await signInAsMediaFixture(context);
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 
 	// The default is Release Date, newest first — asserted as the header's own state rather
 	// than a specific row on top, because which Work is newest is the fixture's business.
@@ -218,7 +218,7 @@ test("a scheduled Release Date fits its cell without running under the pencil", 
 	expect(patched.status, await patched.text()).toBe(200);
 
 	await page.setViewportSize({ width: 1440, height: 900 });
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 	const row = rowFor(page, title);
 	await expect(row).toContainText("Scheduled for");
 	// At the list's common 1440 window with the signed-in sidebar open, the scheduled
