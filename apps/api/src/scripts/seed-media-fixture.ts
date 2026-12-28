@@ -579,6 +579,40 @@ A tone, from the fixture that really plays.
 Still a tone.
 `;
 
+/** A 1×1 PNG, enough for a cover the stage renders and a spec asserts is present. */
+const FIXTURE_COVER_PNG = Buffer.from(
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+	"base64",
+);
+
+/**
+ * Seed the cover image a fixture Work declares (`withThumbnail`), when it has none yet.
+ *
+ * Checked before the playable-media skip so a session whose Works were seeded before the
+ * cover existed picks it up without re-encoding a clip; a Work without the flag keeps its
+ * coverless poster.
+ */
+async function ensureFixtureThumbnail(
+	spec: MediaFixtureWork,
+	creator: number,
+	workId: number,
+): Promise<void> {
+	if (!spec.withThumbnail) return;
+	const [work] = await db
+		.select({ thumbnail: works.thumbnail })
+		.from(works)
+		.where(eq(works.id, workId))
+		.limit(1);
+	if (work?.thumbnail) return;
+	const key = `creators/${creator}/thumbnails/${randomUUID().replace(/-/g, "")}.png`;
+	await storage.upload(key, new Uint8Array(FIXTURE_COVER_PNG), "image/png", "public");
+	await db
+		.update(works)
+		.set({ thumbnail: await storage.getUrl(key) })
+		.where(eq(works.id, workId));
+	console.log(`${TAG} ${spec.key} cover seeded`);
+}
+
 /** Whether a Work already carries the media its spec needs, so the encode/ingest can be skipped. */
 async function alreadyPlayable(workId: number, reflow: boolean): Promise<boolean> {
 	const [job] = await db
@@ -618,6 +652,7 @@ async function alreadyPlayable(workId: number, reflow: boolean): Promise<boolean
 async function seedMediaFor(spec: MediaFixtureWork, creator: number): Promise<void> {
 	const workId = await ensureWork(spec, creator);
 	await ensureVideoCaptions(spec, creator, workId);
+	await ensureFixtureThumbnail(spec, creator, workId);
 
 	if (!FORCE && (await alreadyPlayable(workId, spec.media === "ebook"))) {
 		console.log(`${TAG} ${spec.key} already playable — skipped`);

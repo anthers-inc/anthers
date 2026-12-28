@@ -556,11 +556,12 @@ export function WorkRating({ work }: { work: WorkDetail }) {
  * The access chip, for the byline strip: what opening this Work costs, in one badge.
  *
  * A user page passes the resolver's own verdict — `isFree` says Public Access, a
- * purchasable Work its price, a badge-gated one Members — because the *user's* chip
- * must be the truth they stand in, not the setting behind it (`presentsAsLocked`'s
- * lesson: a signed-out visitor is refused free bytes too, and calling that "Gated"
- * would rename the commons). The creator's page passes no verdict and the chip reads
- * the table's setting instead — their own draft, gated or public by choice.
+ * purchasable Work its price, a badge-gated one Gated (the word the guide and the creator
+ * side use for the same state) — because the *user's* chip must be the truth they stand
+ * in, not the setting behind it (`presentsAsLocked`'s lesson: a signed-out visitor is
+ * refused free bytes too, and calling that "Gated" would rename the commons). The
+ * creator's page passes no verdict and the chip reads the table's setting instead — their
+ * own draft, gated or public by choice.
  */
 export function WorkAccessChip({
 	publicAccess,
@@ -580,7 +581,7 @@ export function WorkAccessChip({
 			return <span className="badge badge-sm badge-outline badge-secondary">${access.price}</span>;
 		}
 		if (!access.canAccess) {
-			return <span className="badge badge-sm badge-outline">Members</span>;
+			return <span className="badge badge-sm badge-outline">Gated</span>;
 		}
 		return <span className="badge badge-sm badge-outline">Yours</span>;
 	}
@@ -780,6 +781,14 @@ export function WorkDeliverable({
 	/** The Work's own track, for the bar-driven modes of the audio players — see them. */
 	const track = persistentMiniPlayer ? trackFromWork(work) : undefined;
 	/**
+	 * What the listened stage names under its cover, written the way the byline writes
+	 * it: the Work's owners when it has several, else its creator's display name or
+	 * handle. Computed once so every player branch passes the same string.
+	 */
+	const creatorName = hasSeveralOwners(work.owners)
+		? ownerNames(work.owners)
+		: work.creator?.displayName || work.creator?.handle || "this creator";
+	/**
 	 * The meter the page holds, for the kinds that are neither video nor listened
 	 * (their players render their own) — it rides inside the branch's frame so a
 	 * medium's allowance never renders outside the media area it belongs to.
@@ -901,6 +910,10 @@ export function WorkDeliverable({
 						<AudioPlayer
 							stage={framed}
 							src={work.originalUrl}
+							title={work.title}
+							creator={creatorName}
+							thumbnail={work.thumbnail}
+							durationSeconds={work.durationSeconds}
 							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
 							publicAccess={work.publicAccess ?? false}
 							chapters={chapters}
@@ -917,6 +930,10 @@ export function WorkDeliverable({
 							stage={framed}
 							src={work.transcoding.outputFileUrl}
 							waveform={work.transcoding.waveformData ?? undefined}
+							title={work.title}
+							creator={creatorName}
+							thumbnail={work.thumbnail}
+							durationSeconds={work.durationSeconds}
 							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
 							publicAccess={work.publicAccess ?? false}
 							chapters={chapters}
@@ -949,6 +966,10 @@ export function WorkDeliverable({
 							stage={framed}
 							src={work.originalUrl}
 							workId={work.id}
+							title={work.title}
+							creator={creatorName}
+							thumbnail={work.thumbnail}
+							durationSeconds={work.durationSeconds}
 							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
 							publicAccess={work.publicAccess ?? false}
 							chapters={chapters}
@@ -966,6 +987,10 @@ export function WorkDeliverable({
 							src={work.transcoding.outputFileUrl}
 							workId={work.id}
 							waveform={work.transcoding.waveformData ?? undefined}
+							title={work.title}
+							creator={creatorName}
+							thumbnail={work.thumbnail}
+							durationSeconds={work.durationSeconds}
 							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
 							publicAccess={work.publicAccess ?? false}
 							chapters={chapters}

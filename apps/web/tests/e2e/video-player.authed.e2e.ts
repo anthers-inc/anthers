@@ -91,6 +91,91 @@ test("the chrome is ours, not the browser's", async ({ page }) => {
 	await expect(controls.getByRole("slider", { name: "Seek video" })).toBeAttached();
 });
 
+/*
+ * 🚨 **The phone width is its own geometry, and no test above measures it.** At 390 the
+ * Work page's 16:9 stage is 183px tall; the chapter rail in the same flex column is
+ * 105px of that, so the picture collapsed into the 78px left over with the transport
+ * painted across it — while every other test here, at the desktop default width, saw a
+ * picture with room to spare. The rail stays from `sm` up, where the stage has the
+ * height for it, and the phone's stage belongs to the picture and its transport (the
+ * listened players' stage drops its waveform on a phone for the same reason).
+ */
+test("the picture fills the stage at a phone width, and the controls sit at its foot", async ({
+	page,
+}) => {
+	// The desktop shape this must not disturb: the chapter rail still rides under the
+	// picture inside the stage, and the picture keeps the height that rail leaves it.
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await openPlayer(page);
+
+	const desktop = await page.evaluate(() => {
+		const box = (selector: string) => {
+			const r = document.querySelector(selector)?.getBoundingClientRect();
+			return r ? { top: r.top, bottom: r.bottom, width: r.width, height: r.height } : null;
+		};
+		return {
+			section: box("section[aria-label='Video player']"),
+			video: box("video"),
+			chapters: box("[data-testid=chapter-list]"),
+		};
+	});
+	expect(desktop.chapters, "the chapter rail is gone at the desktop width").not.toBeNull();
+	expect(
+		Math.abs(desktop.section!.height - desktop.video!.height - desktop.chapters!.height),
+		"the desktop stage no longer splits between the picture and its chapter rail",
+	).toBeLessThanOrEqual(2);
+	expect(
+		Math.abs(desktop.video!.bottom - desktop.chapters!.top),
+		"the chapter rail no longer sits under the picture",
+	).toBeLessThanOrEqual(2);
+
+	// And the phone: the picture takes the whole stage, the controls stand at its foot,
+	// and the chapter rail is out of the picture's column.
+	await page.setViewportSize({ width: 390, height: 844 });
+
+	const geometry = await page.evaluate(() => {
+		const box = (selector: string) => {
+			const r = document.querySelector(selector)?.getBoundingClientRect();
+			return r ? { top: r.top, bottom: r.bottom, width: r.width, height: r.height } : null;
+		};
+		return {
+			stage: box("[data-media-stage]"),
+			section: box("section[aria-label='Video player']"),
+			video: box("video"),
+			controls: box("[data-testid=video-controls]"),
+		};
+	});
+	expect(geometry.stage, "the media stage").not.toBeNull();
+	expect(geometry.section, "the player section").not.toBeNull();
+	expect(geometry.video, "the video element").not.toBeNull();
+	expect(geometry.controls, "the controls bar").not.toBeNull();
+
+	expect(
+		Math.abs(geometry.video!.height - geometry.stage!.height),
+		`the picture is ${geometry.video!.height}px in a ${geometry.stage!.height}px stage — it collapsed into a strip`,
+	).toBeLessThanOrEqual(2);
+	expect(
+		Math.abs(geometry.video!.width - geometry.stage!.width),
+		`the picture is ${geometry.video!.width}px wide in a ${geometry.stage!.width}px stage`,
+	).toBeLessThanOrEqual(2);
+	expect(
+		Math.abs(geometry.video!.bottom - geometry.stage!.bottom),
+		"the picture's foot is not the stage's foot",
+	).toBeLessThanOrEqual(2);
+	expect(
+		Math.abs(geometry.controls!.bottom - geometry.stage!.bottom),
+		`the controls end at ${geometry.controls!.bottom}px, not the stage's ${geometry.stage!.bottom}px foot`,
+	).toBeLessThanOrEqual(2);
+	expect(
+		Math.abs(geometry.controls!.width - geometry.stage!.width),
+		"the controls bar stopped spanning the stage",
+	).toBeLessThanOrEqual(2);
+	expect(geometry.controls!.top, "the controls cover the whole picture").toBeGreaterThan(
+		geometry.video!.top,
+	);
+	await expect(page.getByTestId("chapter-list")).toBeHidden();
+});
+
 test("Space plays and pauses, and the page never gets the key", async ({ page }) => {
 	await openPlayer(page);
 

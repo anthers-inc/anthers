@@ -4,11 +4,12 @@
  * what `SeekBar` and the transport already give them.
  *
  * The stage is the media frame's fill: its composition is the letterbox box's flex
- * child, so the media area is the video's own profile and the space is used — the
- * waveform as the page's reading surface (see `WaveformDisplay`'s fill mode), the
- * transport at the stage's foot, and — for a song that carries words — a lyrics drawer
- * over the waveform's right side, opened by the transport's toggle and never pushed on
- * the listener by default (Parker, 2026-10-16, kept by the stage).
+ * child, so the media area is the video's own profile and the space is used — the Work's
+ * identity (its cover art, title and creator) at the head, the waveform as the page's
+ * reading surface (see `WaveformDisplay`'s fill mode), the transport at the stage's foot,
+ * and — for a song that carries words — a lyrics drawer over the waveform's right side,
+ * opened by the transport's toggle and never pushed on the listener by default (Parker,
+ * 2026-10-16, kept by the stage).
  *
  * ⭐ **The drawer is out of flow, and that is the point** (Parker, 2026-10-19). It used
  * to be a column in the stage's flex row, so the words' length decided the media area's
@@ -17,13 +18,124 @@
  * waveform's own area instead, scrolls what does not fit, and leaves the card the same
  * size whatever the words do.
  *
+ * ⭐ **Both players share one transport row and one identity block**, so music and talk
+ * put the same controls in the same places: the play cluster centered with the elapsed
+ * and remaining readouts bracketing it, and each player's own edge controls (the lyrics
+ * toggle or the speed menu, then volume) at the right. A player keeps only what its own
+ * medium adds — the song's words, the episode's rate — inside that one row.
+ *
  * The stage mode itself is the players' `stage` prop, set by `WorkDeliverable` when
  * the media frame is present; the embed route (a bare window on one medium) keeps
  * the strip.
  */
+import WorkPoster from "@anthers/web-shared/content/work-poster";
 import { ChevronDownIcon, ChevronUpIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import type { ReactNode } from "react";
 import { WORK_LYRICS_HEADING_CLASS } from "../work/LyricsPanel";
+import { formatRemaining, formatTime } from "./transport/format";
+
+/**
+ * What is playing, inside the stage: the Work's own cover art (or the kind's drawn poster
+ * when its creator left the picture to us — never invented art), its title and its
+ * creator's name. The title and creator are real text beside the cover so the stage names
+ * what it holds even before anything plays; the cover image carries alt text derived from
+ * the title, and the coverless poster is decoration beside that text.
+ */
+export function StageIdentity({
+	type,
+	title,
+	creator,
+	thumbnail,
+}: {
+	/** The Work's kind, for the coverless poster's drawing. */
+	type: string;
+	title: string | null;
+	creator: string | null;
+	thumbnail: string | null;
+}) {
+	const name = title?.trim() || "Untitled";
+	return (
+		<div className="flex min-w-0 items-center gap-3" data-testid="stage-identity">
+			<div
+				className="relative size-9 shrink-0 overflow-hidden rounded-lg bg-base-300 sm:size-16"
+				data-testid="stage-cover"
+			>
+				{thumbnail ? (
+					<img src={thumbnail} alt={`${name} cover art`} className="size-full object-cover" />
+				) : (
+					<div aria-hidden="true" className="size-full">
+						<WorkPoster type={type} variant="thumb" className="size-full" />
+					</div>
+				)}
+			</div>
+			<div className="min-w-0 flex-1">
+				<p
+					className="truncate text-sm font-semibold sm:text-base"
+					title={name}
+					data-testid="stage-title"
+				>
+					{name}
+				</p>
+				{creator && (
+					<p
+						className="truncate text-xs text-base-content/60 sm:text-sm"
+						data-testid="stage-creator"
+					>
+						{creator}
+					</p>
+				)}
+			</div>
+		</div>
+	);
+}
+
+/**
+ * The stage's transport row, shared by both players: the play cluster (with each player's
+ * own skips) centered and bracketed by the elapsed and remaining readouts, and the edge
+ * controls — the player's own first (the lyrics toggle, the speed menu), then volume — at
+ * the right. A `1fr auto 1fr` grid centers the cluster on the stage rather than on the
+ * space the side controls leave (Parker, 2026-10-19); on a phone the edge controls drop
+ * under the cluster at the right.
+ */
+export function StageTransport({
+	progress,
+	duration,
+	cluster,
+	controls,
+	elapsedTestId,
+	remainingTestId,
+}: {
+	progress: number;
+	duration: number;
+	/** The play cluster — skips and the primary play/pause button. */
+	cluster: ReactNode;
+	/** The edge controls, at the row's right. */
+	controls?: ReactNode;
+	elapsedTestId: string;
+	remainingTestId: string;
+}) {
+	return (
+		<div className="flex w-full flex-col gap-2 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-center sm:gap-x-2">
+			<span aria-hidden className="hidden sm:block" />
+			<div className="flex items-center justify-center gap-2 sm:gap-4">
+				<span
+					data-testid={elapsedTestId}
+					className="min-w-[2.5rem] text-right text-xs tabular-nums text-base-content/60"
+				>
+					{formatTime(progress)}
+				</span>
+				{cluster}
+				<span
+					data-testid={remainingTestId}
+					className="min-w-[2.5rem] text-xs tabular-nums text-base-content/60"
+				>
+					{formatRemaining(progress, duration)}
+				</span>
+			</div>
+			<div className="flex items-center justify-end gap-1">{controls}</div>
+		</div>
+	);
+}
 
 /**
  * The toggle that opens the aside drawer — the transport's own control, so the panel
