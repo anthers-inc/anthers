@@ -9,14 +9,16 @@
  * Projects merely reference Works.
  *
  * The listing is a **table** (Parker, 2026-10-11), in the shape of YouTube Studio's Content
- * tab and modeled on it: rows tall enough to carry a small thumbnail, the title and
- * description beside it, then the media status, the release date (editable — the same
- * acts the Work's own page offers), the counts and the review figures as columns, sortable
- * by header and filterable. The filters live in the left sidebar below
- * the creator navigation — the Feed page's pattern — rather than in tabs above the table; they ride
- * the URL as query parameters, and the table (client-side over the loaded list) re-derives
- * from them. The filtering and sorting themselves are `works-list.ts`'s, extracted so a
- * suite can fail on them.
+ * tab and modeled on it: rows tall enough to carry a thumbnail, the title and description
+ * beside it, then the media status, the release date (editable — the same acts the Work's
+ * own page offers), the counts and the review figures as columns, sortable by header and
+ * filterable. ⭐ **The Work leads the row** (Parker, 2026-12-28): the Work column is the
+ * widest fixed column, its title wraps to two lines before truncating, and the row's one
+ * destructive act sits in a per-row overflow menu rather than beside the title. The filters
+ * live in the left sidebar below the creator navigation — the Feed page's pattern — rather
+ * than in tabs above the table; they ride the URL as query parameters, and the table
+ * (client-side over the loaded list) re-derives from them. The filtering and sorting
+ * themselves are `works-list.ts`'s, extracted so a suite can fail on them.
  *
  * Processing state is derived from each Work's latest transcode and polled while anything is
  * still encoding.
@@ -391,7 +393,9 @@ export default function WorksPage() {
 				   every other column carries a fixed width, so a narrowing window spends the
 				   Description first and the table starts scrolling once it reaches its floor
 				   rather than wrapping or compressing anything else. `table-fixed` is what makes
-				   that true — an auto-layout table lets any column give ground. */
+				   that true — an auto-layout table lets any column give ground. The Work column
+				   carries the widest fixed width — room for a thumbnail and a two-line title —
+				   and Actions is sized for the row's menu button alone (Parker, 2026-12-28). */
 				<div className="overflow-x-auto">
 					<table className="table w-full table-fixed min-w-[71rem]">
 						<thead>
@@ -401,7 +405,7 @@ export default function WorksPage() {
 							<tr className="border-b border-base-300 text-xs text-base-content/50">
 								<th
 									scope="col"
-									className="w-[18rem] border-r border-base-300"
+									className="w-[22rem] border-r border-base-300"
 									aria-sort={ariaSort(sort, "title")}
 								>
 									<SortButton label="Work" k="title" sort={sort} onSort={onSort} />
@@ -429,7 +433,7 @@ export default function WorksPage() {
 								<th scope="col" className="w-[7rem] border-r border-base-300/50">
 									Reviews
 								</th>
-								<th scope="col" className="w-[6.5rem]">
+								<th scope="col" className="w-[4rem]">
 									<span className="sr-only">Actions</span>
 								</th>
 							</tr>

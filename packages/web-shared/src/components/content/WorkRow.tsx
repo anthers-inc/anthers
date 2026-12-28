@@ -2,7 +2,13 @@
 /**
  * One Work in the creator's Works table as a row: thumbnail and title, the description
  * as its own column beside it, the media status, the release date (editable — the same
- * acts the Work's own page offers), the counts, the review figures and the row's action.
+ * acts the Work's own page offers), the counts, the review figures and the row's overflow
+ * menu.
+ *
+ * ⭐ **The Work leads the row** (Parker, 2026-12-28). The Work column is wide enough for a
+ * long title to wrap to two lines before it truncates, and hovering or focusing the title
+ * underlines it and tints it while the thumbnail rings, so the row reads as a way into the
+ * Work rather than as a place to press Delete.
  *
  * **The access chip rides under the type chip** (Parker, 2026-10-19): the two describe the
  * Work together, the way they sit beside the title on its own page, so the table keeps them
@@ -18,9 +24,10 @@
  *
  * 🚨 **The row has no Edit button** (Parker, 2026-10-17): the title and the thumbnail are
  * the Work's page, which is the editing surface for its creator — a second link to the
- * same place read as a different destination. Delete stays, as a labeled button rather
- * than a bare icon: it is the one destructive act on the row, and the icon alone asked
- * the creator to know what it meant.
+ * same place read as a different destination. Delete sits in the row's overflow menu as a
+ * labeled item, the one destructive act on the row still named rather than left to a bare
+ * icon, and out of the title's way. The menu is a popover so the table's horizontal scroll
+ * cannot clip it, and it closes on an outside click or Escape without a listener.
  *
  * **Media Status is per-variant** (Parker, 2026-10-17): a video row shows the same
  * chips its media manager shows — the original, the audio rendition, the ladder — rather
@@ -31,7 +38,8 @@
 
 import { isEmptyWriting, isGoodsType, workNeedsFile } from "@anthers/shared/content";
 import { gridFor, isRatingComplete } from "@anthers/shared/content-rating";
-import { TrashIcon } from "@heroicons/react/24/outline";
+import { EllipsisVerticalIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { type CSSProperties, useRef } from "react";
 import { creatorEditWorkUrl } from "../../lib/creator";
 import { Link } from "../../lib/router";
 import type { Work } from "../../lib/types";
@@ -66,6 +74,13 @@ export default function WorkRow({
 	const released = item.visibility === "released";
 	const state = accessState(item);
 	const editUrl = creatorEditWorkUrl(item.publicId ?? item.id);
+	const title = item.title || "Untitled";
+	// The row menu is a popover, not an absolutely positioned panel: the table scrolls
+	// horizontally, and a panel inside that scroll container would be clipped at the last
+	// row. `popover="auto"` closes on an outside click and on Escape without a listener.
+	const menuId = `work-actions-${item.id}`;
+	const menuAnchor = `--work-actions-${item.id}`;
+	const menuRef = useRef<HTMLUListElement>(null);
 
 	// The server refuses to release a Work whose media is still encoding, and refuses one
 	// with no delivery switch on. Disable rather than let the click earn an error.
@@ -111,17 +126,20 @@ export default function WorkRow({
 		<tr className="border-b border-base-300/50 hover:bg-base-200/40 align-middle">
 			{/* WORK — the thumbnail and the title, as one link target like the
 			    video column the table is modeled on. The thumbnail is out of the accessibility
-			    tree because the title already names the same place. The rating rides the type
-			    badge: both describe the Work rather than any one column's business. The access
-			    chip sits on its own line beneath them (Parker, 2026-10-19) — the two describe
-			    the Work together on its own page, so the table keeps them together too. */}
+			    tree because the title already names the same place. The title clamps at two
+			    lines so a long one reads before it truncates (Parker, 2026-12-28), and hovering
+			    or focusing the link underlines the title and tints it while the thumbnail rings,
+			    so the row reads as a way into the Work. The rating rides the type badge: both
+			    describe the Work rather than any one column's business. The access chip sits on
+			    its own line beneath them (Parker, 2026-10-19) — the two describe the Work
+			    together on its own page, so the table keeps them together too. */}
 			<td className="py-2.5 pr-4 align-middle border-r border-base-300">
-				<div className="flex items-center gap-3">
+				<div className="group/work flex items-center gap-3">
 					<Link
 						to={editUrl}
 						tabIndex={-1}
 						aria-hidden="true"
-						className="block w-24 aspect-video rounded bg-base-200 overflow-hidden shrink-0"
+						className="block w-28 aspect-video rounded bg-base-200 overflow-hidden shrink-0 ring-1 ring-base-content/10 transition-shadow group-hover/work:ring-2 group-hover/work:ring-primary"
 					>
 						{preview ? (
 							<img
@@ -136,9 +154,15 @@ export default function WorkRow({
 						)}
 					</Link>
 					<div className="min-w-0">
-						<p className="font-medium text-sm truncate" title={item.title ?? undefined}>
-							<Link to={editUrl} className="link link-hover">
-								{item.title || "Untitled"}
+						<p
+							className="font-medium text-sm leading-snug line-clamp-2 break-words"
+							title={item.title ?? undefined}
+						>
+							<Link
+								to={editUrl}
+								className="link link-hover decoration-2 underline-offset-2 rounded-sm group-hover/work:text-primary group-hover/work:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+							>
+								{title}
 							</Link>
 						</p>
 						<div className="mt-0.5 flex flex-wrap items-center gap-1">
@@ -241,17 +265,42 @@ export default function WorkRow({
 				<ReviewCounts item={item} />
 			</td>
 
-			{/* Row actions: the delete dialog the page owns. The Work's page — the title,
-			    the thumbnail, the same place — is the editing surface, so no Edit button. */}
+			{/* Row actions: one overflow menu holding the delete dialog the page owns, so
+			    the destructive act stays named without competing with the Work. The Work's
+			    page — the title, the thumbnail, the same place — is the editing surface, so
+			    no Edit button. */}
 			<td className="py-2.5 pr-4 align-middle text-right whitespace-nowrap">
 				<button
 					type="button"
-					className="btn btn-ghost btn-xs text-error"
-					onClick={() => onDelete(item)}
+					className="btn btn-ghost btn-xs btn-square"
+					aria-label={`Actions for ${title}`}
+					aria-haspopup="true"
+					popoverTarget={menuId}
+					style={{ anchorName: menuAnchor } as CSSProperties}
 				>
-					Delete
-					<TrashIcon className="w-4 h-4" />
+					<EllipsisVerticalIcon className="size-4" aria-hidden="true" />
 				</button>
+				<ul
+					ref={menuRef}
+					id={menuId}
+					popover="auto"
+					className="dropdown dropdown-end menu w-56 rounded-box border border-base-300 bg-base-100 p-1.5 shadow-lg"
+					style={{ positionAnchor: menuAnchor } as CSSProperties}
+				>
+					<li>
+						<button
+							type="button"
+							className="text-error"
+							onClick={() => {
+								menuRef.current?.hidePopover();
+								onDelete(item);
+							}}
+						>
+							<TrashIcon className="size-4" aria-hidden="true" />
+							Delete
+						</button>
+					</li>
+				</ul>
 			</td>
 		</tr>
 	);
