@@ -13,10 +13,10 @@
  *
  * 🚨 **What the watching link hands over is an allowance, not a permission, and the copy has
  * to say so.** Time watched through it is attributed to the sharer — that is what makes a
- * stranger's minute payable to the creator at all — and it draws a **separate** monthly
- * budget, so sharing never costs the sharer any of their own ten hours. The page link carries
- * no allowance at all: whoever opens it is just opening the page, and the ordinary account
- * rules apply.
+ * stranger's minute payable to the creator at all — and it draws on the sharer's **same**
+ * monthly Public Access allowance, with the relay capped at one hour a month inside those ten
+ * hours rather than forming a second pool. The page link carries no allowance at all: whoever
+ * opens it is just opening the page, and the ordinary account rules apply.
  */
 import {
 	FREE_PUBLIC_ACCESS_HOURS,
@@ -27,7 +27,7 @@ import Modal from "@anthers/web-shared/ui/Modal";
 import { CheckIcon, ShareIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useEffect, useState } from "react";
 
-/** "1 hour" / "30 minutes" — the relay budget, in words, from the constant. */
+/** "an hour" / "30 minutes" — the relay ceiling, in words, from the constant. */
 function sharedBudgetLabel(): string {
 	const minutes = Math.round(SHARED_PUBLIC_ACCESS_SECONDS / 60);
 	if (minutes % 60 === 0) {
@@ -177,10 +177,9 @@ export default function ShareLinkButton({ workId, slug }: { workId: number; slug
 							</div>
 							<p className="text-xs text-base-content/60">
 								{shape === "embed"
-									? "Paste this into any page to play the work there. Anyone watching counts as your share — from the same separate "
-									: "Anyone with this link can watch without an account. Their time counts as yours and is paid to the creator — from a separate "}
-								{sharedBudgetLabel()} a month, so it never touches your {FREE_PUBLIC_ACCESS_HOURS}{" "}
-								free hours.
+									? "Paste this into any page to play the work there. Anyone watching counts as your share and draws on your "
+									: "Anyone with this link can watch without an account. Their time counts as yours and is paid to the creator. It draws on your "}
+								{FREE_PUBLIC_ACCESS_HOURS} free hours, up to {sharedBudgetLabel()} a month.
 							</p>
 						</div>
 					)}

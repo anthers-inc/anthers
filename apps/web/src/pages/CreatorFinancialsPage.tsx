@@ -26,8 +26,9 @@
 //
 // 🚨 **A Badge is a subscription purchase, never a gift** (82.01); the verb is give
 // and support, and a purchase is a purchase. Anthers keeps no cut of creator money —
-// the only deduction is card processing, stated with the take-home number whenever
-// the two appear together.
+// the only deductions are at-cost payment processing: card processing and, where
+// Stripe Tax calculates tax, its 0.5% tax-calculation fee, stated with the take-home
+// number whenever the two appear together.
 
 import {
 	type BadgeKey,
@@ -140,8 +141,9 @@ function Explanation() {
 					</h2>
 					<p className="text-sm text-base-content/70 leading-relaxed">
 						Money reaches a creator on Anthers three ways, and none of them carries a platform cut:
-						the only deduction anywhere in what you take home is the card processor's at-cost fee,
-						named on every line where it applies.
+						the only deductions anywhere in what you take home are at-cost payment processing: card
+						processing and, where Stripe Tax calculates sales tax, its 0.5% tax-calculation fee,
+						named on every line where they apply.
 					</p>
 				</div>
 
@@ -161,14 +163,15 @@ function Explanation() {
 							Their support they can point at you by name.
 						</span>{" "}
 						A supporter may direct any amount at you monthly. It rides their one monthly charge, and
-						its only cost is that charge's pro-rata slice of the card fee. After that, it is yours,
-						in full.
+						its only cost is its pro-rata slice of the charge's card fee and, where Stripe Tax
+						calculates sales tax, its 0.5% tax-calculation fee. After that, it is yours, in full.
 					</li>
 					<li>
 						<span className="font-semibold text-base-content/85">A purchase is a purchase.</span>{" "}
-						When somebody buys a Work from you, the charge settles on its own; the card fee sits
-						inside the price, and everything past it reaches you. Sales tax is the only thing ever
-						added on top, and it goes to the jurisdiction, not to us.
+						When somebody buys a Work from you, the charge settles on its own; card processing and,
+						where Stripe Tax calculates sales tax, its 0.5% tax-calculation fee sit inside the
+						price, and everything past them reaches you. Sales tax is the only thing ever added on
+						top, and it goes to the jurisdiction, not to us.
 					</li>
 				</ol>
 
@@ -313,7 +316,8 @@ function Calculator() {
 					/>
 					<p className="text-base-content/40 text-xs leading-relaxed">
 						Each rides one monthly charge (the Badge amount they hold plus what they direct at you),
-						so the card fee is paid once and split pro-rata; your side nets its exact slice.
+						so the card fee and the tax-service fee are paid once and split pro-rata; your side nets
+						its exact slice.
 					</p>
 				</div>
 
@@ -393,7 +397,8 @@ function Calculator() {
 					/>
 					<div className="rounded-lg bg-base-200/50 border border-base-300 p-3 text-xs leading-relaxed text-base-content/60">
 						<p>
-							Per sale of {moneyAdaptive(price)}: the card fee is {moneyAdaptive(m.sales.card)}, so{" "}
+							Per sale of {moneyAdaptive(price)}: the card fee is {moneyAdaptive(m.sales.card)} and
+							the worst-case tax service is {moneyAdaptive(m.sales.taxService)}, so{" "}
 							{moneyAdaptive(m.sales.reachAnthers)} reaches you.
 						</p>
 						{m.sales.storefrontWins && (
@@ -414,7 +419,7 @@ function Calculator() {
 					label="Reaches you, monthly"
 					value={money2(m.known)}
 					tone="money"
-					sub="Computed to the cent; card processing named where it applies."
+					sub="Computed to the cent; payment processing named where it applies."
 				/>
 				<StatCard
 					label="Paid by time spent"
@@ -429,7 +434,7 @@ function Calculator() {
 				<StatCard
 					label="Given to you by name"
 					value={money2(cent(m.directShare + m.salesRev))}
-					sub="Directed support and purchases; the at-cost card fee is the only deduction."
+					sub="Directed support and purchases; at-cost payment processing is the only deduction."
 				/>
 			</div>
 

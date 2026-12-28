@@ -11,10 +11,11 @@ import type { ThemeValue } from "@anthers/shared/theme";
 import { zValidator } from "@hono/zod-validator";
 import { eq } from "drizzle-orm";
 import { type Context, Hono } from "hono";
-import { deleteCookie, getCookie } from "hono/cookie";
+import { getCookie } from "hono/cookie";
 import { z } from "zod";
 import {
 	clearPendingSignupCookie,
+	clearSessionCookie,
 	PENDING_SIGNUP_COOKIE,
 	setPendingSignupCookie,
 	setSessionCookie,
@@ -375,11 +376,6 @@ async function serializeUser(user: typeof users.$inferSelect) {
 		termsAcceptedAt: user.termsAcceptedAt,
 	};
 }
-
-// The cookie helper moved to `lib/cookies.ts` — there were two copies and the
-// other one omitted COOKIE_DOMAIN. `COOKIE_DOMAIN` is still read here for `deleteCookie`,
-// which must be given the same domain or the cookie cannot be cleared.
-const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN;
 
 /**
  * What the page finishing a signup is told about it.
@@ -941,7 +937,7 @@ const authRoutes = new Hono()
 		if (token) {
 			await deleteSession(token);
 		}
-		deleteCookie(c, "session", { path: "/", ...(COOKIE_DOMAIN ? { domain: COOKIE_DOMAIN } : {}) });
+		clearSessionCookie(c);
 		return c.json({ success: true });
 	})
 
@@ -959,10 +955,7 @@ const authRoutes = new Hono()
 			// to discard, and clearing the cookie here would sign the browser out of a
 			// session the desktop app's staleness says nothing about.
 			if (!presentedBearer) {
-				deleteCookie(c, "session", {
-					path: "/",
-					...(COOKIE_DOMAIN ? { domain: COOKIE_DOMAIN } : {}),
-				});
+				clearSessionCookie(c);
 			}
 			return c.json({ user: null });
 		}

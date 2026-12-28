@@ -3,10 +3,9 @@
  * The one place a browser cookie's security attributes are decided.
  *
  * 🚨 It exists because there were two copies of the session cookie and they disagreed.
- * `routes/atproto.ts` carried its own, without `COOKIE_DOMAIN` — so signing in through
- * Bluesky set a host-only cookie at the apex and did not carry to `www.anthers.org`, which is
- * precisely the failure `COOKIE_DOMAIN` exists to prevent and which `.do/app.yaml` warns
- * about at length. A cookie helper duplicated per route is a cookie policy per route.
+ * `routes/atproto.ts` carried its own, without the shared attributes — so signing in through
+ * Bluesky set a host-only cookie at the apex while another route set one on the parent
+ * domain. A cookie helper duplicated per route is a cookie policy per route.
  *
  * 🚨 **That is exactly what happened again, and it is why this module now owns the attributes
  * rather than one named cookie.** `secure` was `process.env.NODE_ENV === "production"` in two
@@ -15,15 +14,37 @@
  * supplies only what is genuinely its own (the name, the value and the lifetime) and the
  * security attributes are decided once, here. See `lib/deployment.ts` for why the decision is
  * `isPublicDeployment()` and not a `NODE_ENV` label.
+ *
+ * ⭐ **Every cookie is host-only.** The site used to put `Domain=.anthers.org` on its cookies
+ * so a session started on the apex would carry to `www`. That also sent the raw session token
+ * to every other subdomain, `status.anthers.org` included, and let any subdomain overwrite the
+ * apex cookie. The web server redirects `www.anthers.org` to the apex instead. The parent
+ * scope survives only in `clearLegacyDomainCookie`, which deletes the old cookie when a
+ * browser that still holds one passes through a set or clear, so it cannot shadow the new
+ * host-only cookie (the first `session` cookie in a request wins).
  */
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { isPublicDeployment } from "./deployment.js";
 
-// Scope cookies to the parent domain (e.g. ".anthers.org") in prod so they're shared with
-// `www`. Unset in dev (host-only cookie on localhost). Subdomains are same-site, so
-// SameSite=Lax still sends them.
-const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN;
+/** The parent-domain scope the site's cookies carried before they became host-only. */
+const LEGACY_COOKIE_DOMAIN = ".anthers.org";
+
+/**
+ * Delete a cookie at the legacy parent-domain scope when the request still carries it, so a
+ * browser that held one before the change stops sending the stale copy to subdomains. The
+ * `Domain` attribute appears only on this expired clearing cookie, never on a cookie the
+ * site sets with a value.
+ */
+function clearLegacyDomainCookie(c: Context, name: string): void {
+	if (!isPublicDeployment() || !getCookie(c, name)) return;
+	deleteCookie(c, name, {
+		path: "/",
+		secure: true,
+		sameSite: "Lax",
+		domain: LEGACY_COOKIE_DOMAIN,
+	});
+}
 
 export const SESSION_COOKIE_MAX_AGE = 30 * 24 * 60 * 60; // 30 days
 
@@ -41,8 +62,8 @@ export function setSecureCookie(c: Context, name: string, value: string, maxAge:
 		sameSite: "Lax",
 		path: "/",
 		maxAge,
-		...(COOKIE_DOMAIN ? { domain: COOKIE_DOMAIN } : {}),
 	});
+	clearLegacyDomainCookie(c, name);
 }
 
 export function setSessionCookie(c: Context, token: string): void {
@@ -50,26 +71,29 @@ export function setSessionCookie(c: Context, token: string): void {
 }
 
 /**
- * Clear a cookie written by `setSecureCookie`, with the same path and domain it was set
- * under. A bare `deleteCookie` omits `Domain`, so a domain-scoped cookie survives it — the
- * browser keeps sending a state value the server believes it has forgotten.
+ * Clear a cookie written by `setSecureCookie`, with the same path it was set under. A domain-
+ * scoped copy left behind by the pre-host-only era is cleared too when the request carries it.
  */
 export function clearSecureCookie(c: Context, name: string): void {
 	deleteCookie(c, name, {
 		path: "/",
 		secure: isPublicDeployment(),
 		sameSite: "Lax",
-		...(COOKIE_DOMAIN ? { domain: COOKIE_DOMAIN } : {}),
 	});
+	clearLegacyDomainCookie(c, name);
+}
+
+export function clearSessionCookie(c: Context): void {
+	clearSecureCookie(c, "session");
 }
 
 /**
  * The admin app's session cookie, written as `__Host-admin_session`.
  *
  * 🚨 **It shares none of the site cookie's attributes, and each difference is load-bearing.** The
- * site's `session` cookie carries `Domain=.anthers.org` so that `www` works, which means a browser
- * sends it to `admin.anthers.org` too. The admin cookie therefore has to be the one that does not
- * travel:
+ * site's `session` cookie is host-only on the apex now, so a browser never sends it to
+ * `admin.anthers.org`; the admin cookie still takes no chance on that changing and is the one
+ * bound to its exact host:
  *
  *   • **`__Host-`**, which the browser only accepts with `Secure`, `Path=/` and no `Domain`, so it
  *     is bound to the exact host that set it and no other page on `anthers.org` can read or
@@ -130,8 +154,5 @@ export function setPendingSignupCookie(c: Context, token: string): void {
  * found rather than clearing on the way past.
  */
 export function clearPendingSignupCookie(c: Context): void {
-	deleteCookie(c, PENDING_SIGNUP_COOKIE, {
-		path: "/",
-		...(COOKIE_DOMAIN ? { domain: COOKIE_DOMAIN } : {}),
-	});
+	clearSecureCookie(c, PENDING_SIGNUP_COOKIE);
 }

@@ -110,11 +110,15 @@ describe("sampleReceipt", () => {
 });
 
 describe("saleTable", () => {
-	test("every row is price − card, straight from calculateFees", () => {
+	test("every row is price − card fee − worst-case tax service fee, straight from calculateFees", () => {
 		for (const r of saleTable()) {
-			const expected = calculateFees(D(r.price), { type: r.sizeGiB > 0 ? "digital" : "physical" });
+			const expected = calculateFees(D(r.price), {
+				type: r.sizeGiB > 0 ? "digital" : "physical",
+				taxCalculated: true,
+			});
 			expect(r.creatorReceives).toBe(expected.creatorEarnings.toFixed(2));
-			expect(D(r.price).minus(r.cardFee).toFixed(2)).toBe(r.creatorReceives);
+			expect(r.taxServiceFee).toBe(expected.taxServiceFee.toFixed(2));
+			expect(D(r.price).minus(r.cardFee).minus(r.taxServiceFee).toFixed(2)).toBe(r.creatorReceives);
 		}
 	});
 
@@ -140,10 +144,11 @@ describe("saleTable", () => {
 
 	test("Anthers keeps nothing on any of them", () => {
 		for (const r of saleTable()) {
-			const f = calculateFees(D(r.price), { type: "digital" });
-			expect(f.creatorEarnings.plus(f.processingFee).toFixed(2), `$${r.price}`).toBe(
-				new Decimal(r.price).toFixed(2),
-			);
+			const f = calculateFees(D(r.price), { type: "digital", taxCalculated: true });
+			expect(
+				f.creatorEarnings.plus(f.processingFee).plus(f.taxServiceFee).toFixed(2),
+				`$${r.price}`,
+			).toBe(new Decimal(r.price).toFixed(2));
 		}
 	});
 });
@@ -151,9 +156,13 @@ describe("saleTable", () => {
 describe("directedSupportWorstCase", () => {
 	test("matches supportBreakdown's creatorNet for a lone monthly gift", () => {
 		const w = directedSupportWorstCase();
-		const s = supportBreakdown({ anthersDollars: 0, creatorDollars: PUBLIC_ACCESS_PRICE });
+		const s = supportBreakdown({
+			anthersDollars: 0,
+			creatorDollars: PUBLIC_ACCESS_PRICE,
+			taxCalculated: true,
+		});
 		expect(w.net).toBe(s.creatorNet.toFixed(2));
-		expect(D(w.gross).minus(w.cardFee).toFixed(2)).toBe(w.net);
+		expect(D(w.gross).minus(w.cardFee).minus(w.taxServiceFee).toFixed(2)).toBe(w.net);
 	});
 
 	test("is genuinely the worst case — batching always pays the creator more", () => {
@@ -162,6 +171,7 @@ describe("directedSupportWorstCase", () => {
 			const batched = supportBreakdown({
 				anthersDollars,
 				creatorDollars: PUBLIC_ACCESS_PRICE,
+				taxCalculated: true,
 			}).creatorNet;
 			expect(batched.greaterThan(worst)).toBe(true);
 		}

@@ -246,17 +246,23 @@ describe("supportBreakdownDisplay — the spend calculator's copy of the whole c
 		const toCent = (n: number) => Math.round(n * 100) / 100;
 		for (const a of anthersSides) {
 			for (const d of directedSides) {
-				const money = supportBreakdown({ anthersDollars: a, creatorDollars: d });
+				const money = supportBreakdown({
+					anthersDollars: a,
+					creatorDollars: d,
+					taxCalculated: true,
+				});
 				const s = supportBreakdownDisplay(a, d);
 				expect(toCent(s.charge)).toBe(money.supportSubtotal.toNumber());
 				expect(toCent(s.card)).toBe(money.payments.toNumber());
+				expect(toCent(s.taxService)).toBe(money.taxService.toNumber());
 				// The split, by way of the money version's own derivation:
 				// cardOnDirected is creatorDirect − creatorNet, and the two halves
 				// must reconstruct the whole fee.
 				expect(toCent(s.cardOnDirected)).toBe(
-					money.creatorDirect.minus(money.creatorNet).toNumber(),
+					money.creatorDirect.minus(money.creatorNet).minus(money.taxCreator).toNumber(),
 				);
 				expect(toCent(s.cardOnAnthers + s.cardOnDirected)).toBe(money.payments.toNumber());
+				expect(toCent(s.taxOnAnthers + s.taxOnDirected)).toBe(money.taxService.toNumber());
 				expect(s.timePool).toBeCloseTo(money.timePool.toNumber(), 8);
 				expect(s.remainder).toBeCloseTo(money.foundation.toNumber(), 8);
 				expect(toCent(s.directedNet)).toBe(money.creatorNet.toNumber());
@@ -267,7 +273,10 @@ describe("supportBreakdownDisplay — the spend calculator's copy of the whole c
 				// published slice), not part of what was given, and `foundation` is 0 by
 				// construction.
 				if (s.anthers > 0) {
-					expect(s.timePool + s.remainder + s.cardOnAnthers).toBeCloseTo(s.anthers, 8);
+					expect(s.timePool + s.remainder + s.cardOnAnthers + s.taxOnAnthers).toBeCloseTo(
+						s.anthers,
+						8,
+					);
 				} else {
 					expect(s.timePool).toBe(0);
 					expect(s.remainder).toBe(0);
@@ -297,23 +306,27 @@ describe("supportBreakdownDisplay — the spend calculator's copy of the whole c
 			expect(s.support).toBeCloseTo(supportLineFor(a), 8);
 			expect(s.timePoolByTime + s.stickers).toBeCloseTo(s.timePool, 8);
 			expect(s.storage + s.support).toBeCloseTo(s.remainder, 8);
-			expect(s.timePoolByTime + s.stickers + s.storage + s.cardOnAnthers + s.support).toBeCloseTo(
-				s.anthers,
-				8,
-			);
+			expect(
+				s.timePoolByTime + s.stickers + s.storage + s.cardOnAnthers + s.taxOnAnthers + s.support,
+			).toBeCloseTo(s.anthers, 8);
 		}
 	});
 
-	test("a batched charge takes this side's share of the fee, not the whole fee", () => {
+	test("a batched charge takes this side's share of the fees, not the whole fees", () => {
 		const alone = supportBreakdownDisplay(6, 0);
 		const batched = supportBreakdownDisplay(6, 6);
 		expect(batched.cardOnAnthers).toBeLessThan(alone.cardOnAnthers);
-		expect(batched.support).toBeCloseTo(supportLineFor(6, batched.cardOnAnthers), 8);
+		expect(batched.taxOnAnthers).toBeLessThanOrEqual(alone.taxOnAnthers);
+		expect(batched.support).toBeCloseTo(
+			supportLineFor(6, batched.cardOnAnthers, batched.taxOnAnthers),
+			8,
+		);
 		expect(
 			batched.timePoolByTime +
 				batched.stickers +
 				batched.storage +
 				batched.cardOnAnthers +
+				batched.taxOnAnthers +
 				batched.support,
 		).toBeCloseTo(batched.anthers, 8);
 	});
@@ -678,7 +691,9 @@ describe("BADGE_TABLE — every published field is the model's", () => {
 			);
 			expect<string>(row.stickers, `${row.badge} stickers`).toBe(model.stickers.toFixed(2));
 			expect<string>(row.storage, `${row.badge} storage`).toBe(model.storage.toFixed(2));
-			expect<string>(row.payments, `${row.badge} payments`).toBe(model.cardOnAnthers.toFixed(2));
+			expect<string>(row.payments, `${row.badge} payments`).toBe(
+				(model.cardOnAnthers + model.taxOnAnthers).toFixed(2),
+			);
 			expect<string>(row.remainder, `${row.badge} remainder`).toBe(model.remainder.toFixed(2));
 			expect<string>(row.support, `${row.badge} support`).toBe(model.support.toFixed(2));
 		}

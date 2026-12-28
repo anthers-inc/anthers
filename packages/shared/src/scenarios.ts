@@ -29,15 +29,10 @@ import {
 	PUBLIC_ACCESS_PRICE,
 	stickerBudgetFor,
 	storageReserveFor,
+	supportAmount,
 	thresholdForBadge,
 } from "./constants.js";
-import {
-	anthersSupportBreakdown,
-	calculateFees,
-	estimateStorageCost,
-	paymentsSplit,
-	supportBreakdown,
-} from "./fees.js";
+import { calculateFees, estimateStorageCost, paymentsSplit, supportBreakdown } from "./fees.js";
 import { DEFAULT_PLAN_PHASES, PLAN_DEFAULTS, planLedgerFor } from "./financial-plan.js";
 import {
 	affordable,
@@ -101,20 +96,24 @@ export interface BadgeRow {
 export function badgeTable(): BadgeRow[] {
 	return BADGE_ORDER.filter((b) => thresholdForBadge(b) > 0).map((badge) => {
 		const n = thresholdForBadge(badge);
-		// Nothing directed at creators in this scenario, so the whole card fee sits here.
-		const payments = paymentsSplit(n, 0).anthers;
-		const b = anthersSupportBreakdown(n, { payments });
+		// Nothing directed at creators in this scenario, so the whole card fee and the
+		// worst-case Stripe tax-service fee sit on the Anthers side.
+		const b = supportBreakdown({
+			anthersDollars: n,
+			creatorDollars: 0,
+			taxCalculated: true,
+		});
 		const stickers = stickerBudgetFor(n);
 		const storage = storageReserveFor(n);
 		return {
 			badge: badge.charAt(0).toUpperCase() + badge.slice(1),
 			monthly: n,
-			charge: money(b.given),
+			charge: money(new Decimal(supportAmount(n))),
 			timePool: money(b.timePool),
 			timePoolByTime: money(b.timePool.minus(stickers)),
 			stickers: money(new Decimal(stickers)),
 			storage: money(new Decimal(storage)),
-			payments: money(b.payments),
+			payments: money(b.payments.plus(b.taxService)),
 			remainder: money(b.foundation),
 			support: money(b.foundation.minus(storage)),
 		};
@@ -135,12 +134,14 @@ export interface ReceiptScenario {
 	stickers: string;
 	/** Storage reserved at the rung's full allowance. */
 	storage: string;
-	/** The WHOLE card fee on the batched charge. */
+	/** The WHOLE at-cost payments line on the batched charge: card fee and tax-service fee. */
 	payments: string;
 	/** This side's share of it — what the Anthers block must show, or it double-counts. */
 	paymentsAnthers: string;
 	/** The creator side's share, already deducted from `directedNet`. */
 	paymentsCreator: string;
+	/** The tax-service portion of `payments` (included in the two shares above). */
+	taxService: string;
 	/** The remainder after creators and the card fee, before the storage reserve. */
 	remainder: string;
 	/** What is left for Anthers after the reserve too — the receipt's own worst case. */
@@ -161,12 +162,16 @@ export interface ReceiptScenario {
  * as a line inside the amounts, never beneath the subtotal.
  */
 export function sampleReceipt(anthersDollars = 6, creatorDollars = 6): ReceiptScenario {
-	const s = supportBreakdown({ anthersDollars, creatorDollars });
+	const subtotal = new Decimal(supportAmount(anthersDollars)).plus(supportAmount(creatorDollars));
+	const salesTax = subtotal.mul(ILLUSTRATIVE_SALES_TAX_RATE).toDecimalPlaces(2);
+	const s = supportBreakdown({
+		anthersDollars,
+		creatorDollars,
+		taxCalculated: true,
+		tax: salesTax,
+	});
 	const split = paymentsSplit(anthersDollars, creatorDollars);
-	const anthers = anthersSupportBreakdown(anthersDollars, { payments: split.anthers });
-	const salesTax = new Decimal(s.supportSubtotal)
-		.mul(ILLUSTRATIVE_SALES_TAX_RATE)
-		.toDecimalPlaces(2);
+	const taxAnthers = s.taxService.minus(s.taxCreator);
 	return {
 		anthersDollars,
 		creatorDollars,
@@ -176,11 +181,12 @@ export function sampleReceipt(anthersDollars = 6, creatorDollars = 6): ReceiptSc
 		timePoolByTime: money(s.timePool.minus(stickerBudgetFor(anthersDollars))),
 		stickers: money(new Decimal(stickerBudgetFor(anthersDollars))),
 		storage: money(new Decimal(storageReserveFor(anthersDollars))),
-		payments: money(split.total),
-		paymentsAnthers: money(split.anthers),
-		paymentsCreator: money(split.creator),
-		remainder: money(anthers.foundation),
-		support: money(anthers.foundation.minus(storageReserveFor(anthersDollars))),
+		payments: money(split.total.plus(s.taxService)),
+		paymentsAnthers: money(split.anthers.plus(taxAnthers)),
+		paymentsCreator: money(split.creator.plus(s.taxCreator)),
+		taxService: money(s.taxService),
+		remainder: money(s.foundation),
+		support: money(s.foundation.minus(storageReserveFor(anthersDollars))),
 		supportSubtotal: money(s.supportSubtotal),
 		salesTax: money(salesTax),
 		totalBilled: money(s.supportSubtotal.plus(salesTax)),
@@ -194,6 +200,7 @@ export interface SaleScenario {
 	sizeGiB: number;
 	creatorReceives: string;
 	cardFee: string;
+	taxServiceFee: string;
 }
 
 /**
@@ -217,13 +224,17 @@ export const SALE_SCENARIOS: { label: string; price: number; sizeGiB: number }[]
 
 export function saleTable(): SaleScenario[] {
 	return SALE_SCENARIOS.map(({ label, price, sizeGiB }) => {
-		const r = calculateFees(new Decimal(price), { type: sizeGiB > 0 ? "digital" : "physical" });
+		const r = calculateFees(new Decimal(price), {
+			type: sizeGiB > 0 ? "digital" : "physical",
+			taxCalculated: true,
+		});
 		return {
 			label,
 			price: money(new Decimal(price)),
 			sizeGiB,
 			creatorReceives: money(r.creatorEarnings),
 			cardFee: money(r.processingFee),
+			taxServiceFee: money(r.taxServiceFee),
 		};
 	});
 }
@@ -261,7 +272,7 @@ export const PURCHASE_EXAMPLES: {
 export function purchaseExamples(): PurchaseExample[] {
 	return PURCHASE_EXAMPLES.map(({ item, price, sizeGiB, sizeLabel }) => {
 		const list = new Decimal(price);
-		const r = calculateFees(list, { type: "digital" });
+		const r = calculateFees(list, { type: "digital", taxCalculated: true });
 		const deduction = list.minus(r.creatorEarnings).dividedBy(list).times(100);
 		return {
 			label: item,
@@ -271,6 +282,7 @@ export function purchaseExamples(): PurchaseExample[] {
 			sizeGiB,
 			creatorReceives: money(r.creatorEarnings),
 			cardFee: money(r.processingFee),
+			taxServiceFee: money(r.taxServiceFee),
 			// One decimal reads right for most rows; the sub-5% rows need two, or the
 			// large-game case rounds to a suspiciously round 4.7%.
 			deductionPct: `${deduction.toFixed(deduction.lessThan(5) ? 2 : 1)}%`,
@@ -718,8 +730,9 @@ export interface TakeHomeRow {
 export function takeHomeComparison(): TakeHomeRow[] {
 	return PURCHASE_EXAMPLES.map(({ price }) => {
 		const list = new Decimal(price);
-		const card = calculateFees(list, { type: "digital" }).processingFee;
-		const anthers = list.minus(card);
+		const fees = calculateFees(list, { type: "digital", taxCalculated: true });
+		const card = fees.processingFee;
+		const anthers = fees.creatorEarnings;
 		const rivals = RIVAL_STOREFRONTS.map((r) => {
 			if (r.maxPrice !== undefined && price > r.maxPrice) return { name: r.name, net: null };
 			const afterShare = list.times(1 - r.share);
@@ -955,11 +968,16 @@ export function creatorSegments(accounts = 80_000) {
 
 /** A lone $3 to one creator — the worst case, and the figure creator-facing copy quotes. */
 export function directedSupportWorstCase(monthly = PUBLIC_ACCESS_PRICE) {
-	const s = supportBreakdown({ anthersDollars: 0, creatorDollars: monthly });
+	const s = supportBreakdown({
+		anthersDollars: 0,
+		creatorDollars: monthly,
+		taxCalculated: true,
+	});
 	return {
 		gross: money(new Decimal(monthly)),
 		net: money(s.creatorNet),
 		cardFee: money(s.payments),
+		taxServiceFee: money(s.taxService),
 	};
 }
 
@@ -991,7 +1009,11 @@ export const USER_CASES: { name: string; anthers: number; creators: number; note
 
 export function userCases() {
 	return USER_CASES.map(({ name, anthers, creators, note }) => {
-		const b = supportBreakdown({ anthersDollars: anthers, creatorDollars: creators });
+		const b = supportBreakdown({
+			anthersDollars: anthers,
+			creatorDollars: creators,
+			taxCalculated: true,
+		});
 		return {
 			name,
 			note,
@@ -1021,12 +1043,13 @@ export function userCases() {
 export function purchaseCase(prices = [30, 60], rivalCut = 0.3) {
 	const rows = prices.map((price) => {
 		const list = new Decimal(price);
-		const r = calculateFees(list, { type: "digital" });
+		const r = calculateFees(list, { type: "digital", taxCalculated: true });
 		return {
 			price: money(list),
 			buyerPays: money(list.times(1 + ILLUSTRATIVE_SALES_TAX_RATE)),
 			creatorReceives: money(r.creatorEarnings),
 			cardFee: money(r.processingFee),
+			taxServiceFee: money(r.taxServiceFee),
 			rivalReceives: money(list.times(1 - rivalCut)),
 			rivalCut: money(list.times(rivalCut)),
 		};
@@ -1036,7 +1059,7 @@ export function purchaseCase(prices = [30, 60], rivalCut = 0.3) {
 	let p = new Decimal(CARD_FLAT).dividedBy(new Decimal(rivalCut).minus(CARD_RATE));
 	p = p.toDecimalPlaces(2, Decimal.ROUND_CEIL);
 	for (let i = 0; i < 200; i++) {
-		const mine = calculateFees(p, { type: "digital" }).creatorEarnings;
+		const mine = calculateFees(p, { type: "digital", taxCalculated: true }).creatorEarnings;
 		if (mine.greaterThanOrEqualTo(p.times(1 - rivalCut))) break;
 		p = p.plus(0.01);
 	}

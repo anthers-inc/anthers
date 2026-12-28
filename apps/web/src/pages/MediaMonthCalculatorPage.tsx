@@ -458,10 +458,10 @@ function Inputs({
 				{floorless && (
 					<p className="text-warning text-xs mt-3 leading-relaxed">
 						A monthly charge under about {money2(supportFloor())} cannot cover its own lines: the
-						flat part of the card fee alone is bigger than what is left, so Anthers Support would
-						come out below zero and Anthers absorbs the difference. The calculator states that gap
-						rather than a figure that balances. The floor is computed from the card rate and the
-						storage ladder, and moves with them.
+						flat part of the payment fees alone is bigger than what is left, so Anthers Support
+						would come out below zero and Anthers absorbs the difference. The calculator states that
+						gap rather than a figure that balances. The floor is computed from the card rate, the
+						tax-service rate and the storage ladder, and moves with them.
 					</p>
 				)}
 			</div>
@@ -626,14 +626,14 @@ function FlowAnthers({
 				depth: 1,
 				sub:
 					breakdown.support < 0
-						? "Below zero: this charge cannot cover its own card fee, so the difference is Anthers' to absorb."
+						? "Below zero: this charge cannot cover its own payment fees, so the difference is Anthers' to absorb."
 						: "The only unreserved line, so it is a floor — free access included.",
 			},
 			{
 				label: "Payments — This Side's Share",
-				value: breakdown.cardOnAnthers,
+				value: breakdown.cardOnAnthers + breakdown.taxOnAnthers,
 				depth: 1,
-				sub: "At cost, paid to the processor. One fee on the whole charge, split pro-rata.",
+				sub: "At cost, paid to the processor: card processing plus, where it applies, Stripe's 0.5% tax-service fee. Split pro-rata across the charge.",
 			},
 		);
 	}
@@ -641,10 +641,10 @@ function FlowAnthers({
 		chargeItems.push(
 			{ label: "Directed at Creators", value: breakdown.directed, strong: true },
 			{
-				label: "Payments — Its Share of the Same Fee",
-				value: breakdown.cardOnDirected,
+				label: "Payments — Its Share of the Same Fees",
+				value: breakdown.cardOnDirected + breakdown.taxOnDirected,
 				depth: 1,
-				sub: "The same fee, not a second one.",
+				sub: "The same fees, not a second set.",
 			},
 			{ label: "Directed Money Reaches Those Creators", value: breakdown.directedNet, depth: 1 },
 		);
@@ -701,8 +701,9 @@ function FlowAnthers({
 									const delta = row.reachAnthers - row.reachRival;
 									return (
 										<p key={row.price} className="text-sm text-base-content/70 leading-relaxed">
-											{row.items} × {money2(row.price)} — the card line is {money2(row.card)}; the
-											creator receives {money2(row.reachAnthers)} exactly.{" "}
+											{row.items} × {money2(row.price)} — card processing and the worst-case tax
+											service fee come to {money2(row.price - row.reachAnthers)}; the creator
+											receives {money2(row.reachAnthers)}.{" "}
 											{row.price >= crossover() ? (
 												<>
 													On the storefront the same purchase delivers {money2(row.reachRival)} —
