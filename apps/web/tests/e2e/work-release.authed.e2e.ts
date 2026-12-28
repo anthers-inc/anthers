@@ -24,7 +24,15 @@
  */
 import { gauntletHandle } from "@anthers/db/gauntlet";
 import { MEDIA_FIXTURE_USERNAME } from "@anthers/db/media-fixture";
-import { API_URL, expect, signInAsMediaFixture, test, WEB_ORIGIN } from "./fixtures";
+import { rowsRatedAs } from "@anthers/shared/content-rating-fixtures";
+import {
+	API_URL,
+	CREATED_CREDIT,
+	expect,
+	signInAsMediaFixture,
+	test,
+	WEB_ORIGIN,
+} from "./fixtures";
 
 /**
  * Unique per run, so a leftover row from a crashed run can never satisfy an assertion.
@@ -351,5 +359,60 @@ test("a creator creates, releases and re-gates a Work from the Creator side", as
 	// Same helper as the opening sweep: delete every Release-walk Work this creator owns,
 	// which includes the one this run just created. A failed assertion above must not leave
 	// a row behind that outlives this run — and a shared fixture must come back to empty.
+	await sweepReleaseWalkWorks(session);
+});
+
+/**
+ * Releasing from the Work's own page — the date field's save, the path a creator takes
+ * when they open the Work to finish it.
+ *
+ * The release is confirmed by the server before anything moves (a refused save never
+ * adopts the row), so the beat can only ever follow a release that actually landed: the
+ * status line flips from Unreleased to the release date with its short tick, and the
+ * confirmation sits beside the access chip until it fades.
+ */
+test("releasing from the Work's page settles the status line and confirms it", async ({
+	page,
+	context,
+}) => {
+	const session = await signInAsMediaFixture(context);
+	await sweepReleaseWalkWorks(session);
+
+	const title = `${TITLE_PREFIX}page ${Date.now()}`;
+	const created = await fetch(`${API_URL}/api/content/works`, {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			Cookie: `session=${session}`,
+			Origin: WEB_ORIGIN,
+		},
+		body: JSON.stringify({
+			type: "service",
+			title,
+			maturityRows: rowsRatedAs("general"),
+			credits: CREATED_CREDIT,
+		}),
+	});
+	expect(created.status).toBe(201);
+	const { work } = (await created.json()) as { work: { id: number; publicId: number } };
+
+	await page.goto(`/creator/works/${work.publicId}/edit`);
+	await expect(page).toHaveURL(/\/works\/[a-z0-9-]+$/, { timeout: 15_000 });
+	await expect(page.getByText("Unreleased", { exact: true })).toBeVisible();
+
+	await page.getByRole("button", { name: "Edit Title and Dates" }).click();
+	await page.getByLabel("Anthers Release Date").fill("2020-01-01T09:00");
+	await page.getByRole("button", { name: "Save Title and Dates" }).click();
+
+	// The status line takes the release's words and the tick plays once for the arrival.
+	await expect(page.getByText(/^Released [A-Z][a-z]+ \d/)).toBeVisible({ timeout: 15_000 });
+	await expect(page.locator(".animate-tick")).toHaveCount(1);
+	// The confirmation sits beside the access chip and fades out on its own.
+	const confirmation = page.getByRole("status").filter({ hasText: /^Released$/ });
+	await expect(confirmation).toBeVisible();
+	await expect(confirmation).toHaveCount(0, { timeout: 10_000 });
+	await expect(page.locator(".animate-tick")).toHaveCount(0);
+
+	// The server holds the released row all along.
 	await sweepReleaseWalkWorks(session);
 });

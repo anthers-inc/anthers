@@ -304,7 +304,30 @@ test("a video Work takes its file on the page and edits while the file uploads",
 	const climbing = page.getByRole("status").filter({ hasText: /It's uploading now/ });
 	await expect(climbing).toBeVisible();
 	await expect(climbing.getByText(/keep this tab open/)).toBeVisible();
-	await expect(climbing.locator("progress")).toBeVisible();
+	// The upload row's bar is a real progressbar named for the file it is carrying, so a
+	// screen reader hears which upload is moving as well as that something is.
+	const uploadBar = climbing.getByRole("progressbar", {
+		name: new RegExp(`Uploading.*${STEM}`),
+	});
+	await expect(uploadBar).toBeVisible();
+
+	// The Works table's media-status cell renders the same bar for the same upload: the
+	// store outlives an in-app navigation, so the table row shows the held file moving
+	// while the Work's own page says it too. Then back to the Work, still uploading.
+	await page
+		.getByRole("navigation", { name: "User or Creator", exact: true })
+		.getByRole("link", { name: "Creator", exact: true })
+		.click();
+	await expect(page).toHaveURL(/\/creator\/works$/, { timeout: 15_000 });
+	const uploadingRow = rowFor(page);
+	await expect(uploadingRow).toHaveCount(1);
+	await expect(
+		uploadingRow.getByRole("progressbar", { name: new RegExp(`Uploading.*${STEM}`) }),
+	).toBeVisible();
+	await uploadingRow.getByRole("link", { name: STEM }).click();
+	await expect(page).toHaveURL(/\/works\/[^/?]+$/, { timeout: 15_000 });
+	await expect(page.locator("h1").filter({ hasText: STEM })).toBeVisible();
+
 	// A Work whose file has not arrived cannot be released (`media_missing`), and the
 	// control says so rather than earning the refusal.
 	await page.getByRole("button", { name: "Edit Title and Dates" }).click();

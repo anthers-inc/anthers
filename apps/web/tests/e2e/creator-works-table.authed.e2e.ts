@@ -382,3 +382,61 @@ test("a scheduled Release Date fits its cell without running under the pencil", 
 		"at 1440 wide with the sidebar open, the scheduled date should wrap inside its cell and end before the pencil",
 	).toEqual({ sidebarOpen: true, textFitsSpan: true, textEndsBeforePencil: true });
 });
+
+test("releasing through the Release Date cell settles the chip and confirms it, then fades", async ({
+	page,
+	context,
+}) => {
+	session = await signInAsMediaFixture(context);
+	const title = `${TITLE_PREFIX} released by hand`;
+	await createWork(title, "service");
+
+	await page.goto("/creator/works");
+	const row = rowFor(page, title);
+	await expect(row).toContainText("Private");
+
+	await row.getByRole("button", { name: "Edit Release Date" }).click();
+	await row.getByRole("button", { name: "Release now", exact: true }).click();
+
+	// The server-confirmed release flips the access chip (born locked, so it lands on
+	// Nobody Can Open) and plays its one-shot pop.
+	await expect(row).toContainText("Nobody Can Open");
+	await expect(row.locator(".animate-pop")).toHaveCount(1);
+	// A short confirmation sits beside the chip, then fades out on its own.
+	const confirmation = row.getByRole("status").filter({ hasText: /^Released$/ });
+	await expect(confirmation).toBeVisible();
+	await expect(confirmation).toHaveCount(0, { timeout: 10_000 });
+	await expect(row.locator(".animate-pop")).toHaveCount(0);
+
+	await deleteWorkTitled(title);
+});
+
+test("a refused release keeps the server's sentence as the feedback and plays no beat", async ({
+	page,
+	context,
+}) => {
+	session = await signInAsMediaFixture(context);
+	const title = `${TITLE_PREFIX} refused release`;
+	// A Work with no human credit: the server refuses the release in its own words.
+	const created = await fetch(`${API_URL}/api/content/works`, {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			Cookie: `session=${session}`,
+			Origin: WEB_ORIGIN,
+		},
+		body: JSON.stringify({ type: "service", title, maturityRows: rowsRatedAs("general") }),
+	});
+	expect(created.status).toBe(201);
+
+	await page.goto("/creator/works");
+	const row = rowFor(page, title);
+	await row.getByRole("button", { name: "Edit Release Date" }).click();
+	await row.getByRole("button", { name: "Release now", exact: true }).click();
+
+	await expect(page.getByText(/Credit who made this before releasing it/)).toBeVisible();
+	await expect(row).toContainText("Private");
+	await expect(row.getByRole("status")).toHaveCount(0);
+	await expect(row.locator(".animate-pop")).toHaveCount(0);
+	await deleteWorkTitled(title);
+});

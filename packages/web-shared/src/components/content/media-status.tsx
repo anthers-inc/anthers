@@ -416,6 +416,113 @@ export function useLadderRenditions(manifestUrl: string | null | undefined): Lad
 }
 
 /**
+ * What one upload's progress slot says, as data: the bar for the bytes on the wire (or
+ * the attach that follows them), and the settled check once the Work has been told the
+ * file arrived. Null for a failure, whose own sentence is the feedback.
+ *
+ * Kept pure and exported so the slot, the table cell and the set editors read one state
+ * machine — the same status the store carries always renders the same words and bar.
+ */
+export type UploadSlotPhase = "uploading" | "finishing" | "landed" | "done";
+
+export interface UploadSlotState {
+	phase: UploadSlotPhase;
+	/** Whole percent while the transport reports one; null is the honest indeterminate bar. */
+	progress: number | null;
+	/** The sentence the bar stands for, as the tooltip and the accessible name carry it. */
+	label: string;
+	/** The short figure beside the bar; empty once the settled check replaces the bar. */
+	short: string;
+}
+
+/** The slot's presentation of a store entry, or null where its failure is the presentation. */
+export function uploadSlotState(
+	upload: Pick<WorkUpload, "status" | "progress">,
+): UploadSlotState | null {
+	switch (upload.status) {
+		case "uploading": {
+			const progress =
+				upload.progress == null ? null : Math.max(0, Math.min(100, Math.round(upload.progress)));
+			return {
+				phase: "uploading",
+				progress,
+				label: progress == null ? "Uploading" : `Uploading ${progress}%`,
+				short: progress == null ? "…" : `${progress}%`,
+			};
+		}
+		case "landed":
+			// Bytes are up and a pick's single attach has not run yet: the bar sits full and
+			// the file is not on the Work until that one request lands.
+			return { phase: "landed", progress: 100, label: "Uploaded", short: "100%" };
+		case "attaching":
+			return { phase: "finishing", progress: null, label: "Finishing", short: "…" };
+		case "done":
+			return { phase: "done", progress: 100, label: "Uploaded", short: "" };
+		case "failed":
+			return null;
+	}
+}
+
+/**
+ * Whether the slot belongs on a surface whose Work row already carries its file (`arrived`,
+ * read from `work.sourceKey`): while the upload is moving, always; once it has settled,
+ * only for the moment the row lags behind — after that the Work's own state is the truth.
+ */
+export function uploadSlotVisible(
+	upload: Pick<WorkUpload, "status" | "progress"> | null | undefined,
+	arrived: boolean,
+): boolean {
+	if (!upload) return false;
+	if (upload.status === "uploading" || upload.status === "attaching" || upload.status === "landed")
+		return true;
+	return upload.status === "done" && !arrived;
+}
+
+/**
+ * One upload as a short moving bar in a fixed slot — the same presentation the media
+ * manager's Media Status card, the Works table's media-status cell and the set editors
+ * share, so a file on its way reads the same wherever a creator meets it.
+ *
+ * ⚠️ **The slot reserves its footprint** (`w-28`, one chip's height): the bar that replaces
+ * a percentage, and the check it settles to, occupy the same box, so a row does not shift
+ * as the bytes arrive. The bar is a real `progressbar` whose value is the percent (or no
+ * value while the transport cannot say), and its label names the file for a screen reader.
+ */
+export function UploadProgressSlot({ upload }: { upload: WorkUpload }) {
+	const state = uploadSlotState(upload);
+	if (!state) return null;
+	if (state.phase === "done") {
+		return (
+			<span className="inline-flex h-5 w-28 shrink-0 items-center gap-1.5 text-xs text-success">
+				<CheckIcon aria-hidden="true" className="size-3.5 shrink-0" />
+				{state.label}
+			</span>
+		);
+	}
+	const label = `${state.label} — ${upload.fileName}`;
+	return (
+		<span
+			className="inline-flex h-5 w-28 shrink-0 items-center gap-1.5 text-xs"
+			data-upload-phase={state.phase}
+			title={label}
+		>
+			<progress
+				className="progress progress-primary min-w-0 flex-1"
+				value={state.progress ?? undefined}
+				max={100}
+				aria-label={label}
+			/>
+			<span
+				aria-hidden="true"
+				className="w-10 shrink-0 text-right font-mono text-[0.7rem] tabular-nums text-base-content/60"
+			>
+				{state.short}
+			</span>
+		</span>
+	);
+}
+
+/**
  * The whole chips row for a video: the original file, the audio-only rendition, the
  * ladder (or the renditions its own manifest names once it exists), and the failure
  * badges at the row's end — the in-flight and ready states are the chips' own answer
@@ -444,6 +551,8 @@ export function VideoMediaStatusChips({
 	const job = work.transcoding;
 	const running = job != null && (job.status === "pending" || job.status === "processing");
 	const uploading = sourceUpload?.status === "uploading" || sourceUpload?.status === "attaching";
+	const uploadSlot =
+		sourceUpload && uploadSlotVisible(sourceUpload, !!work.sourceKey) ? sourceUpload : null;
 	const renditions = useLadderRenditions(job?.hlsManifestUrl ?? null);
 	const depths = renditions.map((rendition) => rendition.height);
 	const renditionByHeight = new Map(renditions.map((rendition) => [rendition.height, rendition]));
@@ -480,6 +589,7 @@ export function VideoMediaStatusChips({
 				actions={originalActions}
 				details={originalDetails}
 			/>
+			{uploadSlot && <UploadProgressSlot upload={uploadSlot} />}
 			{ladder.length > 0 ? (
 				// Largest first (Parker, 2026-10-13): the ladder reads as what it offers,
 				// best at the left. A planned rung that is not in the manifest yet is gray
@@ -593,6 +703,8 @@ export function AudioMediaStatusChips({
 	const job = work.transcoding;
 	const running = job != null && (job.status === "pending" || job.status === "processing");
 	const uploading = sourceUpload?.status === "uploading" || sourceUpload?.status === "attaching";
+	const uploadSlot =
+		sourceUpload && uploadSlotVisible(sourceUpload, !!work.sourceKey) ? sourceUpload : null;
 
 	const originalDetails = (
 		<div className="flex flex-col gap-1">
@@ -619,6 +731,7 @@ export function AudioMediaStatusChips({
 				actions={originalActions}
 				details={originalDetails}
 			/>
+			{uploadSlot && <UploadProgressSlot upload={uploadSlot} />}
 			<VariantChip
 				name="MP3"
 				ready={job?.outputFileUrl ?? ""}
