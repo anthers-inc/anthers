@@ -79,7 +79,11 @@ import {
 import { normalizeWorkTags } from "@anthers/shared/tags";
 import { useAuth } from "@anthers/web-shared/auth";
 import RatingAppeal from "@anthers/web-shared/content/RatingAppeal";
-import { RELEASE_FIELD_HINT } from "@anthers/web-shared/content/release-date";
+import {
+	RELEASE_FIELD_HINT,
+	ReleaseConfirmation,
+	useReleaseBeat,
+} from "@anthers/web-shared/content/release-date";
 import WebBuildSection from "@anthers/web-shared/content/WorkWebBuildSection";
 import {
 	type FileWorkType,
@@ -245,6 +249,12 @@ export default function OwnerWorkEditor({
 	/** Whether the persistent player bar owns the bottom edge, so the floating card clears it. */
 	const playerUp = useMediaPlayer().currentTrack !== null;
 	const [current, setCurrent] = useState<WorkDetail>(work);
+	/**
+	 * The beat when the server confirms this Work's release: the status line settles with
+	 * a brief tick and a short confirmation sits beside the access chip until it fades.
+	 * A Work that opens already released plays nothing.
+	 */
+	const releaseBeat = useReleaseBeat(current.visibility === "released");
 
 	/** Adopt a row the server answered: a save or a media re-read writes here. */
 	const adopt = (updated: Work) => {
@@ -2152,7 +2162,19 @@ export default function OwnerWorkEditor({
 				work={asRead}
 				dates={
 					<>
-						{titleSection.editing ? datesEdit : datesRead}
+						{titleSection.editing ? (
+							datesEdit
+						) : (
+							// The status line's words flip from Unreleased to Released on a
+							// confirmed release; keying it on the beat lets the tick play once
+							// for the arrival and never on opening an already-released Work.
+							<span
+								key={releaseBeat.key}
+								className={releaseBeat.pulsing ? "inline-flex animate-tick" : "inline-flex"}
+							>
+								{datesRead}
+							</span>
+						)}
 						{titleSection.error && <p className="text-xs text-error">{titleSection.error}</p>}
 					</>
 				}
@@ -2175,7 +2197,15 @@ export default function OwnerWorkEditor({
 				// The kind chip is the same chip a user sees, with its own pencil: only a
 				// draft that could still be another kind gets the door (Parker, 2026-10-29).
 				kindChip={kindChangeable ? kindField : undefined}
-				chips={accessField}
+				chips={
+					<>
+						{accessField}
+						<ReleaseConfirmation
+							confirming={releaseBeat.confirming}
+							leaving={releaseBeat.leaving}
+						/>
+					</>
+				}
 			/>
 
 			{/* The description sits as prose under the byline, where a user reads it, and

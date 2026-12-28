@@ -313,6 +313,7 @@ export function UploadProgressBar({
 	finishing?: boolean;
 }) {
 	const label = finishing ? "Finishing" : progress == null ? "Uploading" : `${progress}%`;
+	const accessible = `${finishing ? "Finishing" : progress == null ? "Uploading" : `Uploading ${progress}%`} — ${fileName}`;
 	return (
 		<div className="flex flex-col gap-2">
 			<div className="flex items-center gap-3 rounded-lg bg-base-200 p-3">
@@ -320,9 +321,14 @@ export function UploadProgressBar({
 				<span className="font-mono text-xs">{label}</span>
 			</div>
 			{progress == null || finishing ? (
-				<progress className="progress progress-primary w-full" />
+				<progress className="progress progress-primary w-full" aria-label={accessible} />
 			) : (
-				<progress className="progress progress-primary w-full" value={progress} max="100" />
+				<progress
+					className="progress progress-primary w-full"
+					value={progress}
+					max="100"
+					aria-label={accessible}
+				/>
 			)}
 		</div>
 	);

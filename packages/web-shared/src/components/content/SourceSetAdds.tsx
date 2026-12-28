@@ -25,6 +25,7 @@ import {
 	type WorkUpload,
 	workUploads,
 } from "../../lib/work-uploads";
+import { uploadSlotState } from "./media-status";
 
 /** A byte count as a creator reads it, for a row's file size. */
 export function humanBytes(bytes: number | null): string {
@@ -96,20 +97,16 @@ export function SourceSetAdds({ workId, noun }: { workId: number; noun: "page" |
 
 /** One file of a pick: its name, size and percent, with the one action that file has. */
 function AddRow({ upload, actions }: { upload: WorkUpload; actions: boolean }) {
-	const label =
-		upload.status === "attaching"
-			? "Finishing"
-			: upload.status === "landed"
-				? "Uploaded"
-				: upload.progress == null
-					? "Uploading"
-					: `${upload.progress}%`;
+	// The pick's per-file words come from the same state machine as the compact slot the
+	// media manager and the Works table share, so "Uploading 43%" means one thing.
+	const state = uploadSlotState(upload);
+	const progressLabel = state ? `${state.label} — ${upload.fileName}` : upload.fileName;
 	return (
 		<div className="flex flex-col gap-1 rounded-lg bg-base-200 p-2 text-sm">
 			<div className="flex items-center gap-2">
 				<span className="flex-1 truncate">{upload.fileName}</span>
 				<span className="text-xs text-base-content/50">{humanBytes(upload.fileSize)}</span>
-				<span className="font-mono text-xs">{label}</span>
+				{state && <span className="font-mono text-xs">{state.label}</span>}
 				{actions && upload.status === "failed" && (
 					<>
 						<button
@@ -146,10 +143,13 @@ function AddRow({ upload, actions }: { upload: WorkUpload; actions: boolean }) {
 				actions ? (
 					<p className="text-xs text-error">{upload.error}</p>
 				) : null
-			) : upload.progress == null || upload.status === "attaching" ? (
-				<progress className="progress progress-primary w-full" />
 			) : (
-				<progress className="progress progress-primary w-full" value={upload.progress} max="100" />
+				<progress
+					className="progress progress-primary w-full"
+					value={state?.progress ?? undefined}
+					max={100}
+					aria-label={progressLabel}
+				/>
 			)}
 		</div>
 	);

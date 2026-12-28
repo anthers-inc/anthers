@@ -79,6 +79,39 @@ export interface ReflowPosition {
 /** A scroll depth below this is a nudge, not an opening, and is never pushed to the row. */
 export const SCROLL_OPEN_FLOOR = 0.01;
 
+// ── The fraction, in the one 0–1 currency every reader shares ────────────────
+
+/** Clamp any reading fraction into the 0–1 range the store and the hairline both paint. */
+export function clampProgress(fraction: number): number {
+	return Math.min(1, Math.max(0, fraction));
+}
+
+/**
+ * A paged Work's progress as page over count — the fraction `writePage` and `writePanel`
+ * push and a paged reader's hairline draws. A count that does not exist yet reads as the
+ * start of the book.
+ */
+export function pageFraction(page: number, pageCount: number | null | undefined): number {
+	if (pageCount == null || pageCount <= 0) return 0;
+	return clampProgress(page / pageCount);
+}
+
+/**
+ * A text Work's scroll depth: how much of the article the scrolling surface has revealed,
+ * measured by where the surface's bottom edge stands against the article's top and height.
+ * An article that fits on one screen is read as soon as it has been seen at all, which the
+ * clamp to 1 states honestly. This is the definition the stored row and the stage's
+ * hairline share, so the two can never disagree about where the reader is.
+ */
+export function scrollDepthFraction(
+	articleTop: number,
+	articleHeight: number,
+	surfaceBottom: number,
+): number {
+	if (!(articleHeight > 0)) return 0;
+	return clampProgress((surfaceBottom - articleTop) / articleHeight);
+}
+
 // ── The server row ───────────────────────────────────────────────────────────
 
 /** One `user_reading_positions` row, in the shape the API returns. */
@@ -319,7 +352,7 @@ export function readPage(workId: number): number {
 export function writePage(workId: number, page: number, pageCount?: number): void {
 	persistPage(workId, page);
 	if (pageCount != null && pageCount > 0) {
-		schedulePush(workId, { progress: Math.min(page / pageCount, 1), position: { page } });
+		schedulePush(workId, { progress: pageFraction(page, pageCount), position: { page } });
 	}
 }
 
@@ -328,7 +361,7 @@ export function writePanel(workId: number, position: PanelPosition, pageCount?: 
 	persistPanel(workId, position);
 	if (pageCount != null && pageCount > 0) {
 		schedulePush(workId, {
-			progress: Math.min(position.page / pageCount, 1),
+			progress: pageFraction(position.page, pageCount),
 			position: { page: position.page, panel: position.panel },
 		});
 	}
@@ -351,7 +384,7 @@ export function readPageFraction(
 	if (pageCount == null || pageCount <= 0) return null;
 	const page = Math.max(readStoredPage(workId) ?? 0, readStoredPanel(workId)?.page ?? 0);
 	if (page <= 0) return null;
-	return Math.min(page / pageCount, 1);
+	return pageFraction(page, pageCount);
 }
 
 function persistReflow(workId: number, position: ReflowPosition): void {
@@ -430,7 +463,7 @@ export function readScrollFraction(workId: number): number | null {
  * {@link SCROLL_OPEN_FLOOR} — a sliver of scroll is a nudge, not an opening.
  */
 export function writeScroll(workId: number, fraction: number): void {
-	const clamped = Math.min(1, Math.max(0, fraction));
+	const clamped = clampProgress(fraction);
 	persistScroll(workId, clamped);
 	if (clamped >= SCROLL_OPEN_FLOOR) {
 		schedulePush(workId, { progress: clamped, position: {} });

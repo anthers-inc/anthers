@@ -23,9 +23,9 @@ import {
 } from "@heroicons/react/24/outline";
 import type { ComponentType } from "react";
 import type { ContentType, Work } from "../../lib/types";
-import { isUploading, useSourceUpload } from "../../lib/work-uploads";
+import { useSourceUpload } from "../../lib/work-uploads";
 import { type ChipTone, chipClasses } from "./chip";
-import { VariantChip } from "./media-status";
+import { UploadProgressSlot, uploadSlotVisible, VariantChip } from "./media-status";
 import { processingStatusText } from "./processing";
 import { type AccessState, accessState } from "./work-state";
 
@@ -128,13 +128,10 @@ export function processingState(item: Work): ProcessingState {
  */
 export function ProcessingBadge({ item }: { item: Work }) {
 	const upload = useSourceUpload(item.id);
-	if (upload && isUploading(upload)) {
-		return (
-			<span className="badge badge-info badge-sm gap-1">
-				Uploading
-				{upload.progress == null || upload.status === "attaching" ? "…" : ` ${upload.progress}%`}
-			</span>
-		);
+	// A file on its way reads as the same moving bar here as it does in the media manager;
+	// once it lands the slot settles to its check until the row catches up with the Work.
+	if (upload && uploadSlotVisible(upload, !!item.sourceKey)) {
+		return <UploadProgressSlot upload={upload} />;
 	}
 	if (upload?.status === "failed") {
 		return <span className="badge badge-error badge-sm">Upload failed</span>;

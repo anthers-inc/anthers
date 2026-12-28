@@ -41,6 +41,7 @@ import { PlayIcon } from "@heroicons/react/24/solid";
 import {
 	type CSSProperties,
 	lazy,
+	memo,
 	type ReactNode,
 	type RefObject,
 	Suspense,
@@ -53,6 +54,7 @@ import {
 	readScrollFraction,
 	refreshReadingPositions,
 	SCROLL_OPEN_FLOOR,
+	scrollDepthFraction,
 	serverPositionOf,
 	writeScroll,
 } from "../../lib/reading-positions";
@@ -62,6 +64,7 @@ import { WorkTheaterProvider } from "../../lib/work-theater";
 import GalleryView from "../media/GalleryView";
 import CreditConfirmationControls from "./CreditConfirmationControls";
 import { LyricsBody, WORK_LYRICS_CLASS, WORK_LYRICS_HEADING_CLASS } from "./LyricsPanel";
+import ReadingProgressHairline from "./ReadingProgressHairline";
 import WorkMediaFrame from "./WorkMediaFrame";
 
 // ⭐ The lyrics classes live beside the card that owns them; re-exported for the creator side's InlineField.
@@ -795,22 +798,42 @@ export function WorkDeliverable({
 	 */
 	const holdsMeter = pageHoldsTheMeter(work.type);
 	/**
+	 * How far through the reading surface the reader is, 0–1 — fed by whichever reading
+	 * branch is mounted (a Writing Work's scroll depth, a book's page position) and drawn
+	 * by the hairline at the stage's top. Only the reading branches ever pass `progress`
+	 * to `frame`, so no other kind draws it.
+	 */
+	const [readingFraction, setReadingFraction] = useState(0);
+	/**
 	 * The branch's mount, through the page's one media card when the caller wants it:
 	 * a fill branch (video, a hosted build, a picture) hands `fill` because its medium
 	 * draws its own box; everything else is a composition inside the stage. The page's
 	 * meter, where this kind owns one, rides the frame's footer slot so a fill medium
 	 * never clips it and a composition reads it after the content.
+	 *
+	 * `progress` puts the reading hairline over the stage's top edge (a sticky rule with
+	 * no net height on the bare embed, whose deliverable scrolls with the window).
 	 */
-	const frame = (node: ReactNode, fill = false) => {
+	const frame = (node: ReactNode, fill = false, progress = false) => {
 		const meter = holdsMeter ? <PublicAccessFooter /> : undefined;
 		return framed ? (
-			<WorkMediaFrame fill={fill} footer={meter} overlay={overlay}>
+			<WorkMediaFrame
+				fill={fill}
+				footer={meter}
+				overlay={
+					<>
+						{progress && <ReadingProgressHairline fraction={readingFraction} />}
+						{overlay}
+					</>
+				}
+			>
 				{node}
 			</WorkMediaFrame>
 		) : (
 			// The embed's bare window: no card to hold the page's shape, but the overlay still
 			// needs a positioned, hoverable box around the medium it stands over.
 			<div className="group relative h-full w-full" data-media-stage>
+				{progress && <ReadingProgressHairline fraction={readingFraction} placement="sticky" />}
 				{node}
 				{meter}
 				{overlay}
@@ -1019,9 +1042,12 @@ export function WorkDeliverable({
 										apiBase={apiBaseUrl()}
 										title={work.title ?? "Untitled"}
 										shareToken={shareToken}
+										onProgress={setReadingFraction}
 									/>
 								</div>,
 							),
+							false,
+							true,
 						)
 					: frame(
 							load(
@@ -1032,9 +1058,12 @@ export function WorkDeliverable({
 										apiBase={apiBaseUrl()}
 										title={work.title ?? "Untitled"}
 										shareToken={shareToken}
+										onProgress={setReadingFraction}
 									/>
 								</div>,
 							),
+							false,
+							(work.pageCount ?? 0) > 0,
 						))}
 			{work.type === "image" &&
 				work.sourceKey &&
@@ -1113,8 +1142,14 @@ export function WorkDeliverable({
 						frame(
 							<div className="mx-auto w-full max-w-2xl">
 								{lead}
-								<WorkArticle html={work.bodyHtml} workId={work.id} />
+								<WorkArticle
+									html={work.bodyHtml}
+									workId={work.id}
+									onProgress={setReadingFraction}
+								/>
 							</div>,
+							false,
+							true,
 						)
 					: frame(
 							// Same `w-full` as the users: the prose column takes the stage's
@@ -1277,10 +1312,17 @@ export function DescriptionBody({ description }: { description: string | null })
  *
  * A nudge of scroll (below `SCROLL_OPEN_FLOOR`) still records locally — depth is depth —
  * but is never pushed, so an accidental jiggle never puts a Work on the rail.
+ *
+ * Reports the live fraction to `onProgress` for the stage's hairline: the same
+ * `scrollDepthFraction` the store writes, updated on every scroll rather than on the write
+ * throttle, and measured on mount (after any resume) so the line opens where the reader
+ * already stands. The callback is the only thing updated per scroll tick — the article
+ * itself never re-renders, so the prose's DOM is untouched while the reader moves.
  */
 function useArticleScrollProgress(
 	workId: number | undefined,
 	ref: RefObject<HTMLElement | null>,
+	onProgress?: (fraction: number) => void,
 ): void {
 	useEffect(() => {
 		if (!workId || !ref.current) return;
@@ -1294,19 +1336,36 @@ function useArticleScrollProgress(
 		const scroller = el.closest<HTMLElement>("[data-media-scroll]");
 		const scrollSurface: HTMLElement | Window = scroller ?? window;
 
+		/** The depth the article stands at now, or `null` while it has no height yet. */
+		const measure = (): number | null => {
+			const height = el.offsetHeight;
+			if (height <= 0) return null;
+			return scroller
+				? scrollDepthFraction(
+						el.getBoundingClientRect().top,
+						height,
+						scroller.getBoundingClientRect().bottom,
+					)
+				: scrollDepthFraction(el.offsetTop, height, window.scrollY + window.innerHeight);
+		};
+		const report = (depth: number | null) => {
+			if (depth != null) onProgress?.(depth);
+		};
+
 		let restored = false;
-		const resumeAt = (fraction: number) => {
+		const resumeAt = (depth: number) => {
 			if (scroller) {
 				const top =
 					el.getBoundingClientRect().top -
 					scroller.getBoundingClientRect().top +
 					scroller.scrollTop;
-				const target = top + fraction * el.offsetHeight - scroller.clientHeight * 0.8;
+				const target = top + depth * el.offsetHeight - scroller.clientHeight * 0.8;
 				scroller.scrollTo({ top: Math.max(0, target) });
-				return;
+			} else {
+				const target = el.offsetTop + depth * el.offsetHeight - window.innerHeight * 0.8;
+				window.scrollTo(0, Math.max(0, target));
 			}
-			const target = el.offsetTop + fraction * el.offsetHeight - window.innerHeight * 0.8;
-			window.scrollTo(0, Math.max(0, target));
+			report(measure());
 		};
 
 		// Resume from the device's own depth, or — on a device that has never read this
@@ -1316,6 +1375,7 @@ function useArticleScrollProgress(
 			restored = true;
 			resumeAt(restoredFraction);
 		} else {
+			report(measure());
 			void refreshReadingPositions().then(() => {
 				if (restored) return;
 				const adoptedFraction = readScrollFraction(workId) ?? serverPositionOf(workId)?.progress;
@@ -1328,31 +1388,44 @@ function useArticleScrollProgress(
 
 		let lastWrite = 0;
 		const onScroll = () => {
+			const depth = measure();
+			if (depth == null) return;
+			// The hairline follows every scroll; the stored write keeps its one-second beat.
+			onProgress?.(depth);
 			const now = Date.now();
 			if (now - lastWrite < 1000) return;
 			lastWrite = now;
-			const height = el.offsetHeight;
-			if (height <= 0) return;
-			const depth = scroller
-				? (scroller.getBoundingClientRect().bottom - el.getBoundingClientRect().top) / height
-				: (window.scrollY + window.innerHeight - el.offsetTop) / height;
-			writeScroll(workId, Math.min(1, Math.max(0, depth)));
+			writeScroll(workId, depth);
 		};
 		scrollSurface.addEventListener("scroll", onScroll, { passive: true });
 		return () => scrollSurface.removeEventListener("scroll", onScroll);
-	}, [workId, ref]);
+	}, [workId, ref, onProgress]);
 }
 
-/** A piece of writing's body, set for reading. */
-export function WorkArticle({ html, workId }: { html: string; workId?: number }) {
+/**
+ * A piece of writing's body, set for reading. `onProgress` reports the depth-scrolled
+ * fraction upward so the stage's hairline can draw the same number the store records.
+ *
+ * `memo` keeps the article — and the sanitized/language-filtered DOM inside it — out of
+ * the per-scroll re-render the parent's hairline state causes.
+ */
+export const WorkArticle = memo(function WorkArticle({
+	html,
+	workId,
+	onProgress,
+}: {
+	html: string;
+	workId?: number;
+	onProgress?: (fraction: number) => void;
+}) {
 	const ref = useRef<HTMLElement>(null);
-	useArticleScrollProgress(workId, ref);
+	useArticleScrollProgress(workId, ref, onProgress);
 	return (
 		<article ref={ref} className={WRITING_ARTICLE_CLASS} style={WRITING_BODY_STYLE}>
 			<SanitizedHtml html={html} />
 		</article>
 	);
-}
+});
 
 /**
  * How a single credit's machine involvement is badged. A bare `generated` row is simply
