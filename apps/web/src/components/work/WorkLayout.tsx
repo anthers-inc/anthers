@@ -41,6 +41,7 @@ import { PlayIcon } from "@heroicons/react/24/solid";
 import {
 	type CSSProperties,
 	lazy,
+	memo,
 	type ReactNode,
 	type RefObject,
 	Suspense,
@@ -1312,15 +1313,17 @@ export function DescriptionBody({ description }: { description: string | null })
  * A nudge of scroll (below `SCROLL_OPEN_FLOOR`) still records locally — depth is depth —
  * but is never pushed, so an accidental jiggle never puts a Work on the rail.
  *
- * Returns the live fraction for the stage's hairline: the same `scrollDepthFraction` the
- * store writes, updated on every scroll rather than on the write throttle, and measured on
- * mount (after any resume) so the line opens where the reader already stands.
+ * Reports the live fraction to `onProgress` for the stage's hairline: the same
+ * `scrollDepthFraction` the store writes, updated on every scroll rather than on the write
+ * throttle, and measured on mount (after any resume) so the line opens where the reader
+ * already stands. The callback is the only thing updated per scroll tick — the article
+ * itself never re-renders, so the prose's DOM is untouched while the reader moves.
  */
 function useArticleScrollProgress(
 	workId: number | undefined,
 	ref: RefObject<HTMLElement | null>,
-): number {
-	const [fraction, setFraction] = useState(0);
+	onProgress?: (fraction: number) => void,
+): void {
 	useEffect(() => {
 		if (!workId || !ref.current) return;
 		void refreshReadingPositions();
@@ -1345,6 +1348,9 @@ function useArticleScrollProgress(
 					)
 				: scrollDepthFraction(el.offsetTop, height, window.scrollY + window.innerHeight);
 		};
+		const report = (depth: number | null) => {
+			if (depth != null) onProgress?.(depth);
+		};
 
 		let restored = false;
 		const resumeAt = (depth: number) => {
@@ -1359,8 +1365,7 @@ function useArticleScrollProgress(
 				const target = el.offsetTop + depth * el.offsetHeight - window.innerHeight * 0.8;
 				window.scrollTo(0, Math.max(0, target));
 			}
-			const landed = measure();
-			if (landed != null) setFraction(landed);
+			report(measure());
 		};
 
 		// Resume from the device's own depth, or — on a device that has never read this
@@ -1370,8 +1375,7 @@ function useArticleScrollProgress(
 			restored = true;
 			resumeAt(restoredFraction);
 		} else {
-			const opened = measure();
-			if (opened != null) setFraction(opened);
+			report(measure());
 			void refreshReadingPositions().then(() => {
 				if (restored) return;
 				const adoptedFraction = readScrollFraction(workId) ?? serverPositionOf(workId)?.progress;
@@ -1387,7 +1391,7 @@ function useArticleScrollProgress(
 			const depth = measure();
 			if (depth == null) return;
 			// The hairline follows every scroll; the stored write keeps its one-second beat.
-			setFraction(depth);
+			onProgress?.(depth);
 			const now = Date.now();
 			if (now - lastWrite < 1000) return;
 			lastWrite = now;
@@ -1395,15 +1399,17 @@ function useArticleScrollProgress(
 		};
 		scrollSurface.addEventListener("scroll", onScroll, { passive: true });
 		return () => scrollSurface.removeEventListener("scroll", onScroll);
-	}, [workId, ref]);
-	return fraction;
+	}, [workId, ref, onProgress]);
 }
 
 /**
  * A piece of writing's body, set for reading. `onProgress` reports the depth-scrolled
  * fraction upward so the stage's hairline can draw the same number the store records.
+ *
+ * `memo` keeps the article — and the sanitized/language-filtered DOM inside it — out of
+ * the per-scroll re-render the parent's hairline state causes.
  */
-export function WorkArticle({
+export const WorkArticle = memo(function WorkArticle({
 	html,
 	workId,
 	onProgress,
@@ -1413,16 +1419,13 @@ export function WorkArticle({
 	onProgress?: (fraction: number) => void;
 }) {
 	const ref = useRef<HTMLElement>(null);
-	const fraction = useArticleScrollProgress(workId, ref);
-	useEffect(() => {
-		onProgress?.(fraction);
-	}, [fraction, onProgress]);
+	useArticleScrollProgress(workId, ref, onProgress);
 	return (
 		<article ref={ref} className={WRITING_ARTICLE_CLASS} style={WRITING_BODY_STYLE}>
 			<SanitizedHtml html={html} />
 		</article>
 	);
-}
+});
 
 /**
  * How a single credit's machine involvement is badged. A bare `generated` row is simply

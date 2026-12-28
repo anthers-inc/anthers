@@ -30,7 +30,7 @@ import {
 	ListBulletIcon,
 	XMarkIcon,
 } from "@heroicons/react/24/solid";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import "@/vendor/foliate-js/view.js";
 import { buildEbookBook, fetchSectionManifest, LadderRefusal, SECTION_CSP } from "@/lib/ebook-book";
 import { useKeyboardShortcuts } from "@/lib/keyboard-shortcuts";
@@ -80,7 +80,7 @@ type Flow = "paginated" | "scrolled";
 
 type Phase = "loading" | "ready" | "refused" | "error";
 
-export default function EbookReader({
+function EbookReader({
 	workId,
 	apiBase,
 	title,
@@ -459,3 +459,10 @@ export default function EbookReader({
 		</section>
 	);
 }
+
+/**
+ * `memo` keeps the reader out of the parent's hairline re-render on every relocate — in
+ * scrolled-flow mode that fires on every scroll tick while this component already holds its
+ * own fraction state.
+ */
+export default memo(EbookReader);
