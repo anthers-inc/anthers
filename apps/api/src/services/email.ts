@@ -1045,7 +1045,7 @@ export async function sendCreatorRefundReceiptEmail(args: {
  * its own fee. This email marks the first, so it says the money is in their balance and
  * waiting, not "sent to your bank" — that step is theirs, and these accounts pay out
  * manually. The line they'll match it against is the transfer record shown on their
- * Studio Payments page.
+ * Creator Payments page.
  *
  * Deliberately a receipt and not a notification (Parker, 2026-10-08): money stays out of
  * the in-app feed, the bell is for people, not payments. The transfer row is the money

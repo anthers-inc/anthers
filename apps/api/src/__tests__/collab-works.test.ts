@@ -4,7 +4,7 @@
  *
  * The suite exercises the properties the feature is for, not the UI: a Work is one row
  * with an owner set, an invitation is private until accepted, every owner can edit but only
- * remove themselves, the Work appears on each owner's profile and Studio, and the publisher
+ * remove themselves, the Work appears on each owner's profile and Creator side, and the publisher
  * role can be handed over without changing the Work or anyone's ownership.
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
@@ -82,10 +82,10 @@ describe("an invitation", () => {
 		const { invites } = (await inbox.json()) as { invites: { work: { id: number } }[] };
 		expect(invites.map((invite) => invite.work.id)).toContain(workId);
 
-		const studio = await req("/api/content/works", {
+		const listing = await req("/api/content/works", {
 			headers: { Cookie: collaborator.cookie },
 		});
-		const { works: before } = (await studio.json()) as { works: { id: number }[] };
+		const { works: before } = (await listing.json()) as { works: { id: number }[] };
 		expect(before.some((work) => work.id === workId)).toBe(false);
 
 		const refused = await req(
@@ -102,10 +102,10 @@ describe("an invitation", () => {
 		);
 		expect(accepted.status).toBe(200);
 
-		const studio = await req("/api/content/works", {
+		const listing = await req("/api/content/works", {
 			headers: { Cookie: collaborator.cookie },
 		});
-		const { works: after } = (await studio.json()) as { works: { id: number }[] };
+		const { works: after } = (await listing.json()) as { works: { id: number }[] };
 		expect(after.some((work) => work.id === workId)).toBe(true);
 
 		const edited = await req(

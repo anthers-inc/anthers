@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The contract the Studio's Catalog badge is built on, asserted against the real resolver.
+ * The contract the Creator side's Catalog badge is built on, asserted against the real resolver.
  *
  * The creator's Catalog grid tells them what each Work is — Public Access, gated, for
  * sale, or *nobody can open this* — and it decides that in the browser, from the Work's
@@ -19,7 +19,7 @@
  *
  * That is deliberately NOT a restatement of `accessState`'s code. It is a claim about
  * `resolveAccessSync`, exhaustive over the access tables a creator can actually build, and
- * it fails the moment the resolver stops honoring it — which is the moment the Studio
+ * it fails the moment the resolver stops honoring it — which is the moment the Creator side
  * badge would start lying about what users can open.
  *
  * Verified by sabotage before being committed, and the numbers are measured, not guessed:
@@ -71,7 +71,7 @@ const row = (threshold: number, allow: boolean, price = "0"): AccessRow => ({
 });
 
 /**
- * What the Studio badge believes, expressed in the badge's own terms rather than by
+ * What the Creator side's badge believes, expressed in the badge's own terms rather than by
  * calling its code — `works.tsx` lives in `@anthers/web-shared`, which the API does not
  * depend on, and importing it would only prove the two files agree with each other.
  */
@@ -245,7 +245,7 @@ describe("the properties the badge's individual states rest on", () => {
 
 	/**
 	 * Clearing a gate is `entitled`, never `free`, and the distinction is load-bearing in
-	 * two directions: the Studio badge must not call a gated Work part of the commons, and
+	 * two directions: the Creator side's badge must not call a gated Work part of the commons, and
 	 * `attention_events.public_access` is stamped from this same idea — crediting a
 	 * supporter's free allowance for work they paid a creator to reach would bill them
 	 * twice for one thing.

@@ -352,7 +352,7 @@ async function serializePrivateUser(user: typeof users.$inferSelect) {
 		// The resolved per-group modes (never the raw map — the wildcard is an authoring
 		// convenience, and the client rendering every group needs every group ANSWERED).
 		notificationDelivery: resolveDeliveryModes(prefs?.notificationDelivery ?? null),
-		// The creator transaction emails, likewise resolved: the Studio's Communications
+		// The creator transaction emails, likewise resolved: the Creator side's Communications
 		// table renders a control per kind, so every kind arrives answered.
 		creatorEmailDelivery: resolvedCreatorEmailDelivery(prefs?.creatorEmailDelivery ?? null),
 		// Present so the Settings page can show whether the one-click links are live, but
@@ -1893,7 +1893,7 @@ const accountRoutes = new Hono()
 	//
 	// ⚠️ **Query-only, bounded, and rate-limited**, because a handle-prefix look-up table is
 	// exactly the shape a scraper would walk. Matched against a signed-in session (credits
-	// are written in the Studio, so there is no signed-out use) and capped at ten.
+	// are written on the Creator side, so there is no signed-out use) and capped at ten.
 	//
 	// ⭐ **Blocked pairs are filtered in the query, not checked after** — one account must
 	// never be offered another as a suggestion, either direction, per the two-users-meet
@@ -2530,7 +2530,7 @@ const accountRoutes = new Hono()
 	// ── The onboarding checklists ────────────────────────────────────────────
 	//
 	// What an account has done, for the user's checklist on Discovery and the creator's
-	// follow-up on the Studio's Works page. Read-only, and the rows derive from it rather
+	// follow-up on the Creator side's Works page. Read-only, and the rows derive from it rather
 	// than from a click, so a checklist cannot claim something is done before it is.
 	.get("/me/onboarding", requireAuth, async (c) => {
 		return c.json(await onboardingFactsFor(c.get("user").id));

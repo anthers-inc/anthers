@@ -4,7 +4,7 @@
  *
  * 🚨 **`creatorMode` is not this question** (Parker, 2026-10-24). Creator mode is a
  * self-serve switch behind a verified email, so it says what interface the person is owed —
- * the Studio and the settings that finish the job — and nothing about standing. A person
+ * the Creator side and the settings that finish the job — and nothing about standing. A person
  * who has turned it on and stopped is somebody who has indicated they want to be a creator.
  *
  * ⭐ **A creator has the switch on and has completed payout setup.** That is the answer this

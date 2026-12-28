@@ -52,7 +52,7 @@ describe("betaPolicyForAlpha", () => {
 		});
 	});
 
-	it("keeps the app's user space and studio owner-only", () => {
+	it("keeps the app's user space and creator space owner-only", () => {
 		expect(
 			betaPolicyForAlpha({
 				spaceType: "org.anthers.userSpace",

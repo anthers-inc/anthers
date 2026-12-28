@@ -220,7 +220,7 @@ export async function insertWork(fixture: WorkFixture) {
  * Give a Work its file, as though the upload landed and processing finished long ago.
  *
  * A video, audio, image, comic or ebook Work is created with no file and refused release until
- * one arrives (`media_missing`), because the Studio creates the Work the moment its file is
+ * one arrives (`media_missing`), because the Creator side creates the Work the moment its file is
  * picked. A suite whose subject is not the upload writes the keys straight onto the row rather
  * than through `PATCH`: the route would enqueue a transcode and a scan, pg-boss is not running
  * under the test runner, and a transcode left pending would refuse the release for a second

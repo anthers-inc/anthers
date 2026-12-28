@@ -320,7 +320,7 @@ describe("/works/:id/panels", () => {
 
 	it("clears a previous attempt's error when the render completes", async () => {
 		// The row was seeded with an error, the shape a pg-boss retry leaves behind. A
-		// finished row must not keep telling the Studio that it failed.
+		// finished row must not keep telling the Creator side that it failed.
 		const [row] = await db
 			.select({
 				status: workTranscodingJobs.status,

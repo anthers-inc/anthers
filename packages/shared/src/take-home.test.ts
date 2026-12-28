@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The take-home figures the Studio shows a creator at the moment they set a price.
+// The take-home figures the Creator side shows a creator at the moment they set a price.
 //
 // 🚨 **These are a persuasion surface, so a wrong number here does not merely mislead — it
 // loses the creator.** The brief's whole argument is that "33%" reads as a platform cut and
@@ -53,7 +53,7 @@ describe("what the creator is shown they receive", () => {
 	/**
 	 * The one assertion that makes the display trustworthy: it must equal what the buyer's
 	 * charge actually books. `calculateFees` is what runs at checkout, and it uses Decimal.
-	 * If the browser formula and the money formula ever part, the Studio quotes a number the
+	 * If the browser formula and the money formula ever part, the Creator side quotes a number the
 	 * creator never receives — silently, and only visible on a payout.
 	 */
 	test("agrees exactly with what checkout books, at every price the UI offers", () => {
@@ -202,7 +202,7 @@ describe("the named-alternative comparison", () => {
 
 	test("the rates come from the generated module, not from the component", () => {
 		// If these are ever typed into a page, the wiki's *What You Keep on Each Platform* and
-		// the Studio can disagree — which is the whole reason `RIVAL_STOREFRONTS` is generated.
+		// the Creator side can disagree — which is the whole reason `RIVAL_STOREFRONTS` is generated.
 		expect(RIVAL_STOREFRONTS.length).toBeGreaterThan(0);
 		for (const r of RIVAL_STOREFRONTS) {
 			expect(r.share).toBeGreaterThan(0);

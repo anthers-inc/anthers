@@ -2,10 +2,11 @@
 /**
  * Every change to a processing job's status also says when it happened.
  *
- * The Studio Dashboard's processing panel keeps a Work for a day after it finishes, and it reads
- * "when it finished" from `work_transcoding_jobs.updated_at`. That column has no trigger and no
- * `$onUpdate`, so it moves only when a writer sets it — and the video and audio jobs did not,
- * which left every finished encode dated to when it was queued. **The failure is an empty
+ * The Creator side's dashboard processing panel keeps a Work for a day after it finishes, and
+ * it reads "when it finished" from `work_transcoding_jobs.updated_at`. That column has no
+ * trigger and no `$onUpdate`, so it moves only when a writer sets it — and the video and audio
+ * jobs did not, which left every finished encode dated to when it was queued. **The failure
+ * is an empty
  * panel**, which is also what a creator with nothing recent is supposed to see, so nothing
  * would ever report it.
  *

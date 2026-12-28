@@ -1531,7 +1531,7 @@ export interface PersonRow {
 	displayName: string;
 	bio: string | null;
 	creatorMode: boolean;
-	/** Completed creator setup — a creator rather than somebody who turned the Studio on. */
+	/** Completed creator setup — a creator rather than somebody who turned the Creator side on. */
 	isCreator: boolean;
 	/** When moderation suspended the account, and when the suspension lifts itself. */
 	suspendedAt: string | null;

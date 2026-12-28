@@ -145,7 +145,7 @@ describe("creator preview", () => {
 
 	it("without a preview, a creator gets the owner shape and nothing changes", async () => {
 		const work = await view(gatedId, creatorCookie);
-		// No verdict at all — an owner is not a user, and this is the shape the Studio
+		// No verdict at all — an owner is not a user, and this is the shape the Creator side
 		// edits against. If a preview ever started leaking into the default response, this
 		// is the assertion that would notice: the owner shape's `access` is the editable
 		// table (an array), never a resolved verdict.

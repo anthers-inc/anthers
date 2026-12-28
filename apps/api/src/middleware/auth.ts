@@ -58,7 +58,7 @@ export function setSessionUser(c: Context, user: SessionUserSource, sessionToken
  * Middleware that requires a valid session.
  *
  * The session arrives either as the browser's `session` cookie or, for the packaged
- * desktop Studio, as an `Authorization: Bearer` header. A presented bearer header IS
+ * desktop app, as an `Authorization: Bearer` header. A presented bearer header IS
  * the request's credential — the cookie is not consulted and there is no fallback to
  * it — which is what lets `csrfProtection` decide the same question independently.
  * See `middleware/bearer.ts`.
@@ -104,7 +104,7 @@ const OPTIONAL_USER_KEY = "optionalUserId";
  * `routes/accounts.ts` and `routes/content.ts` before this existed.
  *
  * 🚨 **It reads the cookie AND the bearer header, because `requireAuth` does.** This
- * consulted only the cookie until 2026-08-28, so the packaged desktop Studio — which
+ * consulted only the cookie until 2026-08-28, so the packaged desktop app — which
  * cannot send the cookie at all, and presents its session as `Authorization: Bearer` for
  * exactly that reason — resolved as a signed-out visitor at every route that asks the
  * question rather than requiring an answer. That was survivable only while signing out

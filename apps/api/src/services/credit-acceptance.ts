@@ -547,11 +547,11 @@ export async function creditsForUser(
 }
 
 /**
- * The credits for an owner-facing serialization — the Studio load and the create/PATCH
+ * The credits for an owner-facing serialization — the Creator side load and the create/PATCH
  * responses. The creator sees everything they wrote, exactly as it is stored, with the
  * contributor's own confirmation state as a flag.
  *
- * 🚨 **The raw stored contributor, never a resolved name.** The Studio edit form loads
+ * 🚨 **The raw stored contributor, never a resolved name.** The Creator side's edit form loads
  * `credits` from this shape and sends `contributor` back verbatim on every save, so an
  * owner shape that substitutes a rendered name for the stored identity is a
  * data-destroying save, not a nicer read: the acceptance row keys on the DID, and the

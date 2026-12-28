@@ -24,9 +24,9 @@ import { users } from "@anthers/db/schema";
 import { eq } from "drizzle-orm";
 import { SpaceClient } from "../services/atproto-space.js";
 import {
+	CREATOR_SPACE_POLICY,
+	creatorSpaceUri,
 	gatedSpaceUri,
-	STUDIO_SPACE_POLICY,
-	studioSpaceUri,
 	syncCreatorSpace,
 } from "../services/creator-space.js";
 import {
@@ -102,12 +102,12 @@ interface Staged {
 	userId: number;
 	resolveSession: ResolveSpaceSession;
 	/**
-	 * The creator half: a studio, a gated Work's space, the media key its manifest names, and an
+	 * The creator half: a private space, a gated Work's space, the media key its manifest names, and an
 	 * empty space of the same type — the state a crash between `createSpace` and its first record
 	 * leaves behind, and the one a commit comparison has to treat as vacuously true.
 	 */
 	creator: {
-		studio: string;
+		ownSpace: string;
 		gated: string;
 		empty: string;
 		publicId: number;
@@ -117,7 +117,7 @@ interface Staged {
 
 /**
  * An account on the old PDS, a local row for the registry, a space, a blob and a member — and
- * the creator half: a studio and a gated Work's space, whose manifest names an R2 key rather
+ * the creator half: a private space and a gated Work's space, whose manifest names an R2 key rather
  * than a blob.
  */
 async function stage(network: Network, label: string): Promise<Staged> {
@@ -186,10 +186,10 @@ async function stage(network: Network, label: string): Promise<Staged> {
 	await client.createSpace({
 		spaceType: CREATOR_SPACE_TYPE,
 		skey: emptySkey,
-		policy: STUDIO_SPACE_POLICY,
+		policy: CREATOR_SPACE_POLICY,
 	});
 	const creator = {
-		studio: studioSpaceUri(did),
+		ownSpace: creatorSpaceUri(did),
 		gated: gatedSpaceUri(did, work.publicId),
 		empty: emptySpace,
 		publicId: work.publicId,
@@ -264,7 +264,7 @@ drill("the hosted-identity move against two PDSes", () => {
 
 		expect(report.did).toBe(moved.did);
 		expect(report.repoImported).toBe(true);
-		// The Library, the creator's studio, the gated Work's space and one empty space.
+		// The Library, the creator's private space, the gated Work's space and one empty space.
 		expect(report.spaces).toHaveLength(4);
 		expect(report.spaces.find((space) => space.spaceUri === moved.spaceUri)).toMatchObject({
 			records: 1,
@@ -273,7 +273,7 @@ drill("the hosted-identity move against two PDSes", () => {
 			recordsMatched: 1,
 			commitMatches: true,
 		});
-		expect(report.spaces.find((space) => space.spaceUri === moved.creator.studio)).toMatchObject({
+		expect(report.spaces.find((space) => space.spaceUri === moved.creator.ownSpace)).toMatchObject({
 			records: 1,
 			blobs: 0,
 			members: 0,
@@ -341,7 +341,7 @@ drill("the hosted-identity move against two PDSes", () => {
 		// check is that the pointer still resolves rather than that the space holds a blob.
 		expect(await storage.size(moved.creator.mediaKey)).toBeGreaterThan(0);
 		const draft = await reader.getRecord({
-			space: moved.creator.studio,
+			space: moved.creator.ownSpace,
 			repo: moved.did,
 			collection: CREATOR_SPACE_COLLECTIONS.draft,
 			rkey: String(moved.creator.publicId),

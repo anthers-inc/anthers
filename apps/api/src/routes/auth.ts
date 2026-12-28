@@ -314,7 +314,7 @@ async function serializeUser(user: typeof users.$inferSelect) {
 	// Creator standing — completed creator setup, asked once here because this is the shell's
 	// boot payload and every surface that claims somebody is a creator reads it rather than
 	// deriving its own answer. `creatorMode` is the separate, weaker fact: whether to offer the
-	// Studio and the setup that finishes the job.
+	// Creator side and the setup that finishes the job.
 	const creator = await isCreator(user.id);
 	return {
 		id: user.id,
@@ -362,7 +362,7 @@ async function serializeUser(user: typeof users.$inferSelect) {
 		// the bar and the players never register against the defaults and then swap them.
 		keyboardShortcuts: prefs?.keyboardShortcuts ?? null,
 		// Whether each onboarding checklist has been put away. Read at boot so the shell
-		// and the Studio's Works page never draw a card the person has already closed.
+		// and the Creator side's Works page never draw a card the person has already closed.
 		readerChecklistDismissedAt: prefs?.readerChecklistDismissedAt?.toISOString() ?? null,
 		creatorChecklistDismissedAt: prefs?.creatorChecklistDismissedAt?.toISOString() ?? null,
 		atprotoDid: user.atprotoDid,
