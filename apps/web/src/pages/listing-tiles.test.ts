@@ -31,6 +31,8 @@ const creatorEntries = read("../components/creator/profile-entries.tsx");
 const contentMonths = read("../components/creator/ContentMonths.tsx");
 const tile = read("../components/cards/FeedTile.tsx");
 const unlock = read("../../../../packages/web-shared/src/components/post/unlock.tsx");
+const workCard = read("../components/cards/WorkCard.tsx");
+const pricingBadge = read("../components/ui/PricingBadge.tsx");
 
 /** The auto-fill grid every listing surface shares. */
 const SHARED_GRID = "grid-cols-[repeat(auto-fill,minmax(280px,1fr))]";
@@ -140,5 +142,31 @@ describe("a locked tile reads as washed, and asks on its cover", () => {
 	it("desaturates the cover and the card ground", () => {
 		expect(tile, "the locked card's ground lost its wash").toContain("saturate-50");
 		expect(unlock, "the locked cover's picture lost its wash").toContain("saturate-50");
+	});
+
+	it("keeps the Work's kind on the locked cover instead of a gray block", () => {
+		// The band still draws the kind's poster under the lock (a real thumbnail still wins),
+		// so a locked tile reads as what kind of thing it is.
+		expect(tile, "the locked band lost the kind's poster").toContain(
+			'poster={<WorkPoster type={work.type} className="h-full w-full" />}',
+		);
+		expect(workCard, "the locked card lost the kind's poster").toContain(
+			'poster={<WorkPoster type={post.type} className="h-full w-full" />}',
+		);
+	});
+
+	it("announces a locked Work as locked, with what opens it", () => {
+		expect(tile).toContain("lockedAccessibleName(access, creatorName(work))");
+		// The tile's link carries the lock phrase right after the title in its name.
+		expect(tile, "the tile's link lost the lock phrase from its name").toMatch(
+			/aria-label=\{`\$\{work\.title \|\| label\}\$\{lockName/,
+		);
+	});
+
+	it("names the Badge, not the retired membership wording", () => {
+		expect(tile, "the tile still says Members").not.toContain(">Members<");
+		expect(pricingBadge, "the access badge still says Members").not.toContain("Members");
+		expect(pricingBadge).toContain("gateBadgeLabel");
+		expect(workCard, "the locked card still says Members").not.toContain("Members-only");
 	});
 });
