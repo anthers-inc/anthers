@@ -5,7 +5,7 @@
  * 🚨 **This closes an asymmetry rather than adding a feature, and the asymmetry is the
  * thing to keep asserted.** `services/account-deletion.ts` has notified buyers since
  * 2026-08-10 when a departing creator's Works are withdrawn. The ordinary withdrawal — a
- * creator deleting a purchased Work from the Studio — reached the same outcome for the
+ * creator deleting a purchased Work from the Creator side — reached the same outcome for the
  * same buyer and told them **nothing**. Same buyer, same Work, same loss of public
  * circulation; which one you were told about depended on why the creator did it.
  *

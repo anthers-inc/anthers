@@ -67,7 +67,7 @@ describe("content ratings", () => {
 	let operator: string;
 	let operatorId: number;
 	let stranger: string;
-	/** The stranger's session token, sent as the desktop Studio would send it. */
+	/** The stranger's session token, sent as the desktop app would send it. */
 	let strangerToken: string;
 	// Needed to read back the notification a correction sends. Notifications cascade with
 	// the user, so the existing teardown already covers them.

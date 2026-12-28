@@ -4,7 +4,7 @@
  *
  * **Acceptance is the one that matters most**, because it is what turns the 13+ floor
  * from a wish into a term. Before this, "you must be 13 or older" lived in a document
- * no user had ever seen — 62.03's whole minors posture rests on that one assertion,
+ * no user had ever seen — the wiki's *Young People* page rests its whole minors posture on that one assertion,
  * and an unaccepted assertion is not one. So it is enforced at the API and not only in
  * the form: a client that omits it must be refused, because the form is a courtesy and
  * the boundary is the guarantee.

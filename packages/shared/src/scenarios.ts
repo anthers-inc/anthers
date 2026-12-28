@@ -237,7 +237,7 @@ export interface PurchaseExample extends SaleScenario {
 }
 
 /**
- * The creator-facing worked examples — the single-item worst case Studio quotes.
+ * The creator-facing worked examples — the single-item worst case the Creator side quotes.
  *
  * Single-item on purpose: a multi-item cart amortizes the fixed $0.30 and only ever
  * pays the creator more, so quoting the cart price would be quoting a best case. The
@@ -343,7 +343,7 @@ export function creatorReceipt(grossEarnings = 1575, libraryGiB = 69) {
  * 🚨 **It is `growth.ts`'s mix now, and that unification was the point** (2026-08-16).
  * 🚨 **One mix, and there were two in circulation once.** A hand-typed set here and a
  * geometric decay in the growth ladder put two different **floor paying shares** into
- * published documents, and 61.01 had to carry a warning naming which one governed. That
+ * published documents, and one page had to carry a warning naming which one governed. That
  * is a typed figure beside a generated one wearing different clothes: two descriptions of
  * one fact, drifting.
  */
@@ -404,7 +404,7 @@ function marginalProgramsPerAccount(share: number): number {
  * 🚨 **This reads `growth.ts` now** (2026-08-16). It used to carry its own two-term
  * model — a paying user's remainder against the free pot, and a `FIXED_MONTHLY_OVERHEAD`
  * of $12,600 that nothing sourced — while the growth ladder ran a fuller one. The two
- * published **different floors** for the same question, so 61.01 carried a warning saying
+ * published **different floors** for the same question, so one page carried a warning saying
  * which governed, and the ladder could only be re-derived by reviving a retired file.
  *
  * Two things changed in the merge and both make the number *more* honest:
@@ -416,7 +416,7 @@ function marginalProgramsPerAccount(share: number): number {
  * - **`FIXED_MONTHLY_OVERHEAD` is gone.** A named staffing level replaces it, so "solvent"
  *   means something you can point at on the ladder instead of a constant with no
  *   derivation. The table reports the no-salary line (the platform stops costing Parker
- *   money) beside the full-time line (61.01's inflection 1), which is the pair the two
+ *   money) beside the full-time line (the ladder's inflection 1), which is the pair the two
  *   documents were implicitly comparing all along.
  */
 export function selfSufficiency() {
@@ -458,7 +458,7 @@ export function selfSufficiency() {
 }
 
 /**
- * The storefronts 62.04's headline table compares us against, and their revenue share.
+ * The storefronts the wiki's *What You Keep on Each Platform* compares us against, and their revenue share.
  *
  * ⚠️ **These rates are PERISHABLE** — checked 2026-08-03, and a competitor can change
  * one without telling us. Re-check before anything ships. They live here rather than
@@ -736,9 +736,9 @@ export function takeHomeComparison(): TakeHomeRow[] {
 	});
 }
 
-// ── The growth ladder (61.01) ────────────────────────────────────────────────
+// ── The growth ladder ────────────────────────────────────────────────────────
 /**
- * The paying share the ladder is modeled at. 61.01 calls it the model default and the
+ * The paying share the ladder is modeled at. The model calls it the default and the
  * single biggest input to where inflection 1 falls — and the one thing the early rungs
  * exist to *measure*, since nothing in the product has ever observed it.
  */
@@ -747,11 +747,11 @@ export const MODELLED_PAYING_SHARE = 0.3;
 /**
  * Each rung's ceiling, and what the books look like standing on it.
  *
- * The ceilings are **policy** — chosen in 61.01, not derived — which is what makes them
+ * The ceilings are **policy** — chosen as policy, not derived — which is what makes them
  * safe to quote. What is derived is the verdict beside each one: whether that rung's own
  * planned staffing is affordable and charity-healthy at the ceiling it may grow to.
  *
- * Rungs 1–3 come back unhealthy on purpose. That is Parker's subsidy, and 61.01 accepts
+ * Rungs 1–3 come back unhealthy on purpose. That is Parker's subsidy, and the model accepts
  * it explicitly — a model that hid it by sizing the plan to the ceiling would only ever
  * confirm itself.
  */
@@ -805,7 +805,7 @@ export function salaryLandmarks(): Landmark[] {
 	];
 }
 
-/** The paying shares 61.01 sweeps inflection 1 against. */
+/** The paying shares `payingShareSensitivity` sweeps inflection 1 against. */
 export const SENSITIVITY_SHARES = [0.3, 0.25, 0.2, 0.18, 0.16, 0.15, 0.12, 0.1, 0.09];
 
 /**
@@ -825,7 +825,7 @@ export function payingShareSensitivity() {
 }
 
 /**
- * Inflection 1 against what an average payer gives — 61.01's flattening risk.
+ * Inflection 1 against what an average payer gives — the flattening risk.
  *
  * 🚨 **This is the single biggest risk to the ladder, and it is not an economic one.**
  * Binary Public Access removes the reason to give Anthers more than its price, so
@@ -836,7 +836,7 @@ export function payingShareSensitivity() {
 /**
  * Average monthly support per payer, for the flattening-risk sweep.
  *
- * ⚠️ **Dollars, and deliberately not round ones.** They are 61.01's recorded landmarks
+ * ⚠️ **Dollars, and deliberately not round ones.** They are the recorded landmarks
  * re-denominated rather than re-chosen, because these rows exist to be compared against
  * that recorded sensitivity — picking tidier numbers would have quietly broken the
  * comparison while looking like an improvement.
@@ -947,7 +947,7 @@ export function creatorSegments(accounts = 80_000) {
 }
 
 // ⚠️ **`paIncentiveCeiling()` was removed on 2026-08-30 along with its subject.** It priced
-// the Public Access storage exemption against `PA_INCENTIVE_CEILING` and rendered 61.01's
+// the Public Access storage exemption against `PA_INCENTIVE_CEILING` and rendered the
 // `growth-pa-ceiling` block. With the exemption retired the function reported 0.00% at every
 // rung — a generated table saying nothing, which is worse than no table, because a user
 // takes a published figure as evidence that something was measured. The ceiling itself is
@@ -974,7 +974,7 @@ export function directedSupportWorstCase(monthly = PUBLIC_ACCESS_PRICE) {
 //
 // Only the **Anthers** side belongs here. What a rival charges is research, dated and
 // perishable, and both pages say so in their own words — see `RIVAL_STOREFRONTS` for
-// the storefront rates and 62.04 in the vault for the sourcing discipline.
+// the storefront rates and the wiki's *What You Keep on Each Platform* for the sourcing discipline.
 
 /**
  * A user's month, as the public case studies state it.

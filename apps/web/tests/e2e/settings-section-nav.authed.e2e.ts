@@ -99,7 +99,7 @@ test("Creator Settings has the same selector, drawer close and focus at phone wi
 }) => {
 	await signInAsCreator(context);
 	await page.setViewportSize({ width: 390, height: 844 });
-	await page.goto("/studio/settings?tab=collabs");
+	await page.goto("/creator/settings?tab=collabs");
 
 	await expect(studioSelect(page)).toBeVisible();
 	await expect(studioSelect(page)).toHaveValue("collabs");

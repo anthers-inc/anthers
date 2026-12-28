@@ -309,11 +309,11 @@ export type PublishAct = "release" | "publish";
  * single "set up payouts" would send somebody already waiting on Stripe back to a form
  * they have already filled in.
  *
- * ⚠️ **The first one names a place, so the place has to be real.** It said *"Open Payouts in
- * the Studio"* until 2026-08-29, when the Studio had no Payouts at all; it now names the
- * Studio's Payments tab, which owns payout setup — a sentence sending somebody somewhere
- * is a route reference that no test can follow, exactly like the `return_url` this was
- * wrong alongside, so it is worth re-reading whenever the tab moves.
+ * ⚠️ **The first one names a place, so the place has to be real.** It named a Payouts place
+ * the site did not have until 2026-08-29; it now names the Creator side's Payments tab,
+ * which owns payout setup — a sentence sending somebody somewhere is a route reference that
+ * no test can follow, exactly like the `return_url` this was wrong alongside, so it is
+ * worth re-reading whenever the tab moves.
  */
 export function payoutRefusalMessage(
 	standing: PayoutStanding,

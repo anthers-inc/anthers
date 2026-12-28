@@ -2,7 +2,7 @@
 /**
  * Bearer-token session transport, shared by the CSRF and auth middlewares.
  *
- * The desktop Studio cannot use the session cookie: a packaged Tauri window serves
+ * The desktop app cannot use the session cookie: a packaged Tauri window serves
  * from `tauri://localhost`, which is cross-site to `.anthers.org`, so a `SameSite=Lax`
  * cookie is never sent. It presents the same session as an `Authorization: Bearer`
  * header instead. This introduces NO new auth primitive — a session is already an

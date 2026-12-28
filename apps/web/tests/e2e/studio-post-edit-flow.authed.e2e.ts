@@ -3,7 +3,7 @@
  * The studio opens the viewable post, editable in place (Parker, 2026-10-16).
  *
  * 🚨 **What this walk catches is exactly what the change was for**: clicking one of your
- * own posts from `/studio/posts` used to open a separate builder-form edit page — no way
+ * own posts from `/creator/posts` used to open a separate builder-form edit page — no way
  * to the published post, a second surface that shared nothing with the view, and a read
  * that made a posted item look not-posted. Now the row's address redirects to the post's
  * own page, and the creator's view is that page with pencils on it — the same model every
@@ -42,12 +42,12 @@ async function sweep(session: string): Promise<void> {
 	}
 }
 
-test("the studio's post is its own page, with pencils on it", async ({ page, context }) => {
+test("the creator side's post is its own page, with pencils on it", async ({ page, context }) => {
 	const errors = trackErrorsStrict(page);
 	const session = await signInAsMediaFixture(context);
 	await sweep(session);
 
-	await page.goto("/studio/posts/new");
+	await page.goto("/creator/posts/new");
 	await page.getByPlaceholder("Post title").fill(`${PREFIX}one ${RUN}`);
 	await page.locator(".tiptap").click();
 	await page.keyboard.type("Draft words, written on the builder the studio still offers.");
@@ -97,7 +97,7 @@ test("the studio's post is its own page, with pencils on it", async ({ page, con
 	await expect(page.locator("article .post-body")).toContainText(words);
 
 	// ── The studio row now leads here too: the edit address is a redirect away. ──
-	await page.goto("/studio/posts");
+	await page.goto("/creator/posts");
 	await page
 		.locator("table a")
 		.filter({ hasText: `Retitled ${RUN}` })

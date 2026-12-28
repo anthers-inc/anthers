@@ -15,7 +15,7 @@ import { db } from "@anthers/db/client";
 import { spaceBackups } from "@anthers/db/schema";
 import { eq } from "drizzle-orm";
 import { SpaceClient } from "../services/atproto-space.js";
-import { gatedSpaceUri, studioSpaceUri, syncCreatorSpace } from "../services/creator-space.js";
+import { creatorSpaceUri, gatedSpaceUri, syncCreatorSpace } from "../services/creator-space.js";
 import {
 	CREATOR_SPACE_COLLECTIONS,
 	GATED_MANIFEST_RKEY,
@@ -262,7 +262,7 @@ describe("the space backup", () => {
 		expect(rows).toHaveLength(0);
 	});
 
-	it("captures a creator's studio and gated space as their own captures, without colliding", async () => {
+	it("captures a creator's private space and gated space as their own captures, without colliding", async () => {
 		const ctx = await spaceContext();
 		const mediaKey = `creators/${ctx.userId}/media/nightjar.epub`;
 		const media = new TextEncoder().encode("a novel\n".repeat(30));
@@ -281,7 +281,7 @@ describe("the space backup", () => {
 			managingApp: managingAppFor("http://localhost:4321"),
 			fetchImpl: ctx.pds.fetch,
 		});
-		const studio = studioSpaceUri(ctx.did);
+		const ownSpace = creatorSpaceUri(ctx.did);
 		const gated = gatedSpaceUri(ctx.did, work.publicId);
 		expect(synced.refs.spaceUri).toBe(gated);
 
@@ -294,11 +294,11 @@ describe("the space backup", () => {
 			});
 			if (!captured.ok) throw new Error(`capture failed: ${captured.reason}`);
 
-			// The Library, the studio and the gated space — three addresses under one owner.
+			// The Library, the creator's own space and the gated space — three addresses under one owner.
 			expect(captured.backups.map((backup) => backup.spaceUri).sort()).toEqual(
-				[ctx.spaceUri, studio, gated].sort(),
+				[ctx.spaceUri, ownSpace, gated].sort(),
 			);
-			// 🚨 The prefix is per space, not per owner-and-type: the studio and the gated space
+			// 🚨 The prefix is per space, not per owner-and-type: the private space and the gated space
 			// share both and only the key tells them apart.
 			const prefixes = captured.backups.map((backup) => backup.prefix);
 			expect(new Set(prefixes).size).toBe(3);
@@ -310,20 +310,20 @@ describe("the space backup", () => {
 			).toBe(true);
 
 			const gatedBackup = captured.backups.find((backup) => backup.spaceUri === gated);
-			const studioBackup = captured.backups.find((backup) => backup.spaceUri === studio);
-			if (!gatedBackup || !studioBackup) throw new Error("a creator space was not captured");
+			const ownSpaceBackup = captured.backups.find((backup) => backup.spaceUri === ownSpace);
+			if (!gatedBackup || !ownSpaceBackup) throw new Error("a creator space was not captured");
 			expect(gatedBackup.recordCount).toBe(1);
-			expect(studioBackup.recordCount).toBe(1);
+			expect(ownSpaceBackup.recordCount).toBe(1);
 
 			// The capture is the only copy of both spaces from here.
 			await spaceClientFor(ctx.session, { fetchImpl: ctx.pds.fetch })
 				.deleteSpace(gated)
 				.catch(() => undefined);
 			await spaceClientFor(ctx.session, { fetchImpl: ctx.pds.fetch })
-				.deleteSpace(studio)
+				.deleteSpace(ownSpace)
 				.catch(() => undefined);
 
-			for (const backup of [studioBackup, gatedBackup]) {
+			for (const backup of [ownSpaceBackup, gatedBackup]) {
 				const restored = await restoreSpace(backup.id, {
 					store,
 					resolveSession: ctx.resolveSession,
@@ -360,7 +360,7 @@ describe("the space backup", () => {
 				files: [{ role: "source", key: mediaKey, bytes: media.length }],
 			});
 			const draft = await reader.getRecord({
-				space: studio,
+				space: ownSpace,
 				repo: ctx.did,
 				collection: CREATOR_SPACE_COLLECTIONS.draft,
 				rkey: String(work.publicId),

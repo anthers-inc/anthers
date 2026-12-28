@@ -444,7 +444,7 @@ test("the contributor area offers the creator first, keys picks by DID, and hold
 	expect(created.status).toBe(201);
 	const { work } = (await created.json()) as { work: OwnedWork };
 
-	await page.goto(`/studio/works/${work.publicId}/edit`);
+	await page.goto(`/creator/works/${work.publicId}/edit`);
 	// A `service` Work needs no file; the release gates are the rating and a credit
 	// naming a human — both of which this walk sets up, in the tabs their fields live in.
 	await page.getByRole("tab", { name: "Ratings" }).click();

@@ -52,7 +52,7 @@ const ADMIN_CSRF_PREFIXES = ["/api/admin/"];
  * Only checks mutating requests (POST, PUT, PATCH, DELETE).
  * Combined with SameSite=Lax cookies, this prevents CSRF attacks.
  *
- * Bearer-authenticated requests (the desktop Studio) skip the Origin check — see
+ * Bearer-authenticated requests (the desktop app) skip the Origin check — see
  * `middleware/bearer.ts` for why that is principled rather than a hole. The skip keys
  * off a token that actually VALIDATES, never off the mere presence of a header the
  * caller controls.
@@ -73,7 +73,7 @@ export const csrfProtection = createMiddleware(async (c, next) => {
 
 	// The admin routes carry a stricter check of their own in `adminHostOnly`, which admits only
 	// the admin origin and refuses a bearer token outright. Running this one first would admit the
-	// site and the desktop Studio before that check ever saw the request.
+	// site and the desktop app before that check ever saw the request.
 	if (ADMIN_CSRF_PREFIXES.some((prefix) => c.req.path.startsWith(prefix))) {
 		return next();
 	}

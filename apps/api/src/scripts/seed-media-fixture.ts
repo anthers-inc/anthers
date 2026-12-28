@@ -434,7 +434,7 @@ async function ensureCreator(): Promise<number> {
  * 🚨 **Releasing a Work requires completed payout setup since 2026-08-28**, so without this
  * the fixture creator cannot release anything and `work-release.authed.e2e.ts` — the walk
  * that every other Catalog assertion rests on — fails at the release checkbox, which the
- * Studio now disables. That is the gate working; this is the fixture catching up to it.
+ * Creator side now disables. That is the gate working; this is the fixture catching up to it.
  *
  * **Reconciled rather than created-if-missing**, on the same reasoning the Works below use:
  * a machine whose `media_fixture` account predates the gate would otherwise keep an account

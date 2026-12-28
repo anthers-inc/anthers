@@ -97,7 +97,7 @@ test("a picked file becomes an image in the editor and a gap a return drew survi
 	token = await signInAsCreator(context);
 	const title = `Editor walk ${RUN}`;
 
-	await page.goto("/studio/posts/new");
+	await page.goto("/creator/posts/new");
 	await page.getByPlaceholder("Post title").fill(title);
 	await page.locator(".tiptap").click();
 	await page.keyboard.type("Line one");
@@ -138,7 +138,7 @@ test("a picked file becomes an image in the editor and a gap a return drew survi
 	// Save as a draft, then read what was stored through the API the editor writes to.
 	// The draft's landing is the POST's own page now — the same page with the Draft
 	// badge in it — so the address the walk reads is `/posts/{slug}-{publicId}`.
-	// Anchored on the trailing publicId: the pre-save address `/studio/posts/new`
+	// Anchored on the trailing publicId: the pre-save address `/creator/posts/new`
 	// contains `/posts/` too, and an unanchored match would settle before the click lands.
 	page.getByRole("button", { name: "Save as Draft" }).click();
 	await page.waitForURL(/\/posts\/.+-\d{6,}$/);
@@ -182,7 +182,7 @@ test("an oversized image says so in the editor rather than failing silently", as
 }) => {
 	const errors = trackErrorsStrict(page);
 	await signInAsCreator(context);
-	await page.goto("/studio/posts/new");
+	await page.goto("/creator/posts/new");
 
 	// Over the ceiling the endpoint holds, and rejected in the editor before any request
 	// leaves the page — so no response to wait for, only the message.

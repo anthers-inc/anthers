@@ -4,7 +4,7 @@
  *
  * The security-critical behavior is the gate: no admin session → 401, including a
  * request carrying a signed-in Anthers account's `session` cookie, because an Anthers
- * account opens nothing here; a bearer credential → 404, because the desktop Studio's
+ * account opens nothing here; a bearer credential → 404, because the desktop app's
  * transport must not even learn the surface exists; an admin session → 200 with data.
  * Also asserts the activity + jobs payloads have the shape the console renders.
  */

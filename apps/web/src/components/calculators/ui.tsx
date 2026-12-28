@@ -4,7 +4,6 @@
 // DaisyUI-native so the three calculators read as one consistent set and follow
 // the site's light/dark theme.
 
-import { Link } from "@anthers/web-shared/router";
 import { ChevronLeftIcon } from "@heroicons/react/24/outline";
 
 // ---------------------------------------------------------------------------
@@ -15,20 +14,24 @@ export function CalcPageHeader({
 	eyebrow,
 	title,
 	lede,
+	backLink,
 }: {
 	eyebrow: string;
 	title: string;
 	lede: React.ReactNode;
+	backLink: { href: string; label: string };
 }) {
 	return (
 		<section className="pt-8 pb-6">
-			<Link
-				to="/resources"
+			<a
+				href={backLink.href}
+				target="_blank"
+				rel="noopener noreferrer"
 				className="inline-flex items-center gap-1 text-sm text-base-content/50 hover:text-base-content mb-6"
 			>
 				<ChevronLeftIcon className="w-4 h-4" />
-				All resources
-			</Link>
+				{backLink.label}
+			</a>
 			<p className="text-xs font-mono font-medium text-primary tracking-[0.2em] uppercase mb-3">
 				{eyebrow}
 			</p>

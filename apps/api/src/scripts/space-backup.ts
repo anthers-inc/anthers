@@ -11,8 +11,8 @@
  *   bun run space:backup --space at://did:plc:…/space/org.anthers.creatorSpace/7
  *
  * ⚠️ **`--user` captures every space the account owns**, not just the Library: a creator's
- * studio and one gated space per published Work are spaces of their own, and a capture that
- * carried only the Library would be the exact hole this command exists to close.
+ * private space and one gated space per published Work are spaces of their own, and a
+ * capture that carried only the Library would be the exact hole this command exists to close.
  */
 import { db } from "@anthers/db/client";
 import { type spaceBackups, users } from "@anthers/db/schema";

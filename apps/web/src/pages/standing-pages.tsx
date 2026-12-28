@@ -24,7 +24,6 @@ import CompareGhostPage from "./CompareGhostPage";
 import CompareItchPage from "./CompareItchPage";
 import CopyrightPage from "./CopyrightPage";
 import CreatorFinancialsPage from "./CreatorFinancialsPage";
-import CreatorPayComparisonPage from "./CreatorPayComparisonPage";
 import FAQPage from "./FAQPage";
 import ForCreatorsPage from "./ForCreatorsPage";
 import ForUsersPage from "./ForUsersPage";
@@ -33,7 +32,6 @@ import LegalPage from "./LegalPage";
 import MediaMonthCalculatorPage from "./MediaMonthCalculatorPage";
 import ParentsPage from "./ParentsPage";
 import ReleaseNotesPage from "./ReleaseNotesPage";
-import ResourcesPage from "./ResourcesPage";
 
 /** What a user without JavaScript gets instead of the live status page. */
 function StatusBody(): ReactElement {
@@ -57,8 +55,6 @@ export const STANDING_PAGES: Record<string, () => ReactElement> = {
 	"/parents": () => <ParentsPage />,
 	"/abuse": () => <AbusePage />,
 	"/copyright": () => <CopyrightPage />,
-	"/resources": () => <ResourcesPage />,
-	"/resources/pay-comparison": () => <CreatorPayComparisonPage />,
 	"/resources/creator-financials": () => <CreatorFinancialsPage />,
 	"/resources/how-money-moves": () => <HowMoneyMovesPage />,
 	"/resources/media-month": () => <MediaMonthCalculatorPage />,

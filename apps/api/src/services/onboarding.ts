@@ -16,7 +16,7 @@
  * save; a Post or a Project in the Library was saved by the person, since nothing inserts
  * those on their behalf.
  *
- * The counts are deliberately small and indexed: Discovery and the Studio's Works page
+ * The counts are deliberately small and indexed: Discovery and the Creator side's Works page
  * each ask once when they mount, and neither asks again until the page does.
  */
 import { db } from "@anthers/db/client";
