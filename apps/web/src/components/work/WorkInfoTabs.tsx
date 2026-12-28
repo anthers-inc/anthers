@@ -13,11 +13,11 @@
  * The default tab for a user is Details, because that is the information about the Work a
  * visitor is likeliest to want first; the creator's editor passes the same order.
  *
- * ⭐ **A switch changes nothing about the page's height** (Parker, 2026-10-17): the
- * panels ride `TabPanels`, which holds the group at its tallest panel's height — the
- * scroll keeper has no part here, because a switch is not a change the page can move
- * on. What still moves the page is a panel's own content (a field opening for edit),
- * and `Editing.tsx`'s keeper covers that.
+ * ⭐ **Only the chosen panel takes height** (Parker, 2026-12-28): the panels ride
+ * `TabPanels`, which keeps every panel mounted for its state but lays out only the one
+ * on show, so a short Details panel leaves no reserved gap before the Reviews section
+ * below the row. A panel's own content opening for edit still moves the page, and
+ * `Editing.tsx`'s keeper covers that.
  */
 
 import { ExclamationTriangleIcon } from "@heroicons/react/24/outline";

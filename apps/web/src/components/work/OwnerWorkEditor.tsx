@@ -178,7 +178,6 @@ import {
 	DescriptionBody,
 	isGoods,
 	isWriting,
-	WORK_DESCRIPTION_CLASS,
 	WORK_DETAILS_HEADING_CLASS,
 	WORK_LYRICS_CLASS,
 	WorkByline,
@@ -203,14 +202,18 @@ const RichTextEditor = lazy(() => import("@anthers/web-shared/editor/RichTextEdi
 const IN_PLACE =
 	"rounded-md border border-transparent bg-transparent px-2 -mx-2 hover:border-base-300 focus:border-primary focus:outline-none";
 
-/** The in-place style a control gets while it is EMPTY — a placeholder in an invisible
- * field would read as stray text on the page, so an empty control carries a quiet border
- * that says a field is here. */
-const IN_PLACE_EMPTY =
-	"rounded-md border border-base-300 bg-transparent px-2 -mx-2 hover:border-primary/40 focus:border-primary focus:outline-none placeholder:text-base-content/40";
-
 /** A text area that grows with what is in it, the way the text it stands in for would. */
 const GROWS = "resize-none [field-sizing:content]";
+
+/**
+ * The description field's textarea, in the two complete class strings its states wear —
+ * the description's typography, in place when the Work has words and with a quiet border
+ * when it is empty. Spelled out so every utility stays visible to the scanner.
+ */
+const DESCRIPTION_FIELD =
+	"max-w-none text-base-content/80 rounded-md border border-transparent bg-transparent px-2 -mx-2 hover:border-base-300 focus:border-primary focus:outline-none resize-none [field-sizing:content] w-full min-h-16";
+const DESCRIPTION_FIELD_EMPTY =
+	"max-w-none text-base-content/80 rounded-md border border-base-300 bg-transparent px-2 -mx-2 hover:border-primary/40 focus:border-primary focus:outline-none placeholder:text-base-content/40 resize-none [field-sizing:content] w-full min-h-16";
 
 /**
  * What every release-warning marker in the editor says on hover (Parker, 2026-11-06): the
@@ -2198,7 +2201,7 @@ export default function OwnerWorkEditor({
 						<div>
 							<textarea
 								aria-label="Description"
-								className={`${WORK_DESCRIPTION_CLASS} ${description ? IN_PLACE : IN_PLACE_EMPTY} ${GROWS} w-full min-h-16`}
+								className={description ? DESCRIPTION_FIELD : DESCRIPTION_FIELD_EMPTY}
 								value={draft}
 								onChange={(e) => setDraft(e.target.value)}
 								rows={3}

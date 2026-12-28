@@ -163,17 +163,19 @@ test("a video's editing surface is its own page, and the two lead to each other"
 	// modes do not move when one takes, so the buttons that switched the mode are where
 	// they were, and that is where the way back is.
 	await expect(page.getByRole("group", { name: "View this Work as" })).toBeVisible();
-	// The user's rendering of the same page: the description is prose under the byline
-	// with no tab open, and the one tab row is Details, Credits, Ratings, Accessibility.
-	await expect(page.getByText("A clip whose chapters live in its description.")).toBeVisible();
-	await expect(page.getByRole("tablist")).toHaveCount(1);
+	// The user's rendering of the same page: the one tab row is Details, Credits,
+	// Ratings, Accessibility (the owner's Collaborators tab is gone, which is what says
+	// the visitor rendering has landed), and the description is prose under the byline
+	// with no tab open.
 	await expect(page.getByRole("tab")).toHaveText([
 		"Details",
 		"Credits",
 		"Ratings",
 		"Accessibility",
 	]);
+	await expect(page.getByRole("tablist")).toHaveCount(1);
 	await expect(page.getByRole("tab", { name: "Showings" })).toHaveCount(0);
+	await expect(page.getByText("A clip whose chapters live in its description.")).toBeVisible();
 	await page.getByRole("button", { name: "Creator", exact: true }).click();
 	await expect(page).toHaveURL(/\/works\/[^/?]+$/);
 	await expect(page.getByRole("group", { name: "View this Work as" })).toBeVisible();

@@ -46,10 +46,10 @@ export default function WorkReviewsSection({ work }: { work: WorkDetail }) {
 function PostedAbout({ work }: { work: WorkDetail }) {
 	return (
 		<section className="border-t border-base-300 pt-4">
-			<h2 className={`${WORK_DETAILS_HEADING_CLASS} mb-2 flex items-center gap-2`}>
-				<MegaphoneIcon className="size-4" />
-				Posted about
-			</h2>
+			<div className="mb-2 flex items-center gap-2">
+				<MegaphoneIcon className="size-4" aria-hidden="true" />
+				<h2 className={WORK_DETAILS_HEADING_CLASS}>Posted about</h2>
+			</div>
 			<ul className="space-y-1.5">
 				{work.postedIn
 					?.filter((p) => p.isPublished)
