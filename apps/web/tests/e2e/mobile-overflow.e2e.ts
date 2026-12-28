@@ -26,12 +26,13 @@
 // 1200px element into each route's own content moved `scrollWidth` on 10 of the 22 routes
 // then in the list and moved it on NONE of these —
 //
-//     /  ·  /for-creators  ·  /about  ·  /faq  ·  /resources  ·  /compare/itch-io
+//     /  ·  /for-creators  ·  /about  ·  /faq  ·  /compare/itch-io
 //     /compare/ghost  ·  /login (below the card)
 //
-// ⚠️ Four of the blind routes were the `/demo-*` pages, deleted on 2026-08-30. The count
-// above is left at 22 because that is what was measured; the list is eight rather than
-// twelve because those four routes no longer exist to be blind about.
+// ⚠️ Four of the blind routes were the `/demo-*` pages, deleted on 2026-08-30, and
+// `/resources` left the app when the hub was retired. The count above is left at 22
+// because that is what was measured; the list is seven rather than twelve because those
+// routes no longer exist to be blind about.
 //
 // They are kept in the list on purpose — the clipping is a property of today's layout,
 // not a promise, and a page that stops rendering `MeadowDecor` becomes checkable without
