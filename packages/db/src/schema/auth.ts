@@ -50,7 +50,7 @@ export const users = pgTable("users", {
 	 *
 	 * ⭐ **The switch says what interface the person is owed, never what they may do or
 	 * receive** (Parker, 2026-10-24). It is self-serve behind a verified email, so it opens
-	 * the Studio, the settings that finish creator setup, and the request for the ATProto
+	 * the Creator side, the settings that finish creator setup, and the request for the ATProto
 	 * creator permission tier. Every gate that asks *is this person a creator* asks
 	 * `creatorStanding` instead, which is this column plus completed payout setup.
 	 *
@@ -341,7 +341,7 @@ export const userSessions = pgTable(
 		ipAddress: text("ip_address"),
 		userAgent: text("user_agent"),
 		// How the session is carried: "web" = the browser cookie, "desktop" = a bearer
-		// token held by an installed Studio app. Same session primitive either way (an
+		// token held by an installed desktop app. Same session primitive either way (an
 		// opaque row with an expiry); `kind` exists so a creator can tell their devices
 		// apart in the revocation list, and so a stolen laptop is killable without
 		// signing every browser out.
@@ -376,7 +376,7 @@ export const userSessions = pgTable(
  * Rows are single-use (`consumedAt`) and short-lived (`expiresAt`); the swept remains
  * carry no secret, since `sessionToken` is cleared on redemption.
  */
-// node — a desktop enrollment is node auth (PKCE flow for the Studio app). Same
+// node — a desktop enrollment is node auth (PKCE flow for the desktop app). Same
 // reasoning as `userSessions`: the credential belongs to the identity, which is node.
 export const desktopAuthRequests = pgTable(
 	"desktop_auth_requests",
@@ -500,7 +500,7 @@ export const atprotoSessions = pgTable("atproto_sessions", {
 	 * 🚨 **A second authorization for the same DID replaces the first, so signing in narrows
 	 * this.** There is one session per DID because the SDK's store is keyed by token subject, so
 	 * a creator who granted publishing and later signs in with Bluesky ends up holding an
-	 * identity-only token — and this column says so, which is what lets the Studio offer the
+	 * identity-only token — and this column says so, which is what lets the Creator side offer the
 	 * grant again instead of failing quietly at the next write.
 	 *
 	 * Null on a row written before the column existed, and on one whose token would not report

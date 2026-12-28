@@ -394,7 +394,7 @@ const workMediaRoutes = new Hono()
 	 * jobs check before their own upload or page pass. A run already past its last
 	 * checkpoint finishes, like the video job's documented per-variant bound. A
 	 * `completed` job has nothing to cancel (409), and a `failed` one is already
-	 * settled — the Studio's exit from a failure is replace or remove, not cancel.
+	 * settled — the Creator side's exit from a failure is replace or remove, not cancel.
 	 *
 	 * Only a pending or processing job cancels: the state this route exists to make
 	 * exitable is the one whose exit is otherwise "wait it out".
@@ -941,7 +941,7 @@ const workMediaRoutes = new Hono()
 	})
 
 	// ── Panels (comic page regions) ──────────────────────────────────────────────
-	// The panel geometry for a Work, for the user's panel mode and the Studio's
+	// The panel geometry for a Work, for the user's panel mode and the Creator side's
 	// correction surface. Same access gates as `/pages/:n`: a share link recipient can read
 	// it, but a signed-out caller cannot, and the same public-access / parental gates apply.
 	//
@@ -996,7 +996,7 @@ const workMediaRoutes = new Hono()
 	 *
 	 * 🚩 **`enabled` and `panels` are separate acts, and turning guided view on is the
 	 * opt-in.** `enabled: true` alone keeps the detector's proposals as proposals, which
-	 * the Studio shows for confirming; sending `panels` is what defines them (every region
+	 * the Creator side shows for confirming; sending `panels` is what defines them (every region
 	 * a save writes is `auto: false`). `enabled: false` leaves the proposals in place so
 	 * turning the page back on does not lose them, and the user ignores them either way.
 	 * A request carrying neither is refused rather than read as an accidental no-op.

@@ -511,8 +511,8 @@ const worksRoutes = new Hono()
 				title: work.title,
 				type: work.type,
 				visibility: work.visibility,
-				// The row's thumbnail is the door to the Work, replacing the "Open in
-				// Studio" button. An image Work with no separate thumbnail is its own.
+				// The row's thumbnail is the door to the Work, replacing the button that
+				// opened it on the Creator side. An image Work with no separate thumbnail is its own.
 				thumbnail: work.thumbnail || (work.type === "image" ? work.sourceKey : ""),
 				imageAlt: work.imageAlt ?? "",
 				// Any owner of the Work can change its gate; the row is listed for every
@@ -602,7 +602,7 @@ const worksRoutes = new Hono()
 	 * Stop a Badge opening one Work — the inline control in the Badge Maker's Perks tab.
 	 *
 	 * ⚠️ **The row stays and `allow` becomes false**, rather than the row being deleted: the
-	 * Access table is one row per rung, and the Studio's editor re-materializes every rung on
+	 * Access table is one row per rung, and the Creator side's editor re-materializes every rung on
 	 * its next save. A deleted row would come back as the same row with the same false flag,
 	 * so the stored shape is the one every user already understands.
 	 *

@@ -597,11 +597,11 @@ function NotBuiltYet() {
 }
 
 /**
- * The perk set, one row per perk — the ladder the wiki's *21.02 Anthers Badges* publishes,
+ * The perk set, one row per perk — the ladder the wiki's *23.04 Anthers Badges* publishes,
  * in the same order, so the page a user meets first and the page they are sent to cannot
  * describe two different ladders.
  *
- * 🚨 **The canon is the document, not this array.** `21.02` is hand-written and reconciled
+ * 🚨 **The canon is the document, not this array.** `23.04` is hand-written and reconciled
  * by review (Parker, 2026-10-25), so a row added or removed here is a row the wiki has to
  * agree with — the figures are derived, the *set* is not.
  *

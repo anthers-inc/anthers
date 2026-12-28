@@ -130,12 +130,12 @@ test.describe("on a desktop", () => {
 		}
 	});
 
-	test("Studio mode's nav collapses to its own icons", async ({ page, context }) => {
+	test("Creator mode's nav collapses to its own icons", async ({ page, context }) => {
 		test.setTimeout(60_000);
 		// The authed walker is not a creator, so the Studio's gate would bounce this walk
 		// to /settings. The creator sign-in lands in this test's own context only.
 		await signInAsCreator(context);
-		await page.goto(`${WEB_ORIGIN}/studio`);
+		await page.goto(`${WEB_ORIGIN}/creator`);
 		const studioNav = page.getByRole("navigation", { name: "Creator", exact: true });
 		await expect(studioNav).toBeVisible();
 		await expect.poll(async () => (await railState(page)).asideWidth).toBe(256);
@@ -212,7 +212,7 @@ test("a collapse on a Work stays collapsed on the user tabs", async ({ page }) =
  * by a click in the header: the User/Creator switch moves between Studio (a `PublicShell`
  * page) and the user tabs (the authenticated group). A click, never a `page.goto`.
  */
-test("a collapse survives the switch between Studio and the user tabs", async ({
+test("a collapse survives the switch between the creator side and the user tabs", async ({
 	page,
 	context,
 }) => {
@@ -220,7 +220,7 @@ test("a collapse survives the switch between Studio and the user tabs", async ({
 	await signInAsCreator(context);
 	const width = async () => (await railState(page)).asideWidth;
 
-	await page.goto(`${WEB_ORIGIN}/studio/works`);
+	await page.goto(`${WEB_ORIGIN}/creator/works`);
 	await expect(toggle(page)).toBeVisible();
 	await expect.poll(width).toBe(256);
 
@@ -233,7 +233,7 @@ test("a collapse survives the switch between Studio and the user tabs", async ({
 	await expect.poll(width, { message: "the sidebar reopened on the user tabs" }).toBe(64);
 
 	await modeSwitch.getByRole("link", { name: "Creator" }).click();
-	await page.waitForURL("**/studio/works");
+	await page.waitForURL("**/creator/works");
 	await expect
 		.poll(width, { message: "the sidebar reopened on the way back into the Studio" })
 		.toBe(64);

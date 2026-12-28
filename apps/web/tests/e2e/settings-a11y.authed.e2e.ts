@@ -32,7 +32,7 @@ test("the section lists navigate, and the heading levels nest", async ({ page })
 
 test("the Creator Settings section list navigates too", async ({ page, context }) => {
 	await signInAsCreator(context);
-	await page.goto("/studio/settings");
+	await page.goto("/creator/settings");
 
 	await expect(studioNav(page).getByRole("link")).toHaveCount(3);
 	await expect(studioNav(page).getByRole("link", { name: "Communications" })).toHaveAttribute(
@@ -105,7 +105,7 @@ test("every ATProto record link names its record type", async ({ page, context }
 		});
 	});
 
-	await page.goto("/studio/settings?tab=atproto");
+	await page.goto("/creator/settings?tab=atproto");
 
 	await expect(page.getByRole("link", { name: "View Works records" })).toBeVisible();
 	await expect(page.getByRole("link", { name: "View Posts records" })).toBeVisible();

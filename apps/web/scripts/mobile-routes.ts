@@ -34,8 +34,6 @@ export const MOBILE_ROUTES = [
 	"/parents",
 	"/compare/itch-io",
 	"/compare/ghost",
-	"/resources",
-	"/resources/pay-comparison",
 	"/resources/creator-financials",
 	"/subscribe",
 	"/login",

@@ -64,7 +64,7 @@ const ZERO_SUM_TRANSFER_PREFIX = "tr_local_zerosum_";
  * Whether this creator wants their copy of one kind of transaction email.
  *
  * A missing map, a missing key and a row that has never been written all read as on —
- * the registry's default, stated once in `@anthers/shared/creator-emails`. The Studio's
+ * the registry's default, stated once in `@anthers/shared/creator-emails`. The Creator side's
  * Communications table writes only the kinds somebody has turned off.
  */
 export async function creatorWantsEmail(
@@ -454,7 +454,7 @@ export async function sendSupportReceipt(invoiceRow: InvoiceRow): Promise<void> 
  * The dedupe key latches on the transfer's own Stripe id: a re-run that replays the same
  * idempotency key finds Stripe returning the original transfer, whose row is already
  * covered — and the redelivered job then lands on this row's conflict and sends nothing.
- * The reference is the transfer id, which is also the identifier on the Studio Payments
+ * The reference is the transfer id, which is also the identifier on the Creator Payments
  * page's transfer record, so the email and the page name the same movement.
  *
  * The creator's payout-email preference (`creatorWantsEmail(…, "payout")`) is honored — this is

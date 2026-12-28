@@ -60,7 +60,7 @@ test("the Help menu names the wiki, both guides and the roadmap", async ({ page 
 test("the Help button fits the phone-width creator header", async ({ page }) => {
 	await signInAsCreator(page.context());
 	await page.setViewportSize({ width: 390, height: 844 });
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 
 	await expect(page.getByRole("button", { name: "Help and guides" })).toBeVisible();
 	// The account menu is the last control in the row, so its right edge is the header's.

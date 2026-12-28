@@ -37,7 +37,7 @@ async function api(path: string, init: RequestInit = {}) {
 
 /** Open the Work's editor — its own page, at the URL the create flow lands on. */
 async function openEditor(page: Page, publicId: number): Promise<void> {
-	await page.goto(`/studio/works/${publicId}/edit`);
+	await page.goto(`/creator/works/${publicId}/edit`);
 	await expect(page).toHaveURL(/\/works\/[^/?]+$/, { timeout: 15_000 });
 	await expect(page.getByRole("heading", { name: TITLE, exact: true })).toBeVisible();
 }
@@ -126,7 +126,7 @@ test("a creator whose own setup is unfinished sees that checklist instead of the
 
 	// The Studio's front door carries the onboarding card while setup is incomplete, in the
 	// same floating card the Work page uses.
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 	await expect(page.getByRole("heading", { name: "Works" })).toBeVisible();
 	const creatorCard = page.getByRole("region", { name: "Creator Setup Checklist" });
 	await expect(creatorCard).toBeVisible();

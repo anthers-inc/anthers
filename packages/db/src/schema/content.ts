@@ -43,7 +43,7 @@ import { users } from "./auth.js";
  *
  * 🚨 **Two ways to gate and no third** (Parker, 2026-10-23): a Badge rung, or a price. A
  * gate at an amount no rung occupies was legal until then and is retired — it could not be
- * authored in the Studio, which renders the table as the baseline plus one row per rung, so
+ * authored in the Creator side, which renders the table as the baseline plus one row per rung, so
  * any such row was invisible to its creator and deleted on their next save.
  *
  * 🚨 **ONE table, and a second one is a model change rather than a refactor.** A
@@ -197,7 +197,7 @@ export const works = pgTable(
 		// restricted to `text`), so that changing a Work's type cannot silently destroy
 		// what someone wrote. Only music Works display them.
 		lyrics: text("lyrics").default(""),
-		// The alt text of the image an image Work **is**. Authored in the Studio beside the
+		// The alt text of the image an image Work **is**. Authored in the Creator side beside the
 		// image; a user who authored nothing gets the title, which is the fallback the
 		// user always fell back to (see WorkLayout's image render). Stored for any type
 		// rather than only `image`, same reasoning as `lyrics` above: changing a Work's kind
@@ -304,7 +304,7 @@ export const works = pgTable(
 		 * 🚨 **A boolean, never a date.** A preservation timestamp would record only
 		 * when the decision was made, which is not interesting; what a user wants to
 		 * know is when the bytes they can still fetch were uploaded, and every version
-		 * already carries that. The Studio shows a `Preserved` tag on the version
+		 * already carries that. The Creator side shows a `Preserved` tag on the version
 		 * record for exactly that reason.
 		 *
 		 * **The write is one-way.** A version is marked when its Work's first Library
@@ -455,9 +455,9 @@ export const works = pgTable(
 		// write find the record again, and an address lost is a record nobody can correct.
 		// All three are written by `services/creator-space.ts`.
 		//
-		// ⚠️ **`draft_uri` is the creator's private studio copy, `gated_space_uri` and
+		// ⚠️ **`draft_uri` is the creator's private draft copy, `gated_space_uri` and
 		// `manifest_uri` are the gated Work's.** A draft exists for every Work that has a
-		// studio space, released or not; a gated space exists only for a released Work whose
+		// private space, released or not; a gated space exists only for a released Work whose
 		// listing is gated, and it is deliberately kept when the Work is withdrawn so its
 		// buyers keep what they paid for. Null means the record was never written, not that
 		// it is absent from the network — a failed write leaves the column as it was.
@@ -617,7 +617,7 @@ export const postEdits = pgTable(
  * graph; a cycle is refused by the move in `routes/content/projects.ts`, and `restrict` here
  * is the database's own backstop so a parent cannot be deleted out from under a child even by
  * a path that forgot to ask. `sortOrder` is the Project's position among its siblings — the
- * parent's page and the Studio's tree read it — and it is meaningless without a parent only
+ * parent's page and the Creator side's tree read it — and it is meaningless without a parent only
  * in the sense that root Projects have no visible order yet.
  */
 // node — a creator's own project grouping. Node-canonical content record.
@@ -694,7 +694,7 @@ export const projects = pgTable(
 	},
 	(table) => [
 		index("idx_projects_creator").on(table.creatorId),
-		// The parent's page reads its children in sibling order; the Studio's tree reads the
+		// The parent's page reads its children in sibling order; the Creator side's tree reads the
 		// whole creator's list and groups it in memory, which the creator index already serves.
 		index("idx_projects_parent").on(table.parentId, table.sortOrder),
 	],

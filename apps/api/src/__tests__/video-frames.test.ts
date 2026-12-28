@@ -19,6 +19,7 @@ import { describe, expect, it } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ffprobeJson, PlaylistSourceError } from "../lib/ffprobe.js";
 import {
 	FRAME_INTERVAL_SECONDS,
 	frameSchedule,
@@ -138,9 +139,52 @@ describe("hashVideoFrames — the real ffmpeg path", () => {
 				{ stdout: "pipe", stderr: "pipe" },
 			);
 			expect(await proc.exited, "ffmpeg could not generate the HLS fixture").toBe(0);
+			await expect(ffprobeJson(playlist)).rejects.toBeInstanceOf(PlaylistSourceError);
 			expect(await probeVideo(playlist)).toBeNull();
 		} finally {
 			await rm(dir, { recursive: true, force: true }).catch(() => {});
+		}
+	});
+
+	it("🚨 refuses an HLS playlist before ffprobe can fetch a segment it names", async () => {
+		// The measurement this fix rests on: ffprobe follows an m3u8's child URI before it
+		// answers. The listener records whether it was contacted, so this fails if the
+		// playlist is only refused after the probe (or followed by it).
+		let childRequests = 0;
+		const child = Bun.serve({
+			port: 0,
+			fetch() {
+				childRequests += 1;
+				return new Response("not a segment", { status: 404 });
+			},
+		});
+		const body = [
+			"#EXTM3U",
+			"#EXT-X-VERSION:3",
+			"#EXT-X-TARGETDURATION:10",
+			"#EXT-X-MEDIA-SEQUENCE:0",
+			"#EXTINF:10.0,",
+			`http://127.0.0.1:${child.port}/segment.ts`,
+			"#EXT-X-ENDLIST",
+			"",
+		].join("\n");
+		const parent = Bun.serve({
+			port: 0,
+			fetch() {
+				return new Response(body, {
+					headers: { "Content-Type": "application/vnd.apple.mpegurl" },
+				});
+			},
+		});
+		const url = `http://127.0.0.1:${parent.port}/index.m3u8`;
+		try {
+			expect(await probeVideo(url)).toBeNull();
+			expect(childRequests).toBe(0);
+			await expect(ffprobeJson(url)).rejects.toBeInstanceOf(PlaylistSourceError);
+			expect(childRequests).toBe(0);
+		} finally {
+			parent.stop(true);
+			child.stop(true);
 		}
 	});
 

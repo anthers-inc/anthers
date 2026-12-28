@@ -127,7 +127,7 @@ test.describe("the signed-in phone shell", () => {
 		await signInAsCreator(context);
 
 		// Studio mode: the header carries menu, brand and three controls.
-		await page.goto("/studio/works");
+		await page.goto("/creator/works");
 		await expect(page.getByRole("heading", { name: "Works", exact: true })).toBeVisible();
 		expectHeaderFits(await headerAudit(page), "creator mode");
 		expect(
@@ -157,7 +157,7 @@ test.describe("the signed-in phone shell", () => {
 		const modeSwitch = page.locator("aside").getByRole("navigation", { name: "User or Creator" });
 		await expect(modeSwitch).toBeVisible();
 		await modeSwitch.getByRole("link", { name: "Creator", exact: true }).click();
-		await expect(page).toHaveURL(/\/studio\/(works|)$/);
+		await expect(page).toHaveURL(/\/creator\/(works|)$/);
 		await expect
 			.poll(async () =>
 				page.evaluate(() => document.querySelector("aside")?.getBoundingClientRect().width ?? -1),
@@ -301,19 +301,19 @@ test.describe("no signed-in page scrolls sideways on a phone", () => {
 		for (const route of routes) await checkRoute(page, route);
 	});
 
-	test("Studio routes fit 390px", async ({ page, context }) => {
+	test("Creator-side routes fit 390px", async ({ page, context }) => {
 		await signInAsCreator(context);
 		const routes = [
-			"/studio/works",
-			"/studio/projects",
-			"/studio/posts",
-			"/studio/analytics",
-			"/studio/settings",
-			"/studio/payments",
-			"/studio/orders",
-			"/studio/works/new",
-			"/studio/posts/new",
-			"/studio/projects/new",
+			"/creator/works",
+			"/creator/projects",
+			"/creator/posts",
+			"/creator/analytics",
+			"/creator/settings",
+			"/creator/payments",
+			"/creator/orders",
+			"/creator/works/new",
+			"/creator/posts/new",
+			"/creator/projects/new",
 		];
 		for (const route of routes) await checkRoute(page, route);
 	});

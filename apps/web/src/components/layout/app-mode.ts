@@ -71,7 +71,7 @@ export function useAppMode(creatorMode: boolean): AppMode {
 	const mode = creatorMode ? modeForPath(pathname, storedMode()) : "user";
 	/**
 	 * ⚠️ **A layout effect, so the mode is recorded before the next route can read it.** A
-	 * mode route may redirect immediately — `/studio` is the creator's home and forwards to
+	 * mode route may redirect immediately — `/creator` is the creator's home and forwards to
 	 * the Dashboard tab on their own profile, which belongs to neither mode — and React
 	 * Router's `Navigate` navigates from a passive effect. Storing there as one would put the
 	 * write after the redirect, so the neutral destination would read the mode the person

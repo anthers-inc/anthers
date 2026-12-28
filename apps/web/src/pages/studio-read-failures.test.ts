@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Studio listings and Payments show a failed read with a retry instead of an empty list or
+ * Creator-side listings and Payments show a failed read with a retry instead of an empty list or
  * an unconnected-account setup card.
  */
 
@@ -42,7 +42,7 @@ function renderPage(element: ReturnType<typeof createElement>) {
 	return render(
 		createElement(
 			MemoryRouter,
-			{ initialEntries: ["/studio"] },
+			{ initialEntries: ["/creator"] },
 			createElement(AuthProvider, null, element),
 		),
 	);
@@ -66,7 +66,7 @@ afterEach(() => {
 	globalThis.fetch = REAL_FETCH;
 });
 
-describe("Studio read failures", () => {
+describe("Creator-side read failures", () => {
 	test("WorksPage shows the error and retries instead of an empty Catalog", async () => {
 		let calls = 0;
 		responder = (url) => {

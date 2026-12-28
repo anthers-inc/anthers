@@ -5,7 +5,7 @@
  * 🚨 **There is no edit form any more** (Parker, 2026-10-16): editing a post happens on
  * the post's own page, the same place every user reads it — the unified surface every
  * kind's Work page ran on first (`OwnerWorkEditor.tsx` carries that pattern's ruling).
- * The `/studio/posts/:slug/edit` address a bookmark may hold redirects to the page this
+ * The `/creator/posts/:slug/edit` address a bookmark may hold redirects to the page this
  * once edited (`apps/web/src/studio/PostEditPage.tsx`).
  *
  * That also answers the three complaints the change came from: the edit page had no way

@@ -32,8 +32,6 @@ const PUBLIC_ROUTES = [
 	"/privacy",
 	"/terms",
 	"/creator-terms",
-	"/resources",
-	"/resources/pay-comparison",
 	"/resources/how-money-moves",
 	"/resources/media-month",
 	"/resources/creator-financials",

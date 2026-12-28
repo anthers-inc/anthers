@@ -1849,7 +1849,7 @@ const paymentRoutes = new Hono()
 		 * have — through the flag derivation in `services/payouts.ts`, which the webhook now
 		 * shares, so the two cannot drift.
 		 *
-		 * The reconcile IS a Stripe read, and the detail view (the Studio Payments tab, next
+		 * The reconcile IS a Stripe read, and the detail view (the Creator side's Payments tab, next
 		 * block) needs the same read for its requirements/schedule/balance display, so the two
 		 * share one retrieval: a reconcile already paid for is a detail view for free, and the
 		 * detail view is what justifies the read on the tab (no poller pays it).
@@ -1881,7 +1881,7 @@ const paymentRoutes = new Hono()
 		}
 
 		/**
-		 * The fuller view the Studio Payments tab renders, when it asks. `?detail` costs one
+		 * The fuller view the Creator side's Payments tab renders, when it asks. `?detail` costs one
 		 * more Stripe read (`accounts.retrieve` on a complete account, which the reconcile
 		 * above may have just done), and every lightweight poller (`usePayoutsReady`, the
 		 * settings summary card, the worklist) reads the cheap base shape without it.
