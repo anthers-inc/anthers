@@ -42,6 +42,20 @@ test.describe("Resources calculators", () => {
 		});
 	}
 
+	// The hub's place in the shell is a Wiki link now, on every signed-out surface that
+	// carried Resources: nothing in the page may still send a user to /resources, which
+	// leaves the site.
+	test("the signed-out shell links the Wiki and nothing to /resources", async ({ page }) => {
+		await page.goto("/faq");
+		await expect(page.locator("h1").first()).toBeVisible();
+		// The phone menu carries its own copy of the link, hidden at desktop width, so
+		// the assertion asks for the first one a person can actually see.
+		await expect(
+			page.locator('a[href^="https://anthers.wiki/"]:visible', { hasText: /^\s*Wiki\s*$/ }).first(),
+		).toBeVisible();
+		await expect(page.locator('a[href="/resources"]')).toHaveCount(0);
+	});
+
 	// 🚨 **A retired URL is a redirect, not a removal** — both staging calculators were
 	// live pages in production with links in circulation. Each must land on the page
 	// that absorbed it, else the absorbed URLs render 404s that only a link-walker sees.
