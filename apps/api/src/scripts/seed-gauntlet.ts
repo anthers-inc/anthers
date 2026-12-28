@@ -2,7 +2,7 @@
 /**
  * The User Gauntlet fixture — deterministic, idempotent, and self-cleaning.
  *
- * Builds `gauntlet_creator` and the nine posts defined in `gauntlet.ts`, then resets the
+ * Builds `gauntlet_creator` and the seven posts defined in `gauntlet.ts`, then resets the
  * user to the gauntlet's floor: Free badge, nothing given, not following, nothing purchased,
  * no comments. Run it before every gauntlet walk; it always produces the same starting
  * state, which is the whole point — a gauntlet that starts somewhere slightly different
@@ -34,7 +34,7 @@
  * rows, and one shared Anthers ladder keeps every user's Anthers-side reads reading the
  * same ladder rather than a second, private one.
  *
- * Spec: the Anthers wiki, `70-79 Testing & QA/70 - User Gauntlet.md`
+ * Spec: the Anthers wiki, `80-89 Development/81 Testing/81.03 The User Gauntlet.md`
  */
 
 import { mkdir, rm } from "node:fs/promises";
@@ -536,13 +536,13 @@ async function resetWalker(userId: number, creatorId: number, postIds: number[])
 		.delete(attentionEvents)
 		.where(and(eq(attentionEvents.userId, userId), eq(attentionEvents.creatorId, creatorId)));
 
-	// A purchase unlocks permanently, so a leftover one would silently pre-open G9.
+	// A purchase unlocks permanently, so a leftover one would silently pre-open G7.
 	//
 	// Cleared by the synthetic PaymentIntent id, NOT by Work id. The fixture deletes and
 	// recreates its Works on every reset, so they come back with fresh ids — an id-based
 	// clear can only ever reach the CURRENT generation, while the hop's idempotency check
 	// keys on the (stable) PaymentIntent id and would then skip writing a new row. The
-	// result was a purchase pointing at a Work that no longer exists, G9 reading
+	// result was a purchase pointing at a Work that no longer exists, G7 reading
 	// `payment_required` forever, and a reset that looked like it had worked.
 	await db
 		.delete(purchases)

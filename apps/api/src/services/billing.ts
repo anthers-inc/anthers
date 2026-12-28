@@ -1441,7 +1441,7 @@ export async function applyDirectedSupport(
 			.values({ userId, badgeId: badge.id, billingCycle: cycle })
 			.onConflictDoUpdate({
 				target: [userBadges.userId, userBadges.badgeId, userBadges.billingCycle],
-				// A holding is add-only within a cycle (20.03), so a replayed webhook never
+				// A holding is add-only within a cycle (`23.05 Directing Your Support`), so a replayed webhook never
 				// walks back what the subscriber is paying for — the unique key already
 				// makes the re-delivery a no-op, and the stamp exists to bump `updated_at`.
 				set: { updatedAt: new Date() },
@@ -1481,7 +1481,7 @@ export async function applyDirectedSupport(
  * line replaces. So the line is moved under `proration_behavior: "none"` (Stripe bills it
  * with the next renewal, which is the 1st for every account), and the caller records the
  * day-exact reduction (`recordReductions`, the same lines a raise through the
- * subscription would record) — the mid-month posture of `21.02` arrives through two rails
+ * subscription would record) — the mid-month posture of `23.04 Anthers Badges` arrives through two rails
  * instead of one, and the arithmetic a normal raise produces is what the buyer gets.
  *
  * 🚨 **One update for every pick on the charge, and every line stamped.** A cart can

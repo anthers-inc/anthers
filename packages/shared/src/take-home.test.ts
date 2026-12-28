@@ -5,9 +5,9 @@
 // 🚨 **These are a persuasion surface, so a wrong number here does not merely mislead — it
 // loses the creator.** The brief's whole argument is that "33%" reads as a platform cut and
 // "$0.67 beside itch's $0.57" reads as the truth, so the comparison has to be right in the
-// direction that is *unflattering* to us as well: Steam beats us at small prices, 62.04
-// concedes that publicly, and a component that quietly stopped conceding it would be worse
-// than one that showed nothing.
+// direction that is *unflattering* to us as well: Steam beats us at small prices, the wiki's
+// *What You Keep on Each Platform* concedes that publicly, and a component that quietly
+// stopped conceding it would be worse than one that showed nothing.
 //
 // The component computes with `cardFeeDisplay` (browser-side, dependency-free) rather than
 // `fees.ts`, because the SPA must never pull decimal.js in. That substitution is only safe
@@ -201,8 +201,8 @@ describe("the named-alternative comparison", () => {
 	});
 
 	test("the rates come from the generated module, not from the component", () => {
-		// If these are ever typed into a page, 62.04 and the Creator side can disagree — which is
-		// the whole reason `RIVAL_STOREFRONTS` is generated.
+		// If these are ever typed into a page, the wiki's *What You Keep on Each Platform* and
+		// the Creator side can disagree — which is the whole reason `RIVAL_STOREFRONTS` is generated.
 		expect(RIVAL_STOREFRONTS.length).toBeGreaterThan(0);
 		for (const r of RIVAL_STOREFRONTS) {
 			expect(r.share).toBeGreaterThan(0);

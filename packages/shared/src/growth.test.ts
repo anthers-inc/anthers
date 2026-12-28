@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The growth model has to say what 61.01 says.
+// The growth model has to say what the published ladder says.
 //
 // 🚨 **These are not tautologies, and the reason is worth stating once.** Every landmark
 // asserted here was derived independently — by running the *retired HTML playground's*
 // own `computeAll` headless, by hand, on 2026-08-12 and again on 2026-08-16 — and written
-// into 61.01 before this module existed. So pinning against those numbers checks this
+// into the wiki before this module existed. So pinning against those numbers checks this
 // implementation against a **different implementation of the same model**, which is the
 // one form of cross-check that cannot be an assertion derived from the code under test.
 //
-// That property is temporary and it is spent the first time someone regenerates 61.01
-// from here. After that these constants are the record of the port, and the thing they
+// That property is temporary and it is spent the first time someone regenerates the
+// published figures from here. After that these constants are the record of the port, and the thing they
 // guard is that a later refactor does not quietly move a landmark.
 import { describe, expect, test } from "bun:test";
 import { STORAGE_LADDER_GIB, STORAGE_PER_GIB_MONTH } from "./constants.js";
@@ -28,7 +28,7 @@ import {
 	staffingForPhase,
 } from "./growth.js";
 
-/** 61.01's model default, and the single biggest input to where inflection 1 falls. */
+/** The model default, and the single biggest input to where inflection 1 falls. */
 const SHARE = 0.3;
 const full = staffingForPhase(10);
 const hire = staffingForPhase(11);
@@ -42,7 +42,7 @@ function near(actual: number | null, expected: number, pct = 1.5) {
 	}
 }
 
-describe("the landmarks 61.01 publishes", () => {
+describe("the landmarks the model publishes", () => {
 	// 🚨 The landmark values moved when the free tier stopped being a per-head
 	// constant and became the Fund (2026-10-17): the ruled prediction — "the landmarks
 	// move up dramatically, because the platform stops paying per head before revenue
@@ -82,7 +82,7 @@ describe("the landmarks 61.01 publishes", () => {
 	 * share, where the Admin ceiling binds and the conjunction is *equal* to `adminHealthy`
 	 * — so none of them can see that half go missing. A wrong prediction is the result.
 	 *
-	 * At 10% paying the binding constraint flips, which is exactly why 61.01's sensitivity
+	 * At 10% paying the binding constraint flips, which is exactly why the sensitivity
 	 * table turns violent there. Pinning this row means a landmark *value*, not just a
 	 * verdict, protects the free-access pot's contribution to the model.
 	 */
@@ -108,7 +108,7 @@ describe("the landmarks 61.01 publishes", () => {
 	test("inflection 2 lands a bit over twice as far up as inflection 1", () => {
 		const one = crossover(affordable, { payingShare: SHARE, staffing: full }) as number;
 		const two = crossover(affordable, { payingShare: SHARE, staffing: hire }) as number;
-		// 61.01: "roughly two and a third times further up" — 2.36x, and the ratio is a
+		// "Roughly two and a third times further up" — 2.36x, and the ratio is a
 		// structural property of fixed overhead against per-account revenue rather than an
 		// artifact of the delivery economics that changed underneath it.
 		expect(two / one).toBeGreaterThan(2.2);
@@ -359,7 +359,7 @@ describe("creator storage follows the ruled Badge shape", () => {
 
 describe("the paying-user mix", () => {
 	test("the shipped decay puts the average payer at $6.59 a month", () => {
-		// 2.20 rungs at $3 — the figure 61.01 names as its current assumption, in the
+		// 2.20 rungs at $3 — the figure the model names as its current assumption, in the
 		// dollars the model is denominated in.
 		expect(averageSupport(payingBadgeMix())).toBeCloseTo(6.59, 2);
 		expect(averageSupport(payingBadgeMix()) / 3).toBeCloseTo(2.2, 2);
@@ -372,7 +372,7 @@ describe("the paying-user mix", () => {
 	});
 
 	/**
-	 * 61.01's biggest named risk, and it is not an economic one: binary Public Access
+	 * The model's biggest named risk, and it is not an economic one: binary Public Access
 	 * removes the reason to give Anthers more than its price, so the population
 	 * slides toward exactly that unless something above it earns it.
 	 */

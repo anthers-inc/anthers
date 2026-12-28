@@ -66,6 +66,7 @@ import { db } from "@anthers/db";
 import { works, workTranscodingJobs } from "@anthers/db/schema";
 import { eq } from "drizzle-orm";
 import { FFMPEG_THREADS, ffmpegCommand } from "../lib/ffmpeg.js";
+import { ffprobeJson } from "../lib/ffprobe.js";
 import { MAX_VIDEO_DIMENSION, MAX_VIDEO_PIXELS } from "../lib/video-frames.js";
 import {
 	classifyVideoStreams,
@@ -248,21 +249,6 @@ export function planLadderFor(sourceHeight: number, sourceWidth: number): Varian
 	// thing a viewer needs.
 	variants.reverse();
 	return variants;
-}
-
-/** Run ffprobe on a local path or a network address and return parsed JSON metadata */
-async function ffprobe(source: string) {
-	const proc = Bun.spawn(
-		["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", source],
-		{ stdout: "pipe", stderr: "pipe" },
-	);
-	const exitCode = await proc.exited;
-	if (exitCode !== 0) {
-		const stderr = await new Response(proc.stderr).text();
-		throw new Error(`ffprobe failed: ${stderr}`);
-	}
-	const stdout = await new Response(proc.stdout).text();
-	return JSON.parse(stdout);
 }
 
 /**
@@ -722,7 +708,7 @@ async function runTranscode(
 
 		// 1. Probe the source — read in place, no temp copy. A fresh address per pass;
 		// the TTL constant above carries the reasoning.
-		const probe = await ffprobe(
+		const probe = await ffprobeJson(
 			await storage.readableInput(storageKey, { expiresIn: SOURCE_URL_TTL_SECONDS }),
 		);
 		timing.mark("probeEnd");
@@ -732,14 +718,12 @@ async function runTranscode(
 		if (/(^|,)(hls|applehttp)(,|$)/i.test(formatName)) {
 			throw new Error("This file is a playlist, not a video. Upload the video file itself.");
 		}
-		const videoStream = probe.streams?.find(
-			(s: { codec_type: string }) => s.codec_type === "video",
-		);
+		const videoStream = probe.streams?.find((s) => s.codec_type === "video");
 		if (!videoStream) throw new Error("No video stream found in file");
 
 		const duration = Number.parseFloat(probe.format?.duration ?? "0");
-		const sourceHeight = Number.parseInt(videoStream.height ?? "0", 10);
-		const sourceWidth = Number.parseInt(videoStream.width ?? "0", 10);
+		const sourceHeight = Number(videoStream.height ?? 0);
+		const sourceWidth = Number(videoStream.width ?? 0);
 		if (
 			sourceWidth > MAX_VIDEO_DIMENSION ||
 			sourceHeight > MAX_VIDEO_DIMENSION ||
