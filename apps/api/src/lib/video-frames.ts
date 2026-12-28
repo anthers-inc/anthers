@@ -26,29 +26,8 @@
  */
 
 import { ffmpegCommand } from "./ffmpeg.js";
+import { type FfprobeJson, ffprobeJson, PlaylistSourceError } from "./ffprobe.js";
 import { type PdqHash, pdqHashPixels } from "./pdq.js";
-
-/** Run ffprobe and return its parsed JSON. Shared with `jobs/transcode-video.ts`. */
-export async function ffprobeJson(source: string): Promise<{
-	streams?: Array<{
-		codec_type?: string;
-		width?: number;
-		height?: number;
-		avg_frame_rate?: string;
-	}>;
-	format?: { duration?: string; format_name?: string };
-}> {
-	const proc = Bun.spawn(
-		["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", source],
-		{ stdout: "pipe", stderr: "pipe" },
-	);
-	const exitCode = await proc.exited;
-	if (exitCode !== 0) {
-		const stderr = await new Response(proc.stderr).text();
-		throw new Error(`ffprobe failed: ${stderr}`);
-	}
-	return JSON.parse(await new Response(proc.stdout).text());
-}
 
 /** Frame rate as probes report it — `"24/1"`, `"30000/1001"` — 0 when absent or malformed. */
 function framesPerSecond(value: string | undefined): number {
@@ -76,11 +55,17 @@ export async function probeVideo(source: string): Promise<{
 	/** Frames per second, 0 when the container reports none — callers clamp accordingly. */
 	framesPerSecond: number;
 } | null> {
-	const probe = await ffprobeJson(source);
-	// An HLS/DASH playlist is a set of directions, not a picture. ffprobe will happily
-	// resolve one and report a video stream; the sampler must not, because the next thing
-	// ffmpeg would do is fetch every URI it names. The transcode job carries the same
-	// refusal for its own probe.
+	let probe: FfprobeJson;
+	try {
+		probe = await ffprobeJson(source);
+	} catch (error) {
+		// `ffprobeJson` sniffs the leading bytes and refuses a playlist before spawning
+		// ffprobe, because a probe of one would fetch the segment URIs it names first.
+		if (error instanceof PlaylistSourceError) return null;
+		throw error;
+	}
+	// An HLS/DASH playlist is a set of directions, not a picture. The pre-probe sniff is
+	// the refusal; this format check remains as a second gate for any playlist it missed.
 	if (/(^|,)(hls|applehttp)(,|$)/i.test(probe.format?.format_name ?? "")) return null;
 	const stream = probe.streams?.find((s) => s.codec_type === "video");
 	const width = Number(stream?.width ?? 0);
