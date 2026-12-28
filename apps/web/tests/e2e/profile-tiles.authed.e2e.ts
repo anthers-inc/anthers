@@ -20,7 +20,7 @@ import {
 	GAUNTLET_WALKER_USERNAME,
 	gauntletHandle,
 } from "@anthers/db/gauntlet";
-import { MEDIA_FIXTURE_USERNAME } from "@anthers/db/media-fixture";
+import { MEDIA_FIXTURE_USERNAME, mediaFixtureWork } from "@anthers/db/media-fixture";
 import { profileUrl } from "@anthers/web-shared/profile";
 import { API_URL, expect, test, WEB_ORIGIN } from "./fixtures";
 
@@ -49,6 +49,43 @@ test("the profile's timeline renders the feed's tiles carrying the creator's own
 	const project = tiles(page).filter({ hasText: "An album that really plays" });
 	await expect(project, "the project renders the shared tile").toHaveCount(1);
 	await expect(project).toContainText("Project");
+});
+
+/**
+ * A gated Work's tile stays its kind and names what opens it.
+ *
+ * The media fixture's third track is gated for the walker. Its tile is the one locked
+ * Work on the fixture creator's page: it keeps the music poster under the dimmed cover
+ * instead of collapsing to a gray block, its cover carries the Badge rather than the
+ * retired membership wording, and its one target link says both in its accessible name.
+ */
+test("a gated Work's tile keeps its kind's poster and names the Badge that opens it", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	const handle = await gauntletHandle(API_URL, MEDIA_FIXTURE_USERNAME);
+	await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}`);
+
+	const track = mediaFixtureWork("track3");
+	const locked = tiles(page).filter({ hasText: track.title });
+	await expect(locked, "the gated track's tile renders on the creator's page").toHaveCount(1);
+
+	await expect(
+		locked.locator('[data-testid="work-poster"][data-work-type="music"]'),
+		"the locked tile keeps the music poster instead of a gray block",
+	).toBeVisible();
+	await expect(locked).toContainText("Locked");
+	await expect(
+		locked.getByText("Badge", { exact: true }),
+		"the access chip names the Badge that opens the Work",
+	).toBeVisible();
+	await expect(locked.getByText("Members")).toHaveCount(0);
+
+	// Still one tile target — a focusable link — and its name says the Work is locked and
+	// what opens it.
+	const link = locked.getByRole("link", { name: /Locked\. Opens with a Badge/ });
+	await expect(link).toBeVisible();
+	await expect(link).toHaveAttribute("href", `/works/${track.slug}-${track.publicId}`);
 });
 
 test("the timeline splits into month sections, each with a heading and a rule", async ({
