@@ -14,7 +14,7 @@
  *
  * ⚠️ **Rows at an amount no rung occupies are reported, never mapped.** That shape is the one
  * this model retired, and assigning it to the nearest rung would silently decide what a
- * creator's gate means. It is also invisible in the Studio (the access table renders the
+ * creator's gate means. It is also invisible in the Creator side (the access table renders the
  * baseline plus one row per rung), so the report is the only place it can be seen.
  *
  * Usage:

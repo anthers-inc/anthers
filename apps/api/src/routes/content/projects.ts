@@ -418,7 +418,7 @@ const projectsRoutes = new Hono()
 			.limit(100);
 
 		/**
-		 * The Studio's Projects table shows each Project's works as a thumbnail grid beside
+		 * The Creator side's Projects table shows each Project's works as a thumbnail grid beside
 		 * the project block, and the owner's listing is the only caller that sends `mine`,
 		 * so the works ride this same call rather than one fetch per project. The owner
 		 * already holds every state serialized here — private and withdrawn included —
@@ -502,7 +502,7 @@ const projectsRoutes = new Hono()
 				...r.project,
 				thumbnail: projectThumbnails.get(r.project.id) ?? r.project.thumbnail,
 				postCount: Number(r.postCount),
-				// Only the Studio's listing carries it; the public shape never does.
+				// Only the Creator side's listing carries it; the public shape never does.
 				...(worksByProject ? { worksSummary: worksByProject.get(r.project.id) ?? [] } : {}),
 				creator: embedCreator({
 					handle: r.creatorHandle,

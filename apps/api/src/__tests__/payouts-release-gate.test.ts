@@ -147,7 +147,7 @@ describe("publishing requires a fully set-up creator", () => {
 		expect(res.status).toBe(409);
 		const body = await res.json();
 		expect(body.code).toBe("payouts_required");
-		// The Studio needs to tell "start setup" from "wait for Stripe" without guessing.
+		// The Creator side needs to tell "start setup" from "wait for Stripe" without guessing.
 		expect(body.connected).toBe(false);
 		expect((await reload(workId)).visibility).toBe("private");
 	});

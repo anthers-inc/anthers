@@ -15,7 +15,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isPublicDeployment } from "./deployment.js";
 
-// The path rule lives in `@anthers/shared/web-build` because the Studio's pickers run it
+// The path rule lives in `@anthers/shared/web-build` because the Creator side's pickers run it
 // before an upload and this module's two routes run it at both ends. Re-exported here so
 // every existing importer keeps one entry point for the build helpers.
 export { buildPathProblem, WEB_BUILD_FILE_MAX } from "@anthers/shared/web-build";

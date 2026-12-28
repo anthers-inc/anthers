@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The creator spaces: the Studio's private draft and a gated Work's manifest.
+ * The creator spaces: the Creator side's private draft and a gated Work's manifest.
  *
  * ⭐ **Two spaces of one type, because they have two audiences.** A draft is readable by its
  * creator and nobody else, and every creator has one — the design calls that a creator's
- * private studio. A gated Work's manifest is readable by the audience its gate admits, which
+ * private space. A gated Work's manifest is readable by the audience its gate admits, which
  * for a purchase is one Work's buyers, so that space is per Work. Both are
  * `org.anthers.creatorSpace`: keyed `self` for the creator's own space, and keyed by the Work's
  * durable `publicId` for a gated one, which is the address the gate already maps back to the
@@ -18,7 +18,7 @@
  * pointer it cannot know until the listing exists — the draft's `publishedAs` and the
  * manifest's `work` — is filled by {@link linkCreatorSpace} immediately afterwards.
  *
- * ⚠️ **The database is the outbox and the creator owns the record.** The Studio still writes
+ * ⚠️ **The database is the outbox and the creator owns the record.** The Creator side still writes
  * the Work row, and the job mirrors it here; a failed space write leaves the row as the
  * backlog and the job's retry converges. The outbox table is not reused because it is shaped
  * for a user's space — one row per user state, drained against the account's own space —
@@ -79,11 +79,11 @@ import { urlToKey } from "./storage/keys.js";
  * Work's gated space. The gate maps only the numeric keys back to a Work, so `self` is not a
  * gate it can be asked about — which is right, because the private space never asks anybody.
  */
-export const STUDIO_SPACE_SKEY = "self";
+export const CREATOR_SPACE_SKEY = "self";
 
 /** A draft's key is the Work's public id, and a Work's gated space is keyed by it too. */
-export function studioSpaceUri(did: string): string {
-	return `at:space/${did}/${CREATOR_SPACE_TYPE}/${STUDIO_SPACE_SKEY}`;
+export function creatorSpaceUri(did: string): string {
+	return `at:space/${did}/${CREATOR_SPACE_TYPE}/${CREATOR_SPACE_SKEY}`;
 }
 
 export function gatedSpaceUri(did: string, publicId: number): string {
@@ -91,12 +91,13 @@ export function gatedSpaceUri(did: string, publicId: number): string {
 }
 
 /**
- * A studio space's policy: personal, which is the beta's owner-only.
+ * The creator's own space policy: personal, which is the beta's owner-only.
  *
- * The studio holds drafts and the creator's own notes, and no other account has any business
- * in it. The app reaches it through the creator's own grant, not through a member list.
+ * The creator's own space holds drafts and private notes, and no other account has any
+ * business in it. The app reaches it through the creator's own grant, not through a member
+ * list.
  */
-export const STUDIO_SPACE_POLICY: SpacePolicy = {
+export const CREATOR_SPACE_POLICY: SpacePolicy = {
 	$type: "com.atproto.personalspace.policy",
 };
 
@@ -258,12 +259,12 @@ async function writeCreatorSpace(
 	// listing down; it does not take the creator's own copy away, and a Work that returns to
 	// private must still find its draft where it left it.
 	const files = await manifestFilesFor(work);
-	const studio = await ensureSpace(
+	const ownSpace = await ensureSpace(
 		session,
 		{
 			spaceType: CREATOR_SPACE_TYPE,
-			skey: STUDIO_SPACE_SKEY,
-			policy: STUDIO_SPACE_POLICY,
+			skey: CREATOR_SPACE_SKEY,
+			policy: CREATOR_SPACE_POLICY,
 		},
 		opts.fetchImpl,
 	);
@@ -279,7 +280,7 @@ async function writeCreatorSpace(
 		updatedAt: opts.now ?? new Date(),
 	});
 	const draftRef = await putVerifiedSpaceRecord(
-		spaceWriterFor(session, studio, { fetchImpl: opts.fetchImpl }),
+		spaceWriterFor(session, ownSpace, { fetchImpl: opts.fetchImpl }),
 		CREATOR_SPACE_COLLECTIONS.draft,
 		draftWorkRkey(work.publicId),
 		draftRecord,
@@ -287,7 +288,7 @@ async function writeCreatorSpace(
 
 	const sync: CreatorSpaceSync = {
 		refs: { ...refs, draftUri: draftRef.uri },
-		draft: { space: studio, record: draftRecord },
+		draft: { space: ownSpace, record: draftRecord },
 		session,
 	};
 
@@ -409,9 +410,9 @@ export async function linkCreatorSpace(
  * Remove what a deleted Work owned, before its row goes.
  *
  * A Work deleted before anyone bought it has no one left to read its gated space, so the space
- * goes with it; the studio space stays, because it belongs to the creator and may hold other
- * drafts. A Work that was bought is withdrawn rather than deleted, so this never runs for a
- * space somebody is still entitled to read.
+ * goes with it; the creator's own space stays, because it belongs to the creator and may hold
+ * other drafts. A Work that was bought is withdrawn rather than deleted, so this never runs
+ * for a space somebody is still entitled to read.
  *
  * ⚠️ **Best effort, and the route logs rather than failing the delete.** The creator asked for
  * their Work to go; refusing because a second server is unreachable would trap them in a
@@ -440,7 +441,7 @@ export async function removeCreatorSpace(
 		});
 	}
 	if (work.draftUri) {
-		await spaceWriterFor(session, studioSpaceUri(session.did), {
+		await spaceWriterFor(session, creatorSpaceUri(session.did), {
 			fetchImpl: opts.fetchImpl,
 		})
 			.remove(CREATOR_SPACE_COLLECTIONS.draft, draftWorkRkey(work.publicId))

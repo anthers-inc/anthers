@@ -78,7 +78,7 @@ async function storeOwnObject(userId: number, name: string): Promise<string> {
 }
 
 /**
- * Drive one build through the whole ceremony, the way the Studio does. Returns the build id.
+ * Drive one build through the whole ceremony, the way the Creator side does. Returns the build id.
  */
 async function createBuildWithFiles(
 	workId: number,

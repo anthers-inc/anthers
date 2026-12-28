@@ -11,7 +11,7 @@
  *
  * ⚠️ **Both serializers carry the dismissal timestamps.** `GET /accounts/me` keeps the
  * Settings page honest and `/auth/me` is the shell's boot read, which is the one Discovery
- * and the Studio actually draw from; a timestamp that rode one and not the other would
+ * and the Creator side actually draw from; a timestamp that rode one and not the other would
  * bring a dismissed card back on the next page load.
  */
 

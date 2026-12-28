@@ -49,7 +49,7 @@ export function isAdminHost(host: string, env: Env = process.env): boolean {
 /**
  * Whether a mutating request's `Origin` is the admin app.
  *
- * Stricter than the site-wide CSRF check, which admits the site and the desktop Studio: neither
+ * Stricter than the site-wide CSRF check, which admits the site and the desktop app: neither
  * has any business changing anything through the admin routes. In a checkout with no `ADMIN_URL`
  * the admin app runs on a localhost port, so the dev origins the site-wide check allows stand in.
  */

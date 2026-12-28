@@ -926,7 +926,7 @@ const uploadsRoutes = new Hono()
 
 /**
  * One caption track as its consumer needs it: the play-facing URL beside the row's shape.
- * The owner shape keeps the counts (the Studio's editor shows them); the read shape is
+ * The owner shape keeps the counts (the Creator side's editor shows them); the read shape is
  * what a `<track>` element wants and nothing more (the serializers).
  */
 export function serializeCaptionRow(row: CaptionTrackRow, workId: number, ctx: DeliveryCtx) {

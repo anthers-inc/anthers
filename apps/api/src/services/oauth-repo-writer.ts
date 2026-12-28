@@ -13,7 +13,7 @@
  * 🚨 **A creator without a grant cannot publish, and this module is not where they hear it.**
  * An identity Anthers can write to is mandatory (Parker, 2026-09-12), so a missing grant is
  * refused before anything is published (`publishingPermissionRefusal`) and warned about before
- * anybody tries (the banner and Studio settings, through `publishingStateFor`). By the time a
+ * anybody tries (the banner and Creator Settings, through `publishingStateFor`). By the time a
  * writer is asked for, the question has already been put to the creator, so `not_granted` is
  * answered here quietly — a job skipping a record it cannot write — rather than as a failure to
  * retry or a log line to page somebody about.
@@ -64,7 +64,7 @@ export type OauthWriterResult =
  * caller names every collection it will touch, and a grant missing any of them is `not_granted`.
  *
  * ⚠️ **A revoked grant is forgotten here rather than merely reported.** The column exists to
- * tell the Studio whether publishing is on, so leaving it saying "granted" after the server has
+ * tell the Creator side whether publishing is on, so leaving it saying "granted" after the server has
  * said otherwise would show a creator a working state and give them nothing to press.
  */
 export async function oauthWriterFor(
