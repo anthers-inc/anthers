@@ -19,11 +19,11 @@ import {
 	type BadgeKey,
 	badgeLabel,
 	cardFeeDisplay,
-	taxServiceFeeDisplay,
 	ILLUSTRATIVE_SALES_TAX_RATE,
 	stickerBudgetFor,
 	storageReserveFor,
 	supportLineFor,
+	taxServiceFeeDisplay,
 	thresholdForBadge,
 	timePoolByTimeFor,
 } from "@anthers/shared/constants";
@@ -347,8 +347,8 @@ export function SubscriptionCalculator() {
 						<span className="font-medium text-base-content/90">Payments</span>
 						<span className="text-base-content/55">
 							{" "}
-							— card processing and Stripe's tax service where it calculates tax, both at cost,
-							from inside what you give{" "}
+							— card processing and Stripe's tax service where it calculates tax, both at cost, from
+							inside what you give{" "}
 						</span>
 					</span>
 					<span className="shrink-0 font-mono tabular-nums">~{money(processing)}</span>

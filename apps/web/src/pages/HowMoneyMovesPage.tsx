@@ -540,10 +540,10 @@ export default function HowMoneyMovesPage() {
 					supporter hands out by hand, which pours into the Time Pool if it goes unspent; cloud
 					storage reserved at the rung&rsquo;s full allowance and paid to the provider at cost;
 					Anthers Support, the only unreserved line, which funds the charitable programs; and the
-					payment-processing fees. The two creator lines together are half of what was given, and they are two
-					channels into the same half rather than two halves. A subscription pointed at a creator,
-					and a purchase, pass straight through to their creator in full: those two ribbons never
-					touch a pool or a reserve, because Anthers takes no cut of creator money.
+					payment-processing fees. The two creator lines together are half of what was given, and
+					they are two channels into the same half rather than two halves. A subscription pointed at
+					a creator, and a purchase, pass straight through to their creator in full: those two
+					ribbons never touch a pool or a reserve, because Anthers takes no cut of creator money.
 				</p>
 				<h2>One Pool, Not Buckets</h2>
 				<p>
@@ -629,10 +629,9 @@ export default function HowMoneyMovesPage() {
 					The payments line&rsquo;s share shrinks as the charge grows: the fixed part of card
 					processing dominates a small charge, visible left to right — a Root charge carries a{" "}
 					{pct(F.anthersSub.cardPct)} payments line, a Blossom charge {pct(F.ladder[3].cardPct)}.
-					The two creator columns together
-					do not move — they are half by construction, on every rung — and it is the storage reserve
-					stepping up with each allowance that makes Anthers Support grow faster than the price
-					does.
+					The two creator columns together do not move — they are half by construction, on every
+					rung — and it is the storage reserve stepping up with each allowance that makes Anthers
+					Support grow faster than the price does.
 				</p>
 
 				<table>
@@ -707,9 +706,9 @@ export default function HowMoneyMovesPage() {
 				</table>
 				<p>
 					Several small purchases in one cart pay the fixed card fee and the tax-service fee once,
-					and the whole saving reaches the creators. Sales tax is added on top at checkout and remitted — it never
-					appears here because it is never Anthers&rsquo; money. Downloads are unlimited and free,
-					and delivery costs nothing at any volume.
+					and the whole saving reaches the creators. Sales tax is added on top at checkout and
+					remitted — it never appears here because it is never Anthers&rsquo; money. Downloads are
+					unlimited and free, and delivery costs nothing at any volume.
 				</p>
 			</div>
 

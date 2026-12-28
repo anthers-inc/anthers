@@ -1059,7 +1059,8 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 	// row's creatorEarnings and processingFee both move, and a Badge row's pinned
 	// processingFee gains its share for settlement to credit net of it.
 	const taxedUnion = (() => {
-		if (taxCents <= 0) return stampedUnion.map((entry) => ({ ...entry, taxFeeShare: new Decimal(0) }));
+		if (taxCents <= 0)
+			return stampedUnion.map((entry) => ({ ...entry, taxFeeShare: new Decimal(0) }));
 		const taxServiceTotal = stripeTaxFee(subtotal.plus(taxTotal));
 		const weightTotal = subtotal.plus(taxTotal);
 		let allocatedTaxService = new Decimal(0);

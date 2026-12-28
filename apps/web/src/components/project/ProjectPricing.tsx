@@ -100,7 +100,8 @@ function SignInToBuy({ back }: { back: string }) {
 			    quote that itemizes them is the authenticated read this card cannot make.
 			    What is true without it is still worth saying. */}
 			<p className="mt-3 text-xs leading-relaxed text-base-content/50">
-				The listed price includes at-cost payment processing: card processing and, where Stripe Tax calculates sales tax, its 0.5% tax-calculation fee. Sales tax is added at checkout.
+				The listed price includes at-cost payment processing: card processing and, where Stripe Tax
+				calculates sales tax, its 0.5% tax-calculation fee. Sales tax is added at checkout.
 			</p>
 		</div>
 	);
@@ -266,7 +267,8 @@ export default function ProjectPricing({
 							<dl className="w-full rounded-lg bg-base-100 p-3 text-sm space-y-1.5">
 								<div className="flex justify-between text-base-content/60">
 									<dt>
-										Card processing <span className="text-xs">at cost; tax service where it applies</span>
+										Card processing{" "}
+										<span className="text-xs">at cost; tax service where it applies</span>
 									</dt>
 									<dd className="tabular-nums">−${quote.processingFee}</dd>
 								</div>

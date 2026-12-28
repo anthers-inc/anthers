@@ -118,9 +118,7 @@ describe("saleTable", () => {
 			});
 			expect(r.creatorReceives).toBe(expected.creatorEarnings.toFixed(2));
 			expect(r.taxServiceFee).toBe(expected.taxServiceFee.toFixed(2));
-			expect(D(r.price).minus(r.cardFee).minus(r.taxServiceFee).toFixed(2)).toBe(
-				r.creatorReceives,
-			);
+			expect(D(r.price).minus(r.cardFee).minus(r.taxServiceFee).toFixed(2)).toBe(r.creatorReceives);
 		}
 	});
 

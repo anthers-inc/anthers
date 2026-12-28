@@ -343,10 +343,9 @@ export async function computeMonth(input: {
 			);
 			// A subscription invoice whose tax Stripe calculated also bears the 0.5%
 			// tax-service fee on the creator side, split pro-rata like the card fee.
-			const creatorTaxFee =
-				charge.tax && charge.tax.gt(0)
-					? creatorTaxFeeShare(anthersGross.toNumber(), grossDirected.toNumber(), charge.tax)
-					: new Decimal(0);
+			const creatorTaxFee = charge.tax?.gt(0)
+				? creatorTaxFeeShare(anthersGross.toNumber(), grossDirected.toNumber(), charge.tax)
+				: new Decimal(0);
 			const creatorFees = creatorFee.plus(creatorTaxFee);
 			if (creatorFees.gt(0)) {
 				for (const d of onCharge.values()) {

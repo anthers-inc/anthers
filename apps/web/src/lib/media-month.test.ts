@@ -216,12 +216,7 @@ describe("the support line's floor is computed, and it bites below the floor", (
 			const b = computeMonth(lines, { anthersAmt, directedAmt: 0, directedTouched: true }).anthers
 				.breakdown;
 			const sum =
-				b.timePoolByTime +
-				b.stickers +
-				b.storage +
-				b.cardOnAnthers +
-				b.taxOnAnthers +
-				b.support;
+				b.timePoolByTime + b.stickers + b.storage + b.cardOnAnthers + b.taxOnAnthers + b.support;
 			expect(cent(sum)).toBe(cent(b.anthers));
 			// The two creator channels are the half, and neither contains the other.
 			expect(cent(b.timePoolByTime + b.stickers)).toBe(cent(b.timePool));

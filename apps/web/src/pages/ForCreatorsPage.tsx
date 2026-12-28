@@ -244,9 +244,9 @@ export default function ForCreatorsPage() {
 					<Lede>
 						What a fan gives you and anything they buy from you carry no platform cut at all, so the
 						only things that come out are at-cost payment processing: card processing and, where
-						Stripe Tax calculates sales tax, its 0.5% tax-calculation fee. Streaming is the other side:
-						it makes your work discoverable, serves it at cost, and pays you from the Time Pool for
-						the time people spend with it.
+						Stripe Tax calculates sales tax, its 0.5% tax-calculation fee. Streaming is the other
+						side: it makes your work discoverable, serves it at cost, and pays you from the Time
+						Pool for the time people spend with it.
 					</Lede>
 					<Lede>
 						Try each way a fan can support you, and see what reaches you, what the platform keeps,
@@ -327,8 +327,7 @@ export default function ForCreatorsPage() {
 							<PricePoint icon={<HeartIcon className="h-5 w-5" />} title="Nonprofit, Not a Margin">
 								What is left of a fan's monthly support to Anthers after the creators, the storage
 								reserve, and the payment-processing fees funds the charitable programs, free access
-								included.
-								Anthers is a nonprofit: no investors and no profit-taking.
+								included. Anthers is a nonprofit: no investors and no profit-taking.
 							</PricePoint>
 						</div>
 					</Reveal>
@@ -356,9 +355,9 @@ export default function ForCreatorsPage() {
 					<Reveal delay={220} className="h-full">
 						<PricingOption title="Fixed Price">
 							Set the price a buyer sees, and we show you exactly what you will receive before you
-							publish. The only deductions are at-cost payment processing: card processing and, where
-							Stripe Tax calculates sales tax, its 0.5% tax-calculation fee, both paid to a third
-							party and never to us. Downloads are free, at any size.
+							publish. The only deductions are at-cost payment processing: card processing and,
+							where Stripe Tax calculates sales tax, its 0.5% tax-calculation fee, both paid to a
+							third party and never to us. Downloads are free, at any size.
 						</PricingOption>
 					</Reveal>
 				</div>
@@ -1225,7 +1224,10 @@ const streamReceipt: Line[] = [
 const purchaseReceipt = (net: string, card: string, taxService: string): Line[] => [
 	{ label: "To You: the Listed Price, Less the Costs Below", amount: net },
 	{ label: "Card Processing: to the Payment Processor", amount: card },
-	{ label: "Stripe Tax Service: 0.5% Where It Calculates Tax, to the Processor", amount: taxService },
+	{
+		label: "Stripe Tax Service: 0.5% Where It Calculates Tax, to the Processor",
+		amount: taxService,
+	},
 	{ label: "Delivery: Every Download, on Every Device, Forever", amount: "$0.00" },
 	{ label: "Anthers: No Cut, No Profit", amount: "$0.00" },
 ];
@@ -1247,7 +1249,10 @@ const merchReceipt: Line[] = [
 const badgeReceipt: Line[] = [
 	{ label: "To You: What the Badge Pays, Less the At-Cost Shares", amount: BADGE_NET_STR },
 	{ label: "Card Processing: One Fee on the Fan's Whole Monthly Charge", amount: BADGE_CARD_STR },
-	{ label: "Stripe Tax Service: 0.5% Where It Calculates Tax, to the Processor", amount: BADGE_TAX_STR },
+	{
+		label: "Stripe Tax Service: 0.5% Where It Calculates Tax, to the Processor",
+		amount: BADGE_TAX_STR,
+	},
 	{ label: "Anthers: No Cut, No Profit", amount: "$0.00" },
 ];
 

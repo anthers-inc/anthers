@@ -32,13 +32,7 @@ import {
 	supportAmount,
 	thresholdForBadge,
 } from "./constants.js";
-import {
-	anthersSupportBreakdown,
-	calculateFees,
-	estimateStorageCost,
-	paymentsSplit,
-	supportBreakdown,
-} from "./fees.js";
+import { calculateFees, estimateStorageCost, paymentsSplit, supportBreakdown } from "./fees.js";
 import { DEFAULT_PLAN_PHASES, PLAN_DEFAULTS, planLedgerFor } from "./financial-plan.js";
 import {
 	affordable,
@@ -1055,6 +1049,7 @@ export function purchaseCase(prices = [30, 60], rivalCut = 0.3) {
 			buyerPays: money(list.times(1 + ILLUSTRATIVE_SALES_TAX_RATE)),
 			creatorReceives: money(r.creatorEarnings),
 			cardFee: money(r.processingFee),
+			taxServiceFee: money(r.taxServiceFee),
 			rivalReceives: money(list.times(1 - rivalCut)),
 			rivalCut: money(list.times(rivalCut)),
 		};

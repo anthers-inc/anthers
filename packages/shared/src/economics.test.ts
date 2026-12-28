@@ -273,9 +273,10 @@ describe("supportBreakdownDisplay — the spend calculator's copy of the whole c
 				// published slice), not part of what was given, and `foundation` is 0 by
 				// construction.
 				if (s.anthers > 0) {
-					expect(
-						s.timePool + s.remainder + s.cardOnAnthers + s.taxOnAnthers,
-					).toBeCloseTo(s.anthers, 8);
+					expect(s.timePool + s.remainder + s.cardOnAnthers + s.taxOnAnthers).toBeCloseTo(
+						s.anthers,
+						8,
+					);
 				} else {
 					expect(s.timePool).toBe(0);
 					expect(s.remainder).toBe(0);
@@ -306,12 +307,7 @@ describe("supportBreakdownDisplay — the spend calculator's copy of the whole c
 			expect(s.timePoolByTime + s.stickers).toBeCloseTo(s.timePool, 8);
 			expect(s.storage + s.support).toBeCloseTo(s.remainder, 8);
 			expect(
-				s.timePoolByTime +
-					s.stickers +
-					s.storage +
-					s.cardOnAnthers +
-					s.taxOnAnthers +
-					s.support,
+				s.timePoolByTime + s.stickers + s.storage + s.cardOnAnthers + s.taxOnAnthers + s.support,
 			).toBeCloseTo(s.anthers, 8);
 		}
 	});

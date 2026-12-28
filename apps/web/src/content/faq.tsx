@@ -187,10 +187,10 @@ export const FAQ_ITEMS = {
 						shared out by the time you spend with each creator's freely available work, and a
 						Sticker budget you hand out yourself, which pours into the Time Pool if you leave it
 						unspent. The rest covers your storage allowance at cost and the payment-processing fees,
-						and funds the charitable programs, free access included. So the more you give, the more your time is
-						worth to the creators you spend it with. Your level is your Badge (Root → Blossom, and a
-						"+" beyond), a point-in-time choice, not a rolling total of past spend, and it gates
-						nothing.
+						and funds the charitable programs, free access included. So the more you give, the more
+						your time is worth to the creators you spend it with. Your level is your Badge (Root →
+						Blossom, and a "+" beyond), a point-in-time choice, not a rolling total of past spend,
+						and it gates nothing.
 					</li>
 				</ul>
 				<p>

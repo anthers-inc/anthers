@@ -236,8 +236,9 @@ export default function CompareItchPage() {
 							<p className="mt-3 text-xs text-base-content/45">
 								Anthers keeps nothing. The deductions are card processing and, where Stripe Tax
 								calculates sales tax, its 0.5% tax-calculation fee, both paid to a third party.
-								Downloads are free at any size, on any number of devices, forever. The buyer pays
-								${GAME_10.price}, plus any applicable tax.
+								Downloads are free at any size, on any number of devices, forever. The buyer pays{" "}
+								{"$"}
+								{GAME_10.price}, plus any applicable tax.
 							</p>
 						</Card>
 					</Reveal>

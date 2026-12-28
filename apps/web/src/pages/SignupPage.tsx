@@ -708,7 +708,9 @@ const PERK_ROWS: PerkRow[] = [
 		desc: "What the card processor charges to move your monthly payment, plus Stripe's 0.5% tax-service fee where it calculates tax. Both are taken out at cost and paid to the processor rather than kept, inside your amount rather than added on top.",
 		cell: (amount) => ({
 			value:
-				amount > 0 ? columnMoney(cardFeeDisplay(amount) + taxServiceFeeDisplay(amount)) : NOT_CARRIED,
+				amount > 0
+					? columnMoney(cardFeeDisplay(amount) + taxServiceFeeDisplay(amount))
+					: NOT_CARRIED,
 		}),
 	},
 ];

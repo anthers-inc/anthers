@@ -31,36 +31,36 @@ In the meantime:
 
 One primitive: a **monthly amount**, in dollars. What varies is who you give it to and what you get back.
 
-**Support a creator** and it goes to that creator. Anthers keeps nothing from it — the only deduction is its share of the at-cost card processing, which is paid to Stripe. Supporting a creator also clears their **Badges**: levels they set themselves, at any amount they choose, each branded with a **Badge** they design.
+**Support a creator** and it goes to that creator. Anthers keeps nothing from it — the only deductions are at-cost payment processing: its share of card processing and, where Stripe Tax calculates sales tax, its share of Stripe's 0.5% tax-calculation fee, both paid to Stripe. Supporting a creator also clears their **Badges**: levels they set themselves, at any amount they choose, each branded with a **Badge** they design.
 
-**Support Anthers** and it backs the commons. Half of it goes to creators in two channels: the **Time Pool**, which pays in proportion to the time people spend with their work — a minute is a minute whether it was spent playing, watching, reading or listening — and a **Sticker budget** you hand out yourself, whose unspent remainder joins the pool. The rest covers your storage allowance at cost and this side's share of the card processing, and what remains — **Anthers Support** — funds free access and Anthers' charitable programs. Your **Anthers Badge simply is the amount you currently give Anthers**: Root, Sprout, Petal, Blossom, and a "+" beyond. There is no plan to pick.
+**Support Anthers** and it backs the commons. Half of it goes to creators in two channels: the **Time Pool**, which pays in proportion to the time people spend with their work — a minute is a minute whether it was spent playing, watching, reading or listening — and a **Sticker budget** you hand out yourself, whose unspent remainder joins the pool. The rest covers your storage allowance at cost and this side's share of the payment-processing fees, and what remains — **Anthers Support** — funds free access and Anthers' charitable programs. Your **Anthers Badge simply is the amount you currently give Anthers**: Root, Sprout, Petal, Blossom, and a "+" beyond. There is no plan to pick.
 
 **Public Access** is every streaming Work a creator chose not to gate — free to everyone, with nothing to clear. It is defined by the absence of a gate rather than by anything Anthers curates. A free account watches Public Access up to a monthly limit, free forever, with no trial and no expiry; supporting Anthers at the Public Access price removes the limit, and nothing above it buys any more access. What more buys is more reaching the creators you spend time with, in both channels.
 
 **Downloads are free and unlimited**, on any number of devices, forever — a purchased Work re-downloads at no cost to anyone. Creators pay for their own storage beyond a free allowance, and that is the only creator-side charge.
 
-**Where what you give Anthers goes.** Every row conserves exactly — the two creator lines, the storage reserved at that rung's allowance, the at-cost card line, and Anthers Support equal what you paid. The Time Pool and the Sticker budget are two channels into the same creator half: what a giver does not hand out as Stickers is paid to creators by time at the end of the cycle, so a month with no Stickers sends creators the same money. Storage is reserved at the rung's full allowance at the vendor's rate, and the unused reserve pours into Anthers Support — which makes that column a floor rather than a forecast.
+**Where what you give Anthers goes.** Every row conserves exactly — the two creator lines, the storage reserved at that rung's allowance, the at-cost payment-processing line, and Anthers Support equal what you paid. The Time Pool and the Sticker budget are two channels into the same creator half: what a giver does not hand out as Stickers is paid to creators by time at the end of the cycle, so a month with no Stickers sends creators the same money. Storage is reserved at the rung's full allowance at the vendor's rate, and the unused reserve pours into Anthers Support — which makes that column a floor rather than a forecast.
 
 | Badge | You pay | Time Pool → creators | Stickers → creators | Storage reserved | Payments\* | Anthers Support |
 |:--|--:|--:|--:|--:|--:|--:|
-| **Root** | $3.00 | $1.00 | $0.50 | $0.81 | $0.39 | **$0.30** |
-| **Sprout** | $6.00 | $2.00 | $1.00 | $1.61 | $0.47 | **$0.92** |
-| **Petal** | $9.00 | $3.00 | $1.50 | $2.42 | $0.56 | **$1.52** |
-| **Blossom** | $12.00 | $4.00 | $2.00 | $3.22 | $0.65 | **$2.13** |
+| **Root** | $3.00 | $1.00 | $0.50 | $0.81 | $0.41 | **$0.28** |
+| **Sprout** | $6.00 | $2.00 | $1.00 | $1.61 | $0.50 | **$0.89** |
+| **Petal** | $9.00 | $3.00 | $1.50 | $2.42 | $0.61 | **$1.47** |
+| **Blossom** | $12.00 | $4.00 | $2.00 | $3.22 | $0.71 | **$2.07** |
 
-\* Card processing, at 2.9% + $0.30, paid to Stripe and charged once per transaction. The flat part does not scale with the amount, which is why Anthers Support grows faster than linearly. **No row depends on how much anyone watches** — delivery costs $0 at any volume, so these are exact figures rather than a scenario.
+\* Payment processing, at cost: card processing at 2.9% + $0.30, plus Stripe Tax's 0.5% tax-calculation fee where it calculates tax, both paid to Stripe and charged once per transaction. The flat part does not scale with the amount, which is why Anthers Support grows faster than linearly. **No row depends on how much anyone watches** — delivery costs $0 at any volume, so these are exact figures rather than a scenario.
 
 Every account watches **10 hours of Public Access a month, free forever** — no trial, no expiry. **$3 a month to Anthers removes the limit**, and nothing above it buys any more access.
 
-**What a creator takes home.** Anthers keeps **$0.00** from every row; the only deduction is Stripe's card fee.
+**What a creator takes home.** Anthers keeps **$0.00** from every row; the only deductions are at-cost payment processing: Stripe's card fee and, where Stripe Tax calculates sales tax, its 0.5% tax-calculation fee.
 
-| Sale | Creator receives | Card |
-|:--|--:|--:|
-| $10.00 digital | **$9.41** | $0.59 |
-| $20.00 digital | **$19.12** | $0.88 |
-| $25.00 physical | **$23.97** | $1.03 |
+| Sale | Creator receives | Card processing | Tax service |
+|:--|--:|--:|--:|
+| $10.00 digital | **$9.36** | $0.59 | $0.05 |
+| $20.00 digital | **$19.02** | $0.88 | $0.10 |
+| $25.00 physical | **$23.84** | $1.03 | $0.13 |
 
-A directed $3.00 a month is the same shape: $3.00 gross, $0.39 card, **$2.61** to the creator — that being the worst case, since batching several destinations onto one monthly charge pays every creator on it more. Download size does not appear because it changes nothing: every download of a purchased work is included, forever, on any number of devices. Storage past your Badge's allowance is the only creator-side charge — the first 25 GiB free for a catalog and cloud saves alike, each rung bundling more, and past it the object-store rate with no mark-up. A Work anybody has saved is kept by the preservation program at Anthers' own cost, so it is never part of an allowance.
+A directed $3.00 a month is the same shape: $3.00 gross, $0.39 card processing and at worst $0.02 tax service, **$2.59** to the creator — that being the worst case, since batching several destinations onto one monthly charge pays every creator on it more. Download size does not appear because it changes nothing: every download of a purchased work is included, forever, on any number of devices. Storage past your Badge's allowance is the only creator-side charge — the first 25 GiB free for a catalog and cloud saves alike, each rung bundling more, and past it the object-store rate with no mark-up. A Work anybody has saved is kept by the preservation program at Anthers' own cost, so it is never part of an allowance.
 
 Sales tax is the only thing ever added on top of a displayed price. The full model, with its reasoning, is at [anthers.org/faq](https://anthers.org/faq).
 
