@@ -210,6 +210,57 @@ test("the video player carries the chapter list its description segments", async
 	expect(await timeWrites(page)).toContain(2);
 });
 
+test("crossing into a chapter announces its title without intercepting the picture", async ({
+	page,
+}) => {
+	await page.goto(`/works/${CLIP.slug}-${CLIP.publicId}`);
+	const video = page.locator("video");
+	await expect(video).toBeVisible();
+	await expect
+		.poll(() => page.evaluate(() => document.querySelector("video")?.duration ?? 0), {
+			timeout: 15_000,
+			message: "the video never reported a duration — HLS did not attach",
+		})
+		.toBeGreaterThan(0);
+
+	// The chapter the player opens in is a baseline, not a change: nothing is announced.
+	const card = page.getByTestId("chapter-announcement");
+	await expect(card).toHaveCount(0);
+
+	// The clip is three seconds long and the second cue sits at 0:02, so playing crosses
+	// into it with a second to spare. Slowed down, it is still playing seconds later —
+	// a clip that ended would make the pause check below pass for the wrong reason.
+	await page.evaluate(() => {
+		const element = document.querySelector("video");
+		if (element) element.playbackRate = 0.25;
+	});
+	await video.click();
+	await expect.poll(() => page.evaluate(() => document.querySelector("video")?.paused)).toBe(false);
+	await expect(card).toBeVisible({ timeout: 15_000 });
+	await expect(card).toContainText("The good part");
+
+	// The card sits over the picture without eating it: a click at the card's own
+	// coordinates still reaches the picture's play/pause handler, and does so now —
+	// not when the clip would have ended on its own.
+	const box = await card.boundingBox();
+	expect(box, "the announcement card has no box to click through").not.toBeNull();
+	const pausedBefore = await page.evaluate(() => document.querySelector("video")?.paused ?? null);
+	expect(pausedBefore).not.toBeNull();
+	await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+	await expect
+		.poll(() => page.evaluate(() => document.querySelector("video")?.paused), { timeout: 1_500 })
+		.toBe(!pausedBefore);
+	// A click that happened to restart a finished clip is paused again, so the clip
+	// cannot cross the cue a second time during the wait below.
+	await page.evaluate(() => {
+		const element = document.querySelector("video");
+		if (element && !element.paused) element.pause();
+	});
+
+	// And it settles away on its own.
+	await expect(card).toHaveCount(0, { timeout: 10_000 });
+});
+
 test("a review's timestamp is a link that starts the bar at the moment it names", async ({
 	page,
 }) => {
