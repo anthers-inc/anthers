@@ -36,7 +36,7 @@
  * Keep it free of imports with side effects (no `db`) so importing it never touches
  * Postgres, exactly as `gauntlet.ts` is.
  *
- * Spec: the Anthers wiki, `70-79 Testing & QA/70 - User Gauntlet.md`
+ * Spec: the Anthers wiki, `80-89 Development/81 Testing/81.03 The User Gauntlet.md`
  */
 
 import type { GauntletPost } from "./gauntlet.js";

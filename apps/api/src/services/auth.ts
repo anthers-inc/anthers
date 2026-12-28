@@ -23,10 +23,11 @@ export function generateToken(): string {
 
 // ─── Code & PIN Hashing ─────────────────────────────────────────────────────
 //
-// No account holds a password — sign-in is the emailed code — so these serve the other
-// secrets of the same shape: the six-character codes (`services/signup-codes.ts`), the
-// parental-control PIN, and the admin app's own sign-in codes. argon2id, by name, so a
-// cheap digest cannot be substituted where the keyspace is small.
+// No account holds a password — sign-in is OAuth at the identity's own server — so these
+// serve the other secrets of the same shape: the six-character codes
+// (`services/signup-codes.ts`), the parental-control PIN, and the admin app's own sign-in
+// codes. argon2id, by name, so a cheap digest cannot be substituted where the keyspace is
+// small.
 
 /**
  * The most argon2 operations this process runs at once.

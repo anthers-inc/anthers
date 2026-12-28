@@ -4,16 +4,16 @@
  * account totals at which each staffing level becomes affordable.
  *
  * **Why this exists.** Until 2026-08-16 this model lived *only* in a retired HTML
- * playground in the vault's Graveyard. 61.01 carried its output as hand-typed derived
+ * playground in the vault's Graveyard. The wiki carried its output as hand-typed derived
  * figures, said so in its own standing instruction, and rotted twice in three days —
  * once when R2 removed delivery cost, once when the Public Access model changed the free
  * tier. Re-deriving a landmark meant reviving a file that had been retired, which is
  * precisely the situation retiring it was meant to end.
  *
- * **`fees.ts` is upstream of this and 61.01 is upstream of the ladder.** Every per-user
+ * **`fees.ts` is upstream of this model.** Every per-user
  * money term comes from `anthersSupportBreakdown`, so a dial move in `constants.ts` reaches
  * the landmarks without anyone remembering to re-run anything. The rungs themselves are
- * **policy** — chosen in 61.01, copied here, and if the two ever disagree 61.01 is right.
+ * **policy** — chosen as policy and kept here, the model's one copy.
  *
  * ## Floats, deliberately, and where the line is
  *
@@ -94,7 +94,7 @@ export const PHASE_OVERHEAD: readonly Staffing[] = [
 	{ staff: 70_000, tooling: 4_000, services: 10_000 },
 ];
 
-/** The rung a landmark is measured against, 1-based as 61.01 numbers them. */
+/** The rung a landmark is measured against, 1-based. */
 export const staffingForPhase = (phase: number): Staffing => PHASE_OVERHEAD[phase - 1];
 
 /** No salary, no tooling, no services — the "does it cost Parker money" baseline. */
@@ -125,7 +125,7 @@ export const ADMIN_CEILING = 0.3;
  */
 export const PA_INCENTIVE_CEILING = 0.03;
 
-/** `creatorCap = max(25, accounts / 100)` — one formula for the whole ladder (61.01). */
+/** `creatorCap = max(25, accounts / 100)` — one formula for the whole ladder. */
 export const CREATOR_RATIO = 100;
 export const CREATOR_FLOOR = 25;
 export const creatorCap = (accounts: number) => Math.max(CREATOR_FLOOR, accounts / CREATOR_RATIO);
@@ -135,8 +135,8 @@ export const creatorCap = (accounts: number) => Math.max(CREATOR_FLOOR, accounts
  * How the paying population spreads across monthly amounts: a geometric decay, `0.55^(n-1)`
  * over Anthers' own rungs — $3, $6, $9, and up in the same steps.
  *
- * Parametric rather than hand-typed on purpose. It is the distribution 61.01's
- * flattening-risk table sweeps — that table's rows *are* different decay values — and it
+ * Parametric rather than hand-typed on purpose. It is the distribution the flattening-risk
+ * table sweeps — that table's rows *are* different decay values — and it
  * admits amounts above Blossom, which the product supports ("+" beyond the top rung).
  *
  * ⚠️ **Keyed in dollars**, stepping at `PUBLIC_ACCESS_PRICE` because those are **Anthers'**
@@ -145,9 +145,9 @@ export const creatorCap = (accounts: number) => Math.max(CREATOR_FLOOR, accounts
  *
  * 🚨 **This is the only mix, and there were two once.** A second, lighter distribution sat
  * in `scenarios.ts` while the ladder ran on this one, so the two published **two different
- * floor paying shares** (10.3% and 8.8%) and 61.01 had to carry a warning saying which
- * governed. Two descriptions of one fact is the failure every generated figure in this
- * repo exists to prevent; a mix is no different.
+ * floor paying shares** (10.3% and 8.8%) and the published model had to carry a warning
+ * saying which governed. Two descriptions of one fact is the failure every generated figure
+ * in this repo exists to prevent; a mix is no different.
  */
 export const PAY_DECAY = 0.55;
 /** Rungs the mix spans. Beyond ten the weights are noise (0.55^10 ≈ 0.003). */
@@ -163,14 +163,14 @@ export function payingBadgeMix(
 	return Object.fromEntries(weights.map((w, i) => [(i + 1) * PUBLIC_ACCESS_PRICE, w / total]));
 }
 
-/** Average monthly support per paying account — 61.01's flattening-risk axis. */
+/** Average monthly support per paying account — the flattening-risk axis. */
 export const averageSupport = (mix: Record<number, number>) =>
 	Object.entries(mix).reduce((acc, [amount, share]) => acc + Number(amount) * share, 0);
 
 /**
  * The decay that produces a given average.
  *
- * 61.01's flattening-risk table is indexed by **average monthly support per payer**, not by the
+ * The flattening-risk table is indexed by **average monthly support per payer**, not by the
  * decay underneath it — so the axis is solved for rather than dialed. Dialing it would
  * mean the published axis label and the mix it describes could disagree by a rounding,
  * which is the small version of the whole defect this file exists to close.
