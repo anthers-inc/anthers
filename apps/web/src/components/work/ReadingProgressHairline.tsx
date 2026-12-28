@@ -62,9 +62,11 @@ export default function ReadingProgressHairline({
 		<div
 			aria-hidden="true"
 			data-reading-progress
-			className={`pointer-events-none z-10 h-0.5 overflow-hidden bg-base-content/15 ${
-				placement === "sticky" ? "sticky top-0 -mb-0.5 w-full" : "absolute inset-x-0 top-0"
-			}`}
+			className={
+				placement === "sticky"
+					? "pointer-events-none sticky top-0 z-10 -mb-0.5 h-0.5 w-full overflow-hidden bg-base-content/15"
+					: "pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5 overflow-hidden bg-base-content/15"
+			}
 		>
 			<div
 				data-reading-progress-fill
