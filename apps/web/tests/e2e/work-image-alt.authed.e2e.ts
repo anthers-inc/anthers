@@ -42,7 +42,7 @@ test.afterAll(async () => {
 	});
 });
 
-test("an image Work's description is authored in the Studio and announced by the picture", async ({
+test("an image Work's description is authored on the creator side and announced by the picture", async ({
 	page,
 	context,
 }) => {

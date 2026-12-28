@@ -52,7 +52,7 @@ test("the creator sidebar lists its top-level pages, in the requested order", as
 }) => {
 	await page.setViewportSize(DESKTOP);
 	await signInAsCreator(context);
-	await page.goto("/studio/projects");
+	await page.goto("/creator/projects");
 
 	const nav = creatorNav(page);
 	await expect(nav).toBeVisible();
@@ -62,11 +62,11 @@ test("the creator sidebar lists its top-level pages, in the requested order", as
 	// top-level pages: Projects, Works, Posts, Admin, Settings.
 	expect(await topLevelHrefs(page)).toEqual([
 		expect.stringMatching(/^\/@[^/]+$/),
-		"/studio/projects",
-		"/studio/works",
-		"/studio/posts",
-		"/studio/admin",
-		"/studio/settings",
+		"/creator/projects",
+		"/creator/works",
+		"/creator/posts",
+		"/creator/admin",
+		"/creator/settings",
 	]);
 
 	// Admin is a top-level page, never a section heading over its children.
@@ -83,7 +83,7 @@ test("Admin is a top-level page whose subpages sit below the divider while it is
 }) => {
 	await page.setViewportSize(DESKTOP);
 	await signInAsCreator(context);
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 
 	const aside = page.locator("aside");
 	const nav = creatorNav(page);
@@ -94,7 +94,7 @@ test("Admin is a top-level page whose subpages sit below the divider while it is
 
 	await nav.getByRole("link", { name: "Admin", exact: true }).click();
 	// Admin's own address forwards to Payments, its first subpage.
-	await expect(page).toHaveURL(/\/studio\/payments$/);
+	await expect(page).toHaveURL(/\/creator\/payments$/);
 	await expect(nav.getByRole("link", { name: "Admin", exact: true })).toHaveAttribute(
 		"aria-current",
 		"page",
@@ -117,9 +117,9 @@ test("Admin is a top-level page whose subpages sit below the divider while it is
 	);
 
 	const places = [
-		{ name: "Payments", path: "/studio/payments" },
-		{ name: "Orders", path: "/studio/orders" },
-		{ name: "Analytics", path: "/studio/analytics" },
+		{ name: "Payments", path: "/creator/payments" },
+		{ name: "Orders", path: "/creator/orders" },
+		{ name: "Analytics", path: "/creator/analytics" },
 	] as const;
 	for (const { name, path } of places) {
 		await adminSections.getByRole("link", { name, exact: true }).click();
@@ -137,9 +137,9 @@ test("Admin is a top-level page whose subpages sit below the divider while it is
 		).toHaveAttribute("aria-current", "page");
 	}
 
-	// `/studio/admin` itself is a real address for the top-level page.
-	await page.goto("/studio/admin");
-	await expect(page).toHaveURL(/\/studio\/payments$/);
+	// `/creator/admin` itself is a real address for the top-level page.
+	await page.goto("/creator/admin");
+	await expect(page).toHaveURL(/\/creator\/payments$/);
 	await expect(adminSections).toBeVisible();
 });
 
@@ -149,7 +149,7 @@ test("Settings carries its sections below the divider in order and still opens o
 }) => {
 	await page.setViewportSize(DESKTOP);
 	await signInAsCreator(context);
-	await page.goto("/studio/settings");
+	await page.goto("/creator/settings");
 
 	const aside = page.locator("aside");
 	const nav = creatorNav(page);
@@ -191,7 +191,7 @@ test("Settings carries its sections below the divider in order and still opens o
 
 	// The page's own mechanism chooses a section: the query changes, the heading takes focus.
 	await rows.nth(0).click();
-	await expect(page).toHaveURL(/\/studio\/settings\?tab=atproto$/);
+	await expect(page).toHaveURL(/\/creator\/settings\?tab=atproto$/);
 	await expect(page.locator("#studio-settings-section-atproto")).toBeFocused();
 	await expect(rows.nth(0)).toHaveAttribute("aria-current", "page");
 	await expect(page.getByRole("heading", { name: "Your ATProto Connection" })).toBeVisible();
@@ -203,7 +203,7 @@ test("a listing's filters sit below the divider and follow the listing", async (
 }) => {
 	await page.setViewportSize(DESKTOP);
 	await signInAsCreator(context);
-	await page.goto("/studio/projects");
+	await page.goto("/creator/projects");
 
 	const aside = page.locator("aside");
 	const nav = creatorNav(page);
@@ -224,7 +224,7 @@ test("a listing's filters sit below the divider and follow the listing", async (
 	);
 
 	await nav.getByRole("link", { name: "Works", exact: true }).click();
-	await expect(page).toHaveURL(/\/studio\/works$/);
+	await expect(page).toHaveURL(/\/creator\/works$/);
 	await expect(aside.getByRole("heading", { name: "Visibility" })).toBeVisible();
 	await expect(
 		aside.getByRole("heading", { name: "Status" }),
@@ -235,7 +235,7 @@ test("a listing's filters sit below the divider and follow the listing", async (
 test("the collapsed rail keeps every top-level page reachable", async ({ page, context }) => {
 	await page.setViewportSize(DESKTOP);
 	await signInAsCreator(context);
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 
 	const nav = creatorNav(page);
 	await expect(nav).toBeVisible();
@@ -263,7 +263,7 @@ test("a phone's drawer carries the top-level pages, and choosing a place closes 
 }) => {
 	await page.setViewportSize(PHONE);
 	await signInAsCreator(context);
-	await page.goto("/studio/projects");
+	await page.goto("/creator/projects");
 
 	// The phone starts with the drawer closed; the nav is behind one tap.
 	await expect(page.getByRole("button", { name: "Close sidebar" })).toHaveCount(0);
@@ -276,7 +276,7 @@ test("a phone's drawer carries the top-level pages, and choosing a place closes 
 	await expect(nav.getByRole("list")).toHaveCount(0);
 
 	await nav.getByRole("link", { name: "Admin", exact: true }).click();
-	await expect(page).toHaveURL(/\/studio\/payments$/);
+	await expect(page).toHaveURL(/\/creator\/payments$/);
 	await expect(
 		page.getByRole("button", { name: "Close sidebar" }),
 		"the drawer stayed over the page it had just opened",
@@ -289,7 +289,7 @@ test("a phone's drawer carries the top-level pages, and choosing a place closes 
 	await expect(adminSections).toBeVisible();
 	await expect(adminSections.getByRole("link")).toHaveText(["Payments", "Orders", "Analytics"]);
 	await adminSections.getByRole("link", { name: "Analytics", exact: true }).click();
-	await expect(page).toHaveURL(/\/studio\/analytics$/);
+	await expect(page).toHaveURL(/\/creator\/analytics$/);
 	await expect(
 		page.getByRole("button", { name: "Close sidebar" }),
 		"the drawer stayed open after choosing an Admin subpage",

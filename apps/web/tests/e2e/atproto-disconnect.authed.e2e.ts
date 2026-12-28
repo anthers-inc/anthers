@@ -55,7 +55,7 @@ async function mockPublishing(page: Page, stop: () => Promise<"ok" | "fail">) {
 	});
 }
 
-test("the Studio confirms the withdrawal, reports a refusal, and only then disconnects", async ({
+test("the creator side confirms the withdrawal, reports a refusal, and only then disconnects", async ({
 	page,
 	context,
 }) => {
@@ -74,7 +74,7 @@ test("the Studio confirms the withdrawal, reports a refusal, and only then disco
 		return "ok";
 	});
 
-	await page.goto("/studio/settings?tab=atproto");
+	await page.goto("/creator/settings?tab=atproto");
 
 	// The panel states every consequence before its button.
 	await page.getByRole("button", { name: "Disconnect Anthers" }).click();

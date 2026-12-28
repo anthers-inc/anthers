@@ -99,7 +99,7 @@ describe("profile URLs", () => {
  * `/name` from a handle, so every follower notification pointed at a PAGE route that never
  * existed — the row rendered, the badge counted it, and the click 404'd. A notification
  * link never has a data-driven FIRST segment: the site's root paths are a fixed set
- * (`/works`, `/posts`, `/studio`, `/library`, …) and the one exception, a person, is
+ * (`/works`, `/posts`, `/creator`, `/library`, …) and the one exception, a person, is
  * `/@handle`. So a `linkPath` template that starts `/${…}` is either the profile prefix
  * missing its `@` or a link naming no route at all, and both are the same defect.
  */

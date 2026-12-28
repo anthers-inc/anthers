@@ -90,7 +90,7 @@ test("a creator who denies the publishing permission is warned until they give i
 	await page.getByRole("button", { name: /deny/i }).click();
 
 	// Studio settings says what it means, and carries the one button — the banner stays off here.
-	await expect(page).toHaveURL(/\/studio\/settings\?tab=atproto$/, { timeout: 15_000 });
+	await expect(page).toHaveURL(/\/creator\/settings\?tab=atproto$/, { timeout: 15_000 });
 	await expect(page.getByText("No permission was given.")).toBeVisible();
 	await expect(
 		page.getByText(
@@ -103,7 +103,7 @@ test("a creator who denies the publishing permission is warned until they give i
 	await expect(page.getByText(BANNER_TEXT)).toHaveCount(0);
 
 	// Anywhere else, the banner, which is what leads back to the consent screen.
-	await page.goto(`${ORIGIN}/studio`);
+	await page.goto(`${ORIGIN}/creator`);
 	const banner = page.getByRole("alert").filter({ hasText: BANNER_TEXT });
 	await expect(banner).toBeVisible();
 	await expect(banner).toContainText(`@${handle}`);
@@ -111,14 +111,14 @@ test("a creator who denies the publishing permission is warned until they give i
 	await atConsent(page, password);
 	await page.getByRole("button", { name: "Authorize", exact: true }).click();
 
-	await expect(page).toHaveURL(/\/studio\/settings\?tab=atproto$/, { timeout: 15_000 });
+	await expect(page).toHaveURL(/\/creator\/settings\?tab=atproto$/, { timeout: 15_000 });
 	await expect(page.getByText("Your records are on their way to your repository.")).toBeVisible();
 	const state = (await (await page.request.get(`${API}/api/atproto/publishing`)).json()) as {
 		route: string;
 	};
 	expect(state.route).toBe("granted");
 
-	await page.goto(`${ORIGIN}/studio`);
+	await page.goto(`${ORIGIN}/creator`);
 	await page.waitForLoadState("networkidle");
 	await expect(page.getByText(BANNER_TEXT)).toHaveCount(0);
 });
