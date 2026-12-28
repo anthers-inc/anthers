@@ -41,6 +41,7 @@
  * the same tag for the same reason.
  */
 import { resolve, sep } from "node:path";
+import { wwwRedirect } from "./src/lib/canonical-host.js";
 import { robotsTxt, SITEMAP_PATH, sitemapXml } from "./src/lib/crawl.js";
 import { devBuildApiOrigin, devBuildPage, servesDevBuildPage } from "./src/lib/dev-build-page.js";
 import { pageMeta } from "./src/lib/page-meta.js";
@@ -229,6 +230,8 @@ Bun.serve({
 	port: PORT,
 	async fetch(req) {
 		const url = new URL(req.url);
+		const apex = wwwRedirect(url, SITE_ORIGIN);
+		if (apex) return Response.redirect(apex, 308);
 		// A checkout's preview only. A deployed build falls through to the app shell, which is
 		// what the page has always claimed a production build does.
 		if (url.pathname === "/dev/web-build" && servesDevBuildPage()) {
