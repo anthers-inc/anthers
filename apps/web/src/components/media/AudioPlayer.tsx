@@ -18,9 +18,10 @@
  * And two layouts: the **strip** (below) is where the medium stands alone — the embed
  * route's bare window, the fallback branches — and the **stage** (`stage`, set by
  * `WorkDeliverable` when the media frame holds this page) is the frame's fill, where
- * the waveform is the page's reading surface (`ListenStage`), the transport sits at
- * its foot, and a song's words open as a drawer over the waveform's right side. Both
- * layouts read their state identically, by the two-mode rule above.
+ * the Work's cover, title and creator head it, the waveform is the page's reading
+ * surface (`ListenStage`), the transport sits at its foot, and a song's words open as a
+ * drawer over the waveform's right side. Both layouts read their state identically, by
+ * the two-mode rule above.
  *
  * The element's state and the bar's mirror are both named `isPlaying` / `progress` /
  * `duration` below so the transport JSX never branches on mode.
@@ -41,7 +42,7 @@ import { useExclusivePlayback } from "../../lib/playback";
 import { publicAccessSpent, refreshBudget, useMeteredBudget } from "../../lib/public-access";
 import { useBindPlayerSeek } from "../../lib/work-player";
 import ChapterList from "./ChapterList";
-import { AsideDrawer, AsideToggle } from "./ListenStage";
+import { AsideDrawer, AsideToggle, StageIdentity, StageTransport } from "./ListenStage";
 import { PublicAccessFooter, PublicAccessWall } from "./PublicAccessNotice";
 import { formatRemaining, formatTime } from "./transport/format";
 import SeekBar from "./transport/SeekBar";
@@ -91,6 +92,17 @@ interface AudioPlayerProps {
 	publicAccess?: boolean;
 	/** The Work's chapters, parsed from its description — the list under the transport. */
 	chapters?: WorkChapter[];
+	/** What the stage names: the Work's title, creator and cover art. */
+	title?: string | null;
+	creator?: string | null;
+	thumbnail?: string | null;
+	/**
+	 * The Work's known length, so the stage shows it before anything plays — the
+	 * bar-driven mode owns no `<audio>` element to read metadata from, and a local
+	 * element has none until its metadata arrives. Zero or absent falls back to the
+	 * element's own duration.
+	 */
+	durationSeconds?: number | null;
 	/** Where the Work opens — the `?t` a timestamp link put in the address. */
 	startSeconds?: number | null;
 	/** Start playing as soon as the element is ready (a creator's Work Embed autoplay). */
@@ -106,6 +118,10 @@ export default function AudioPlayer({
 	attention,
 	publicAccess = false,
 	chapters,
+	title = null,
+	creator = null,
+	thumbnail = null,
+	durationSeconds = null,
 	startSeconds = null,
 	autoPlay = false,
 }: AudioPlayerProps) {
@@ -130,10 +146,18 @@ export default function AudioPlayer({
 
 	// Local mode reads the element; bar-driven mode reads the bar. When the bar holds
 	// some *other* track (an album queued from the Library, say), the page transport
-	// reads zeros — nothing is playing *here* — and its play button queues this Work.
+	// reads no progress — nothing is playing *here* — and its play button queues this
+	// Work. The Work's own known length fills the duration until the engine carrying it
+	// reports the same fact itself: the bar loads nothing before play, and an element
+	// has no duration before its metadata lands.
 	const isPlaying = persistent ? onBar && player.isPlaying : elPlaying;
 	const progress = persistent ? (onBar ? player.progress : 0) : elProgress;
-	const duration = persistent ? (onBar ? player.duration : 0) : elDuration;
+	const knownDuration = durationSeconds && durationSeconds > 0 ? durationSeconds : 0;
+	const duration = persistent
+		? onBar && player.duration > 0
+			? player.duration
+			: knownDuration
+		: elDuration || knownDuration;
 
 	/*
 	 * Decided from the budget, not from the element's error.
@@ -315,13 +339,15 @@ export default function AudioPlayer({
 
 	// The landed `?t`, applied once the element has a duration to seek into, once.
 	// (Bar-driven playback opens at it through `playTracks`' `startAt` instead — and
-	// a seek naming a moment starts the bar there, via seekTo above.)
+	// a seek naming a moment starts the bar there, via seekTo above.) The element's own
+	// duration gates this, never the Work's known length: a seek lands only when the
+	// media can accept one.
 	const [startApplied, setStartApplied] = useState(false);
 	useEffect(() => {
-		if (persistent || startApplied || startSeconds == null || !duration) return;
+		if (persistent || startApplied || startSeconds == null || !elDuration) return;
 		setStartApplied(true);
 		seekTo(startSeconds);
-	}, [persistent, duration, startSeconds, startApplied, seekTo]);
+	}, [persistent, elDuration, startSeconds, startApplied, seekTo]);
 
 	// Stop the buffered tail rather than letting it run on under the wall — otherwise the
 	// limit visibly does not apply, and attention keeps being credited past it. The bar
@@ -376,13 +402,17 @@ export default function AudioPlayer({
 				tabIndex={-1}
 				onKeyDown={onKeyDown}
 				data-testid="audio-player"
-				className="flex h-full min-h-0 w-full flex-col gap-3 focus-visible:outline-primary/50 sm:gap-4"
+				className="flex h-full min-h-0 w-full flex-col gap-2 focus-visible:outline-primary/50 sm:gap-4"
 			>
 				{/* Bar-driven mode renders no element — the bar owns the one <audio>. */}
 				{!persistent && (
 					// biome-ignore lint/a11y/useMediaCaption: Anthers has no caption tracks to offer yet — the `captions` roadmap entry. The element has no native controls; everything a person uses is the transport below.
 					<audio ref={audioRef} src={src} preload="metadata" />
 				)}
+
+				{/* What is playing: the Work's cover, its title and its creator, inside the
+				    stage rather than only in the byline under it. */}
+				<StageIdentity type="music" title={title} creator={creator} thumbnail={thumbnail} />
 
 				{/*
 				 * The stage's hero: the waveform IS the page's reading surface here, the
@@ -421,14 +451,13 @@ export default function AudioPlayer({
 				</div>
 
 				{/*
-				 * The transport, at the stage's foot, with the play cluster centered: the
-				 * times flank it as one group, and only the volume and the lyrics toggle
-				 * sit at the row's edges. A `1fr auto 1fr` grid centers the cluster on the
-				 * page rather than on the space the side controls leave (Parker,
-				 * 2026-10-19). The waveform strip above it is the phone's, where the hero
+				 * The transport, at the stage's foot — the shared row (`StageTransport`),
+				 * with the play cluster centered between the times and this player's own
+				 * controls at the right: the lyrics toggle when the Work carries words,
+				 * then volume. The waveform strip above it is the phone's, where the hero
 				 * does not stand.
 				 */}
-				<div className="flex w-full flex-col gap-3">
+				<div className="flex w-full flex-col gap-2 sm:gap-3">
 					<div className="min-w-0 sm:hidden">
 						<SeekBar
 							position={progress}
@@ -444,36 +473,27 @@ export default function AudioPlayer({
 							}
 						/>
 					</div>
-					<div className="flex w-full flex-col gap-2 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-center sm:gap-x-2">
-						<span aria-hidden className="hidden sm:block" />
-						<div className="flex items-center justify-center gap-2 sm:gap-4">
-							<span
-								data-testid="audio-elapsed"
-								className="min-w-[2.5rem] text-right text-xs tabular-nums text-base-content/60"
-							>
-								{formatTime(progress)}
-							</span>
-							{skipCluster}
-							<span
-								data-testid="audio-remaining"
-								className="min-w-[2.5rem] text-xs tabular-nums text-base-content/60"
-							>
-								{formatRemaining(progress, duration)}
-							</span>
-						</div>
-						<div className="flex items-center justify-end gap-1">
-							<div className="hidden sm:block">
-								<VolumeControl collapsible size="xs" />
-							</div>
-							{aside != null && (
-								<AsideToggle
-									label="Lyrics"
-									open={asideShown}
-									onToggle={() => setAsideShown((o) => !o)}
-								/>
-							)}
-						</div>
-					</div>
+					<StageTransport
+						progress={progress}
+						duration={duration}
+						elapsedTestId="audio-elapsed"
+						remainingTestId="audio-remaining"
+						cluster={skipCluster}
+						controls={
+							<>
+								{aside != null && (
+									<AsideToggle
+										label="Lyrics"
+										open={asideShown}
+										onToggle={() => setAsideShown((o) => !o)}
+									/>
+								)}
+								<div className="hidden sm:block">
+									<VolumeControl collapsible size="xs" />
+								</div>
+							</>
+						}
+					/>
 				</div>
 
 				{/* The creator's chapters from the description, inside the transport — a song
