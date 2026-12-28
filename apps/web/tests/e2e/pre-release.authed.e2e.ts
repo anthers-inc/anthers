@@ -101,8 +101,7 @@ test("a creator opens a pre-release page, and a user meets a coming-soon Work", 
 		await expect(visitor.getByRole("button", { name: /Add to Cart|Buy Now/ })).toHaveCount(0);
 		await expect(visitor.getByText(/Download$/)).toHaveCount(0);
 
-		// Reviews are closed with a reason of their own.
-		await visitor.getByRole("tab", { name: "Reviews" }).click();
+		// Reviews sit below the tab row now, closed with a reason of their own.
 		await expect(visitor.getByText(/This Work isn't out yet/)).toBeVisible();
 
 		// Clearing the date returns the page to private.

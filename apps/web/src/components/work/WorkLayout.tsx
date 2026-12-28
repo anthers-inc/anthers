@@ -23,7 +23,7 @@ import { FONTS } from "@anthers/web-shared/fonts";
 import { profileUrl } from "@anthers/web-shared/profile";
 import { Link } from "@anthers/web-shared/router";
 import { apiBaseUrl } from "@anthers/web-shared/rpc";
-import type { AccessResult, Work, WorkCredit, WorkVersionEntry } from "@anthers/web-shared/types";
+import type { AccessResult, Work, WorkCredit } from "@anthers/web-shared/types";
 import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import { hasSeveralOwners, ownerNames } from "@anthers/web-shared/work-owners";
 import {
@@ -85,18 +85,13 @@ import SanitizedHtml from "../ui/SanitizedHtml";
 /** A Work as the detail endpoint returns it — with its creator and posting history. */
 export type WorkDetail = Work & {
 	/**
-	 * The creator, as much as a card needs — the name, thumbnail and bio the Showings
-	 * panel's creator card shows, plus whether this user already follows them. The
-	 * page's endpoint sends all of it; the owner's editor fills the same shape from the
-	 * signed-in account.
+	 * The creator, as much as the page needs — the name, avatar and handle the byline
+	 * names them by.
 	 */
 	creator?: {
 		handle: string;
 		displayName: string | null;
 		avatar: string | null;
-		bio?: string | null;
-		isFollowing?: boolean;
-		followerCount?: number;
 	};
 	/** Whether the creator can actually take a direct payment (Connect onboarded). */
 	creatorHasStripe?: boolean;
@@ -112,23 +107,6 @@ export type WorkDetail = Work & {
 		isPublished: boolean;
 		postedAt: string | null;
 	}[];
-	/**
-	 * Where this Work can be found — the facts of the Showings panel. The creator's
-	 * profile is read off `creator`; the Projects carrying it ride here, in the order
-	 * the project places them, and the published posts whose titles name it are the
-	 * conversations about it. Channels, collections and collaborations follow when
-	 * their machinery exists; the panel's stub text is the promise's current shape.
-	 */
-	shownOn?: {
-		projects: Array<{ slug: string; title: string }>;
-		posts?: Array<{
-			slug: string;
-			publicId: number;
-			title: string | null;
-			displayTitle: string | null;
-			publishedAt: string | null;
-		}>;
-	};
 };
 
 /** The title's typography, so a control standing in for the title reads as the title. */
@@ -637,12 +615,6 @@ export interface WorkBylineProps {
 	 * (Parker, 2026-11-06). A user's page sends nothing and gets `WorkDateLine`.
 	 */
 	dates?: ReactNode;
-	/**
-	 * Versions added after release, oldest first. The newest rides the date line; the
-	 * Details tab lists every one. Empty or absent means the Work has not changed since
-	 * it went public.
-	 */
-	versions?: WorkVersionEntry[];
 }
 
 /**
@@ -662,37 +634,14 @@ export interface WorkBylineProps {
  * (Parker, 2026-10-19), so a user finds the raw ATProto record where the release is
  * stated. A draft, with no release date, renders nothing.
  *
- * The versions added *after* release ride that line too: how many there have been, and the
- * newest by name and date. That is the page's one-line statement that the Work has been
- * maintained, and it exists because a single date reads as the only upload the Work ever
- * had. Every such version is listed in the Details tab; this line is the summary.
+ * The versions added after release are listed in the Details tab and nowhere else: the
+ * byline used to carry a one-line summary of them, and the list already says the same
+ * thing in full (Parker, 2026-12-28).
  */
-export function WorkByline({
-	work,
-	title,
-	actions,
-	chips,
-	kindChip,
-	dates,
-	versions = [],
-}: WorkBylineProps) {
+export function WorkByline({ work, title, actions, chips, kindChip, dates }: WorkBylineProps) {
 	const creatorName = hasSeveralOwners(work.owners)
 		? ownerNames(work.owners)
 		: work.creator?.displayName || work.creator?.handle || "this creator";
-	// The newest version added after release. History before the release is the creator's
-	// and the release build is the baseline, so an empty list means nothing has changed
-	// since the Work went public. The count is stated because one date on its own reads as
-	// the only upload the Work ever had, which is the impression this line exists to correct.
-	const latestVersion = versions.at(-1) ?? null;
-	const latestDate = latestVersion ? formatVersionDate(latestVersion.addedAt) : null;
-	const latestNamed = latestVersion?.versionLabel
-		? `${latestVersion.versionLabel} on ${latestDate}`
-		: latestDate;
-	const versionSummary = latestVersion
-		? versions.length === 1
-			? `Updated once since release, ${latestNamed}`
-			: `Updated ${versions.length} times since release, most recently ${latestNamed}`
-		: null;
 	const creatorEl = hasSeveralOwners(work.owners) ? (
 		<span className="flex items-center gap-2">
 			<ComboAvatar owners={work.owners ?? []} size={24} />
@@ -748,7 +697,6 @@ export function WorkByline({
 			</div>
 			<div className="flex flex-col items-center gap-0.5 text-sm text-base-content/60">
 				{dates ?? <WorkDateLine work={work} scheduled={work.scheduledReleaseAt} />}
-				{versionSummary && <p>{versionSummary}</p>}
 			</div>
 		</header>
 	);
@@ -1283,8 +1231,7 @@ export function WorkDescription({ work }: { work: WorkDetail }) {
 /**
  * The description's body for the editor's inline read — the same truncation
  * `WorkDescription` carries, in the plain paragraph the edit textarea wrote: the
- * creator's copy is the user's Details tab rendering, and no read of the page should
- * promise a length the user's page does not keep.
+ * creator's copy carries the same length the user's page keeps.
  */
 export function DescriptionBody({ description }: { description: string | null }) {
 	const truncated = (description?.length ?? 0) > DESCRIPTION_THRESHOLD;

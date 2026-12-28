@@ -10,13 +10,15 @@
  * styling that says so — the editing banner, the pencils, the working tables inside a
  * field's edit state, and the Media Status card.
  *
- * Below the deliverable the page is two columns: the left is the **Info tab group**
- * (Details · Credits · Ratings · Accessibility) shared with the user's rendering
- * of the same page (`WorkInfoTabs`), the right is **Reviews · Showings**
- * (`WorkSideColumn`). The creator's four ways to look at the page live in the **top bar's
- * View As control**, not in a tab (Parker, 2026-11-07). Each section the
- * creator can edit has one pencil — the pair opens and closes the section's fields as
- * one act, and only the fields whose values moved are sent; there is no page-wide Save.
+ * Below the deliverable the page is one column: the **Info tab row** (Details · Credits ·
+ * Ratings · Accessibility, plus Collaborators for an owner) shared with the user's
+ * rendering of the same page (`WorkInfoTabs`), with **Reviews** below it full width
+ * (`WorkReviewsSection`). The description reads as prose under the byline, with its own
+ * pencil, and is no longer inside the Details tab (Parker, 2026-12-28). The creator's
+ * four ways to look at the page live in the **top bar's View As control**, not in a tab
+ * (Parker, 2026-11-07). Each section the creator can edit has one pencil — the pair opens
+ * and closes the section's fields as one act, and only the fields whose values moved are
+ * sent; there is no page-wide Save.
  *
  * ⭐ **The pencils are always visible, and each section owns one** (Parker, 2026-11-07).
  * Hover-reveal was retired because an unfilled field left nothing to hover for it; every
@@ -164,7 +166,6 @@ import { formatTime } from "../media/transport/format";
 import SeekBar from "../media/transport/SeekBar";
 import TransportButton from "../media/transport/TransportButton";
 import ProjectPricing from "../project/ProjectPricing";
-import WorkReviews from "../project/WorkReviews";
 import { contentTypeMeta } from "../ui/ContentTypeBadge";
 import CaptionsSummary from "./CaptionsSummary";
 import { InlineField, SectionPencil, useSectionEdit } from "./Editing";
@@ -177,7 +178,6 @@ import {
 	DescriptionBody,
 	isGoods,
 	isWriting,
-	WORK_DESCRIPTION_CLASS,
 	WORK_DETAILS_HEADING_CLASS,
 	WORK_LYRICS_CLASS,
 	WorkByline,
@@ -192,7 +192,7 @@ import {
 } from "./WorkLayout";
 import WorkMediaFrame from "./WorkMediaFrame";
 import WorkMediaManager, { type MediaManagerTab } from "./WorkMediaManager";
-import WorkSideColumn, { ShowingsStub } from "./WorkSideColumn";
+import WorkReviewsSection from "./WorkReviewsSection";
 import { WorkTagChips, WorkTagPicker } from "./WorkTags";
 import WorkVersionsSection from "./WorkVersionsSection";
 
@@ -202,14 +202,18 @@ const RichTextEditor = lazy(() => import("@anthers/web-shared/editor/RichTextEdi
 const IN_PLACE =
 	"rounded-md border border-transparent bg-transparent px-2 -mx-2 hover:border-base-300 focus:border-primary focus:outline-none";
 
-/** The in-place style a control gets while it is EMPTY — a placeholder in an invisible
- * field would read as stray text on the page, so an empty control carries a quiet border
- * that says a field is here. */
-const IN_PLACE_EMPTY =
-	"rounded-md border border-base-300 bg-transparent px-2 -mx-2 hover:border-primary/40 focus:border-primary focus:outline-none placeholder:text-base-content/40";
-
 /** A text area that grows with what is in it, the way the text it stands in for would. */
 const GROWS = "resize-none [field-sizing:content]";
+
+/**
+ * The description field's textarea, in the two complete class strings its states wear —
+ * the description's typography, in place when the Work has words and with a quiet border
+ * when it is empty. Spelled out so every utility stays visible to the scanner.
+ */
+const DESCRIPTION_FIELD =
+	"max-w-none text-base-content/80 rounded-md border border-transparent bg-transparent px-2 -mx-2 hover:border-base-300 focus:border-primary focus:outline-none resize-none [field-sizing:content] w-full min-h-16";
+const DESCRIPTION_FIELD_EMPTY =
+	"max-w-none text-base-content/80 rounded-md border border-base-300 bg-transparent px-2 -mx-2 hover:border-primary/40 focus:border-primary focus:outline-none placeholder:text-base-content/40 resize-none [field-sizing:content] w-full min-h-16";
 
 /**
  * What every release-warning marker in the editor says on hover (Parker, 2026-11-06): the
@@ -244,7 +248,7 @@ export default function OwnerWorkEditor({
 
 	/** Adopt a row the server answered: a save or a media re-read writes here. */
 	const adopt = (updated: Work) => {
-		setCurrent((prev) => ({ ...prev, ...updated, shownOn: prev.shownOn }));
+		setCurrent((prev) => ({ ...prev, ...updated }));
 	};
 
 	// ── The fields, as the row holds them ──
@@ -488,7 +492,6 @@ export default function OwnerWorkEditor({
 		setCurrent((prev) => ({
 			...prev,
 			...fresh,
-			shownOn: prev.shownOn,
 		}));
 		if (!thumbnailTouched.current && fresh.thumbnail) {
 			setThumbnailUrl(fresh.thumbnail);
@@ -1347,62 +1350,33 @@ export default function OwnerWorkEditor({
 	})();
 
 	/**
-	 * The Details tab's one edit (Parker, 2026-11-07): description and tags open together,
-	 * and the save sends only the field that changed. The tab's action column carries the
-	 * pencil/pair, so the read and edit views occupy the same box.
+	 * The Details tab's one edit (Parker, 2026-11-07): the tags, with the description now
+	 * edited in place under the byline where a user reads it (Parker, 2026-12-28). The
+	 * tab's action column carries the pencil/pair, so the read and edit views occupy the
+	 * same box.
 	 */
-	const detailsEdit = useSectionEdit<{ description: string; tags: string[] }>({
-		label: "Details",
-		saved: { description, tags },
+	const tagsEdit = useSectionEdit<string[]>({
+		label: "Tags",
+		saved: tags,
 		save: async (draft) => {
-			const updates: Partial<WorkInput> = {};
-			const nextDescription = draft.description.trim();
-			if (nextDescription !== description) updates.description = nextDescription;
-			const nextTags = normalizeWorkTags(draft.tags);
-			if (JSON.stringify(nextTags) !== JSON.stringify(tags)) updates.tags = nextTags;
-			if (Object.keys(updates).length === 0) return;
-			await saveFields(updates);
-			if (updates.description !== undefined) setDescription(nextDescription);
-			if (updates.tags !== undefined) setTags(nextTags);
+			const nextTags = normalizeWorkTags(draft);
+			if (JSON.stringify(nextTags) === JSON.stringify(tags)) return;
+			await saveFields({ tags: nextTags });
+			setTags(nextTags);
 		},
 	});
 
 	const detailsSectionContent = (
 		<div className="flex flex-col gap-6">
 			<section className="flex flex-col gap-2">
-				<h3 className={WORK_DETAILS_HEADING_CLASS}>Description</h3>
-				{detailsEdit.editing ? (
-					<div>
-						<textarea
-							aria-label="Description"
-							className={`${WORK_DESCRIPTION_CLASS} ${description ? IN_PLACE : IN_PLACE_EMPTY} ${GROWS} w-full min-h-16`}
-							value={detailsEdit.draft.description}
-							onChange={(e) =>
-								detailsEdit.setDraft({ ...detailsEdit.draft, description: e.target.value })
-							}
-							rows={3}
-							placeholder="Describe this Work…"
-						/>
-						<p className="text-xs text-base-content/50">
-							Shown to everyone, including people who haven't unlocked this.
-						</p>
-					</div>
-				) : (
-					<DescriptionBody description={description} />
-				)}
-			</section>
-			<section className="flex flex-col gap-2">
 				<h3 className={WORK_DETAILS_HEADING_CLASS}>Tags</h3>
-				{detailsEdit.editing ? (
-					<WorkTagPicker
-						selected={detailsEdit.draft.tags}
-						onChange={(next) => detailsEdit.setDraft({ ...detailsEdit.draft, tags: next })}
-					/>
+				{tagsEdit.editing ? (
+					<WorkTagPicker selected={tagsEdit.draft} onChange={tagsEdit.setDraft} />
 				) : (
 					<WorkTagChips tags={tags} />
 				)}
 			</section>
-			{detailsEdit.error && <p className="text-xs text-error">{detailsEdit.error}</p>}
+			{tagsEdit.error && <p className="text-xs text-error">{tagsEdit.error}</p>}
 		</div>
 	);
 
@@ -1807,7 +1781,7 @@ export default function OwnerWorkEditor({
 			key: "details",
 			label: "Details",
 			content: detailsSectionContent,
-			action: detailsEdit.actions,
+			action: tagsEdit.actions,
 		},
 		{
 			key: "credits",
@@ -2034,21 +2008,6 @@ export default function OwnerWorkEditor({
 		}
 	}
 
-	const sideTabs = [
-		{
-			key: "reviews",
-			label: "Reviews",
-			// The Sticker for a Work rides a review, added from the review editor itself
-			// (Parker, 2026-09-13) — there is no give on the Work page.
-			content: <WorkReviews workId={current.id} creatorId={current.creatorId ?? null} />,
-		},
-		{
-			key: "showings",
-			label: "Showings",
-			content: <ShowingsStub work={current} />,
-		},
-	];
-
 	return (
 		<WorkColumn type={current.type} wide tight>
 			{/* The editing banner is gone (Parker, 2026-10-16): editing is inline, the
@@ -2219,25 +2178,57 @@ export default function OwnerWorkEditor({
 				chips={accessField}
 			/>
 
-			{/* ── The record's halves. The rule between them is its own grid column, a
-			    two-pixel span the row's full height: it stands at the player's midline and
-			    reaches the content area's bottom, which a border on one half only ever
-			    reached that half (Parker's third pass, 2026-10-13). Above the whole pair,
-			    the same hair laid flat (Parker, 2026-10-16), as the visitor's page draws. ── */}
-			<div aria-hidden className="h-0.5 bg-base-content/20" />
-			<div className="grid lg:grid-cols-[minmax(0,1fr)_2px_minmax(0,1fr)]">
-				<div id="work-info-tabs" className="lg:pr-4">
-					<WorkInfoTabs
-						tabs={infoTabs}
-						activeKey={activeInfoTab}
-						onActiveChange={setActiveInfoTab}
-					/>
-				</div>
-				<div aria-hidden className="w-0.5 self-stretch bg-base-content/20 max-lg:hidden" />
-				<div className="lg:pl-4">
-					<WorkSideColumn tabs={sideTabs} work={current} />
-				</div>
+			{/* The description sits as prose under the byline, where a user reads it, and
+			    carries its own pencil (Parker, 2026-12-28). It was the Details tab's field
+			    before the description moved out of the tab and onto the page. */}
+			<div className="mx-auto w-full max-w-2xl">
+				<InlineField<string>
+					label="Description"
+					saved={description}
+					className="w-full"
+					renderRead={() =>
+						description ? (
+							writing ? (
+								<DescriptionBody description={description} />
+							) : (
+								<WorkDescription work={asRead} />
+							)
+						) : (
+							<p className="text-sm text-base-content/40">Nothing written yet.</p>
+						)
+					}
+					renderEdit={(draft, setDraft) => (
+						<div>
+							<textarea
+								aria-label="Description"
+								className={description ? DESCRIPTION_FIELD : DESCRIPTION_FIELD_EMPTY}
+								value={draft}
+								onChange={(e) => setDraft(e.target.value)}
+								rows={3}
+								placeholder="Describe this Work…"
+							/>
+							<p className="text-xs text-base-content/50">
+								Shown to everyone, including people who haven't unlocked this.
+							</p>
+						</div>
+					)}
+					save={async (draft) => {
+						const next = draft.trim();
+						if (next === description) return;
+						await saveFields({ description: next });
+						setDescription(next);
+					}}
+				/>
 			</div>
+
+			{/* ── The record, one column: the Info tab row the visitor reads, with Reviews
+			    beneath it full width (Parker, 2026-12-28). Above it, the same hair the
+			    visitor's page draws (Parker, 2026-10-16). ── */}
+			<div aria-hidden className="h-0.5 bg-base-content/20" />
+			<div id="work-info-tabs">
+				<WorkInfoTabs tabs={infoTabs} activeKey={activeInfoTab} onActiveChange={setActiveInfoTab} />
+			</div>
+			<WorkReviewsSection work={current} />
 
 			{error && <p className="text-sm text-error">{error}</p>}
 

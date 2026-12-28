@@ -462,8 +462,7 @@ test("⭐ the review composer carries the Work's chooser, with the same rows", a
 	await signInAsWalker(context);
 	await seedReviewConsumption(page);
 	await page.goto(WORK_PATH);
-	// Reviews is the side column's default tab; the click names it the way its role names it.
-	await page.getByRole("tab", { name: "Reviews", exact: true }).click();
+	// Reviews sits below the Work's tab row, full width and always rendered.
 
 	// ⭐ A Sticker for a Work rides a review (Parker, 2026-09-13), added from this editor.
 	// There is no give on the Work page itself any more.

@@ -104,6 +104,15 @@ test("a video's editing surface is its own page, and the two lead to each other"
 	// The Work itself, the player — the same page a user is drawn.
 	await expect(page.locator("video")).toHaveCount(1);
 
+	// The description reads as prose under the byline without opening a tab, and the
+	// record is one tab row: Reviews stands beneath it and the Showings stub is gone.
+	await expect(page.getByText("A clip whose chapters live in its description.")).toBeVisible();
+	await expect(page.getByRole("tablist", { name: "Work information" })).toBeVisible();
+	await expect(page.getByRole("tablist")).toHaveCount(1);
+	await expect(page.getByRole("tab", { name: "Showings" })).toHaveCount(0);
+	await expect(page.getByRole("tab", { name: "Reviews" })).toHaveCount(0);
+	await expect(page.getByRole("heading", { name: "Other Reviews" })).toBeVisible();
+
 	// Loading is not a save anywhere: with per-field saves there is no page-wide bar at all.
 	await page.waitForLoadState("networkidle");
 	await expect(page.getByText("Unsaved changes")).toHaveCount(0);
@@ -154,6 +163,19 @@ test("a video's editing surface is its own page, and the two lead to each other"
 	// modes do not move when one takes, so the buttons that switched the mode are where
 	// they were, and that is where the way back is.
 	await expect(page.getByRole("group", { name: "View this Work as" })).toBeVisible();
+	// The user's rendering of the same page: the one tab row is Details, Credits,
+	// Ratings, Accessibility (the owner's Collaborators tab is gone, which is what says
+	// the visitor rendering has landed), and the description is prose under the byline
+	// with no tab open.
+	await expect(page.getByRole("tab")).toHaveText([
+		"Details",
+		"Credits",
+		"Ratings",
+		"Accessibility",
+	]);
+	await expect(page.getByRole("tablist")).toHaveCount(1);
+	await expect(page.getByRole("tab", { name: "Showings" })).toHaveCount(0);
+	await expect(page.getByText("A clip whose chapters live in its description.")).toBeVisible();
 	await page.getByRole("button", { name: "Creator", exact: true }).click();
 	await expect(page).toHaveURL(/\/works\/[^/?]+$/);
 	await expect(page.getByRole("group", { name: "View this Work as" })).toBeVisible();
@@ -292,12 +314,12 @@ test("a piece of writing is written on its page and reads as an article", async 
 	await page.getByLabel("Anthers Release Date").fill("2020-01-01T09:00");
 	await expect(saveRelease).toBeDisabled();
 
-	// The standfirst is the Description field, edited in the Details tab where a user
-	// reads it as a line of the record.
+	// The standfirst is the Description field, edited in place under the byline where a
+	// user reads it as prose.
 	await page.getByRole("button", { name: "Cancel editing Title and Dates" }).click();
-	await page.getByRole("button", { name: "Edit Details" }).click();
+	await page.getByRole("button", { name: "Edit Description" }).click();
 	await page.getByPlaceholder("Describe this Work…").fill("A standfirst for the walk.");
-	await page.getByRole("button", { name: "Save Details" }).click();
+	await page.getByRole("button", { name: "Save Description" }).click();
 
 	// And a piece of writing is its body, written in the media management card in the
 	// typography the read prints.
@@ -321,8 +343,8 @@ test("a piece of writing is written on its page and reads as an article", async 
 	await expect(article).toBeVisible({ timeout: 15_000 });
 	expect(await article.evaluate((el) => getComputedStyle(el).fontFamily)).toContain("Spectral");
 	// The standfirst sits above the body, under the headline, rather than after the Work.
-	// The description rides in both places now (Parker, 2026-10-14), so the first of the
-	// two is the one above the article — the deliverable's, which the record follows.
+	// The writing's description is its standfirst in the stage and the description field
+	// under the byline, so the first of the two is the stage's, above the article.
 	const standfirst = page.getByText("A standfirst for the walk.").first();
 	const [above, below] = await Promise.all([standfirst.boundingBox(), article.boundingBox()]);
 	expect(above && below && above.y < below.y).toBe(true);
@@ -390,7 +412,7 @@ test("a game's media manager follows its delivery", async ({ page, context }) =>
 });
 
 /**
- * Tags are added and changed in the Details tab, below the description.
+ * Tags are added and changed in the Details tab.
  *
  * The things a form-only build would get wrong are the point: an existing tag shows how
  * many Works use it, a tag nobody has used is still a choice the creator may make (the
@@ -424,7 +446,7 @@ test("a Work's tags are added and removed from the Details tab", async ({ page, 
 	expect(fresh).not.toBe(existing);
 
 	await page.goto(`/creator/works/${work.publicId}/edit`);
-	await page.getByRole("button", { name: "Edit Details" }).click();
+	await page.getByRole("button", { name: "Edit Tags" }).click();
 	const input = page.getByPlaceholder("Search tags, or type a new one…");
 
 	// The existing tag is offered with the count behind it.
@@ -436,7 +458,7 @@ test("a Work's tags are added and removed from the Details tab", async ({ page, 
 	// A tag nobody uses yet says so, and can still be added.
 	await input.fill(fresh);
 	await page.getByRole("button", { name: new RegExp(`Use “${fresh}”`) }).click();
-	await page.getByRole("button", { name: "Save Details" }).click();
+	await page.getByRole("button", { name: "Save Tags" }).click();
 
 	// The read view is the chips, and the server holds the same list.
 	const details = page.getByRole("tabpanel", { name: "Details" });
@@ -448,10 +470,10 @@ test("a Work's tags are added and removed from the Details tab", async ({ page, 
 	expect(stored?.tags).toEqual([existing, fresh]);
 
 	// A Work's tags change at any time: remove both from the same field.
-	await page.getByRole("button", { name: "Edit Details" }).click();
+	await page.getByRole("button", { name: "Edit Tags" }).click();
 	await page.getByRole("button", { name: `Remove tag ${existing}` }).click();
 	await page.getByRole("button", { name: `Remove tag ${fresh}` }).click();
-	await page.getByRole("button", { name: "Save Details" }).click();
+	await page.getByRole("button", { name: "Save Tags" }).click();
 	await expect(details.getByText(existing, { exact: true })).toHaveCount(0);
 	const [cleared] = (await ownWorks()).filter((w) => w.title === title);
 	expect(cleared?.tags).toEqual([]);

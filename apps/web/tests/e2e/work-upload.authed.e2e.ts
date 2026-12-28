@@ -312,10 +312,11 @@ test("a video Work takes its file on the page and edits while the file uploads",
 	await expect(page.getByRole("button", { name: "Save Title and Dates" })).toBeDisabled();
 
 	// The per-field model is what this walk is about: the description saves THROUGH the
-	// upload, not after it — one field, one save, whatever else is in flight.
-	await page.getByRole("button", { name: "Edit Details" }).click();
+	// upload, not after it — one field, one save, whatever else is in flight. The field
+	// is the one under the byline now, not the Details tab.
+	await page.getByRole("button", { name: "Edit Description" }).click();
 	await page.getByPlaceholder("Describe this Work…").fill("Written while it uploaded.");
-	await page.getByRole("button", { name: "Save Details" }).click();
+	await page.getByRole("button", { name: "Save Description" }).click();
 	await expect(page.getByText("Written while it uploaded.")).toBeVisible();
 
 	// ── The file lands while the page is open ───────────────────────────────

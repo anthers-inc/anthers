@@ -1,43 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The tab groups' shared **panel stack** — the one piece that makes switching tabs
- * change nothing about the page's height (Parker, 2026-10-17).
+ * The tab group's **panel stack** — every panel stays mounted, and only the chosen one
+ * takes height.
  *
- * ⭐ **The group is as tall as its tallest panel, always.** Every panel is laid out
- * in the same one grid cell, so the cell sizes to the tallest of them and the group
- * rides that height whichever tab is chosen — the derived-height rule the Work page
- * wanted from the start, with the layout engine doing the deriving: the grid
- * recomputes "the tallest tab" on every reflow, where a height captured in JS at
- * load time would go stale the moment a panel's content arrived or the window
- * rewrapped. `WorkReviews` is the concrete case: its list lands after the page does,
- * so any height captured at load is the panel's empty shape.
- *
- * ⭐ **The inactive panels stay mounted**, `invisible` rather than `hidden` —
- * `display: none` would take a panel out of the layout and the derived height with
- * it. `visibility: hidden` keeps the panel measurable while removing it from the
- * accessibility tree, the tab order and the pointer's way; `inert` answers any
- * focus the browser might hand it programmatically. Staying mounted means a switch
- * changes which panel shows, never what the panels hold: a half-written review or
- * an open field edit survives a flip of tabs instead of being discarded by an
- * unmount. The cost is that a hidden panel fetches what its content fetches
- * (`WorkReviews`'s one request lands with the page on the creator's own page, where
- * the visitor's default tab is not there to ask for it) — the same data, asked
+ * ⭐ **The inactive panels stay mounted**, `hidden` rather than unmounted — `display: none`
+ * takes a panel out of the layout and the accessibility tree, the pointer's way and the tab
+ * order while keeping its React state. A switch changes which panel shows, never what the
+ * panels hold: a half-written review or an open field edit survives a flip of tabs instead
+ * of being discarded by an unmount. The cost is that a hidden panel fetches what its
+ * content fetches (`WorkReviews`'s one request lands with the page on the creator's own
+ * page, where the visitor's default tab is not there to ask for it) — the same data, asked
  * earlier.
  *
- * ⚠️ **What this does not freeze is content.** The group's height still changes when
- * a panel's own content changes — a review arriving, a field opening for edit — and
- * that is the scroll keeper's ground (`Editing.tsx`), not this stack's. A tab
- * switch, which is the one act this exists for, changes nothing.
+ * ⚠️ **The stack used to hold the tallest panel's height, and that was wrong once the page
+ * became one column** (Parker, 2026-12-28). `invisible` kept every panel measuring, so the
+ * group was as tall as its tallest tab and a switch moved nothing — a good trade while the
+ * side column sat beside it. With Reviews now below the tab row, holding a taller tab's
+ * height put a large blank gap between a short Details panel and Reviews, so the panel
+ * takes the height of the tab that is showing and the page below reflows on a switch.
  */
 
 import { useChangePulse } from "@anthers/web-shared/motion";
 import type { ReactNode } from "react";
 
-/**
- * One group's panels, stacked in one grid cell. The shells (`WorkInfoTabs`,
- * `WorkSideColumn`) own the tab bar, the choice and the labels; this owns the
- * height, so both surfaces draw the one rule and cannot drift.
- */
 export default function TabPanels({
 	tabs,
 	activeKey,
@@ -45,10 +30,10 @@ export default function TabPanels({
 }: {
 	/** The group's tabs; only `key` and `content` matter this deep. */
 	tabs: { key: string; content: ReactNode }[];
-	/** The chosen tab's key — every other panel lays out beneath the visible one. */
+	/** The chosen tab's key — every other panel is hidden beneath the visible one. */
 	activeKey: string;
-	/** The panels' id namespace — `work-tab`/`work-side`, matching the buttons'
-	 * `aria-controls` targets in the shells above. */
+	/** The panels' id namespace — `work-tab`, matching the buttons'
+	 * `aria-controls` targets in the shell above. */
 	idPrefix: string;
 }) {
 	// A panel that becomes active replays the shared fade-and-rise; the first render does
@@ -57,10 +42,9 @@ export default function TabPanels({
 	const pulse = useChangePulse(activeKey);
 
 	return (
-		// One cell for every panel — and the track pinned to the container's width with
-		// `minmax(0,1fr)`, because an implicit `auto` track sizes to the widest panel's
-		// max-content and a wide table there (the rating matrix) would widen the whole
-		// stack past the column and over whatever sits beside it.
+		// The track is pinned to the container's width with `minmax(0,1fr)`, because an
+		// implicit `auto` track sizes to the widest panel's max-content and a wide table
+		// there (the rating matrix) would widen the whole page.
 		<div className="grid grid-cols-[minmax(0,1fr)]">
 			{tabs.map((tab) => {
 				const active = tab.key === activeKey;
@@ -70,12 +54,8 @@ export default function TabPanels({
 						role="tabpanel"
 						id={`${idPrefix}-${tab.key}`}
 						aria-labelledby={`${idPrefix}-button-${tab.key}`}
-						// One cell for every panel — the cell is the tallest panel, and the
-						// group holds that height whichever tab is showing.
-						className={`col-start-1 row-start-1 ${
-							active ? (pulse.pulsing ? "animate-panel-in" : "") : "invisible"
-						}`}
-						inert={!active}
+						className={active ? (pulse.pulsing ? "animate-panel-in" : "") : "hidden"}
+						hidden={!active}
 					>
 						{tab.content}
 					</div>
