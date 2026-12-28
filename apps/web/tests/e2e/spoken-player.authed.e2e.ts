@@ -28,7 +28,7 @@
  * The fixture is the media fixture's `episode` — a Work of type `audio`, free and
  * streaming, so none of it is behind a gate and the player it exercises is the real one.
  */
-import { mediaFixtureWork } from "@anthers/db/media-fixture";
+import { MEDIA_FIXTURE_DISPLAY_NAME, mediaFixtureWork } from "@anthers/db/media-fixture";
 import { API_URL, expect, signInAsMediaFixture, test, WEB_ORIGIN } from "./fixtures";
 
 const EPISODE = mediaFixtureWork("episode");
@@ -96,6 +96,37 @@ test("an audio Work page renders the spoken transport — skips and a speed menu
 	// The skip buttons move the position by their fixed step — its own test below.
 });
 
+test("the stage names the episode, its creator and its cover", async ({ page }) => {
+	await page.goto(`/works/${EPISODE.slug}-${EPISODE.publicId}`);
+	const stage = page.locator("[data-media-stage]");
+
+	// The identity is inside the stage, not only in the byline below it.
+	await expect(stage.getByTestId("stage-title")).toHaveText(EPISODE.title);
+	await expect(stage.getByTestId("stage-creator")).toHaveText(MEDIA_FIXTURE_DISPLAY_NAME);
+	await expect(page.locator(PLAYER).getByTestId("stage-identity")).toBeVisible();
+
+	// The Work's own thumbnail, with alt text derived from its title.
+	const cover = stage.getByTestId("stage-cover").locator("img");
+	await expect(cover).toHaveCount(1);
+	await expect(cover).toHaveAttribute("alt", `${EPISODE.title} cover art`);
+
+	// The length is known before anything plays.
+	await expect(page.locator("[data-testid=spoken-remaining]")).toHaveText(/^-(?!0:00)\d+:\d{2}$/);
+});
+
+test("the transport centers the play cluster in the stage", async ({ page }) => {
+	await page.goto(`/works/${EPISODE.slug}-${EPISODE.publicId}`);
+	const stageBox = await page.locator("[data-media-stage]").boundingBox();
+	const playBox = await page
+		.locator(PLAYER)
+		.getByRole("button", { name: "Play", exact: true })
+		.boundingBox();
+	if (!stageBox || !playBox) throw new Error("the stage and its play button were not laid out");
+	const stageCenter = stageBox.x + stageBox.width / 2;
+	const playCenter = playBox.x + playBox.width / 2;
+	expect(Math.abs(playCenter - stageCenter)).toBeLessThan(8);
+});
+
 test("the skip buttons move the position by their fixed step", async ({ browser }) => {
 	// The element-owned mode: the miniplayer is off, so the page owns the <audio> the
 	// skips write into. The shared authed account stays on throughout — this test walks
@@ -150,6 +181,10 @@ test("with the miniplayer off, the episode plays in its own page and no bar rise
 	const context = await localModeContext(browser);
 	const page = await context.newPage();
 	await page.goto(`/works/${EPISODE.slug}-${EPISODE.publicId}`);
+
+	// The element-owned mode knows its length too, before the play press.
+	await expect(page.locator("[data-testid=spoken-remaining]")).toHaveText(/^-(?!0:00)\d+:\d{2}$/);
+
 	await page.locator(PLAYER).getByRole("button", { name: "Play", exact: true }).click();
 
 	// The page's own element is playing — its transport reads Pause — and the

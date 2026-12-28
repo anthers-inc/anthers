@@ -833,6 +833,14 @@ export function WorkDeliverable({
 	/** The Work's own track, for the bar-driven modes of the audio players — see them. */
 	const track = persistentMiniPlayer ? trackFromWork(work) : undefined;
 	/**
+	 * What the listened stage names under its cover, written the way the byline writes
+	 * it: the Work's owners when it has several, else its creator's display name or
+	 * handle. Computed once so every player branch passes the same string.
+	 */
+	const creatorName = hasSeveralOwners(work.owners)
+		? ownerNames(work.owners)
+		: work.creator?.displayName || work.creator?.handle || "this creator";
+	/**
 	 * The meter the page holds, for the kinds that are neither video nor listened
 	 * (their players render their own) — it rides inside the branch's frame so a
 	 * medium's allowance never renders outside the media area it belongs to.
@@ -954,6 +962,10 @@ export function WorkDeliverable({
 						<AudioPlayer
 							stage={framed}
 							src={work.originalUrl}
+							title={work.title}
+							creator={creatorName}
+							thumbnail={work.thumbnail}
+							durationSeconds={work.durationSeconds}
 							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
 							publicAccess={work.publicAccess ?? false}
 							chapters={chapters}
@@ -970,6 +982,10 @@ export function WorkDeliverable({
 							stage={framed}
 							src={work.transcoding.outputFileUrl}
 							waveform={work.transcoding.waveformData ?? undefined}
+							title={work.title}
+							creator={creatorName}
+							thumbnail={work.thumbnail}
+							durationSeconds={work.durationSeconds}
 							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
 							publicAccess={work.publicAccess ?? false}
 							chapters={chapters}
@@ -1002,6 +1018,10 @@ export function WorkDeliverable({
 							stage={framed}
 							src={work.originalUrl}
 							workId={work.id}
+							title={work.title}
+							creator={creatorName}
+							thumbnail={work.thumbnail}
+							durationSeconds={work.durationSeconds}
 							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
 							publicAccess={work.publicAccess ?? false}
 							chapters={chapters}
@@ -1019,6 +1039,10 @@ export function WorkDeliverable({
 							src={work.transcoding.outputFileUrl}
 							workId={work.id}
 							waveform={work.transcoding.waveformData ?? undefined}
+							title={work.title}
+							creator={creatorName}
+							thumbnail={work.thumbnail}
+							durationSeconds={work.durationSeconds}
 							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
 							publicAccess={work.publicAccess ?? false}
 							chapters={chapters}
