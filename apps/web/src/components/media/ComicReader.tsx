@@ -359,7 +359,7 @@ export default function ComicReader({
 			easing: EASE_SETTLE,
 		});
 		return () => {
-			// Cancelling rejects `finished`; nothing awaits it, and a host that surfaces that
+			// Canceling rejects `finished`; nothing awaits it, and a host that surfaces that
 			// rejection as unhandled must not turn a fast turn into an error.
 			animation.finished.catch(() => {});
 			animation.cancel();
