@@ -22,6 +22,7 @@ import {
 	ANTHERS_BADGES,
 	cardFeeDisplay,
 	supportBreakdownDisplay,
+	taxServiceFeeDisplay,
 	withTaxDisplay,
 } from "@anthers/shared/constants";
 import { RIVAL_SPEND, STOREFRONT_CROSSOVER } from "@anthers/shared/figures";
@@ -318,11 +319,12 @@ export function computeMonth(lines: Record<LineKey, SpendLine>, rePoint: RePoint
 	if (purchases.on && purchases.items > 0 && purchases.itemPrice > 0) {
 		const p = purchases.itemPrice;
 		const card = cardFeeDisplay(p);
+		const taxService = taxServiceFeeDisplay(p);
 		purchaseRows.push({
 			price: p,
 			items: purchases.items,
 			card,
-			reachAnthers: cent(p - card),
+			reachAnthers: cent(p - card - taxService),
 			reachRival: storefrontItemReach(p),
 		});
 	}

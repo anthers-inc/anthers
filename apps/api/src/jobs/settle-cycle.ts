@@ -175,6 +175,7 @@ async function paidChargesFor(userId: number, month: string): Promise<PaidCharge
 		.select({
 			invoiceId: invoices.id,
 			processingFee: invoices.processingFee,
+			tax: invoices.tax,
 			creatorId: invoiceLines.creatorId,
 			amount: invoiceLines.amount,
 		})
@@ -196,6 +197,7 @@ async function paidChargesFor(userId: number, month: string): Promise<PaidCharge
 			charge = {
 				invoiceId: row.invoiceId,
 				processingFee: new Decimal(row.processingFee),
+				tax: new Decimal(row.tax),
 				anthers: new Decimal(0),
 				directed: new Map(),
 			};

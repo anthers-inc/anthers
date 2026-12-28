@@ -166,16 +166,19 @@ export const FAQ_ITEMS = {
 			<div className="space-y-2">
 				<p>
 					Support on Anthers is a <strong>monthly amount you choose</strong>, and every dollar of it
-					goes to creators, to the at-cost card processing, or to Anthers' charitable programs, free
-					access included. It goes one of two ways:
+					goes to creators, to at-cost payment processing (card processing and, where Stripe Tax
+					calculates sales tax, its 0.5% tax-calculation fee), or to Anthers' charitable programs,
+					free access included. It goes one of two ways:
 				</p>
 				<ul className="list-disc list-inside space-y-1 text-base-content/70">
 					<li>
 						<strong>Give a creator a monthly amount</strong>: any amount, sent straight to creators
 						you pick, Patreon-style. <strong>Anthers takes no cut at all.</strong> The only
-						deduction is the at-cost card processing, paid to the processor. On ${SUPPORT.gross} a
-						month alone that is ${SUPPORT.cardFee}, so the creator receives ${SUPPORT.net}. It is
-						one fee on your whole monthly charge, so the more you give in a month, the more of each
+						deductions are at-cost payment processing: card processing, and, where Stripe Tax
+						calculates sales tax, its 0.5% tax-calculation fee. On ${SUPPORT.gross} a month alone
+						that is ${SUPPORT.cardFee} of card processing and at worst ${SUPPORT.taxServiceFee} of
+						tax-service fee, so the creator receives ${SUPPORT.net} at worst. The fees are charged
+						once on your whole monthly charge, so the more you give in a month, the more of each
 						dollar reaches its creator.
 					</li>
 					<li>
@@ -183,8 +186,8 @@ export const FAQ_ITEMS = {
 						monthly Public Access limit. Half of it goes to creators in two ways: the Time Pool,
 						shared out by the time you spend with each creator's freely available work, and a
 						Sticker budget you hand out yourself, which pours into the Time Pool if you leave it
-						unspent. The rest covers your storage allowance at cost and the card fee, and funds the
-						charitable programs, free access included. So the more you give, the more your time is
+						unspent. The rest covers your storage allowance at cost and the payment-processing fees,
+						and funds the charitable programs, free access included. So the more you give, the more your time is
 						worth to the creators you spend it with. Your level is your Badge (Root → Blossom, and a
 						"+" beyond), a point-in-time choice, not a rolling total of past spend, and it gates
 						nothing.
@@ -195,8 +198,9 @@ export const FAQ_ITEMS = {
 					you use. Streaming is free too; the one limit is on <strong>Public Access</strong>, the
 					work creators leave open to everyone, which a free account can watch for{" "}
 					{FREE_PUBLIC_ACCESS_HOURS} hours a month. Anything you bought or cleared a gate for never
-					counts against it. Card processing comes out of what you give, at cost, and leaves the
-					system entirely; sales tax is the only thing added on top of the price.
+					counts against it. Card processing and, where Stripe Tax calculates sales tax, its 0.5%
+					tax-calculation fee come out of what you give, at cost, and leave the system entirely;
+					sales tax is the only thing added on top of the price.
 				</p>
 			</div>
 		),
@@ -215,13 +219,13 @@ export const FAQ_ITEMS = {
 		category: "Subscriptions & Payments",
 		question: "What pays for Anthers' charitable programs, free access included?",
 		answer:
-			"What's left of what is given to Anthers after the two creator lines — the Time Pool and the Sticker budget — your storage allowance at cost, and the at-cost card processing. It is never a cut of anyone's earnings, and direct purchases contribute nothing: Anthers takes no share of a creator's sale. The budget is read obligations-first: lean operating overhead comes off the top, and the programs that keep Anthers open (free access for everyone, free storage for smaller creators) come next, with whatever remains for the wider charitable programs. Admin is held to no more than 30% of revenue, so at least 70% goes to programs and services (the CharityNavigator bar). Counting free access and free storage as the charitable programs they are, the great majority of it is charitable.",
+			"What's left of what is given to Anthers after the two creator lines — the Time Pool and the Sticker budget — your storage allowance at cost, and the at-cost payment processing (card processing plus, where Stripe Tax calculates tax, its 0.5% tax-calculation fee). It is never a cut of anyone's earnings, and direct purchases contribute nothing: Anthers takes no share of a creator's sale. The budget is read obligations-first: lean operating overhead comes off the top, and the programs that keep Anthers open (free access for everyone, free storage for smaller creators) come next, with whatever remains for the wider charitable programs. Admin is held to no more than 30% of revenue, so at least 70% goes to programs and services (the CharityNavigator bar). Counting free access and free storage as the charitable programs they are, the great majority of it is charitable.",
 	},
 	"direct-purchases": {
 		category: "Subscriptions & Payments",
 		question: "How do direct purchases work?",
 		answer:
-			"Direct purchases (a game, an album, a one-time download) are Anthers at a 0% cut: we keep nothing at all. The creator sets the listed price, and that price plus your state's sales tax is exactly what you pay; there are no other additions. One real cost comes out of that price: card processing, paid to the payment processor. Downloading what you bought is free, every time, on every device, for as long as you have the account; there is nothing to run out of. The receipt shows every cent, and none of it is ours.",
+			"Direct purchases (a game, an album, a one-time download) are Anthers at a 0% cut: we keep nothing at all. The creator sets the listed price, and that price plus your state's sales tax is exactly what you pay; there are no other additions. Real costs come out of that price: card processing, and, where Stripe Tax calculates sales tax, its 0.5% tax-calculation fee, both paid to the payment processor. Downloading what you bought is free, every time, on every device, for as long as you have the account; there is nothing to run out of. The receipt shows every cent, and none of it is ours.",
 	},
 	gates: {
 		category: "Subscriptions & Payments",
@@ -254,7 +258,7 @@ export const FAQ_ITEMS = {
 	"creator-take-home": {
 		category: "Creators",
 		question: "How much do creators keep?",
-		answer: `Anthers takes no cut of creator earnings: 0% platform fee, on everything. Creators are funded two ways. Half of what users give Anthers goes to creators, split between the Time Pool (paid out by the time people spend with their work) and each giver's Sticker budget (handed out by hand, with whatever is left unspent joining the by-time split). What users give a creator directly goes to that creator too. The only deduction anywhere is a cost paid to a third party: card processing. A directed $${SUPPORT.gross} a month reaches its creator as $${SUPPORT.net} at worst, and a $${GAME_10.price} game sale returns $${GAME_10.creatorReceives} whatever the download size. Every account gets ${FREE_STORAGE_GIB} GiB of free storage, for a creator's catalog and their own cloud saves alike; each Badge rung bundles more, and past your Badge's allowance the only thing a creator pays is their own storage at our object store's rate, with no mark-up. That is entirely their choice. A Work anybody has saved is kept by Anthers as a charitable program at its own cost, so preserving what people bought never draws a creator's or a user's allowance.`,
+		answer: `Anthers takes no cut of creator earnings: 0% platform fee, on everything. Creators are funded two ways. Half of what users give Anthers goes to creators, split between the Time Pool (paid out by the time people spend with their work) and each giver's Sticker budget (handed out by hand, with whatever is left unspent joining the by-time split). What users give a creator directly goes to that creator too. The only deductions anywhere are costs paid to a third party: card processing, and, where Stripe Tax calculates sales tax, its 0.5% tax-calculation fee. A directed $${SUPPORT.gross} a month reaches its creator as $${SUPPORT.net} at worst, and a $${GAME_10.price} game sale returns $${GAME_10.creatorReceives} at worst, whatever the download size. Every account gets ${FREE_STORAGE_GIB} GiB of free storage, for a creator's catalog and their own cloud saves alike; each Badge rung bundles more, and past your Badge's allowance the only thing a creator pays is their own storage at our object store's rate, with no mark-up. That is entirely their choice. A Work anybody has saved is kept by Anthers as a charitable program at its own cost, so preserving what people bought never draws a creator's or a user's allowance.`,
 	},
 	"what-can-i-publish": {
 		category: "Creators",
@@ -296,7 +300,7 @@ export const FAQ_ITEMS = {
 	"creator-costs": {
 		category: "Creators",
 		question: "What does it cost to publish here?",
-		answer: `Publishing costs nothing, and neither does delivery: a creator is never billed for somebody streaming or downloading their work, at any size and at any volume. There is exactly one creator-side charge, and it is storage past your Badge's allowance: your first ${FREE_STORAGE_GIB} GiB are free, each Badge rung bundles more, and past that you pay our storage provider's rate, with no mark-up; what we charge is what the bytes cost. Anthers takes no cut of anything you earn, so nothing else comes out of what reaches you except the card processing the payment network charges.`,
+		answer: `Publishing costs nothing, and neither does delivery: a creator is never billed for somebody streaming or downloading their work, at any size and at any volume. There is exactly one creator-side charge, and it is storage past your Badge's allowance: your first ${FREE_STORAGE_GIB} GiB are free, each Badge rung bundles more, and past that you pay our storage provider's rate, with no mark-up; what we charge is what the bytes cost. Anthers takes no cut of anything you earn, so nothing else comes out of what reaches you except at-cost payment processing: card processing and, where Stripe Tax calculates sales tax, its 0.5% tax-calculation fee.`,
 	},
 	"creator-ownership": {
 		category: "Creators",

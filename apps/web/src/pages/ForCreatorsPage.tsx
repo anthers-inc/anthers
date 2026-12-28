@@ -62,6 +62,7 @@ import {
 	PUBLIC_ACCESS_PRICE,
 	STORAGE_PER_GIB_MONTH_LABEL,
 	stickerBudgetFor,
+	taxServiceFeeDisplay,
 	thresholdForBadge,
 	timePoolByTimeFor,
 	timePoolFor,
@@ -152,8 +153,9 @@ export default function ForCreatorsPage() {
 							Anthers is Patreon, Bandcamp, Steam, and itch.io in one place: videos, games, music,
 							writing, comics, software, and more under one roof, with one identity and one
 							audience. Anthers takes <strong>0%</strong> of every dollar given to you and every
-							sale; there is no cut and no skim. The only deduction is the at-cost card processing,
-							paid to the processor and never to us.
+							sale; there is no cut and no skim. The only deductions are at-cost payment processing:
+							card processing and, where Stripe Tax calculates sales tax, its 0.5% tax-calculation
+							fee. Both go to the processor and never to us.
 						</p>
 					</Reveal>
 					<Reveal delay={300}>
@@ -237,7 +239,8 @@ export default function ForCreatorsPage() {
 					<H2>When someone pays you, that's what you get paid</H2>
 					<Lede>
 						What a fan gives you and anything they buy from you carry no platform cut at all, so the
-						only thing that comes out is the at-cost card processing. Streaming is the other side:
+						only things that come out are at-cost payment processing: card processing and, where
+						Stripe Tax calculates sales tax, its 0.5% tax-calculation fee. Streaming is the other side:
 						it makes your work discoverable, serves it at cost, and pays you from the Time Pool for
 						the time people spend with it.
 					</Lede>
@@ -278,6 +281,10 @@ export default function ForCreatorsPage() {
 									label={`Card processing (${(CARD_RATE * 100).toFixed(1)}% + $${CARD_FLAT.toFixed(2)})`}
 									amount={`−$${SALE_10_2GIB.cardFee}`}
 								/>
+								<ReceiptLine
+									label="Stripe tax service (0.5% where it calculates tax)"
+									amount={`−$${SALE_10_2GIB.taxServiceFee}`}
+								/>
 								<ReceiptLine label="Delivery (unlimited downloads, any size)" amount="−$0.00" />
 								<ReceiptLine label="Anthers (no cut)" amount="−$0.00" />
 								<div className="my-1 border-t border-base-content/10" />
@@ -289,18 +296,19 @@ export default function ForCreatorsPage() {
 								/>
 							</div>
 							<p className="mt-3 text-xs leading-relaxed text-base-content/45">
-								The buyer pays your listed price plus sales tax, and nothing else. The one deduction
-								goes to the payment processor, never to Anthers. Delivery costs nothing however
-								large the file or however often it is downloaded.
+								The buyer pays your listed price plus sales tax, and nothing else. The deductions
+								are card processing and, where Stripe Tax calculates tax, its 0.5% tax-calculation
+								fee; both go to the payment processor, never to Anthers. Delivery costs nothing
+								however large the file or however often it is downloaded.
 							</p>
 						</Card>
 					</Reveal>
 					<Reveal delay={110} className="h-full">
 						<div className="flex h-full flex-col justify-center gap-6">
 							<PricePoint icon={<ShieldCheckIcon className="h-5 w-5" />} title="No Percentage Cut">
-								Anthers takes nothing from a sale or from monthly support. The only deduction is the
-								at-cost card processing, which goes to the processor and is shown before anyone pays
-								or publishes.
+								Anthers takes nothing from a sale or from monthly support. The only deductions are
+								at-cost payment processing: card processing and, where Stripe Tax calculates sales
+								tax, its 0.5% tax-calculation fee, both shown before anyone pays or publishes.
 							</PricePoint>
 							<PricePoint icon={<EyeIcon className="h-5 w-5" />} title="Full Visibility">
 								Every line is itemized and explained, so buyers know what they are paying for and
@@ -314,7 +322,8 @@ export default function ForCreatorsPage() {
 							</PricePoint>
 							<PricePoint icon={<HeartIcon className="h-5 w-5" />} title="Nonprofit, Not a Margin">
 								What is left of a fan's monthly support to Anthers after the creators, the storage
-								reserve, and the card fee funds the charitable programs, free access included.
+								reserve, and the payment-processing fees funds the charitable programs, free access
+								included.
 								Anthers is a nonprofit: no investors and no profit-taking.
 							</PricePoint>
 						</div>
@@ -343,8 +352,9 @@ export default function ForCreatorsPage() {
 					<Reveal delay={220} className="h-full">
 						<PricingOption title="Fixed Price">
 							Set the price a buyer sees, and we show you exactly what you will receive before you
-							publish. The only deduction is the at-cost card processing, paid to a third party and
-							never to us. Downloads are free, at any size.
+							publish. The only deductions are at-cost payment processing: card processing and, where
+							Stripe Tax calculates sales tax, its 0.5% tax-calculation fee, both paid to a third
+							party and never to us. Downloads are free, at any size.
 						</PricingOption>
 					</Reveal>
 				</div>
@@ -567,10 +577,11 @@ export default function ForCreatorsPage() {
 									we show you exactly what you will receive before you publish
 								</li>
 								<li>
-									The only deduction is the at-cost card processing (paid to a third party, never a
+									The only deductions are at-cost payment processing (paid to a third party, never a
 									cent to Anthers): on a {BADGE_SPEND_STR} monthly amount that comes to{" "}
-									{BADGE_CARD_STR}, so you receive {BADGE_NET_STR} at worst. Delivery is free, at
-									any size and any number of downloads
+									{BADGE_CARD_STR} of card processing and at worst {BADGE_TAX_STR} of tax-service
+									fee, so you receive {BADGE_NET_STR} at worst. Delivery is free, at any size and
+									any number of downloads
 								</li>
 							</ul>
 							This is where "0% cut" is simply true, with nothing to qualify.
@@ -1103,10 +1114,14 @@ const STREAM_FAN_HOURS = 28;
 const STREAM_FAN_SPEND = STREAM_FAN_SUPPORT;
 const STREAM_FAN_POOL = timePoolFor(STREAM_FAN_SUPPORT);
 const STREAM_FAN_CARD = cardFeeDisplay(STREAM_FAN_SPEND);
+const STREAM_FAN_TAX = taxServiceFeeDisplay(STREAM_FAN_SPEND);
 const perHour = (total: number) => `~$${(total / STREAM_FAN_HOURS).toFixed(2)}`;
 const STREAM_HR_PAY = perHour(STREAM_FAN_POOL);
 const STREAM_HR_CARD = perHour(STREAM_FAN_CARD);
-const STREAM_HR_FOUNDATION = perHour(STREAM_FAN_SPEND - STREAM_FAN_POOL - STREAM_FAN_CARD);
+const STREAM_HR_TAX = perHour(STREAM_FAN_TAX);
+const STREAM_HR_FOUNDATION = perHour(
+	STREAM_FAN_SPEND - STREAM_FAN_POOL - STREAM_FAN_CARD - STREAM_FAN_TAX,
+);
 /** "a Sprout fan ($6/mo, ~28 hrs/month)" — the shared preamble for the stream notes. */
 const STREAM_FAN = `a Sprout fan (${fmtMoney(STREAM_FAN_SPEND)}/mo to Anthers, ~${STREAM_FAN_HOURS} hrs/month)`;
 
@@ -1136,7 +1151,9 @@ const BADGE_SPEND_STR = `$${BADGE_SPEND.toFixed(2)}`;
  * $0.30 further and pays you more. */
 const BADGE_CARD = cardFeeDisplay(BADGE_SPEND);
 const BADGE_CARD_STR = `$${BADGE_CARD.toFixed(2)}`;
-const BADGE_NET_STR = `$${(BADGE_SPEND - BADGE_CARD).toFixed(2)}`;
+const BADGE_TAX = taxServiceFeeDisplay(BADGE_SPEND);
+const BADGE_TAX_STR = `$${BADGE_TAX.toFixed(2)}`;
+const BADGE_NET_STR = `$${(BADGE_SPEND - BADGE_CARD - BADGE_TAX).toFixed(2)}`;
 /** Rival all-in take-home on the same monthly support: list × (1 − cutRate),
  * minus the at-cost card fee unless the rival absorbs processing (as YouTube
  * Memberships and Twitch do). Competitor rates are rough public estimates. */
@@ -1146,7 +1163,7 @@ const rivalBadgeAllIn = (cutRate: number, absorbsProcessing = false) => {
 };
 const rivalTakes = (cutRate: number) => `$${(BADGE_SPEND * cutRate).toFixed(2)}`;
 const BADGE_SCENARIO = `A fan gives you ${BADGE_SPEND_STR} a month`;
-const BADGE_NOTE = `A Badge recurs until the fan changes it, and Anthers takes no cut of it; the only deduction is the at-cost card fee, which goes to the processor. That fee is charged once on the fan's WHOLE monthly charge and split pro-rata, so a fan who also backs other creators pays you more, not less. The figure shown is the worst case: this as their entire charge. Rival figures are all-in take-home at the same ${BADGE_SPEND_STR}: their stated cut plus the same card processing everyone pays, except where the rival absorbs it.`;
+const BADGE_NOTE = `A Badge recurs until the fan changes it, and Anthers takes no cut of it; the only deductions are at-cost payment processing: card processing and, where Stripe Tax calculates sales tax, its 0.5% tax-calculation fee, both going to the processor. The fees are charged once on the fan's WHOLE monthly charge and split pro-rata, so a fan who also backs other creators pays you more, not less. The figure shown is the worst case: this as their entire charge. Rival figures are all-in take-home at the same ${BADGE_SPEND_STR}: their stated cut plus the same card processing everyone pays, except where the rival absorbs it.`;
 
 /** Rival all-in take-home on a sale: list × (1 − cutRate), minus the at-cost card
  * fee unless the rival absorbs processing (as Steam and Apple do — they fold the
@@ -1187,46 +1204,58 @@ const streamReceipt: Line[] = [
 		amount: STREAM_HR_CARD,
 	},
 	{
+		label: "Stripe Tax Service: 0.5% Where It Calculates Tax, to the Processor",
+		amount: STREAM_HR_TAX,
+	},
+	{
 		label: "Storage Reserve and Anthers Support: What's Left of Their Support",
 		amount: STREAM_HR_FOUNDATION,
 	},
 	{ label: "Anthers Profit", amount: "$0.00" },
 ];
-/** A sale. `net` is your take-home; `card` is the only deduction, and it is paid to
- * Stripe. Anthers charges nothing on a purchase (the fee that used to sit here was
+/** A sale. `net` is your take-home; the deductions are at-cost payment processing, paid
+ * to Stripe. Anthers charges nothing on a purchase (the fee that used to sit here was
  * removed 2026-08-03) and delivery costs nothing (removed 2026-08-12). */
-const purchaseReceipt = (net: string, card: string): Line[] => [
-	{ label: "To You: the Listed Price, Less the Card Cost Below", amount: net },
+const purchaseReceipt = (net: string, card: string, taxService: string): Line[] => [
+	{ label: "To You: the Listed Price, Less the Costs Below", amount: net },
 	{ label: "Card Processing: to the Payment Processor", amount: card },
+	{ label: "Stripe Tax Service: 0.5% Where It Calculates Tax, to the Processor", amount: taxService },
 	{ label: "Delivery: Every Download, on Every Device, Forever", amount: "$0.00" },
 	{ label: "Anthers: No Cut, No Profit", amount: "$0.00" },
 ];
 const merchReceipt: Line[] = [
 	{
-		label: `To You: Your $${SALE_25_PHYSICAL.price} Listed, less the Card Cost`,
+		label: `To You: Your $${SALE_25_PHYSICAL.price} Listed, less the Costs Below`,
 		amount: `$${SALE_25_PHYSICAL.creatorReceives}`,
 	},
 	{
 		label: "Card Processing: to the Payment Processor",
 		amount: `$${SALE_25_PHYSICAL.cardFee}`,
 	},
+	{
+		label: "Stripe Tax Service: 0.5% Where It Calculates Tax, to the Processor",
+		amount: `$${SALE_25_PHYSICAL.taxServiceFee}`,
+	},
 	{ label: "Anthers: No Cut, No Profit", amount: "$0.00" },
 ];
 const badgeReceipt: Line[] = [
-	{ label: "To You: What the Badge Pays, Less the At-Cost Card Share", amount: BADGE_NET_STR },
+	{ label: "To You: What the Badge Pays, Less the At-Cost Shares", amount: BADGE_NET_STR },
 	{ label: "Card Processing: One Fee on the Fan's Whole Monthly Charge", amount: BADGE_CARD_STR },
+	{ label: "Stripe Tax Service: 0.5% Where It Calculates Tax, to the Processor", amount: BADGE_TAX_STR },
 	{ label: "Anthers: No Cut, No Profit", amount: "$0.00" },
 ];
 
 /** The Anthers take-home + receipt for a sale, derived from constants: the list price
- * less at-cost card processing, which since 2026-08-12 is the only deduction — the
- * first download's delivery went with the per-GiB charge, so the work's size no longer
- * enters this at all. Anthers keeps $0 (the purchase fee was removed 2026-08-03). */
+ * less at-cost payment processing (card processing and, where Stripe Tax calculates
+ * tax, its 0.5% tax-calculation fee) — the first download's delivery went with the
+ * per-GiB charge, so the work's size no longer enters this at all. Anthers keeps $0
+ * (the purchase fee was removed 2026-08-03). */
 const anthersPurchase = (price: number): { netStr: string; receipt: Line[] } => {
 	const card = cardFeeDisplay(price);
-	const net = Math.round((price - card) * 100) / 100;
+	const taxService = taxServiceFeeDisplay(price);
+	const net = Math.round((price - card - taxService) * 100) / 100;
 	const fmt = (n: number) => `$${n.toFixed(2)}`;
-	return { netStr: fmt(net), receipt: purchaseReceipt(fmt(net), fmt(card)) };
+	return { netStr: fmt(net), receipt: purchaseReceipt(fmt(net), fmt(card), fmt(taxService)) };
 };
 
 // Pre-compute the Anthers take-home + receipt for each purchase scenario (the
@@ -1633,12 +1662,13 @@ function SolutionExplorer() {
 			</div>
 
 			<p className="mt-5 border-t border-base-content/10 pt-3 text-xs leading-relaxed text-base-content/45">
-				Anthers never takes a profit. On a sale, the only deduction from your listed price is the
-				at-cost card processing, paid to Stripe and never to Anthers, and delivery costs nothing
+				Anthers never takes a profit. On a sale, the only deductions from your listed price are
+				at-cost payment processing: card processing and, where Stripe Tax calculates sales tax, its
+				0.5% tax-calculation fee, both paid to Stripe and never to Anthers. Delivery costs nothing
 				however large the work or however often it is downloaded. On a stream, whatever is left of a
-				fan's support for Anthers after the creators, the storage reserve, and the at-cost card fee
-				funds the charitable programs, free access included. Anthers keeps none of what a fan gives
-				you directly; only the at-cost card fee comes out. Scenario figures are illustrative;
+				fan's support for Anthers after the creators, the storage reserve, and those fees funds the
+				charitable programs, free access included. Anthers keeps none of what a fan gives you
+				directly; only at-cost payment processing comes out. Scenario figures are illustrative;
 				competitor rates are rough public estimates, all-in take-home at the same list price.
 			</p>
 		</Card>

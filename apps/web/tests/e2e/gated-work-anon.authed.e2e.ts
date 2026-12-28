@@ -180,7 +180,7 @@ test.describe("a paid Work, signed out", () => {
 		// The cart stays: a signed-out scratch cart is real and merges at sign-in.
 		await expect(page.getByRole("button", { name: /Add to Cart/ })).toBeVisible();
 		// And the price story the card can tell without the authenticated quote.
-		await expect(card.getByText(/at-cost card processing fee/i)).toBeVisible();
+		await expect(card.getByText(/at-cost payment processing/i)).toBeVisible();
 
 		// The quote was never asked for, so there is no 401 to render or log.
 		expect(quoteRequests, "the signed-out card asked for an authenticated quote").toEqual([]);

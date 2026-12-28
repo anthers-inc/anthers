@@ -49,6 +49,7 @@
 import {
 	CARD_RATE,
 	cardFeeDisplay,
+	taxServiceFeeDisplay,
 	PUBLIC_ACCESS_PRICE,
 	stickerBudgetFor,
 	thresholdForBadge,
@@ -148,8 +149,10 @@ const SEED_SPEND = PUBLIC_ACCESS_PRICE * 2;
 /** What a rival keeps of the same $6 after its headline cut, and its card cost. */
 const rivalKeeps = (cutRate: number) => money(SEED_SPEND * (1 - cutRate));
 const CARD_ON_SEEDS = money(cardFeeDisplay(SEED_SPEND));
-/** What Anthers delivers on the same $6: the support less the at-cost card fee, and no cut. */
-const SEED_NET = money(SEED_SPEND - cardFeeDisplay(SEED_SPEND));
+const TAX_ON_SEEDS = money(taxServiceFeeDisplay(SEED_SPEND));
+/** What Anthers delivers on the same $6: the support less the at-cost card fee and the
+ * worst-case Stripe tax-service fee, and no cut. */
+const SEED_NET = money(SEED_SPEND - cardFeeDisplay(SEED_SPEND) - taxServiceFeeDisplay(SEED_SPEND));
 /** What Patreon delivers on the same $6: 10% platform fee, then the same card cost. */
 const RIVAL_SEED_NET = money(SEED_SPEND * 0.9 - cardFeeDisplay(SEED_SPEND));
 /** What Substack delivers on the same $6: 10%, Stripe, and the ~0.7% recurring-billing
@@ -171,13 +174,13 @@ const A_STREAM: Side = {
  * reaches the creator. */
 const aPrice = (list: string, net: string): Side => ({
 	keep: net,
-	keepSub: `your ${list} list, less at-cost card processing, and Anthers takes none of it`,
+	keepSub: `your ${list} list, less at-cost payment processing (card processing and, where Stripe Tax calculates tax, its 0.5% tax-calculation fee), and Anthers takes none of it`,
 	cut: "$0",
 	cutKind: "none",
 });
 const A_SEED: Side = {
 	keep: SEED_NET,
-	keepSub: `$${SEED_SPEND} a month less the at-cost card fee (${CARD_ON_SEEDS} on the whole monthly charge); no platform cut, no payout processing`,
+	keepSub: `$${SEED_SPEND} a month less at-cost payment processing (${CARD_ON_SEEDS} of card processing and at worst ${TAX_ON_SEEDS} of tax-service fee on the whole monthly charge); no platform cut, no payout processing`,
 	cut: "$0",
 	cutKind: "none",
 };
@@ -239,7 +242,7 @@ const PLATFORMS: Platform[] = [
 					keepSub: "70%; Valve absorbs card processing inside its 30%",
 					cut: `30% (≈ ${STEAM_CUT})`,
 				},
-				note: `Both figures are all-in take-home. Anthers takes $0; the $${SALE_10_1GIB.cardFee} that leaves your $${SALE_10_1GIB.price} is card processing, paid to Stripe. Steam's ${STEAM_CUT} is a cut. One honest caveat: below about ${STEAM_CROSSING} Steam pays MORE, because their 30% on a $1 sale is roughly the flat card fee and they absorb processing; a percentage model beats a flat-fee model at the very bottom.`,
+				note: `Both figures are all-in take-home. Anthers takes $0; the $${SALE_10_1GIB.cardFee} of card processing and at worst $${SALE_10_1GIB.taxServiceFee} of Stripe tax service that leave your $${SALE_10_1GIB.price} are paid at cost to Stripe. Steam's ${STEAM_CUT} is a cut. One honest caveat: below about ${STEAM_CROSSING} Steam pays MORE, because their 30% on a $1 sale is roughly the flat card fee and they absorb processing; a percentage model beats a flat-fee model at the very bottom.`,
 			},
 		],
 	},
@@ -275,7 +278,7 @@ const PLATFORMS: Platform[] = [
 					// that happened to equal a generated figure and correctly said so.
 					cut: `10% (≈ $${rivalSaleNet(SALE_25_PHYSICAL, 0.1)})`,
 				},
-				note: `Both all-in. Nothing ships through us and there is no fee on a sale, so the only deduction from your $${SALE_25_PHYSICAL.price} is card processing. Excludes production and shipping, a real cost on any platform.`,
+				note: `Both all-in. Nothing ships through us and there is no fee on a sale, so the only deductions from your $${SALE_25_PHYSICAL.price} are card processing and, where Stripe Tax calculates tax, its 0.5% tax-calculation fee. Excludes production and shipping, a real cost on any platform.`,
 			},
 		],
 	},
@@ -294,7 +297,7 @@ const PLATFORMS: Platform[] = [
 					keepSub: `${rivalKeeps(0.1)} after their 10%, less the same card processing`,
 					cut: "10% + processing",
 				},
-				note: `Both figures are all-in take-home on the same $${SEED_SPEND}. Anthers takes $0; the only deduction is the at-cost card fee (~${CARD_ON_SEEDS} here), charged once on the fan's WHOLE monthly charge. That is the structural difference: Patreon bills per creator, so a fan backing four creators pays four separate flat fees, while every destination rides one transaction. Back more creators on Patreon and each one nets less; on Anthers each one nets more.`,
+				note: `Both figures are all-in take-home on the same $${SEED_SPEND}. Anthers takes $0; the deductions are card processing (~${CARD_ON_SEEDS} here) and, where Stripe Tax calculates tax, its 0.5% tax-calculation fee (~${TAX_ON_SEEDS} at worst), charged once on the fan's WHOLE monthly charge. That is the structural difference: Patreon bills per creator, so a fan backing four creators pays four separate flat fees, while every destination rides one transaction. Back more creators on Patreon and each one nets less; on Anthers each one nets more.`,
 			},
 			{
 				scenario: "A fan buys a $10 one-time item",
@@ -323,7 +326,7 @@ const PLATFORMS: Platform[] = [
 					keepSub: `${rivalKeeps(0.1)} after their 10%, less Stripe processing and the ~0.7% recurring-billing fee`,
 					cut: "10% + processing",
 				},
-				note: `Both all-in on the same $${SEED_SPEND}. Anthers takes no cut; the only deduction is the at-cost card fee (~${CARD_ON_SEEDS}), charged once on the fan's whole monthly charge. Substack's 10% is before Stripe, and subscriptions started after mid-2024 also carry a recurring-billing fee of roughly 0.5–0.7% that is easy to miss.`,
+				note: `Both all-in on the same $${SEED_SPEND}. Anthers takes no cut; the deductions are card processing (~${CARD_ON_SEEDS}) and, where Stripe Tax calculates tax, its 0.5% tax-calculation fee (~${TAX_ON_SEEDS} at worst), charged once on the fan's whole monthly charge. Substack's 10% is before Stripe, and subscriptions started after mid-2024 also carry a recurring-billing fee of roughly 0.5–0.7% that is easy to miss.`,
 			},
 		],
 	},
@@ -357,9 +360,10 @@ export default function CreatorPayComparisonPage() {
 						Anthers takes <b className="text-base-content">0%</b> of what reaches you: every{" "}
 						<b className="text-base-content">dollar</b> given to you and every direct sale carries
 						no platform fee at all, and what a fan gives creators is split into a Time Pool paid by
-						time and a Sticker budget the fan aims by hand. What does come out of a price is the
-						at-cost card processing, paid to the processor, never a cent to us, and nothing at all
-						for delivery however large the work. The one thing that funds the platform is{" "}
+						time and a Sticker budget the fan aims by hand. What does come out of a price is at-cost
+						payment processing: card processing and, where Stripe Tax calculates sales tax, its
+						0.5% tax-calculation fee, both paid to the processor and never a cent to us, and nothing
+						at all for delivery however large the work. The one thing that funds the platform is{" "}
 						<b className="text-base-content">Anthers Support</b>: what's left of what is given to
 						Anthers after the creators, its own storage allowance at cost and the card fee, funding
 						the charitable programs, free access included, never subtracted from your earnings.
@@ -392,8 +396,9 @@ export default function CreatorPayComparisonPage() {
 			<div className="mt-6 rounded-xl border border-dashed border-base-300 bg-base-200/40 p-4 text-sm leading-relaxed text-base-content/70">
 				<b className="text-base-content">The bottom line.</b> Nothing Anthers does comes out of your
 				earnings. Anthers' cut is <b className="text-base-content">$0</b> on every dollar given and
-				every sale; the only deduction is the real cost of moving money (card processing, paid to
-				the processor), and the Time Pool reaches creators whole. Where we clearly win is monthly
+				every sale; the only deductions are the real costs of moving money (card processing and,
+				where Stripe Tax calculates sales tax, its 0.5% tax-calculation fee, both paid to the
+				processor), and the Time Pool reaches creators whole. Where we clearly win is monthly
 				backing and purchases. Streaming we treat as a public good, not a paycheck: under equal-time
 				a music hour now earns the same as a video hour (no more per-medium penalty), it's ad-free,
 				but we won't pretend a view-hour out-earns YouTube or Spotify. It makes your work
@@ -412,8 +417,9 @@ export default function CreatorPayComparisonPage() {
 					{money(stickerBudgetFor(ladder.publicAccessPrice))} they aim by hand, their storage
 					allowance reserved at cost, and <b className="text-base-content/70">Anthers Support</b>,
 					which funds the charitable programs, free access included. On a direct sale Anthers takes
-					nothing at all; the only deduction from the listed price is the at-cost card processing,
-					paid to the processor.
+					nothing at all; the only deductions from the listed price are at-cost payment processing:
+					card processing and, where Stripe Tax calculates sales tax, its 0.5% tax-calculation fee,
+					both paid to the processor.
 				</p>
 				<p>
 					<b className="text-base-content/70">Anthers streaming figures</b> are what a fan gives

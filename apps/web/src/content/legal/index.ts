@@ -169,7 +169,7 @@ const TERMS: LegalDocument = {
 		"**Publishing work is different, and it does require verification.** To publish anything on Anthers you have to complete payout setup, which means our payments provider confirms your identity and that you are an adult. Two consequences worth stating plainly: **people under 18 cannot publish here**, and at launch **creators must be in a country our payments provider can reach.** Both are covered in the [Creator Terms](/creator-terms).",
 
 		"## What you can expect from us",
-		"Anthers is a nonprofit. **We take no cut of what you give creators** — the only deduction on monthly support or a purchase is the card processing that the payment network charges, which goes to the processor and not to us.",
+		"Anthers is a nonprofit. **We take no cut of what you give creators.** The only deductions on monthly support or a purchase are at-cost payment processing: the card processing the payment network charges, and, where Stripe Tax calculates sales tax, Stripe's 0.5% fee for calculating it. Both go to the processor and not to us.",
 		"We'll keep the platform running as well as we reasonably can, and we'll tell you before we make a change that materially affects your rights.",
 		"**We won't sell your data, show you advertising, or optimize anything here to consume more of your attention.**",
 
@@ -191,14 +191,14 @@ const TERMS: LegalDocument = {
 		"You can also report content or a person, which is different: that asks a human to look. We don't tell you what happened to an individual report.",
 
 		"## Money",
-		"**Monthly support** is an amount you choose, and you choose who it goes to. What you give a creator goes to that creator; what you give Anthers funds the pool that pays creators by the time you spend, pays its share of card processing at cost, and what's left funds our charitable programs — free access included.",
+		"**Monthly support** is an amount you choose, and you choose who it goes to. What you give a creator goes to that creator; what you give Anthers funds the pool that pays creators by the time you spend, pays its share of card processing at cost and, where Stripe Tax calculates sales tax, its share of Stripe's 0.5% tax-calculation fee, and what's left funds our charitable programs — free access included.",
 		"**Support recurs monthly until you change it.** You can stop at any time, and you keep what you have paid for through the cycle you have already paid for. We do not pro-rate a cycle in progress.",
 		"**Direct purchases** are one-off. You pay the price the creator set, plus sales tax where it applies, and nothing else.",
 		"Prices shown include every mandatory fee. Sales tax is the only thing added at checkout.",
 
 		"## Refunds",
 		"**Ask us and we will refund you.** We'd rather return your money quickly than argue about whether you deserve it back, and we don't make you justify yourself. Email us.",
-		"**Digital things are different once you've downloaded them**, and we'd rather explain that than pretend otherwise: we can't un-send a file, and the card processing cost isn't returned to us when we refund you. So refunds after download are **automatic for your first three in any twelve months**, and after that we'll want to talk to you before issuing another. That is not a trap — almost nobody reaches it, and if you do and it's genuine, we'll still sort it out.",
+		"**Digital things are different once you've downloaded them**, and we'd rather explain that than pretend otherwise: we can't un-send a file, and the card processing and tax-calculation costs aren't returned to us when we refund you. So refunds after download are **automatic for your first three in any twelve months**, and after that we'll want to talk to you before issuing another. That is not a trap — almost nobody reaches it, and if you do and it's genuine, we'll still sort it out.",
 		"**Here's where that money actually comes from**, because it's the honest reason for the limit rather than a policy we're hiding behind: Anthers keeps nothing from a sale, so a refund can't come out of a platform margin we don't have. It comes out of the same pool that pays for free access for people who can't pay. **Refund abuse is not paid for by us. It is paid for by them.**",
 		"Refunding something you never downloaded doesn't count against that at all.",
 		"**None of this applies when the problem is ours or the creator's.** If a Work is taken down, if something never worked, or if you were charged for something you didn't buy, you're refunded regardless of downloads, and it doesn't count against anything.",
@@ -265,20 +265,20 @@ const CREATOR_TERMS: LegalDocument = {
 
 		"## What Anthers takes",
 		"**Nothing.** There is no platform fee, no commission, and no cut of what you earn — not on support given to you, not on a direct sale, not on anything.",
-		"What *is* deducted is money that never reaches us: **card processing**, which goes to the payment processor. Accepting a card costs money; that cost comes out of the payment rather than being added on top of it, because the law requires an advertised price to contain every mandatory fee. That is the whole list — delivery costs Anthers nothing, so nothing is deducted for it, and your buyers can download what they bought as many times as they like, on as many devices as they like, for as long as it exists.",
-		"Card processing is shown to you, at cost, wherever you are making a decision that depends on it. **We would rather show you an itemized deduction you can check than a round number you have to trust.**",
+		"What *is* deducted is money that never reaches us: **card processing**, which goes to the payment processor, and, where Stripe Tax calculates sales tax, **Stripe's 0.5% tax-calculation fee**, which also goes to the processor. Accepting a card costs money; that cost comes out of the payment rather than being added on top of it, because the law requires an advertised price to contain every mandatory fee. That is the whole list: delivery costs Anthers nothing, so nothing is deducted for it, and your buyers can download what they bought as many times as they like, on as many devices as they like, for as long as it exists.",
+		"Card processing and the tax-calculation fee are shown to you, at cost, wherever you are making a decision that depends on it. **We would rather show you an itemized deduction you can check than a round number you have to trust.**",
 
 		"## How you get paid",
 		"Money reaches you three ways, and which one applies depends on **who distributed the work** — meaning who set the terms the audience reached it on, not who stored the file.",
-		"**Support given to you.** Somebody gives you a monthly amount — whatever they choose — and it comes to you, less its share of card processing. It recurs until they change it, and it clears whatever Badges you have set at or below that amount.",
+		"**Support given to you.** Somebody gives you a monthly amount — whatever they choose — and it comes to you, less its share of card processing and, where Stripe Tax calculates sales tax, its share of the 0.5% tax-calculation fee. It recurs until they change it, and it clears whatever Badges you have set at or below that amount.",
 		"**The pool.** Work you leave **ungated** — free to everyone, with nothing to clear — is paid out of the pool funded by what people give Anthers, shared among creators in proportion to the time people spent with their work. A minute is a minute, whether it was played, watched, read or listened to. Free accounts count too — Anthers pays a smaller amount on their behalf, split by exactly the same rule, so someone enjoying your work without paying still pays you.",
-		"**Direct sales.** You set a price, someone pays it, and the money is yours less card processing.",
+		"**Direct sales.** You set a price, someone pays it, and the money is yours less card processing and, where Stripe Tax calculates sales tax, the 0.5% tax-calculation fee.",
 		"Work *you* distribute — behind your own gate, or sold directly — is paid for by the people supporting you directly, and does not draw from the pool. Work *Anthers* distributes is paid from the pool. Each piece of work is paid for once, by the side that carried it. **Hosting your own files does not change this**: if Anthers still sets the terms your audience reaches the work on, it still earns from the pool.",
 		"Work hosted somewhere else entirely — a video on another platform, linked from a post — earns nothing here, because that platform controls who reaches it and on what terms. You are free to link to anything; we simply cannot pay you for an audience we did not serve.",
 		"**Payouts run through Stripe**, which verifies your identity, holds your bank details, and sends the money, on their schedule. Because that verification is also what lets you publish at all, it happens before your first Work rather than after your first sale.",
 
 		"## Setting your prices and your gates",
-		"**You set the price a buyer sees**, and we show you what you will receive before you commit to it. The figure we show is the single-item worst case — a buyer who puts several things in one cart pays one card fee across all of them, and **the whole of that saving goes to you.**",
+		"**You set the price a buyer sees**, and we show you what you will receive before you commit to it. The figure we show is the single-item worst case — a buyer who puts several things in one cart pays one card fee, and one 0.5% tax-calculation fee where Stripe calculates sales tax, across all of them, and **the whole of that saving goes to you.**",
 		"**You set your own Badges** — the amount someone must be giving you each month to reach a given piece of work, at whatever amounts you choose, each with a Badge you design and name. You decide what each one carries.",
 		"Prices and gates apply from when you set them. **Changing them does not reach back**: someone who already bought something, or who already holds a Badge for the cycle they have paid for, keeps what they had.",
 
@@ -288,7 +288,7 @@ const CREATOR_TERMS: LegalDocument = {
 
 		"## Tax",
 		"**You are responsible for your own taxes on what you earn here.** We are not your employer, and nothing in this relationship makes you an employee of Anthers. Stripe issues the US tax forms it is required to issue for the accounts it manages, and we report what we are required to report.",
-		"**Sales tax on your sales is ours to handle, not yours.** We collect and remit the sales tax owed on everything sold through Anthers, both the Works you sell and the monthly support people give you, wherever we are registered to collect it. Whether tax applies depends on where the buyer is and on what they receive, so when a Badge carries something beyond access to your work, such as a service or a physical item, we ask you to say which. If you are unsure how to describe something, write to contact@anthers.org and we will work it out with you.",
+		"**Sales tax on your sales is ours to handle, not yours.** We collect and remit the sales tax owed on everything sold through Anthers, both the Works you sell and the monthly support people give you, wherever we are registered to collect it. Where Stripe Tax calculates that tax, its 0.5% tax-calculation fee comes off your side at cost. Whether tax applies depends on where the buyer is and on what they receive, so when a Badge carries something beyond access to your work, such as a service or a physical item, we ask you to say which. If you are unsure how to describe something, write to contact@anthers.org and we will work it out with you.",
 
 		"## If you remove work someone kept",
 		"You can remove your work from Anthers at any time. **What you cannot do is take back something a person has already paid for**, and you should read this section before you price anything, because it binds you as much as it binds us.",

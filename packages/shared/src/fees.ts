@@ -12,6 +12,7 @@ import {
 	SELF_HOST_FEE,
 	STORAGE_LADDER_GIB,
 	STORAGE_PER_GIB_MONTH,
+	STRIPE_TAX_FEE_RATE,
 	storageGibFor,
 	supportAmount,
 	timePoolFor,
@@ -36,6 +37,16 @@ export const MAX_MONTHLY_SUBSIDY = new Decimal("25.00");
 export function cardFee(amount: Decimal | number): Decimal {
 	const a = new Decimal(amount);
 	return a.gt(0) ? CENTS(a.mul(CARD_RATE).plus(CARD_FLAT)) : new Decimal(0);
+}
+
+/**
+ * Stripe's at-cost tax-service fee: 0.5% of the charge (including any sales tax Stripe
+ * calculated on it) where Stripe Tax calculates tax, and $0 when it does not. The buyer
+ * pays the sales tax itself; this fee comes off the creator's side at cost.
+ */
+export function stripeTaxFee(charge: Decimal | number): Decimal {
+	const c = new Decimal(charge);
+	return c.gt(0) ? CENTS(c.mul(STRIPE_TAX_FEE_RATE)) : new Decimal(0);
 }
 
 /**
@@ -163,6 +174,25 @@ export function creatorFeeShare(
 	return paymentsSplit(anthersDollars, creatorDollars).creator;
 }
 
+/**
+ * The creator side's share of one monthly charge's Stripe tax-service fee, where Stripe
+ * Tax calculated tax on that charge. Split pro-rata by dollar value like the card fee,
+ * with the Anthers side taking the rounding remainder.
+ */
+export function creatorTaxFeeShare(
+	anthersDollars: number,
+	creatorDollars: number,
+	taxDollars: Decimal | number = 0,
+	taxCalculated: boolean = new Decimal(taxDollars).gt(0),
+): Decimal {
+	const anthers = new Decimal(supportAmount(anthersDollars));
+	const creator = new Decimal(supportAmount(creatorDollars));
+	const charge = anthers.plus(creator);
+	const tax = new Decimal(taxDollars);
+	if (charge.lte(0) || !taxCalculated) return new Decimal(0);
+	return CENTS(stripeTaxFee(charge.plus(tax)).mul(creator).div(charge));
+}
+
 // ── Billing-cycle reduction (moved here 2026-10-15 with the decimal break) ───
 /**
  * What Anthers owes back on a line that started part-way into the month.
@@ -271,7 +301,14 @@ export function anthersSupportBreakdown(
  * `creatorDirect` is the **gross** directed value; `creatorNet` is what
  * actually reaches creators. Use `creatorNet` for anything describing payout.
  */
-export function supportBreakdown(params: { anthersDollars: number; creatorDollars: number }): {
+export function supportBreakdown(params: {
+	anthersDollars: number;
+	creatorDollars: number;
+	/** Whether Stripe Tax calculated tax on this charge — the tax-service fee applies only then. */
+	taxCalculated?: boolean;
+	/** Sales tax Stripe calculated on the charge, if known — the tax-service fee's base includes it. */
+	tax?: Decimal | number;
+}): {
 	creatorDirect: Decimal;
 	creatorNet: Decimal;
 	timePool: Decimal;
@@ -279,12 +316,29 @@ export function supportBreakdown(params: { anthersDollars: number; creatorDollar
 	toCreators: Decimal;
 	supportSubtotal: Decimal;
 	payments: Decimal;
+	taxService: Decimal;
+	taxCreator: Decimal;
 	total: Decimal;
 } {
 	const split = paymentsSplit(params.anthersDollars, params.creatorDollars);
-	const anthers = anthersSupportBreakdown(params.anthersDollars, { payments: split.anthers });
+	const taxDollars = new Decimal(params.tax ?? 0);
+	const taxCalculated = params.taxCalculated === true;
+	const taxTotal = taxCalculated
+		? stripeTaxFee(
+				new Decimal(supportAmount(params.anthersDollars))
+					.plus(supportAmount(params.creatorDollars))
+					.plus(taxDollars),
+			)
+		: new Decimal(0);
+	const taxCreator = taxCalculated
+		? creatorTaxFeeShare(params.anthersDollars, params.creatorDollars, taxDollars, true)
+		: new Decimal(0);
+	const taxAnthers = taxTotal.minus(taxCreator);
+	const anthers = anthersSupportBreakdown(params.anthersDollars, {
+		payments: split.anthers.plus(taxAnthers),
+	});
 	const creatorDirect = new Decimal(supportAmount(params.creatorDollars));
-	const creatorNet = creatorDirect.minus(split.creator);
+	const creatorNet = creatorDirect.minus(split.creator).minus(taxCreator);
 	const supportSubtotal = creatorDirect.plus(anthers.given);
 	return {
 		creatorDirect,
@@ -294,6 +348,8 @@ export function supportBreakdown(params: { anthersDollars: number; creatorDollar
 		toCreators: creatorNet.plus(anthers.timePool),
 		supportSubtotal,
 		payments: split.total,
+		taxService: taxTotal,
+		taxCreator,
 		total: supportSubtotal,
 	};
 }
@@ -336,7 +392,9 @@ export function badgeViews(): BadgeView[] {
 		// $1.11. Same shape as the five hand-rolled card-fee copies and as `creatorReceipt`
 		// re-deriving the storage formula: a duplicated formula agrees with its original
 		// right up until a term moves, and here the term had already moved.
-		const bd = anthersSupportBreakdown(price, { payments: price === 0 ? 0 : cardFee(price) });
+		const bd = anthersSupportBreakdown(price, {
+			payments: price === 0 ? 0 : cardFee(price).plus(stripeTaxFee(price)),
+		});
 		return {
 			id,
 			name: badgeLabel(id),
@@ -393,21 +451,39 @@ export type PurchaseType = "digital" | "physical" | "service";
  * a liability of its own, and `scripts/illustrative-tax-guard.test.ts` fails any charge
  * path that reaches for the illustrative rate.
  */
-export function calculateFees(amount: Decimal, opts: { type?: PurchaseType } = {}) {
+export function calculateFees(
+	amount: Decimal,
+	opts: {
+		type?: PurchaseType;
+		/**
+		 * Whether Stripe Tax calculated tax on this charge, in which case its 0.5%
+		 * tax-service fee comes off the creator's side at cost. False at quote time
+		 * (the buyer's address is unknown); completion knows it from the session's tax.
+		 */
+		taxCalculated?: boolean;
+		/** The sales tax Stripe collected, when known — the tax-service fee's base includes it. */
+		salesTax?: Decimal | number;
+	} = {},
+) {
 	// `type` no longer changes the arithmetic — it did while digital sales carried
 	// the first download's bandwidth. Callers still pass it; nothing here reads it.
 	void opts.type;
 
-	// The list price IS the advertised price: card processing comes out of it, not
-	// on top of it. Sales tax is the only thing added — and it is added by Stripe Tax,
-	// from the buyer's billing address, at the Checkout Session; nothing here can know it.
+	// The list price IS the advertised price: card processing and, where Stripe Tax
+	// calculated tax, its tax-service fee come out of it, not on top of it. Sales tax is
+	// the only thing added — and it is added by Stripe Tax, from the buyer's billing
+	// address, at the Checkout Session; nothing here can know it unless the caller says so.
 	const processingFee = CENTS(amount.mul(CARD_RATE).plus(CARD_FLAT));
 	const salesTax = new Decimal(0);
-	const creatorEarnings = amount.minus(processingFee);
+	const taxServiceFee = opts.taxCalculated
+		? stripeTaxFee(amount.plus(opts.salesTax ?? 0))
+		: new Decimal(0);
+	const creatorEarnings = amount.minus(processingFee).minus(taxServiceFee);
 	const buyerTotal = amount;
 
 	return {
 		processingFee,
+		taxServiceFee,
 		deliveryFee: new Decimal(0),
 		salesTax,
 		creatorEarnings,

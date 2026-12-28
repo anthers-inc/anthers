@@ -36,8 +36,9 @@
 // 2026-10-25; the canon is the wiki's *Anthers Badges* page): the Time Pool, disbursed by
 // the time people spend; the Sticker budget, which the supporter aims by hand and which
 // pours into the Time Pool when unspent; the storage reserved at the rung's full
-// allowance; the card fee at cost; and Anthers Support, the only unreserved line. The two
-// creator lines are the half, in two channels rather than two halves. `MONEY_FLOWS`
+// allowance; the at-cost payment-processing fees (card processing and, where Stripe Tax
+// calculates sales tax, its 0.5% tax-calculation fee); and Anthers Support, the only
+// unreserved line. The two creator lines are the half, in two channels rather than two halves. `MONEY_FLOWS`
 // computes all five from the ladder's own helpers, so a model change reaches this drawing
 // without a hand-edited table here.
 //
@@ -133,7 +134,7 @@ const NODE_DEFS: FlowNode[] = [
 		name: "card",
 		fill: C.card,
 		group: "card",
-		label: `Card Processing, at Cost · ${usd(cardTotal)}/mo`,
+		label: `Payments, at Cost · ${usd(cardTotal)}/mo`,
 		value: cardTotal,
 	},
 	{
@@ -305,7 +306,7 @@ const LINK_DEFS: LinkDef[] = [
 // first (the hero strand — the only one feeding anything but a creator and the
 // processor), then the two pass-through charges. The subscription's five ways out
 // draw in the ladder's own order — the two creator channels, the storage reserve,
-// Anthers Support — with the card line above them, because it is the one way out
+// Anthers Support — with the payments line above them, because it is the one way out
 // all three charges share. Terminals sort widest-first. `sort={false}` makes the
 // array the order.
 const inColumn = (names: string[], bySize: boolean) =>
@@ -394,7 +395,7 @@ function FlowDiagram() {
 					sort={false}
 					margin={{ top: 8, right: 220, bottom: 8, left: 8 }}
 					role="img"
-					aria-label="How the Money Moves: three ways money arrives — a Root subscription to Anthers, a subscription pointed at a creator, and a purchase. Card processing leaves every one at cost, paid to the processor. A Root subscription splits five ways: the Time Pool, paid to creators by the time spent with their work; a Sticker budget the supporter hands out by hand; cloud storage reserved at that rung's full allowance; Anthers Support, the only unreserved line; and the card fee. The first two join the money that reaches creators, and the storage reserve and Anthers Support both fund the charitable programs. A subscription pointed at a creator, and a purchase, pass through to their creator in full, minus the card line."
+					aria-label="How the Money Moves: three ways money arrives — a Root subscription to Anthers, a subscription pointed at a creator, and a purchase. Payment processing — card processing and Stripe's tax service where it calculates tax — leaves every one at cost, paid to the processor. A Root subscription splits five ways: the Time Pool, paid to creators by the time spent with their work; a Sticker budget the supporter hands out by hand; cloud storage reserved at that rung's full allowance; Anthers Support, the only unreserved line; and the payment-processing fees. The first two join the money that reaches creators, and the storage reserve and Anthers Support both fund the charitable programs. A subscription pointed at a creator, and a purchase, pass through to their creator in full, minus the payment-processing line."
 					node={(props) => <FlowNodeCapsule {...props} dim={dim} />}
 					link={(props) => <FlowRibbon {...props} dim={dim} />}
 					onMouseEnter={(item, type) => {
@@ -512,7 +513,7 @@ export default function HowMoneyMovesPage() {
 				<StatCard
 					label="What Anthers keeps from creator money"
 					value="0%"
-					sub="Nothing. Only the at-cost card line is deducted, and it is paid to the processor"
+					sub="Nothing. Only the at-cost payment-processing fees are deducted, and they are paid to the processor"
 				/>
 				<StatCard
 					label={`Of ${F.purchase.at.item.toLowerCase()} priced ${usd(F.purchase.at.price)}, to its creator`}
@@ -526,14 +527,15 @@ export default function HowMoneyMovesPage() {
 			<div className="mt-12 prose prose-sm max-w-none prose-headings:mb-3">
 				<h2>Reading the Drawing</h2>
 				<p>
-					Read it obligations-first. Card processing leaves every charge at cost, paid to the
-					processor at their published rate, with nothing added. An Anthers subscription splits five
-					ways, and the five add up to the price: the Time Pool, paid to creators by the time spent
-					with their work — a minute for a minute across every medium; a Sticker budget the
+					Read it obligations-first. Payment processing — card processing and, where Stripe Tax
+					calculates sales tax, its 0.5% tax-calculation fee — leaves every charge at cost, paid to
+					the processor at their published rate, with nothing added. An Anthers subscription splits
+					five ways, and the five add up to the price: the Time Pool, paid to creators by the time
+					spent with their work — a minute for a minute across every medium; a Sticker budget the
 					supporter hands out by hand, which pours into the Time Pool if it goes unspent; cloud
 					storage reserved at the rung&rsquo;s full allowance and paid to the provider at cost;
 					Anthers Support, the only unreserved line, which funds the charitable programs; and the
-					card fee. The two creator lines together are half of what was given, and they are two
+					payment-processing fees. The two creator lines together are half of what was given, and they are two
 					channels into the same half rather than two halves. A subscription pointed at a creator,
 					and a purchase, pass straight through to their creator in full: those two ribbons never
 					touch a pool or a reserve, because Anthers takes no cut of creator money.
@@ -582,7 +584,7 @@ export default function HowMoneyMovesPage() {
 							<th>To the Time Pool</th>
 							<th>Sticker budget</th>
 							<th>Storage, reserved</th>
-							<th>Card, at cost</th>
+							<th>Payments, at cost</th>
 							<th>Anthers Support</th>
 						</tr>
 					</thead>
@@ -613,15 +615,16 @@ export default function HowMoneyMovesPage() {
 							<td>+ any amount beyond the top</td>
 							<td colSpan={5}>
 								— half to creators in the two channels, the storage reserve at the top rung&rsquo;s
-								allowance, the card line at cost, and the rest to Anthers Support
+								allowance, the payment-processing fees at cost, and the rest to Anthers Support
 							</td>
 						</tr>
 					</tbody>
 				</table>
 				<p>
-					The card line&rsquo;s share shrinks as the charge grows, and that is the fixed fee&rsquo;s
-					arithmetic, visible left to right: a Root charge carries a {pct(F.anthersSub.cardPct)}{" "}
-					card line, a Blossom charge {pct(F.ladder[3].cardPct)}. The two creator columns together
+					The payments line&rsquo;s share shrinks as the charge grows: the fixed part of card
+					processing dominates a small charge, visible left to right — a Root charge carries a{" "}
+					{pct(F.anthersSub.cardPct)} payments line, a Blossom charge {pct(F.ladder[3].cardPct)}.
+					The two creator columns together
 					do not move — they are half by construction, on every rung — and it is the storage reserve
 					stepping up with each allowance that makes Anthers Support grow faster than the price
 					does.
@@ -631,7 +634,7 @@ export default function HowMoneyMovesPage() {
 					<thead>
 						<tr>
 							<th>A subscription pointed at a creator</th>
-							<th>Card, at cost</th>
+							<th>Payments, at cost</th>
 							<th>Reaches the creator</th>
 						</tr>
 					</thead>
@@ -658,16 +661,17 @@ export default function HowMoneyMovesPage() {
 				</table>
 				<p>
 					The worst case is drawn on purpose: a lone charge to a single creator pays the fixed part
-					of the card fee alone. Batch an Anthers subscription and your creator subscriptions onto
-					one monthly charge and the fixed part is paid once, split pro-rata — creators receive
-					more, not less, the more is on the charge.
+					of the card fee alone, and the worst case of Stripe&rsquo;s 0.5% tax-service fee where it
+					calculates tax. Batch an Anthers subscription and your creator subscriptions onto one
+					monthly charge and both are paid once, split pro-rata — creators receive more, not less,
+					the more is on the charge.
 				</p>
 
 				<table>
 					<thead>
 						<tr>
 							<th>A purchase</th>
-							<th>Card, at cost</th>
+							<th>Payments, at cost</th>
 							<th>Reaches the creator</th>
 						</tr>
 					</thead>
@@ -697,8 +701,8 @@ export default function HowMoneyMovesPage() {
 					</tbody>
 				</table>
 				<p>
-					Several small purchases in one cart pay the fixed card fee once, and the whole saving
-					reaches the creators. Sales tax is added on top at checkout and remitted — it never
+					Several small purchases in one cart pay the fixed card fee and the tax-service fee once,
+					and the whole saving reaches the creators. Sales tax is added on top at checkout and remitted — it never
 					appears here because it is never Anthers&rsquo; money. Downloads are unlimited and free,
 					and delivery costs nothing at any volume.
 				</p>

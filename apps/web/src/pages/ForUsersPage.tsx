@@ -180,8 +180,9 @@ export default function ForUsersPage() {
 						No matter where you direct it each month, you can rest assured that you're supporting
 						amazing creators and free public access to their work. No shareholders, no advertisers,
 						no data brokers. Every dollar goes to one of three places: the real people who make what
-						you love, the at-cost card processing that moves the money, or what's left, which funds
-						Anthers' charitable programs, free access included.
+						you love, at-cost payment processing (card processing and, where Stripe Tax calculates
+						tax, its 0.5% tax-calculation fee), or what's left, which funds Anthers' charitable
+						programs, free access included.
 					</p>
 					<p className="mx-auto mt-4 max-w-4xl text-lg leading-relaxed text-base-content/65">
 						Still curious about where exactly it all goes? See our{" "}
@@ -246,8 +247,9 @@ export default function ForUsersPage() {
 						style={serif}
 						className="mt-12 text-balance text-2xl font-light leading-snug text-primary sm:text-3xl"
 					>
-						0% cut. Not a cent of it is ours; the one cost in the price is card processing, paid at
-						cost to the processor. That's why Anthers is a nonprofit: it's not about us.
+						0% cut. Not a cent of it is ours; the costs in the price are at-cost payment processing:
+						card processing and, where Stripe Tax calculates tax, its 0.5% tax-calculation fee, both
+						paid to the processor. That's why Anthers is a nonprofit: it's not about us.
 					</p>
 				</Reveal>
 			</Section>
