@@ -107,7 +107,7 @@ export async function buildAtprotoExport(
 		"This is a snapshot taken at generatedAt, not a live feed.",
 		"public-repo.car is the account's public repository, in the protocol's own repository format.",
 		"Each folder under spaces/ is one permissioned space: its registry entry, records, STAR and blobs.",
-		"A creator's studio and each gated Work's space are spaces like any other; their manifests name media in storage rather than carrying the bytes.",
+		"A creator's private space and each gated Work's space are spaces like any other; their manifests name media in storage rather than carrying the bytes.",
 		"account.json is the same JSON export the Download my data button produces: the rows Anthers holds.",
 	];
 

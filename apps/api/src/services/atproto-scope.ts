@@ -9,7 +9,7 @@
  *
  * ⚠️ **This is a user, never the authority.** The repository itself decides whether a write
  * is allowed, and it decides at the moment of the write. What this buys is knowing *before*
- * the round trip — so the Studio can say whether publishing is on, and so a job can skip
+ * the round trip — so the Creator side can say whether publishing is on, and so a job can skip
  * quietly instead of provoking a refusal it already expects. A disagreement between this and
  * the server is resolved in the server's favor, which is why every caller still handles a
  * refusal it did not predict.

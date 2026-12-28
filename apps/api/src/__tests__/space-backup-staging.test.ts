@@ -20,7 +20,7 @@ import { db } from "@anthers/db/client";
 import { spaceBackups } from "@anthers/db/schema";
 import { inArray } from "drizzle-orm";
 import { SpaceClient } from "../services/atproto-space.js";
-import { gatedSpaceUri, studioSpaceUri, syncCreatorSpace } from "../services/creator-space.js";
+import { creatorSpaceUri, gatedSpaceUri, syncCreatorSpace } from "../services/creator-space.js";
 import {
 	CREATOR_SPACE_COLLECTIONS,
 	GATED_MANIFEST_RKEY,
@@ -124,7 +124,7 @@ staged("the space restore drill against a staging PDS", () => {
 
 		const captured = await captureOwnedSpaces(userId, { resolveSession });
 		if (!captured.ok) throw new Error(`capture failed: ${captured.reason}`);
-		// The account owns one space: it has published nothing, so it has no studio yet.
+		// The account owns one space: it has published nothing, so it has no creator space yet.
 		expect(captured.backups).toHaveLength(1);
 		const [backup] = captured.backups;
 		if (!backup) throw new Error("the Library space was not captured");
@@ -172,7 +172,7 @@ staged("the space restore drill against a staging PDS", () => {
 		expect(description.policy.$type).toBe("com.atproto.personalspace.policy");
 	});
 
-	it("captures and restores a creator's studio and a gated Work's space", async () => {
+	it("captures and restores a creator's private space and a gated Work's space", async () => {
 		await setUp();
 		const client = spaceClientFor({ did, pdsUrl: PDS_URL as string, token });
 
@@ -192,30 +192,30 @@ staged("the space restore drill against a staging PDS", () => {
 			resolveSession,
 			managingApp: managingAppFor("http://localhost:4321"),
 		});
-		const studio = studioSpaceUri(did);
+		const ownSpace = creatorSpaceUri(did);
 		const gated = gatedSpaceUri(did, work.publicId);
-		createdSpaces.push(studio, gated);
+		createdSpaces.push(ownSpace, gated);
 		expect(synced.refs.spaceUri).toBe(gated);
 
 		const captured = await captureOwnedSpaces(userId, { resolveSession });
 		if (!captured.ok) throw new Error(`capture failed: ${captured.reason}`);
 		const bySpace = new Map(captured.backups.map((backup) => [backup.spaceUri, backup]));
-		const studioBackup = bySpace.get(studio);
+		const ownSpaceBackup = bySpace.get(ownSpace);
 		const gatedBackup = bySpace.get(gated);
-		if (!studioBackup || !gatedBackup) throw new Error("a creator space was not captured");
-		extraBackupIds.push(studioBackup.id, gatedBackup.id);
-		expect(studioBackup.recordCount).toBe(1);
+		if (!ownSpaceBackup || !gatedBackup) throw new Error("a creator space was not captured");
+		extraBackupIds.push(ownSpaceBackup.id, gatedBackup.id);
+		expect(ownSpaceBackup.recordCount).toBe(1);
 		expect(gatedBackup.recordCount).toBe(1);
 		// The prefix tells the two spaces apart even though they share an owner and a type.
-		expect(studioBackup.prefix).not.toBe(gatedBackup.prefix);
-		expect(studioBackup.prefix).toContain(`/org.anthers.creatorSpace/self/`);
+		expect(ownSpaceBackup.prefix).not.toBe(gatedBackup.prefix);
+		expect(ownSpaceBackup.prefix).toContain(`/org.anthers.creatorSpace/self/`);
 		expect(gatedBackup.prefix).toContain(`/org.anthers.creatorSpace/${work.publicId}/`);
 
 		// The captures are the only copies from here.
-		await client.deleteSpace(studio);
+		await client.deleteSpace(ownSpace);
 		await client.deleteSpace(gated);
 
-		for (const backup of [studioBackup, gatedBackup]) {
+		for (const backup of [ownSpaceBackup, gatedBackup]) {
 			const restored = await restoreSpace(backup.id, { resolveSession });
 			if (!restored.ok) throw new Error(`restore refused: ${restored.reason}`);
 			expect(restored.report.records.mismatched).toEqual([]);
@@ -238,7 +238,7 @@ staged("the space restore drill against a staging PDS", () => {
 			files: [{ role: "source", key: mediaKey, bytes: media.length }],
 		});
 		const draft = await reader.getRecord({
-			space: studio,
+			space: ownSpace,
 			repo: did,
 			collection: CREATOR_SPACE_COLLECTIONS.draft,
 			rkey: String(work.publicId),

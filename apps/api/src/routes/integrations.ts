@@ -221,7 +221,7 @@ const integrationRoutes = new Hono()
 		// 🚨 **Every row here is a WORK, and it said `post` until 2026-09-11.** Attention is
 		// recorded against `attention_events.work_id` — a post announces and is never consumed
 		// — so these rows were joined to `works`, titled from `works`, grouped by `works.id`,
-		// and then labeled `post` by a mapper that predates the split. The Studio believed the
+		// and then labeled `post` by a mapper that predates the split. The Creator side believed the
 		// label and built `/@name/posts/{id}` out of a Work's row id, which resolves to
 		// nothing: `findPostRow` reads a bare number as a **publicId**, and those are nine
 		// digits while a Work id is a small serial. Every row in the creator's analytics table

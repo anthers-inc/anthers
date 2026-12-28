@@ -1433,7 +1433,7 @@ const postsRoutes = new Hono()
  * check is redundant: remove the middleware and these four leak, remove the resolver rule
  * and the other four types do.
  *
- * 📌 A packaged desktop Studio presents its session as `Authorization: Bearer`, which
+ * 📌 A packaged desktop app presents its session as `Authorization: Bearer`, which
  * `requireAuth` accepts — but an `<img>`, an `<audio src>` and hls.js cannot attach a
  * header, so media in a Tauri window still depends on the cookie it cannot send. That
  * gap predates this change and is not closed by it; closing it needs a signed-URL
