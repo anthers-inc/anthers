@@ -48,8 +48,8 @@ import InfoTip from "../ui/InfoTip";
  * ⚠️ **Everything here is DERIVED, never typed.** `cardFeeDisplay` is the browser-side card
  * formula — floats and dependency-free, pinned equal to `fees.ts`'s `cardFee()` across
  * ~2,900 amounts by `economics.test.ts` — because the SPA must never import `fees.ts` and
- * pull decimal.js in. Rival rates come from `figures.ts`, so a page cannot
- * quietly disagree with 62.04.
+ * pull decimal.js in. Rival rates come from `figures.ts`, so a page cannot quietly
+ * disagree with the wiki's *What You Keep on Each Platform*.
  */
 
 /** Below this, the fixed fee dominates hard enough that it needs explaining rather than showing. */

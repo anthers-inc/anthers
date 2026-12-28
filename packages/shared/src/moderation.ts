@@ -13,7 +13,7 @@
  *    and its timestamps intact — which is what lets appeals, creator-side tools
  *    and composable labelers layer on later as features rather than migrations.
  *
- * 2. **The taxonomy is small on purpose.** Six reasons, chosen to be answerable
+ * 2. **The taxonomy is small on purpose.** Eight reasons, chosen to be answerable
  *    by one operator looking at one comment: each either describes something the
  *    operator can see, or is `other` and carries the reporter's own words. There
  *    is deliberately no "misinformation" bucket — it is the one category that
@@ -106,8 +106,8 @@ export function isModeratableContent(value: ModerationSubjectType): boolean {
  *
  * A comment or a review IS the evidence — an operator opens it and sees what the
  * reporter saw. A person is not: "harassment" against an account names no artifact,
- * and an operator receiving it has nothing to look at. So the six reasons stay
- * exactly as they are (renaming one is a data migration, and all six can be true of
+ * and an operator receiving it has nothing to look at. So the eight reasons stay
+ * exactly as they are (renaming one is a data migration, and all eight can be true of
  * a person) and the *intake* changes instead: a person report has to say where to
  * look. That is the answer to "the taxonomy may not fit a person" — it fits; what
  * doesn't transfer is the evidence being implied by the subject.

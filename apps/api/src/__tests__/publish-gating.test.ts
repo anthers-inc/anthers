@@ -12,7 +12,7 @@
  * ⚠️ **Releasing a Work requires completed payout setup, so both fixture accounts are made
  * payout-ready with `enablePayouts` before anything is released.** That gate is load-bearing
  * elsewhere: `/parents` tells parents every creator is a verified adult because Stripe will not
- * verify a minor, and 62.03, the wiki's *Content Standards* and the Creator Terms rest on the
+ * verify a minor, and the wiki's *Young People* page, *Content Standards* and the Creator Terms rest on the
  * same premise. If the gate is ever loosened, update `apps/web/src/pages/ParentsPage.tsx` and
  * those documents in the same change — a safety claim to parents and the code that backs it
  * have to move together.
