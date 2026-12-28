@@ -2,14 +2,14 @@
 /**
  * Which mode a page puts somebody in. The sticky half is the part worth a suite: a page that
  * belongs to neither mode must keep the one somebody arrived in, or following a link out of the
- * Studio swaps the sidebar under them.
+ * creator side swaps the sidebar under them.
  */
 import { describe, expect, it } from "bun:test";
 import { modeForPath } from "./app-mode";
 
 describe("modeForPath", () => {
-	it("puts every Studio route in studio mode", () => {
-		for (const path of ["/studio", "/studio/catalog", "/studio/works/123456789/edit"]) {
+	it("puts every creator-side route in the creator mode", () => {
+		for (const path of ["/creator", "/creator/catalog", "/creator/works/123456789/edit"]) {
 			expect(modeForPath(path, "user")).toBe("studio");
 		}
 	});
@@ -34,8 +34,8 @@ describe("modeForPath", () => {
 	});
 
 	it("matches a whole path segment, not a prefix of one", () => {
-		// A path that merely begins with a mode's root, such as `/studios` or `/networks`, is neither.
-		expect(modeForPath("/studios", "user")).toBe("user");
+		// A path that merely begins with a mode's root, such as `/creators` or `/networks`, is neither.
+		expect(modeForPath("/creators", "user")).toBe("user");
 		expect(modeForPath("/networks", "studio")).toBe("studio");
 	});
 });

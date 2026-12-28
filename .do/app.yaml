@@ -527,7 +527,7 @@ services:
       #
       # `.anthers.org` — DOT-PREFIXED, so the cookie is sent to the apex and to every
       # subdomain. ⚠️ The reason changed on 2026-08-11 and the value did not. It was here
-      # for `studio.anthers.org`, which no longer exists — the Studio is `/studio` on this
+      # for `studio.anthers.org`, which no longer exists — the creator side is `/creator` on this
       # origin now. What still requires it is **`www.anthers.org`**, an ALIAS domain on
       # this same app: a host-only cookie set at the apex is not sent to `www`, so signing
       # in on one and browsing the other would silently sign you out.

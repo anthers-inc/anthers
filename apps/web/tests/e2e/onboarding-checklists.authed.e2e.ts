@@ -139,7 +139,7 @@ test.describe("the onboarding checklists", () => {
 		await enablePayoutsFor(creator.id);
 		await signInAs(page, creator.id, "anthers e2e first steps");
 
-		await page.goto("/studio/works");
+		await page.goto("/creator/works");
 
 		const card = page.getByRole("region", { name: "Creator First Steps" });
 		await expect(card).toBeVisible();
