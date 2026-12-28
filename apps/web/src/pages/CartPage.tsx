@@ -43,7 +43,7 @@ import EmptyState from "@anthers/web-shared/ui/EmptyState";
 import InfoTip from "@anthers/web-shared/ui/InfoTip";
 import Skeleton, { SkeletonText } from "@anthers/web-shared/ui/Skeleton";
 import { ShoppingCartIcon, XMarkIcon } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cartContentKey, useCart } from "@/lib/cart";
 import CartCheckout from "../components/cart/CartCheckout";
 import { useSavedBillingAddress } from "../components/payments/useSavedBillingAddress";
@@ -267,6 +267,11 @@ export default function CartPage() {
 		void getStripe();
 	}, [checkoutReady]);
 
+	// The quote's request token: each ask and each content-driven refresh takes a new one,
+	// so an answer that was asked for before the cart moved on is dropped rather than
+	// shown over the newer answer, however the two requests finish.
+	const quoteRequest = useRef(0);
+
 	// The quote's re-fire trigger is the cart's CONTENT — the kind-tagged sorted key above —
 	// and never the `items` array identity, whose churn is exactly the re-firing the
 	// first live checkout paid for. `useExhaustiveDependencies` wants the body's own
@@ -274,6 +279,7 @@ export default function CartPage() {
 	// honest form and the deps below carry only `items.length` beside it.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the trigger is cart CONTENT, not a body value
 	const refresh = useCallback(async () => {
+		const request = ++quoteRequest.current;
 		if (items.length === 0) {
 			setQuote(null);
 			return;
@@ -286,14 +292,19 @@ export default function CartPage() {
 			// it re-fires on a change of the cart's CONTENT (the sorted ids), not on
 			// array identity, so a totals-reporting re-render re-quotes nothing.
 			const res = await client.api.payments.cart.quote.$post({ json: {} });
+			if (request !== quoteRequest.current) return;
 			if (!res.ok) {
 				const body = (await res.json().catch(() => null)) as { error?: string } | null;
+				if (request !== quoteRequest.current) return;
 				setError(body?.error ?? "Couldn't price your cart.");
 				setQuote(null);
 				return;
 			}
-			setQuote((await res.json()) as unknown as Quote);
+			const next = (await res.json()) as unknown as Quote;
+			if (request !== quoteRequest.current) return;
+			setQuote(next);
 		} catch {
+			if (request !== quoteRequest.current) return;
 			setError("Couldn't price your cart.");
 		}
 	}, [contentKey, items.length]);
@@ -301,6 +312,28 @@ export default function CartPage() {
 	useEffect(() => {
 		void refresh();
 	}, [refresh]);
+
+	/**
+	 * Change a line's count, then re-quote once the save has answered.
+	 *
+	 * 🚨 **The optimistic count fires the quote effect before the save has written
+	 * anything.** The quote is asked off the changed content immediately, can reach the
+	 * server while the PUT is still in flight, and prices the old count — and because
+	 * the server's answer changes no content key, nothing re-quotes it after the save
+	 * lands (the race the 2026-12-24 store walk caught). Re-asking when the PUT answers
+	 * makes the quote settle on the saved count; `refresh`'s token drops the earlier
+	 * answer if it lands after this one.
+	 */
+	const changeQuantity = useCallback(
+		(workId: number, quantity: number) => {
+			void Promise.resolve(update({ workId, quantity })).then((result) => {
+				if (result && !result.ok) setLineError(result.error);
+				else setLineError(null);
+				void refresh();
+			});
+		},
+		[update, refresh],
+	);
 
 	if (count === 0) {
 		return (
@@ -514,14 +547,7 @@ export default function CartPage() {
 													className="btn btn-xs join-item"
 													aria-label={`One fewer ${item.title ?? "item"}`}
 													disabled={(item.quantity ?? 1) <= 1}
-													onClick={() =>
-														void Promise.resolve(
-															update({ workId: item.workId, quantity: (item.quantity ?? 1) - 1 }),
-														).then((result) => {
-															if (result && !result.ok) setLineError(result.error);
-															else setLineError(null);
-														})
-													}
+													onClick={() => changeQuantity(item.workId, (item.quantity ?? 1) - 1)}
 												>
 													−
 												</button>
@@ -533,14 +559,7 @@ export default function CartPage() {
 													className="btn btn-xs join-item"
 													aria-label={`One more ${item.title ?? "item"}`}
 													disabled={(item.quantity ?? 1) >= 10}
-													onClick={() =>
-														void Promise.resolve(
-															update({ workId: item.workId, quantity: (item.quantity ?? 1) + 1 }),
-														).then((result) => {
-															if (result && !result.ok) setLineError(result.error);
-															else setLineError(null);
-														})
-													}
+													onClick={() => changeQuantity(item.workId, (item.quantity ?? 1) + 1)}
 												>
 													+
 												</button>
@@ -554,13 +573,15 @@ export default function CartPage() {
 												type="button"
 												className="btn btn-ghost btn-xs px-0"
 												onClick={() =>
-													remove(
-														item.kind === "badge"
-															? { kind: "badge", badgeId: item.badgeId }
-															: item.kind === "project"
-																? { kind: "project", projectId: item.projectId }
-																: { kind: "work", workId: item.workId },
-													)
+													void Promise.resolve(
+														remove(
+															item.kind === "badge"
+																? { kind: "badge", badgeId: item.badgeId }
+																: item.kind === "project"
+																	? { kind: "project", projectId: item.projectId }
+																	: { kind: "work", workId: item.workId },
+														),
+													).then(() => void refresh())
 												}
 												aria-label={`Remove ${item.title ?? "item"}`}
 											>
