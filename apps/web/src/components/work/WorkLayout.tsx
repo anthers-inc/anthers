@@ -578,11 +578,12 @@ export function WorkRating({ work }: { work: WorkDetail }) {
  * The access chip, for the byline strip: what opening this Work costs, in one badge.
  *
  * A user page passes the resolver's own verdict — `isFree` says Public Access, a
- * purchasable Work its price, a badge-gated one Members — because the *user's* chip
- * must be the truth they stand in, not the setting behind it (`presentsAsLocked`'s
- * lesson: a signed-out visitor is refused free bytes too, and calling that "Gated"
- * would rename the commons). The creator's page passes no verdict and the chip reads
- * the table's setting instead — their own draft, gated or public by choice.
+ * purchasable Work its price, a badge-gated one Gated (the word the guide and the creator
+ * side use for the same state) — because the *user's* chip must be the truth they stand
+ * in, not the setting behind it (`presentsAsLocked`'s lesson: a signed-out visitor is
+ * refused free bytes too, and calling that "Gated" would rename the commons). The
+ * creator's page passes no verdict and the chip reads the table's setting instead — their
+ * own draft, gated or public by choice.
  */
 export function WorkAccessChip({
 	publicAccess,
@@ -602,7 +603,7 @@ export function WorkAccessChip({
 			return <span className="badge badge-sm badge-outline badge-secondary">${access.price}</span>;
 		}
 		if (!access.canAccess) {
-			return <span className="badge badge-sm badge-outline">Members</span>;
+			return <span className="badge badge-sm badge-outline">Gated</span>;
 		}
 		return <span className="badge badge-sm badge-outline">Yours</span>;
 	}

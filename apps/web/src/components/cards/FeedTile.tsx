@@ -23,8 +23,9 @@
 // A locked Work reads as washed as well as blurred: the cover's picture keeps
 // its blur and loses half its color, and the card's own background behind the
 // body is desaturated with it, so the tile settles back beside its unlocked
-// neighbors at a glance. The text and chips keep their color — the card is
-// quieter, never unreadable.
+// neighbors at a glance. A coverless Work keeps its kind's poster under the same
+// wash, so a locked tile still reads as its kind rather than a gray block. The
+// text and chips keep their color — the card is quieter, never unreadable.
 //
 // A goods Work (physical) is never locked presentation while buyable — the
 // purchase gates receiving it, never seeing it — so its tile shows the art
@@ -55,7 +56,14 @@ import {
 } from "@anthers/web-shared/content-preferences";
 import ComboAvatar from "@anthers/web-shared/creator/ComboAvatar";
 import { FONTS } from "@anthers/web-shared/fonts";
-import { LockedCover, lockedByBadge, presentsAsLocked } from "@anthers/web-shared/post/unlock";
+import {
+	gateBadgeLabel,
+	gatedAtBadge,
+	LockedCover,
+	lockedAccessibleName,
+	lockedByBadge,
+	presentsAsLocked,
+} from "@anthers/web-shared/post/unlock";
 import { postUrl, workUrl } from "@anthers/web-shared/postUrl";
 import { creatorProjectUrl } from "@anthers/web-shared/profile";
 import { Link } from "@anthers/web-shared/router";
@@ -256,7 +264,7 @@ function ContentBand({ text }: { text: string }) {
 
 /**
  * What a locked Work asks for, carried on its cover under the lock badge: the
- * price a purchase needs, or the word for a gate with no price. It belongs to
+ * price a purchase needs, or the Badge that opens a gate. It belongs to
  * the cover rather than the card body because it describes the lock — a body
  * that repeated the same ask read as a second gate.
  *
@@ -268,8 +276,8 @@ function LockAskChip({ access }: { access: AccessResult | null }) {
 	if (access.requiresPurchase && access.price) {
 		return <span className="badge badge-sm badge-secondary">${access.price}</span>;
 	}
-	if (access.reason === "gated") {
-		return <span className="badge badge-sm badge-neutral">Members</span>;
+	if (gatedAtBadge(access)) {
+		return <span className="badge badge-sm badge-neutral">{gateBadgeLabel(access)}</span>;
 	}
 	return null;
 }
@@ -304,6 +312,7 @@ function ReleaseBand({
 				thumbnail={artwork}
 				className="aspect-video"
 				lockedBy={access ? lockedByBadge(access, creatorName(work)) : null}
+				poster={<WorkPoster type={work.type} className="h-full w-full" />}
 			>
 				<LockAskChip access={access} />
 			</LockedCover>
@@ -574,6 +583,9 @@ function ReleaseTile({ entry, extras }: { entry: FeedEntry; extras: FeedTileExtr
 	const access = isAccessResult(work.access) ? work.access : null;
 	const isGoods = work.type === "physical";
 	const locked = presentsAsLocked(access) && !(isGoods && access?.reason === "payment_required");
+	// A locked tile's accessible name carries both the lock and what opens it, since
+	// neither the cover's chip nor the ask chip is reachable through the overlay's name.
+	const lockName = locked && access ? lockedAccessibleName(access, creatorName(work)) : null;
 
 	// ── The hover preview's state ───────────────────────────────────────────────
 	//
@@ -715,7 +727,7 @@ function ReleaseTile({ entry, extras }: { entry: FeedEntry; extras: FeedTileExtr
 			<Link
 				to={workUrl(work)}
 				className="absolute inset-0"
-				aria-label={`${work.title || label}${reason ? `. Why this card: ${reason}` : ""}`}
+				aria-label={`${work.title || label}${lockName ? `. ${lockName}` : ""}${reason ? `. Why this card: ${reason}` : ""}`}
 			/>
 		</div>
 	);

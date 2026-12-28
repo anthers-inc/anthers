@@ -10,6 +10,7 @@ import {
 } from "@anthers/web-shared/content-preferences";
 import ComboAvatar from "@anthers/web-shared/creator/ComboAvatar";
 import {
+	gatedAtBadge,
 	LockedCover,
 	lockedByBadge,
 	presentsAsLocked,
@@ -17,7 +18,7 @@ import {
 } from "@anthers/web-shared/post/unlock";
 import { workUrl } from "@anthers/web-shared/postUrl";
 import { Link } from "@anthers/web-shared/router";
-import { isAccessResult, type Work } from "@anthers/web-shared/types";
+import { type AccessResult, isAccessResult, type Work } from "@anthers/web-shared/types";
 import { hasSeveralOwners, ownerNames } from "@anthers/web-shared/work-owners";
 import { PlayIcon } from "@heroicons/react/24/solid";
 import ContentTypeBadge from "../ui/ContentTypeBadge";
@@ -28,6 +29,17 @@ import CreatorLink from "./CreatorLink";
 function cardCreatorName(work: WorkCardItem): string {
 	if (hasSeveralOwners(work.owners)) return ownerNames(work.owners);
 	return work.creator?.displayName || work.creator?.handle || "this creator";
+}
+
+/**
+ * One line naming what opens a locked card: the Badge that gates it, or the purchase its
+ * price needs. Any other lock — a takedown, a quarantine — says nothing here, since the
+ * cover's own Locked chip carries the state without promising a way in.
+ */
+function lockBlurb(access: AccessResult, creator: string): string | null {
+	if (access.requiresPurchase) return `Available to buy from ${creator}.`;
+	if (gatedAtBadge(access)) return `Gated at a Badge from ${creator}.`;
+	return null;
 }
 
 /** A Work as the Catalog lists it, plus the creator the listing joins on. */
@@ -80,6 +92,7 @@ export default function WorkCard({ work: post }: { work: WorkCardItem }) {
 	const locked = presentsAsLocked(access) && !(isGoods && access?.reason === "payment_required");
 	/* Whatever the creator gave this Work to show. */
 	const coverArt = post.thumbnail;
+	const lockedCopy = locked && access ? lockBlurb(access, cardCreatorName(post)) : null;
 
 	// What this user asked to meet at this rung, and for each kind of content in it. **A veil is
 	// not a lock**: a veiled Work is listed, reachable and earning, and the user can uncover it
@@ -98,6 +111,7 @@ export default function WorkCard({ work: post }: { work: WorkCardItem }) {
 					thumbnail={coverArt}
 					className="aspect-video"
 					lockedBy={access ? lockedByBadge(access, cardCreatorName(post)) : null}
+					poster={<WorkPoster type={post.type} className="h-full w-full" />}
 				/>
 			) : cover ? (
 				<MaturityVeil
@@ -198,9 +212,9 @@ export default function WorkCard({ work: post }: { work: WorkCardItem }) {
 
 				{locked && access ? (
 					<>
-						<p className="text-xs text-base-content/40 italic line-clamp-2">
-							Members-only work from this creator.
-						</p>
+						{lockedCopy && (
+							<p className="text-xs text-base-content/40 italic line-clamp-2">{lockedCopy}</p>
+						)}
 						{/* Visual affordance only — the whole card opens the unlock modal. */}
 						<span className="btn btn-sm btn-outline btn-block mt-1 pointer-events-none">
 							{unlockLabel(access, cardCreatorName(post))}
