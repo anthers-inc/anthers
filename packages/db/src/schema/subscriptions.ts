@@ -96,7 +96,7 @@ export const stripeCustomers = pgTable("stripe_customers", {
  * never paid, and that trap dies with the table it lived in.
  *
  * The user's theme and activity-email preferences moved here from `users`
- * (2026-10-03) — the Studio Dashboard layout set that precedent: org-served behavior and
+ * (2026-10-03) — the Creator side's dashboard layout set that precedent: org-served behavior and
  * org-only UI state do not sit on a `node`-tagged identity row.
  */
 // org — a user's settings are opinions about org-served behavior (which rungs to meet,
@@ -322,7 +322,7 @@ export const userPreferences = pgTable("user_preferences", {
 	 *
 	 * Shape: `{ [kind]: "email" | "none" }`, with a missing key reading as `email` —
 	 * the registry and the default story live in `@anthers/shared/creator-emails`.
-	 * The Studio's Communications table is the only writer.
+	 * The Creator side's Communications table is the only writer.
 	 *
 	 * ⚠️ **This moved off `stripe_connect_accounts` deliberately** (2026-10-19): the old single
 	 * boolean gated three different mails at once, so a creator who wanted payout mail
@@ -348,7 +348,7 @@ export const userPreferences = pgTable("user_preferences", {
 	readerChecklistDismissedAt: timestamp("reader_checklist_dismissed_at", { withTimezone: true }),
 
 	/**
-	 * The same timestamp for the creator follow-up checklist on the Studio's Works page,
+	 * The same timestamp for the creator follow-up checklist on the Creator side's Works page,
 	 * and separate from the user's because the two are put away by different people at
 	 * different moments.
 	 *
