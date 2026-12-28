@@ -292,6 +292,7 @@ export default function PreviewMediaSection({ work, onChanged }: PreviewMediaSec
 									className="progress progress-primary w-24"
 									value={u.progress ?? undefined}
 									max={100}
+									aria-label={`Uploading ${u.fileName}`}
 								/>
 							) : u.status === "failed" ? (
 								<>
