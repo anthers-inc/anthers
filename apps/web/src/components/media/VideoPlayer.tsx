@@ -20,17 +20,27 @@
  */
 
 import type { WorkChapter } from "@anthers/shared/chapters";
+import { EASE_SETTLE, MOTION, useReducedMotion } from "@anthers/web-shared/motion";
 import { apiFetch } from "@anthers/web-shared/rpc";
 import type { WorkCaptionTrack } from "@anthers/web-shared/types";
+import Appear from "@anthers/web-shared/ui/Appear";
 import { PlayIcon } from "@heroicons/react/24/solid";
 import type HlsInstance from "hls.js";
-import { type MutableRefObject, useCallback, useEffect, useRef, useState } from "react";
+import {
+	type MutableRefObject,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { useAttentionClaim } from "../../lib/attention";
 import { useExclusivePlayback } from "../../lib/playback";
 import { publicAccessSpent, refreshBudget, useMeteredBudget } from "../../lib/public-access";
 import { useBindPlayerSeek } from "../../lib/work-player";
 import { useWorkTheater } from "../../lib/work-theater";
 import ChapterList from "./ChapterList";
+import { chapterCrossing } from "./chapter-announcement";
 import { PublicAccessFooter, PublicAccessWall } from "./PublicAccessNotice";
 import { useMediaShortcuts } from "./transport/useMediaShortcuts";
 import { useVolume } from "./transport/volume";
@@ -38,6 +48,9 @@ import VideoControls, { PLAYBACK_RATES, type QualityLevel } from "./VideoControl
 
 /** How long the controls linger after the pointer stops moving, while playing. */
 const CONTROLS_IDLE_MS = 2500;
+
+/** How long a chapter's title card stays before it settles away. */
+const CHAPTER_ANNOUNCE_MS = 2200;
 
 /**
  * The remembered captions choice — on/off only, shared across every video the app plays,
@@ -131,6 +144,80 @@ interface VideoPlayerProps {
 	 * the spoken player's resume yields to it.
 	 */
 	startSeconds?: number | null;
+}
+
+/**
+ * The big idle play affordance, faded and scale-settled in and out rather than cut.
+ *
+ * `pointer-events-none` is load-bearing: the picture underneath is the play button, so
+ * the glyph must never swallow the click it advertises. The wrapper stays mounted
+ * through its exit the way `<Appear>` does, because React would otherwise unmount the
+ * glyph on the same frame playback starts; reduced motion lands both ends instantly.
+ */
+function PlayOverlay({ show }: { show: boolean }) {
+	const reduce = useReducedMotion();
+	const [mounted, setMounted] = useState(show);
+	const ref = useRef<HTMLDivElement>(null);
+
+	useLayoutEffect(() => {
+		if (show && !mounted) {
+			setMounted(true);
+			return;
+		}
+		if (!mounted) return;
+
+		const element = ref.current;
+		if (!element) return;
+
+		if (reduce) {
+			if (!show) setMounted(false);
+			return;
+		}
+
+		if (show) {
+			const animation = element.animate(
+				[
+					{ opacity: 0, transform: "scale(0.92)" },
+					{ opacity: 1, transform: "none" },
+				],
+				{ duration: MOTION.base, easing: EASE_SETTLE, fill: "backwards" },
+			);
+			return () => animation.cancel();
+		}
+
+		const animation = element.animate(
+			[
+				{ opacity: 1, transform: "none" },
+				{ opacity: 0, transform: "scale(0.96)" },
+			],
+			{ duration: MOTION.fast, easing: EASE_SETTLE, fill: "forwards" },
+		);
+		let canceled = false;
+		animation.finished
+			.then(() => {
+				if (!canceled) setMounted(false);
+			})
+			.catch(() => {
+				// A canceled exit is a re-show, not a failure.
+			});
+		return () => {
+			canceled = true;
+			animation.cancel();
+		};
+	}, [show, mounted, reduce]);
+
+	if (!mounted) return null;
+	return (
+		<div
+			ref={ref}
+			data-testid="play-overlay"
+			className="pointer-events-none absolute inset-0 flex items-center justify-center"
+		>
+			<span className="flex h-16 w-24 items-center justify-center rounded-2xl bg-primary/90 text-primary-content shadow-lg transition-transform duration-200 ease-settle group-hover/player:scale-105">
+				<PlayIcon className="ml-1 size-8" />
+			</span>
+		</div>
+	);
 }
 
 export default function VideoPlayer({
@@ -563,6 +650,44 @@ export default function VideoPlayer({
 	// The page's timestamp links — description and reviews both — seek through here.
 	useBindPlayerSeek(seekTo);
 
+	// ── Chapter announcement ──────────────────────────────────────────────────
+
+	/**
+	 * The quiet title card for the chapter the playhead has just entered. The card is
+	 * `<Appear>` so it settles in and out (and lands instantly under reduced motion);
+	 * what lives here is the crossing that triggers it and the hold before it goes.
+	 * The reading the player settles on at load is a baseline, never an announcement.
+	 */
+	const [announcement, setAnnouncement] = useState<{ title: string; visible: boolean } | null>(
+		null,
+	);
+	const lastChapter = useRef<number | null>(null);
+	const announceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	useEffect(() => {
+		if (!chapters?.length) {
+			lastChapter.current = null;
+			return;
+		}
+		const crossing = chapterCrossing(chapters, lastChapter.current, position);
+		lastChapter.current = crossing.index;
+		if (crossing.kind === "announce") {
+			setAnnouncement({ title: crossing.title, visible: true });
+			if (announceTimer.current) clearTimeout(announceTimer.current);
+			announceTimer.current = setTimeout(() => {
+				setAnnouncement((current) => (current ? { ...current, visible: false } : current));
+			}, CHAPTER_ANNOUNCE_MS);
+		} else if (crossing.kind === "clear") {
+			if (announceTimer.current) clearTimeout(announceTimer.current);
+			setAnnouncement((current) => (current ? { ...current, visible: false } : current));
+		}
+	}, [chapters, position]);
+	useEffect(
+		() => () => {
+			if (announceTimer.current) clearTimeout(announceTimer.current);
+		},
+		[],
+	);
+
 	/**
 	 * A landed `?t` — a shared link or a clicked timestamp. Applied once the element
 	 * has a duration to seek into, once: re-reading it after a source swap would jump
@@ -774,13 +899,20 @@ export default function VideoPlayer({
 					{/* The big idle affordance. Only while paused, and it never eats the click —
 					    the picture underneath is the button. A buffering element is not paused,
 					    so the play glyph stays away until there is something to play. */}
-					{!isPlaying && !buffering && (
-						<div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-							<span className="flex h-16 w-24 items-center justify-center rounded-2xl bg-primary/90 text-primary-content shadow-lg transition-transform duration-200 group-hover/player:scale-105">
-								<PlayIcon className="ml-1 size-8" />
-							</span>
-						</div>
-					)}
+					<PlayOverlay show={!isPlaying && !buffering} />
+
+					{/* The chapter announce card: a quiet title at the picture's top-left when
+					    playback crosses into a new chapter. `pointer-events-none` so a click
+					    through it is still the picture's play/pause, and absolutely positioned
+					    so nothing around it moves. Compact at phone widths. */}
+					<Appear
+						show={announcement?.visible ?? false}
+						distance={4}
+						className="pointer-events-none absolute left-2 top-2 max-w-[60%] rounded-md bg-black/60 px-2 py-1 text-xs text-white shadow sm:left-3 sm:top-3 sm:max-w-xs sm:px-3 sm:py-1.5 sm:text-sm"
+						data-testid="chapter-announcement"
+					>
+						{announcement && <span className="line-clamp-2">{announcement.title}</span>}
+					</Appear>
 
 					<VideoControls
 						playing={isPlaying}

@@ -106,7 +106,11 @@ export default function VideoControls({
 	/** The track showing now, or null for none. The player owns what that means for the element. */
 	activeCaptionId: number | null;
 	fullscreen: boolean;
-	/** Whether the bar is on screen. Hidden means faded out, never unmounted. */
+	/**
+	 * Whether the bar is on screen. Hidden means faded out, never unmounted — and a
+	 * keyboard user who tabs into it brings it back through `focus-within`, rather than
+	 * typing into controls they cannot see.
+	 */
 	visible: boolean;
 	onTogglePlay: () => void;
 	onSeek: (seconds: number) => void;
@@ -176,8 +180,14 @@ export default function VideoControls({
 
 	return (
 		<div
-			className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/50 to-transparent px-2 pb-3 pt-8 transition-opacity duration-200 sm:px-3 ${
-				visible ? "opacity-100" : "pointer-events-none opacity-0"
+			// The house settle curve: the bar fades in over the base step and leaves on the
+			// faster exit. Hidden it is `pointer-events-none`, but its controls stay in the
+			// DOM and tab order, and `focus-within` brings the bar back into view for a
+			// keyboard user who lands on one.
+			className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/50 to-transparent px-2 pb-3 pt-8 transition-opacity ease-settle sm:px-3 ${
+				visible
+					? "opacity-100 duration-base"
+					: "pointer-events-none opacity-0 duration-fast focus-within:pointer-events-auto focus-within:opacity-100"
 			}`}
 			// The controls sit on video, not on a themed surface, so this is one of the few
 			// places a fixed light-on-dark palette is right: the backdrop is the picture.
