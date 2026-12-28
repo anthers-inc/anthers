@@ -134,7 +134,7 @@ export default function CompareItchPage() {
 						<DiffCard
 							icon={<CurrencyDollarIcon className="h-6 w-6" />}
 							title="0% platform fee, no revenue share"
-							description={`itch.io defaults to a 10% revenue share (which creators set themselves, anywhere from 0% to 100%). Anthers never takes a percentage at all. The only deduction from your price is a cost paid to a third party (card processing), itemized in full. On a $${GAME_10.price} game that is $${GAME_10.creatorReceives} to you, whatever the download size.`}
+							description={`itch.io defaults to a 10% revenue share (which creators set themselves, anywhere from 0% to 100%). Anthers never takes a percentage at all. The only deductions from your price are at-cost costs paid to a third party: card processing and, where Stripe Tax calculates sales tax, its 0.5% tax-calculation fee, itemized in full. On a $${GAME_10.price} game that is $${GAME_10.creatorReceives} at worst to you, whatever the download size.`}
 						/>
 					</Reveal>
 					<Reveal delay={100}>
@@ -148,7 +148,7 @@ export default function CompareItchPage() {
 						<DiffCard
 							icon={<EyeIcon className="h-6 w-6" />}
 							title="Transparent, itemized pricing"
-							description="On itch.io, the platform's share is deducted from your sale. On Anthers there is no platform share at all; the only deduction is card processing, at cost and itemized. Buyers see exactly where their money goes."
+							description="On itch.io, the platform's share is deducted from your sale. On Anthers there is no platform share at all; the only deductions are at-cost payment processing (card processing and, where Stripe Tax calculates sales tax, its 0.5% tax-calculation fee), itemized. Buyers see exactly where their money goes."
 						/>
 					</Reveal>
 					<Reveal delay={300}>
@@ -183,8 +183,9 @@ export default function CompareItchPage() {
 					<Lede>
 						itch.io's revenue sharing is flexible; creators can set their own rate, even down to 0%.
 						But the default is 10%, and many creators leave it there. Anthers takes a fundamentally
-						different approach: no percentage ever comes off your price. The one deduction is the
-						card cost every platform pays, itemized on the receipts below.
+						different approach: no percentage ever comes off your price. The only deductions are
+						at-cost payment processing — card processing and, where Stripe Tax calculates sales tax,
+						its 0.5% tax-calculation fee — itemized on the receipts below.
 					</Lede>
 				</Reveal>
 				<div className="mx-auto mt-12 grid max-w-4xl gap-6 text-left md:grid-cols-2">
@@ -219,8 +220,13 @@ export default function CompareItchPage() {
 								<ReceiptLine label="Sale price" amount={`$${GAME_10.price}`} />
 								<ReceiptLine label="Anthers share" amount="-$0.00" />
 								<ReceiptLine
-									label={`Payment processing (${(CARD_RATE * 100).toFixed(1)}% + $${CARD_FLAT.toFixed(2)})`}
+									label={`Card processing (${(CARD_RATE * 100).toFixed(1)}% + $${CARD_FLAT.toFixed(2)})`}
 									amount={`-$${GAME_10.cardFee}`}
+									negative
+								/>
+								<ReceiptLine
+									label="Stripe tax service (0.5% where it calculates tax)"
+									amount={`-$${GAME_10.taxServiceFee}`}
 									negative
 								/>
 								<ReceiptLine label="Delivery (unlimited, any size)" amount="$0.00" />
@@ -228,9 +234,11 @@ export default function CompareItchPage() {
 								<ReceiptLine label="Creator receives" amount={`$${GAME_10.creatorReceives}`} bold />
 							</div>
 							<p className="mt-3 text-xs text-base-content/45">
-								Anthers keeps nothing. The one deduction is the card processing every platform pays,
-								to a third party. Downloads are free at any size, on any number of devices, forever.
-								The buyer pays ${GAME_10.price}, plus any applicable tax.
+								Anthers keeps nothing. The deductions are card processing and, where Stripe Tax
+								calculates sales tax, its 0.5% tax-calculation fee, both paid to a third party.
+								Downloads are free at any size, on any number of devices, forever. The buyer pays{" "}
+								{"$"}
+								{GAME_10.price}, plus any applicable tax.
 							</p>
 						</Card>
 					</Reveal>

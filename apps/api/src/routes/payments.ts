@@ -45,7 +45,7 @@ import {
 } from "@anthers/db/schema";
 import { currentCycleKey, cycleEnd, cycleStart } from "@anthers/shared/billing-cycle";
 import { isChargeableAmount, MAX_CART_ITEMS, REFUND_AUTO_CAP } from "@anthers/shared/constants";
-import { allocateFeeByValue, calculateFees } from "@anthers/shared/fees";
+import { allocateFeeByValue, calculateFees, stripeTaxFee } from "@anthers/shared/fees";
 import { STRIPE_RETURN_PATHS } from "@anthers/shared/redirect-paths";
 import type { WorkType } from "@anthers/shared/tax-codes";
 import { purchaseTaxCode, SHIPPING_TAX_CODE } from "@anthers/shared/tax-codes";
@@ -1052,12 +1052,49 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 		if (!isLast) allocated = allocated.plus(share);
 		return { ...entry, share };
 	});
-	const stamped = stampedUnion.filter(
-		(e): e is Exclude<(typeof stampedUnion)[number], { kind: "badge" }> => e.kind === "purchase",
-	);
-	const stampedBadges = stampedUnion.filter(
-		(e): e is Extract<(typeof stampedUnion)[number], { kind: "badge" }> => e.kind === "badge",
-	);
+	// The Stripe tax-service fee (0.5% of the charge, tax included) applies only where
+	// Stripe Tax calculated tax on the charge. Allocate it across the completed rows by
+	// their taxed value (row amount + its allocated tax) — the same last-row-remainder
+	// rule the tax itself uses — and deduct each share from the creator side: a purchase
+	// row's creatorEarnings and processingFee both move, and a Badge row's pinned
+	// processingFee gains its share for settlement to credit net of it.
+	const taxedUnion = (() => {
+		if (taxCents <= 0)
+			return stampedUnion.map((entry) => ({ ...entry, taxFeeShare: new Decimal(0) }));
+		const taxServiceTotal = stripeTaxFee(subtotal.plus(taxTotal));
+		const weightTotal = subtotal.plus(taxTotal);
+		let allocatedTaxService = new Decimal(0);
+		return stampedUnion.map((entry, idx) => {
+			const isLast = idx === stampedUnion.length - 1;
+			const weight = new Decimal(entry.amount).plus(entry.share);
+			const taxFeeShare = isLast
+				? taxServiceTotal.minus(allocatedTaxService)
+				: taxServiceTotal.times(weight).dividedBy(weightTotal).toDecimalPlaces(2);
+			if (!isLast) allocatedTaxService = allocatedTaxService.plus(taxFeeShare);
+			return { ...entry, taxFeeShare };
+		});
+	})();
+	const stamped = taxedUnion
+		.filter(
+			(e): e is Exclude<(typeof taxedUnion)[number], { kind: "badge" }> => e.kind === "purchase",
+		)
+		.map((entry) => ({
+			...entry,
+			row: {
+				...entry.row,
+				processingFee: new Decimal(entry.row.processingFee).plus(entry.taxFeeShare).toFixed(2),
+				creatorEarnings: new Decimal(entry.row.creatorEarnings).minus(entry.taxFeeShare).toFixed(2),
+			},
+		}));
+	const stampedBadges = taxedUnion
+		.filter((e): e is Extract<(typeof taxedUnion)[number], { kind: "badge" }> => e.kind === "badge")
+		.map((entry) => ({
+			...entry,
+			row: {
+				...entry.row,
+				processingFee: new Decimal(entry.row.processingFee).plus(entry.taxFeeShare).toFixed(2),
+			},
+		}));
 
 	// The rows stay pending and keyed to the Checkout Session until every post-stamp step
 	// below succeeds. The final transaction re-keys them, flips the Badge rows completed and
@@ -1323,6 +1360,8 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 				.set({
 					stripePaymentIntentId: intentId,
 					salesTax: share.toFixed(2),
+					processingFee: row.processingFee,
+					creatorEarnings: row.creatorEarnings,
 					buyerCountry: address.country,
 					buyerState: address.state ?? null,
 					buyerPostalCode: address.postal_code ?? null,
@@ -1339,6 +1378,7 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 				.set({
 					stripePaymentIntentId: intentId,
 					salesTax: share.toFixed(2),
+					processingFee: row.processingFee,
 					billingCycle: completionCycle,
 					status: "completed",
 					updatedAt: new Date(),

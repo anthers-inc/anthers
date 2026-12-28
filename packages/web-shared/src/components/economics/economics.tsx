@@ -23,6 +23,7 @@ import {
 	stickerBudgetFor,
 	storageReserveFor,
 	supportLineFor,
+	taxServiceFeeDisplay,
 	thresholdForBadge,
 	timePoolByTimeFor,
 } from "@anthers/shared/constants";
@@ -273,7 +274,7 @@ export function SubscriptionCalculator() {
 	// added on top. Free ($0) has neither.
 	const card = cardFeeDisplay(price);
 	const tax = price * TAX_PCT;
-	const processing = card;
+	const processing = card + (n === 0 ? 0 : taxServiceFeeDisplay(price));
 	const total = price + tax;
 
 	const barParts = [
@@ -346,7 +347,8 @@ export function SubscriptionCalculator() {
 						<span className="font-medium text-base-content/90">Payments</span>
 						<span className="text-base-content/55">
 							{" "}
-							— card processing, at cost, from inside what you give{" "}
+							— card processing and Stripe's tax service where it calculates tax, both at cost, from
+							inside what you give{" "}
 						</span>
 					</span>
 					<span className="shrink-0 font-mono tabular-nums">~{money(processing)}</span>
@@ -405,7 +407,8 @@ export function PurchaseExample({
 	// tax is the only thing added. Anthers keeps $0 — there is no platform fee on a
 	// purchase (removed 2026-08-03) and no delivery charge (removed 2026-08-12).
 	const card = cardFeeDisplay(price);
-	const creator = price - card;
+	const taxService = taxServiceFeeDisplay(price);
+	const creator = price - card - taxService;
 	const tax = price * TAX_PCT;
 	const total = price + tax;
 
@@ -418,9 +421,9 @@ export function PurchaseExample({
 			dot: "bg-primary",
 		},
 		{
-			label: "Card Processing",
-			desc: "paid to the payment processor, at cost",
-			amount: card,
+			label: "Payments",
+			desc: "card processing and Stripe's tax service where it calculates tax, paid at cost",
+			amount: card + taxService,
 			bar: "bg-base-content/15",
 			dot: "bg-base-content/20",
 		},

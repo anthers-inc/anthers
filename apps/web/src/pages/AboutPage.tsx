@@ -302,8 +302,9 @@ export default function AboutPage() {
 									advertisements, without manipulative algorithms, and without a for-profit platform
 									aiming to extract the max out of you and your communities. We don't take a cut off
 									the top of anything users pay directly to you; that's your money. The only
-									deduction between you and your users is card processing, charged at cost to the
-									processor and already inside the price; sales tax is added on top.
+									deductions between you and your users are at-cost payment processing: card
+									processing and, where Stripe Tax calculates sales tax, its 0.5% tax-calculation
+									fee, both inside the price; sales tax is added on top.
 								</p>
 								<p>
 									And we're also committed to building a free, open, and durable internet. Our

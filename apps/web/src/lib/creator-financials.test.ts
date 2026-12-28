@@ -94,8 +94,12 @@ describe("supporterRow — the checkout's own charge shape", () => {
 				const cardOnDirected = fee
 					.times(new Decimal(directed).div(charge))
 					.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+				const taxService = charge.mul(0.005).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+				const taxOnDirected = taxService
+					.times(new Decimal(directed).div(charge))
+					.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
 				const pool = new Decimal(amount).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).times(0.5);
-				const directedNet = new Decimal(directed).minus(cardOnDirected);
+				const directedNet = new Decimal(directed).minus(cardOnDirected).minus(taxOnDirected);
 				const earned = pool
 					.times(7 / 20)
 					.toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
@@ -132,11 +136,12 @@ describe("salesCase — each item settles as its own charge", () => {
 			const sc = salesCase(Number(r.price), 1);
 			expect(sc.reachAnthers).toBe(Number(r.creatorReceives));
 			expect(sc.card).toBe(Number(r.cardFee));
+			expect(sc.taxService).toBe(Number(r.taxServiceFee));
 		}
 	});
 
 	test("the fee is the same display copy the checkout pins to", () => {
-		expect(salesCase(10, 5).reachAnthers * 5).toBeCloseTo(9.41 * 5, 10);
+		expect(salesCase(10, 5).reachAnthers * 5).toBeCloseTo(9.36 * 5, 10);
 	});
 
 	test("below the crossover the storefront wins, and the concession is computed", () => {
