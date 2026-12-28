@@ -13,12 +13,17 @@
  * page mode and advance panels in panel mode. Page URLs are minted per request for page-flip
  * mode, and panel mode uses the same page endpoint for the underlying image.
  *
+ * Page and panel turns settle in from the side they came from, using the house motion
+ * scale; the content is rendered at its final layout first, so reduced motion or a host
+ * without the Web Animations API simply leaves it there.
+ *
  * The transport's last pair is full screen then theater mode: the first hands the user
  * the monitor, the second grows the page's media card to the content area and leaves the
  * rest of the page a scroll away. Both keys are the account's own (`useKeyboardShortcuts`).
  */
 
 import { matchesChord } from "@anthers/shared/keybindings";
+import { EASE_SETTLE, MOTION, useReducedMotion } from "@anthers/web-shared/motion";
 import {
 	ArrowsPointingInIcon,
 	ArrowsPointingOutIcon,
@@ -28,7 +33,7 @@ import {
 	Squares2X2Icon,
 	ViewfinderCircleIcon,
 } from "@heroicons/react/24/solid";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useKeyboardShortcuts } from "@/lib/keyboard-shortcuts";
 import {
 	guidedPages,
@@ -41,6 +46,7 @@ import {
 import { isApplePlatform } from "@/lib/platform";
 import {
 	onReadingPositionsChange,
+	pageFraction,
 	readPage,
 	readStoredPage,
 	readStoredPanel,
@@ -49,6 +55,7 @@ import {
 	writePanel,
 } from "@/lib/reading-positions";
 import { useWorkTheater } from "@/lib/work-theater";
+import { PAGE_TURN_TRAVEL, PANEL_TURN_TRAVEL, turnDirection, turnKeyframes } from "./comic-turn";
 import SeekBar from "./transport/SeekBar";
 import TheaterIcon from "./transport/TheaterIcon";
 import TransportButton from "./transport/TransportButton";
@@ -68,6 +75,7 @@ export default function ComicReader({
 	apiBase,
 	title,
 	shareToken = null,
+	onProgress,
 }: {
 	workId: number;
 	pageCount: number;
@@ -83,6 +91,11 @@ export default function ComicReader({
 	 * explanation — the dead-player failure the whole meter design exists to avoid.
 	 */
 	shareToken?: string | null;
+	/**
+	 * Reports the page position as a 0–1 whole-book fraction upward, so the stage's
+	 * page-level hairline draws the same number `writePage` / `writePanel` store.
+	 */
+	onProgress?: (fraction: number) => void;
 }) {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const theater = useWorkTheater();
@@ -202,6 +215,13 @@ export default function ComicReader({
 		),
 		{ pageNumber: initialPanel.page, panelNumber: initialPanel.panel },
 	);
+
+	// The stage's page-level hairline draws the same page-over-count fraction the store
+	// writes; panel mode reports the page that panel belongs to.
+	const shownPage = mode === "panel" && panelNav.page ? panelNav.page.pageNumber : page;
+	useEffect(() => {
+		onProgress?.(pageFraction(shownPage, pageCount));
+	}, [onProgress, shownPage, pageCount]);
 
 	// Restore the saved panel position when panel geometry first arrives — once, not on
 	// every render. Read at restore time rather than mount time, so a position adopted
@@ -330,6 +350,53 @@ export default function ComicReader({
 		setMode("panel");
 	}, [mode, page, panelNav]);
 
+	// A page or panel turn settles in from the side of travel. The incoming content is
+	// already rendered at its final layout when this runs, so reduced motion, a host
+	// without the Web Animations API or a failed animation leaves it visible; and a turn
+	// issued mid-animation cancels the one still running rather than waiting behind it.
+	const reduce = useReducedMotion();
+	const pageStage = useRef<HTMLDivElement>(null);
+	const panelStage = useRef<HTMLDivElement>(null);
+	const previousPage = useRef<number | null>(null);
+	const previousPanel = useRef<number | null>(null);
+	const panelIndex = panelNav.index;
+
+	useLayoutEffect(() => {
+		const previous = previousPage.current;
+		previousPage.current = mode === "page" ? page : null;
+		if (mode !== "page" || reduce || previous === null || previous === page) return;
+		const direction = turnDirection(previous, page);
+		const stage = pageStage.current;
+		if (!direction || !stage || typeof stage.animate !== "function") return;
+		const animation = stage.animate(turnKeyframes(direction, PAGE_TURN_TRAVEL), {
+			duration: MOTION.base,
+			easing: EASE_SETTLE,
+		});
+		return () => {
+			// Canceling rejects `finished`; nothing awaits it, and a host that surfaces that
+			// rejection as unhandled must not turn a fast turn into an error.
+			animation.finished.catch(() => {});
+			animation.cancel();
+		};
+	}, [mode, page, reduce]);
+
+	useLayoutEffect(() => {
+		const previous = previousPanel.current;
+		previousPanel.current = mode === "panel" ? panelIndex : null;
+		if (mode !== "panel" || reduce || previous === null || previous === panelIndex) return;
+		const direction = turnDirection(previous, panelIndex);
+		const stage = panelStage.current;
+		if (!direction || !stage || typeof stage.animate !== "function") return;
+		const animation = stage.animate(turnKeyframes(direction, PANEL_TURN_TRAVEL), {
+			duration: MOTION.base,
+			easing: EASE_SETTLE,
+		});
+		return () => {
+			animation.finished.catch(() => {});
+			animation.cancel();
+		};
+	}, [mode, panelIndex, reduce]);
+
 	if (pageCount === 0) {
 		return (
 			<div className="rounded-lg border border-base-300 bg-base-200 px-6 py-12 text-center">
@@ -352,20 +419,26 @@ export default function ComicReader({
 			className="flex h-full w-full flex-col overflow-hidden rounded-lg bg-neutral focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
 		>
 			<div
-				className="relative flex min-h-0 flex-1 items-center justify-center gap-1 overflow-hidden bg-neutral p-2 sm:gap-2 sm:p-4"
+				className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-neutral p-2 sm:p-4"
 				onTouchStart={onTouchStart}
 				onTouchEnd={onTouchEnd}
 			>
 				{mode === "page" ? (
-					shown.map((n) => (
-						<img
-							key={n}
-							src={pageUrl(n)}
-							alt={`${title}, page ${n}`}
-							className="max-h-full w-auto max-w-full rounded object-contain shadow-lg"
-							loading="eager"
-						/>
-					))
+					<div
+						ref={pageStage}
+						data-page-stage
+						className="flex h-full w-full items-center justify-center gap-1 sm:gap-2"
+					>
+						{shown.map((n) => (
+							<img
+								key={n}
+								src={pageUrl(n)}
+								alt={`${title}, page ${n}`}
+								className="max-h-full w-auto max-w-full rounded object-contain shadow-lg"
+								loading="eager"
+							/>
+						))}
+					</div>
 				) : currentPanelPage && currentPanel ? (
 					<div className="relative flex h-full w-full items-center justify-center">
 						{/* Full page ghosted behind the panel so the user keeps context. */}
@@ -375,21 +448,27 @@ export default function ComicReader({
 							className="absolute inset-0 h-full w-full rounded object-contain opacity-20"
 							loading="eager"
 						/>
-						{panelZoom ? (
-							<img
-								src={pageUrl(currentPanelPage.pageNumber)}
-								alt={`${title}, page ${currentPanelPage.pageNumber}`}
-								className="relative z-10 max-h-full w-auto max-w-full rounded object-contain shadow-lg"
-								loading="eager"
-							/>
-						) : (
-							<PanelView
-								page={currentPanelPage}
-								panel={currentPanel}
-								src={pageUrl(currentPanelPage.pageNumber)}
-								title={title}
-							/>
-						)}
+						<div
+							ref={panelStage}
+							data-panel-stage
+							className="relative z-10 flex h-full w-full items-center justify-center"
+						>
+							{panelZoom ? (
+								<img
+									src={pageUrl(currentPanelPage.pageNumber)}
+									alt={`${title}, page ${currentPanelPage.pageNumber}`}
+									className="relative z-10 max-h-full w-auto max-w-full rounded object-contain shadow-lg"
+									loading="eager"
+								/>
+							) : (
+								<PanelView
+									page={currentPanelPage}
+									panel={currentPanel}
+									src={pageUrl(currentPanelPage.pageNumber)}
+									title={title}
+								/>
+							)}
+						</div>
 					</div>
 				) : error ? (
 					<div className="text-center">
