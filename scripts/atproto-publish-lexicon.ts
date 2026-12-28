@@ -21,6 +21,13 @@
  * two things only production has: the `_lexicon` DNS record, which cannot name a local account,
  * and the committed copies, which describe production and are left untouched.
  *
+ * ⭐ **The rehearsal logs in as the session's schema-authority account**, `anthers.bsky.test` on
+ * the Bluesky stand-in (`http://localhost:2586` in the main checkout's `make dev`, or the
+ * session's `BLUESKY_STAND_IN_URL` when it took free ports), with the fixed dev-only password
+ * `anthers-rehearsal` (`scripts/atproto-network/rehearsal-account.json`). The account exists
+ * only in that local, in-memory network; the password is not a secret and cannot reach a public
+ * deployment.
+ *
  * ⚠️ **Publishing a schema is not what starts Anthers writing records under it.** That is the
  * NSID's entry in `PUBLISHED_LEXICONS` (`apps/api/src/services/published-lexicons.ts`), added in
  * a code change after this has run — so the order is always review, publish, then write.
@@ -33,7 +40,7 @@
  *
  *   bun run scripts/atproto-publish-lexicon.ts                    # show the plan, write nothing
  *   bun run scripts/atproto-publish-lexicon.ts --write \
- *     --service http://localhost:2583 --identifier alice.test     # rehearse inside make dev
+ *     --service http://localhost:2586 --identifier anthers.bsky.test   # rehearse inside make dev
  *   bun run scripts/atproto-publish-lexicon.ts --write \
  *     --service https://pds.anthers.social --identifier anthers.org   # asks, then publishes
  *   bun run scripts/atproto-publish-lexicon.ts --write --retire <nsid> \
