@@ -2,7 +2,7 @@
 /**
  * The User Gauntlet fixture's canonical shape — pure data, no side effects.
  *
- * This module is the ONE definition of the gauntlet's creator, its nine posts and their
+ * This module is the ONE definition of the gauntlet's creator, its seven posts and their
  * access tables. Two consumers share it deliberately:
  *
  *   - `seed-gauntlet.ts` writes these rows into the dev database;
@@ -15,7 +15,7 @@
  *
  * Keep it free of imports with side effects (no `db`) so importing it never touches Postgres.
  *
- * Spec: the Anthers wiki, `70-79 Testing & QA/70 - User Gauntlet.md`
+ * Spec: the Anthers wiki, `80-89 Development/81 Testing/81.03 The User Gauntlet.md`
  */
 
 import { amountLabel } from "@anthers/shared/constants";
@@ -287,7 +287,7 @@ export const GAUNTLET_MEDIA_POSTS = GAUNTLET_POSTS.filter(
 	(p): p is GauntletPost & { media: "video" | "audio" } => p.media != null,
 );
 
-/** Look a gauntlet post up by its staircase key (G1…G9). */
+/** Look a gauntlet post up by its staircase key (G1…G7). */
 export function gauntletPost(key: string): GauntletPost {
 	const found = GAUNTLET_POSTS.find((p) => p.key === key);
 	if (!found) throw new Error(`No gauntlet post "${key}"`);
@@ -314,7 +314,7 @@ export interface StaircaseState {
 	givenAmount: number;
 	/** Keys of posts the user has a completed purchase for. */
 	purchased: string[];
-	/** Expected access reason per post key (G1…G9). */
+	/** Expected access reason per post key (G1…G7). */
 	reasons: Record<string, GauntletReason>;
 }
 
