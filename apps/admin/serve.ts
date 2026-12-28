@@ -1,31 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Preview server for a built admin app — the browser tests' target, never production, which serves
- * `dist/` as a static site. It announces a non-default API port to the page the same way
- * `apps/web/serve.ts` does, which is how `rpc.ts` finds a test session's API.
+ * The admin app's server: production's `admin.anthers.org` component and the browser tests'
+ * preview target are the same Bun server over `dist/`.
+ *
+ * 🚨 **It sets the frame-deny headers on every admin HTML response.** Production used to be an
+ * App Platform static site, which cannot set response headers; a same-site page could frame the
+ * console and drive it with the operator's own `SameSite=Strict` cookie. `src/lib/admin-page.ts`
+ * carries the reasoning; `/_health` is this service's own health check.
  */
+import { resolve } from "node:path";
+import { createAdminPageHandler } from "./src/lib/admin-page.js";
+
 const PORT = Number.parseInt(process.env.PORT || "3001", 10);
 const API_PORT = /^\d{2,5}$/.test(process.env.API_PORT ?? "") ? process.env.API_PORT : undefined;
+const DIST = resolve(import.meta.dir, "dist");
 
-async function indexHtml(): Promise<Response> {
-	const file = Bun.file("./dist/index.html");
-	if (!API_PORT) return new Response(file);
-	const html = (await file.text()).replace(
-		"<head>",
-		`<head><meta name="anthers-dev-api-port" content="${API_PORT}">`,
-	);
-	return new Response(html, { headers: { "Content-Type": "text/html;charset=utf-8" } });
+if (import.meta.main) {
+	Bun.serve({
+		port: PORT,
+		fetch: createAdminPageHandler({ dist: DIST, apiPort: API_PORT }),
+	});
+	console.log(`Serving the admin app from ${DIST} on port ${PORT}`);
 }
-
-Bun.serve({
-	port: PORT,
-	async fetch(req) {
-		const url = new URL(req.url);
-		if (url.pathname === "/index.html") return indexHtml();
-		const file = Bun.file(`./dist${url.pathname}`);
-		if (await file.exists()) return new Response(file);
-		return indexHtml();
-	},
-});
-
-console.log(`Serving the admin app on port ${PORT}`);
