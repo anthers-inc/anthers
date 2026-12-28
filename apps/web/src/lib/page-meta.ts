@@ -75,16 +75,6 @@ const PAGES: Record<string, PageMeta> = {
 		title: "Copyright & DMCA",
 		description: "How to report copyright infringement on Anthers, and what happens next.",
 	},
-	"/resources": {
-		title: "Resources",
-		description:
-			"The arithmetic behind Anthers, in the open: what a user's money does, what a creator keeps, and where the organization's share goes.",
-	},
-	"/resources/pay-comparison": {
-		title: "How Our Pay Compares",
-		description:
-			"What reaches a creator on Anthers compared with YouTube, Spotify, Steam, Bandcamp, Patreon, and Substack, on the current numbers.",
-	},
 	"/resources/creator-financials": {
 		title: "Your Financials on Anthers",
 		description:

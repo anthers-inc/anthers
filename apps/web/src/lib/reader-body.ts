@@ -21,6 +21,8 @@
  * gets the prose, and the document's own base styling, rather than a page of dead widgets.
  */
 
+import { WIKI_WHAT_ANTHERS_IS_URL } from "./wiki";
+
 /**
  * Elements removed with everything inside them.
  *
@@ -54,8 +56,7 @@ const DROPPED_ATTRIBUTES =
 	/\s(?:class|style|srcset|sizes|loading|decoding|fetchpriority|tabindex|draggable|contenteditable|data-[\w-]+)="[^"]*"/g;
 
 /** The site's own links, so a person without JavaScript is not stranded on a bare page. */
-const READER_NAV =
-	'<nav><a href="/">Anthers</a> · <a href="/about">About</a> · <a href="/faq">FAQ</a> · <a href="/for-creators">For Creators</a> · <a href="/resources">Resources</a></nav>';
+const READER_NAV = `<nav><a href="/">Anthers</a> · <a href="/about">About</a> · <a href="/faq">FAQ</a> · <a href="/for-creators">For Creators</a> · <a href="${WIKI_WHAT_ANTHERS_IS_URL}">Wiki</a></nav>`;
 
 /** Remove every `<tag>…</tag>` pair, content included. */
 function dropWithContent(html: string, tag: string): string {

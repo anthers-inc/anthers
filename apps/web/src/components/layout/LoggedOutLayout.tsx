@@ -12,6 +12,7 @@ import { Bars3Icon, GlobeAltIcon } from "@heroicons/react/24/outline";
 import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import { useMediaPlayer } from "../../lib/media-player";
+import { WIKI_WHAT_ANTHERS_IS_URL } from "../../lib/wiki";
 import PlayerBar from "../media/PlayerBar";
 import RouteSuspense from "./RouteSuspense";
 import SkipLink, { MAIN_CONTENT_ID } from "./SkipLink";
@@ -28,8 +29,8 @@ const FOOTER_NAV: { title: string; links: [string, string][] }[] = [
 		// ⚠️ **Two links here pointed at demo pages deleted on 2026-08-30** — "Creator Hubs"
 		// at `/demo-creator-page` and "Creator Economics" at `/demo-creator-breakdown`. They
 		// are replaced by the creator terms rather than by a substitute demo: a footer is
-		// where someone goes for the document, and the economics question belongs to
-		// /resources, which the Support column carries.
+		// where someone goes for the document, and the economics question belongs to the
+		// wiki, which the Support column carries.
 		title: "Creators",
 		links: [
 			["For Creators", "/for-creators"],
@@ -56,7 +57,7 @@ const FOOTER_NAV: { title: string; links: [string, string][] }[] = [
 		title: "Support",
 		links: [
 			["FAQ", "/faq"],
-			["Resources", "/resources"],
+			["Wiki", WIKI_WHAT_ANTHERS_IS_URL],
 			// Under Support rather than Legal (Parker, 2026-08-27). A parent looking for this
 			// is looking for help understanding the place, not for a policy document — and
 			// filing it beside Terms made it read as one.
@@ -207,9 +208,14 @@ export default function LoggedOutLayout({ quiet = false }: { quiet?: boolean }) 
 									</Link>
 								</li>
 								<li>
-									<Link to="/resources" className={menuRowFocusClass}>
-										Resources
-									</Link>
+									<a
+										href={WIKI_WHAT_ANTHERS_IS_URL}
+										target="_blank"
+										rel="noopener noreferrer"
+										className={menuRowFocusClass}
+									>
+										Wiki
+									</a>
 								</li>
 								<li>
 									<Link to="/about" className={menuRowFocusClass}>
@@ -264,9 +270,14 @@ export default function LoggedOutLayout({ quiet = false }: { quiet?: boolean }) 
 							</Link>
 						</li>
 						<li>
-							<Link to="/resources" className={menuRowFocusClass}>
-								Resources
-							</Link>
+							<a
+								href={WIKI_WHAT_ANTHERS_IS_URL}
+								target="_blank"
+								rel="noopener noreferrer"
+								className={menuRowFocusClass}
+							>
+								Wiki
+							</a>
 						</li>
 						<li>
 							<Link to="/about" className={menuRowFocusClass}>
@@ -375,15 +386,27 @@ export default function LoggedOutLayout({ quiet = false }: { quiet?: boolean }) 
 									>
 										{col.title}
 									</p>
-									{col.links.map(([label, href]) => (
-										<Link
-											key={label}
-											to={href}
-											className="text-base-content/70 transition-colors hover:text-primary"
-										>
-											{label}
-										</Link>
-									))}
+									{col.links.map(([label, href]) =>
+										href.startsWith("/") ? (
+											<Link
+												key={label}
+												to={href}
+												className="text-base-content/70 transition-colors hover:text-primary"
+											>
+												{label}
+											</Link>
+										) : (
+											<a
+												key={label}
+												href={href}
+												target="_blank"
+												rel="noopener noreferrer"
+												className="text-base-content/70 transition-colors hover:text-primary"
+											>
+												{label}
+											</a>
+										),
+									)}
 								</nav>
 							))}
 						</div>

@@ -10,12 +10,14 @@ import PublicShell from "./components/layout/PublicShell";
 import RouteSuspense from "./components/layout/RouteSuspense";
 import CreatorHomeRedirect from "./components/ui/CreatorHomeRedirect";
 import CreatorRedirect from "./components/ui/CreatorRedirect";
+import OffOriginRedirect from "./components/ui/OffOriginRedirect";
 import ProjectRedirect from "./components/ui/ProjectRedirect";
 import ProtectedRoute from "./components/ui/ProtectedRoute";
 import RootRedirect from "./components/ui/RootRedirect";
 import CreatorAdminLayout from "./creator/CreatorAdminLayout";
 import { installBrowserErrorCapture } from "./lib/error-beacon";
 import { useTrafficBeacon } from "./lib/traffic";
+import { WIKI_WHAT_ANTHERS_IS_URL, WIKI_WHAT_YOU_KEEP_URL } from "./lib/wiki";
 
 /**
  * The creator side — the creator authoring surface, merged in from `apps/studio-web` on
@@ -112,7 +114,6 @@ const StatusPage = lazy(() => import("./pages/StatusPage"));
 const CompareGhostPage = lazy(() => import("./pages/CompareGhostPage"));
 const CompareItchPage = lazy(() => import("./pages/CompareItchPage"));
 const CreatorFinancialsPage = lazy(() => import("./pages/CreatorFinancialsPage"));
-const CreatorPayComparisonPage = lazy(() => import("./pages/CreatorPayComparisonPage"));
 const HowMoneyMovesPage = lazy(() => import("./pages/HowMoneyMovesPage"));
 const MediaMonthCalculatorPage = lazy(() => import("./pages/MediaMonthCalculatorPage"));
 const CreatorProfilePage = lazy(() => import("./pages/CreatorProfilePage"));
@@ -132,7 +133,6 @@ const AbusePage = lazy(() => import("./pages/AbusePage"));
 const PostPage = lazy(() => import("./pages/PostPage"));
 const ProjectPage = lazy(() => import("./pages/ProjectPage"));
 const NotificationsPage = lazy(() => import("./pages/NotificationsPage"));
-const ResourcesPage = lazy(() => import("./pages/ResourcesPage"));
 const IssueReportsPage = lazy(() => import("./pages/IssueReportsPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const UnsubscribePage = lazy(() => import("./pages/UnsubscribePage"));
@@ -254,15 +254,21 @@ export default function App() {
 						    from the footer, signup and the support receipt. The address resolves to
 						    the page the footer grouped it under rather than 404ing in an inbox. */}
 						<Route path="/supporters" element={<Navigate to="/about" replace />} />
-						{/* The resources landing gets the botanical decor; the calculators below
-						stay outside it so nothing crowds their dense controls/tables. */}
-						<Route path="/resources" element={<ResourcesPage />} />
 					</Route>
+					{/* The Resources hub and the all-in-one pay comparison are on the wiki now,
+					so both old addresses redirect off-origin to the pages that replaced them:
+					`/resources` to What Anthers Is, and `/resources/pay-comparison` to What You
+					Keep on Each Platform. The calculators below stay in this app, outside the
+					decor, so nothing crowds their dense controls/tables. */}
+					<Route path="/resources" element={<OffOriginRedirect url={WIKI_WHAT_ANTHERS_IS_URL} />} />
+					<Route
+						path="/resources/pay-comparison"
+						element={<OffOriginRedirect url={WIKI_WHAT_YOU_KEEP_URL} />}
+					/>
 					{/* Resource tools / calculators — public, and work logged-in or out. They are
-					marketing pages rather than app surfaces: a user arrives here from
-					/resources, the marketing footer or a link somebody sent, and what they are
-					reading has nothing to do with the account they happen to hold. */}
-					<Route path="/resources/pay-comparison" element={<CreatorPayComparisonPage />} />
+					marketing pages rather than app surfaces: a user arrives here from the
+					marketing footer or a link somebody sent, and what they are reading has
+					nothing to do with the account they happen to hold. */}
 					{/* `/resources/revenue` was deleted on 2026-10-15. It drew the financial
 					    plan's projections, and projections this early and in this flux make
 					    a public page muddier rather than more transparent. The mechanism
