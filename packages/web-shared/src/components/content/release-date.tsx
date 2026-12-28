@@ -11,10 +11,138 @@
  * keeps its InlineField model around the same acts.
  */
 
-import { PencilSquareIcon, XMarkIcon } from "@heroicons/react/24/outline";
-import { useState } from "react";
+import { CheckIcon, PencilSquareIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { useEffect, useRef, useState } from "react";
 import { isoToLocalInput, localInputToIso } from "../../lib/local-datetime";
+import { MOTION } from "../../lib/motion";
 import type { Work } from "../../lib/types";
+
+/**
+ * How long a release's confirmation line stays lit before it starts fading, and the
+ * phase machine behind the beat.
+ *
+ * ⭐ **The beat is an acknowledgment, not a celebration.** It plays once — when a Work
+ * moves from unreleased to released on a row the server has confirmed — and then goes
+ * quiet: the chip keeps its new words, and the short line beside it fades away. A Work
+ * that is already released when the surface mounts, or an unrelease, never plays it.
+ */
+export const RELEASE_CONFIRM_MS = 4000;
+
+export type ReleaseBeatPhase = "off" | "lit" | "leaving";
+export type ReleaseBeatEvent = "released" | "unreleased" | "fade" | "gone";
+
+/**
+ * Where the confirmation line stands after one event. Kept pure so the timers have
+ * nothing to decide: an unrelease puts a lit line out at once, a fade only leaves `lit`
+ * and only `leaving` may clear — a stale timer cannot bring a line back.
+ */
+export function releaseBeatPhase(
+	phase: ReleaseBeatPhase,
+	event: ReleaseBeatEvent,
+): ReleaseBeatPhase {
+	switch (event) {
+		case "released":
+			return "lit";
+		case "unreleased":
+			return "off";
+		case "fade":
+			return phase === "lit" ? "leaving" : phase;
+		case "gone":
+			return phase === "leaving" ? "off" : phase;
+	}
+}
+
+export interface ReleaseBeat {
+	/** Bumped on each arrival, so a surface keys its one-shot pop on it. */
+	key: number;
+	/** The status that flipped wears its brief pop/tick while the beat plays. */
+	pulsing: boolean;
+	/** The inline confirmation line is on screen (lit or fading). */
+	confirming: boolean;
+	/** The line is fading out and only waiting to unmount. */
+	leaving: boolean;
+}
+
+/**
+ * The release beat for a surface showing a Work's released state: a keyed one-shot pulse
+ * on the arrival, and a short confirmation line that fades after {@link RELEASE_CONFIRM_MS}.
+ * Mounting on an already-released Work plays nothing; only a server-confirmed flip from
+ * unreleased to released does.
+ */
+export function useReleaseBeat(released: boolean): ReleaseBeat {
+	const previous = useRef(released);
+	const [state, setState] = useState<{ phase: ReleaseBeatPhase; key: number }>({
+		phase: "off",
+		key: 0,
+	});
+
+	useEffect(() => {
+		if (previous.current === released) return;
+		previous.current = released;
+		setState((current) => ({
+			phase: releaseBeatPhase(current.phase, released ? "released" : "unreleased"),
+			key: released ? current.key + 1 : current.key,
+		}));
+	}, [released]);
+
+	useEffect(() => {
+		if (state.phase === "lit") {
+			const timer = setTimeout(
+				() =>
+					setState((current) => ({
+						...current,
+						phase: releaseBeatPhase(current.phase, "fade"),
+					})),
+				RELEASE_CONFIRM_MS,
+			);
+			return () => clearTimeout(timer);
+		}
+		if (state.phase === "leaving") {
+			const timer = setTimeout(
+				() =>
+					setState((current) => ({
+						...current,
+						phase: releaseBeatPhase(current.phase, "gone"),
+					})),
+				MOTION.slow,
+			);
+			return () => clearTimeout(timer);
+		}
+	}, [state.phase]);
+
+	return {
+		key: state.key,
+		pulsing: state.phase === "lit",
+		confirming: state.phase !== "off",
+		leaving: state.phase === "leaving",
+	};
+}
+
+/**
+ * The short-lived line beside the status chip that says the release landed. The chip's
+ * own words carry the fact for good; this is the acknowledgment that fades, and it is a
+ * status region so a screen reader hears the arrival too.
+ */
+export function ReleaseConfirmation({
+	confirming,
+	leaving,
+}: {
+	confirming: boolean;
+	leaving: boolean;
+}) {
+	if (!confirming) return null;
+	return (
+		<span
+			role="status"
+			className={`inline-flex items-center gap-1 text-xs font-medium text-success transition-opacity duration-slow ease-settle ${
+				leaving ? "opacity-0" : "opacity-100"
+			}`}
+		>
+			<CheckIcon aria-hidden="true" className="size-3.5 shrink-0" />
+			Released
+		</span>
+	);
+}
 
 /** The fields of one release act, as `PATCH /works/:id` takes them. */
 export interface WorkReleaseFields {

@@ -46,7 +46,12 @@ import type { Work } from "../../lib/types";
 import { isUploading, useSourceUpload } from "../../lib/work-uploads";
 import { VideoMediaStatusChips } from "./media-status";
 import { etaLeft } from "./processing";
-import { WorkReleaseCell, type WorkReleaseFields } from "./release-date";
+import {
+	ReleaseConfirmation,
+	useReleaseBeat,
+	WorkReleaseCell,
+	type WorkReleaseFields,
+} from "./release-date";
 import WorkPoster from "./work-poster";
 import {
 	AccessBadge,
@@ -72,6 +77,7 @@ export default function WorkRow({
 }) {
 	const preview = itemPreviewUrl(item);
 	const released = item.visibility === "released";
+	const releaseBeat = useReleaseBeat(released);
 	const state = accessState(item);
 	const editUrl = creatorEditWorkUrl(item.publicId ?? item.id);
 	const title = item.title || "Untitled";
@@ -169,8 +175,20 @@ export default function WorkRow({
 							<TypeBadge type={item.type} />
 							<MaturityBadge work={item} />
 						</div>
+						{/* The chip that flips on a release settles with a brief pop, and the
+						    short-lived confirmation line sits beside it until it fades. Both
+						    are driven by the server-confirmed row, so a refusal plays nothing. */}
 						<div className="mt-1 flex flex-wrap items-center gap-1">
-							<AccessBadge item={item} />
+							<span
+								key={releaseBeat.key}
+								className={`inline-flex ${releaseBeat.pulsing ? "animate-pop" : ""}`}
+							>
+								<AccessBadge item={item} />
+							</span>
+							<ReleaseConfirmation
+								confirming={releaseBeat.confirming}
+								leaving={releaseBeat.leaving}
+							/>
 						</div>
 					</div>
 				</div>
