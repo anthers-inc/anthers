@@ -19,8 +19,6 @@ const PATHS = [
 	"/terms",
 	"/creator-terms",
 	"/copyright",
-	"/resources",
-	"/resources/pay-comparison",
 	"/resources/creator-financials",
 	"/resources/how-money-moves",
 	"/resources/media-month",
