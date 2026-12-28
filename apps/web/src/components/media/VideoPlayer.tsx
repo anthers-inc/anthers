@@ -182,6 +182,9 @@ function PlayOverlay({ show }: { show: boolean }) {
 				],
 				{ duration: MOTION.base, easing: EASE_SETTLE, fill: "backwards" },
 			);
+			// A canceled entrance is a quick re-hide or an unmount, not a failure; read the
+			// rejection so canceling never leaves one unhandled.
+			animation.finished.catch(() => {});
 			return () => animation.cancel();
 		}
 

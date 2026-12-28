@@ -178,17 +178,18 @@ export default function VideoControls({
 		if (!visible) setSettingsOpen(false);
 	}, [visible]);
 
+	// The house settle curve: the bar fades in over the base step and leaves on the
+	// faster exit. Hidden it is `pointer-events-none`, but its controls stay in the DOM
+	// and tab order, and `focus-within` brings the bar back into view for a keyboard
+	// user who lands on one. Both states are complete class strings so neither is
+	// assembled at runtime.
+	const barClass = visible
+		? "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/50 to-transparent px-2 pb-3 pt-8 transition-opacity ease-settle opacity-100 duration-base sm:px-3"
+		: "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/50 to-transparent px-2 pb-3 pt-8 transition-opacity ease-settle pointer-events-none opacity-0 duration-fast focus-within:pointer-events-auto focus-within:opacity-100 sm:px-3";
+
 	return (
 		<div
-			// The house settle curve: the bar fades in over the base step and leaves on the
-			// faster exit. Hidden it is `pointer-events-none`, but its controls stay in the
-			// DOM and tab order, and `focus-within` brings the bar back into view for a
-			// keyboard user who lands on one.
-			className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/50 to-transparent px-2 pb-3 pt-8 transition-opacity ease-settle sm:px-3 ${
-				visible
-					? "opacity-100 duration-base"
-					: "pointer-events-none opacity-0 duration-fast focus-within:pointer-events-auto focus-within:opacity-100"
-			}`}
+			className={barClass}
 			// The controls sit on video, not on a themed surface, so this is one of the few
 			// places a fixed light-on-dark palette is right: the backdrop is the picture.
 			data-testid="video-controls"

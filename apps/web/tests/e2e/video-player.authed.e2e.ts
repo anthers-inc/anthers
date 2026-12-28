@@ -210,16 +210,25 @@ test("the controls settle on the house curve and a keyboard focus brings them ba
 	await expect(controls).toHaveCSS("transition-timing-function", "cubic-bezier(0.16, 1, 0.3, 1)");
 	await expect(controls).toHaveCSS("transition-duration", "0.2s");
 
+	// Slow the three-second clip down so it is still playing when the bar's idle timer
+	// lands — a clip that ends would bring the controls back on its own and make the
+	// keyboard check below pass for the wrong reason.
+	await page.evaluate(() => {
+		const element = document.querySelector("video");
+		if (element) element.playbackRate = 0.25;
+	});
 	await page.locator("video").click();
 	await expect.poll(async () => (await videoState(page))?.paused).toBe(false);
 	// Stillness lets the bar go, on the faster exit.
 	await expect(controls).toHaveCSS("opacity", "0", { timeout: 10_000 });
 	await expect(controls).toHaveCSS("transition-duration", "0.12s");
+	expect((await videoState(page))?.paused, "the clip ended before the keyboard check").toBe(false);
 
 	// Hidden, the bar is still in the tab order — and tabbing into it brings it back
 	// rather than leaving a keyboard user typing into controls they cannot see.
 	await page.keyboard.press("Tab");
 	await expect(controls).toHaveCSS("opacity", "1");
+	expect((await videoState(page))?.paused, "the clip ended during the keyboard check").toBe(false);
 	expect(
 		await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? ""),
 		"Tab did not land on a control inside the bar",
@@ -234,6 +243,11 @@ test("with reduced motion the player still plays and the controls still appear",
 
 	const overlay = page.getByTestId("play-overlay");
 	await expect(overlay).toBeVisible();
+	// Slow the three-second clip so it is still playing when the bar's idle timer lands.
+	await page.evaluate(() => {
+		const element = document.querySelector("video");
+		if (element) element.playbackRate = 0.25;
+	});
 	await page.locator("video").click();
 	await expect.poll(async () => (await videoState(page))?.paused).toBe(false);
 	// Reduced motion lands the exit on its final state at once — no fade to wait out.
