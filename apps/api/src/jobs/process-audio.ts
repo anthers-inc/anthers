@@ -13,6 +13,7 @@ import { db } from "@anthers/db";
 import { works, workTranscodingJobs } from "@anthers/db/schema";
 import { and, eq, gt, isNotNull, sql } from "drizzle-orm";
 import { ffmpegCommand } from "../lib/ffmpeg.js";
+import { ffprobeJson } from "../lib/ffprobe.js";
 import { storage } from "../services/storage/index.js";
 import { MAX_TRANSCODE_RESUMES } from "./resume-orphans.js";
 import { createEtaClamp } from "./transcode-eta.js";
@@ -26,20 +27,6 @@ const SOURCE_URL_TTL_SECONDS = 60 * 60;
 
 export interface ProcessAudioData {
 	jobId: number;
-}
-
-/** Run ffprobe and return parsed JSON metadata */
-async function ffprobe(filePath: string) {
-	const proc = Bun.spawn(
-		["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", filePath],
-		{ stdout: "pipe", stderr: "pipe" },
-	);
-	const exitCode = await proc.exited;
-	if (exitCode !== 0) {
-		const stderr = await new Response(proc.stderr).text();
-		throw new Error(`ffprobe failed: ${stderr}`);
-	}
-	return JSON.parse(await new Response(proc.stdout).text());
 }
 
 /**
@@ -133,7 +120,7 @@ export async function generateWaveform(
 
 /** Fallback waveform generation using volumedetect per segment */
 async function generateWaveformFallback(filePath: string, numPoints: number): Promise<number[]> {
-	const probe = await ffprobe(filePath);
+	const probe = await ffprobeJson(filePath);
 	const duration = Number.parseFloat(probe.format?.duration ?? "1");
 	const segmentDuration = duration / numPoints;
 
@@ -253,7 +240,7 @@ export async function processAudio(data: ProcessAudioData) {
 
 		// 1. Probe for duration
 		mark("probeStart");
-		const probe = await ffprobe(source);
+		const probe = await ffprobeJson(source);
 		const duration = Number.parseFloat(probe.format?.duration ?? "0");
 		if (duration > 0) {
 			await db

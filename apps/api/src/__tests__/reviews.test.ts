@@ -534,7 +534,7 @@ describe("the record link beside a review", () => {
 
 describe("the owner's Works listing", () => {
 	it("carries the Reviews column's counts, matching the public aggregate", async () => {
-		// The Studio's table shows the net and the pair behind it in one cell, so the
+		// The Creator side's table shows the net and the pair behind it in one cell, so the
 		// owner's listing carries the same two numbers the Work page's aggregate counts —
 		// textless verdicts included. The expected figures come from the rows rather than
 		// from the public list, which deliberately omits the textless one; that difference

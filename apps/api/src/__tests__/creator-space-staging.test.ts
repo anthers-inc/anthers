@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * The creator draft and the gated manifest against the branch's real PDS — the lab's scenario
- * 04, driven through the services the Studio's job calls.
+ * 04, driven through the services the Creator side's job calls.
  *
  * What only this test can hold is the protocol's own refusals: that the creator reads the draft
  * and the manifest with their ordinary session, that an outsider's ordinary session is answered
@@ -29,9 +29,9 @@ import type { RepoWriter } from "../services/atproto-repo.js";
 import { rkeyFromAtUri, syncWorkRecord } from "../services/atproto-repo.js";
 import { SpaceClient } from "../services/atproto-space.js";
 import {
+	creatorSpaceUri,
 	gatedSpaceUri,
 	linkCreatorSpace,
-	studioSpaceUri,
 	syncCreatorSpace,
 } from "../services/creator-space.js";
 import {
@@ -147,7 +147,7 @@ staged("the creator draft and the gated manifest against a staging PDS", () => {
 	let workId = 0;
 	let publicId = 0;
 	let resolveSession: ResolveSpaceSession;
-	let studio = "";
+	let ownSpace = "";
 	let gated = "";
 
 	beforeAll(async () => {
@@ -194,7 +194,7 @@ staged("the creator draft and the gated manifest against a staging PDS", () => {
 		// The lab network is disposable, but leaving spaces behind makes the next run's
 		// `listSpaces` noisier for no reason.
 		if (creator?.token) {
-			for (const space of [gated, studio].filter(Boolean)) {
+			for (const space of [gated, ownSpace].filter(Boolean)) {
 				await xrpc("com.atproto.simplespace.deleteSpace", {
 					body: { space },
 					token: creator.token,
@@ -209,12 +209,12 @@ staged("the creator draft and the gated manifest against a staging PDS", () => {
 			resolveSession,
 			managingApp: managingAppFor(`http://localhost:${server?.port}`),
 		});
-		studio = studioSpaceUri(creator.did);
+		ownSpace = creatorSpaceUri(creator.did);
 		gated = gatedSpaceUri(creator.did, publicId);
 		const spaceUri = gated;
 		const manifestUri = `${gated}/${creator.did}/${CREATOR_SPACE_COLLECTIONS.manifest}/${GATED_MANIFEST_RKEY}`;
 		expect(sync.refs.draftUri).toBe(
-			`${studio}/${creator.did}/${CREATOR_SPACE_COLLECTIONS.draft}/${draftWorkRkey(publicId)}`,
+			`${ownSpace}/${creator.did}/${CREATOR_SPACE_COLLECTIONS.draft}/${draftWorkRkey(publicId)}`,
 		);
 		expect(sync.refs.spaceUri).toBe(spaceUri);
 		expect(sync.refs.manifestUri).toBe(manifestUri);
@@ -222,7 +222,7 @@ staged("the creator draft and the gated manifest against a staging PDS", () => {
 		// The creator reads their own draft with an ordinary session.
 		const client = new SpaceClient({ baseUrl: PDS_URL as string, token: creator.token });
 		const draft = await client.getRecord({
-			space: studio,
+			space: ownSpace,
 			repo: creator.did,
 			collection: CREATOR_SPACE_COLLECTIONS.draft,
 			rkey: draftWorkRkey(publicId),
@@ -300,7 +300,7 @@ staged("the creator draft and the gated manifest against a staging PDS", () => {
 		).rejects.toMatchObject({ error: "RepoNotFound" });
 		await expect(
 			outsiderClient.getRecord({
-				space: studio,
+				space: ownSpace,
 				repo: creator.did,
 				collection: CREATOR_SPACE_COLLECTIONS.draft,
 				rkey: draftWorkRkey(publicId),
@@ -310,7 +310,7 @@ staged("the creator draft and the gated manifest against a staging PDS", () => {
 		// The one pointer the order of writes defers: the draft and manifest name the listing.
 		await linkCreatorSpace(sync, atUri, null);
 		const linkedDraft = await client.getRecord({
-			space: studio,
+			space: ownSpace,
 			repo: creator.did,
 			collection: CREATOR_SPACE_COLLECTIONS.draft,
 			rkey: draftWorkRkey(publicId),

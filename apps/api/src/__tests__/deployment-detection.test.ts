@@ -105,7 +105,7 @@ describe("allowedOrigins in production's actual environment", () => {
 		// to the other branch cannot slip past this assertion.
 		expect(origins.filter((o) => /^https?:\/\/localhost(:|$)/.test(o))).toEqual([]);
 		expect(origins).toContain("https://anthers.org");
-		// The desktop Studio's own origins survive: they are bearer-authenticated, so they
+		// The desktop app's own origins survive: they are bearer-authenticated, so they
 		// carry no ambient authority, and both merely LOOK like localhost.
 		expect(origins).toContain("tauri://localhost");
 		expect(origins).toContain("http://tauri.localhost");

@@ -415,7 +415,7 @@ describe("per-group delivery", () => {
 });
 
 describe("creator email preferences", () => {
-	it("stores per-kind answers and resolves every kind for the Studio table", async () => {
+	it("stores per-kind answers and resolves every kind for the Creator side's table", async () => {
 		const res = await req("/api/accounts/me", {
 			method: "PATCH",
 			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: recipient },

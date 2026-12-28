@@ -179,7 +179,7 @@ describe("the payout receipt", () => {
 		expect(transfer.amount).toBe("10.00");
 		const receipts = await receiptRows(creatorId);
 		expect(receipts).toHaveLength(1);
-		// The key latches on the transfer's own Stripe id, the identifier the Studio
+		// The key latches on the transfer's own Stripe id, the identifier the Creator
 		// Payments page shows, so email and page name the same movement.
 		expect(receipts[0].dedupeKey).toBe(`payout:${transfer.stripeTransferId}:creator:${creatorId}`);
 		expect(receipts[0].kind).toBe("receipt");

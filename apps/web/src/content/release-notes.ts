@@ -36,10 +36,10 @@
 // 4. **Money figures are interpolated, never typed.** If an entry must name a number the
 //    model derives, the scenario lives in `packages/shared/src/scenarios.ts` and the entry
 //    interpolates the constant, so a dial that moves updates the note with it.
-// 5. **The voice is the vault's public voice** — `82.01 How Anthers Talks About Itself`
-//    in `wiki-anthers/80-89 Development/82 Brand/` governs claims and vocabulary
-//    (Work, Post, Library, Badge, gate, Public Access, Review, time). The pass is
-//    captured as the `anthers-release-notes` skill, which walks the whole procedure.
+// 5. **The voice is the vault's public voice** — `wiki-anthers/80-89 Development/82 Brand/82.01 How Anthers Talks About Itself.md`
+//    governs claims and vocabulary (Work, Post, Library, Badge, gate, Public Access,
+//    Review, time). The pass is captured as the `anthers-release-notes` skill, which walks
+//    the whole procedure.
 //
 // # Where an entry is written
 //

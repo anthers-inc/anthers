@@ -252,12 +252,12 @@ async function publishingRouteFor(userId: number): Promise<{
 }
 
 /**
- * What the Studio should say about publishing, for one account.
+ * What the Creator side should say about publishing, for one account.
  *
  * 🚨 **`ungranted` is a problem to warn about, never an offer.** An identity Anthers can write
  * to is mandatory (Parker, 2026-09-12), so a creator in this state cannot publish anything, and
  * {@link publishingPermissionRefusal} refuses them. Everything that renders it owes a warning
- * and the one button that fixes it — the banner at the top of the site, the Studio settings
+ * and the one button that fixes it — the banner at the top of the site, the Creator Settings
  * card, and the publish controls, which all read this.
  *
  * ⭐ **`recheck` asks the creator's authorization server whether a grant on file still holds.**
@@ -396,7 +396,7 @@ export async function interactionPermissionRefusal(
  *
  * ⚠️ **A decline leaves the creator unable to publish**, exactly as a permission that lapsed
  * would, and is reported to them as that rather than as an error. Nothing is recorded as
- * broken, because nothing is: they said no, and the Studio says what that means.
+ * broken, because nothing is: they said no, and the Creator side says what that means.
  */
 export type PublishGrantResult =
 	| { status: "granted"; queued: number }

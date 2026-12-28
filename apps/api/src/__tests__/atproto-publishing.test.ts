@@ -289,7 +289,7 @@ describe("what the client is allowed to ask for", () => {
 
 		// The space permissions are what the beta client writes with. The user set covers the
 		// account's own Library and the gated spaces it is a member of; the creator set covers
-		// the creator's own studio and each gated Work's space.
+		// the creator's own space and each gated Work's space.
 		const userSpaces = user.permissions.filter((permission) => permission.resource === "space");
 		expect(userSpaces).toHaveLength(2);
 		expect(userSpaces.find((p) => p.spaceType === "org.anthers.userSpace")).toMatchObject({
@@ -582,7 +582,7 @@ describe("coming back from the consent screen", () => {
 
 	// 🚨 **The state nothing used to name.** A hosted account with no session and no password
 	// cannot be written to at all, so every publish and listing fails at the write and retries,
-	// and the only symptom is content that never reaches the network. The Studio and the identity
+	// and the only symptom is content that never reaches the network. The Creator side and the identity
 	// card read this to say so before anybody tries; it is a database read, never a node call.
 	it("says when a hosted identity has no credential at all, and only then", async () => {
 		const user = await makeUser("cred", { identity: "hosted" });

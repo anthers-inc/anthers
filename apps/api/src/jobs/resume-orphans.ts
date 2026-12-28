@@ -190,7 +190,7 @@ export async function resumeOrphanedTranscodes(
 	if (exhausted.length > 0) {
 		// ⚠️ The canned message is written ONLY where the row has no error of its own. A
 		// row that carries a real handler error (its previous attempt reached a catch — an
-		// ffmpeg refusal, a storage failure) keeps that: `errorMessage` is what the Studio
+		// ffmpeg refusal, a storage failure) keeps that: `errorMessage` is what the Creator side
 		// reads back when it shows a failed transcode, and the real reason is the thing its
 		// creator can act on. The canned text covers the row a crash left with empty error —
 		// the handler never wrote anything, because the worker died before the catch ran.

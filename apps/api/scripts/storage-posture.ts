@@ -164,7 +164,7 @@ const host = config.publicBaseUrl;
 const BROWSER_ORIGINS = [
 	["https://anthers.org", "the site — including /creator, which performs media uploads"],
 	["https://www.anthers.org", "www variant"],
-	["tauri://localhost", "packaged desktop Studio (raw XHR, so CORS applies)"],
+	["tauri://localhost", "packaged desktop app (raw XHR, so CORS applies)"],
 ] as const;
 
 /**

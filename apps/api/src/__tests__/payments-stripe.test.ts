@@ -1711,7 +1711,7 @@ describe("GET /stripe/onboard — reconcile on read", () => {
 
 	/**
 	 * The detail shape: Stripe's requirements, the payout schedule and bank, and the
-	 * connected account's balance — the fuller view the Studio Payments tab renders.
+	 * connected account's balance — the fuller view the Creator side's Payments tab renders.
 	 */
 	it("returns Stripe's requirements, schedule, bank and balance at ?detail=1", async () => {
 		const acctId = await knownGoodRow();
