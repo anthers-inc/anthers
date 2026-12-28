@@ -251,11 +251,6 @@ envs:
   - key: DISCORD_REDIRECT_URI
     scope: RUN_TIME
     value: https://anthers.org/api/discord/callback
-  # COOKIE_DOMAIN lives on the api component below, NOT here — see the note there.
-  # It was declared at app level and valueless in this file for weeks while production
-  # ran `.anthers.org` on the component, which is the drift `make spec-diff` exists to
-  # catch and very nearly didn't: the two entries sat at different paths, so a key-set
-  # comparison reported "one here, one there" without ever comparing the values.
   # Stripe — LIVE mode in production since the 2026-10-03 cutover, on the Anthers, Inc.
   # account. Every Stripe object in the live app is `livemode: true` and real money moves:
   # the publishable key below is a `pk_live_…`, and the two signing secrets the platform
@@ -523,21 +518,8 @@ services:
       - key: ADMIN_URL
         scope: RUN_TIME
         value: https://admin.anthers.org
-      # Session-cookie domain, read by routes/auth.ts on set AND on delete.
-      #
-      # `.anthers.org` — DOT-PREFIXED, so the cookie is sent to the apex and to every
-      # subdomain. ⚠️ The reason changed on 2026-08-11 and the value did not. It was here
-      # for `studio.anthers.org`, which no longer exists — the creator side is `/creator` on this
-      # origin now. What still requires it is **`www.anthers.org`**, an ALIAS domain on
-      # this same app: a host-only cookie set at the apex is not sent to `www`, so signing
-      # in on one and browsing the other would silently sign you out.
-      #
-      # Do NOT "tidy" this to empty on the strength of the Studio being gone — that is the
-      # exact reasoning that would break it. A cookie set with a domain can only be cleared
-      # with the same domain, so changing it strands every live session until it expires.
-      - key: COOKIE_DOMAIN
-        scope: RUN_TIME
-        value: .anthers.org
+      # Cookies are host-only on the apex (`apps/api/src/lib/cookies.ts`); `www.anthers.org`
+      # redirects to the apex in `apps/web/serve.ts`, and no `COOKIE_DOMAIN` is set.
       # The Personal Data Server that issues Anthers handles. Declared here as well as on the
       # worker rather than app-level, for the reason `FRONTEND_URL` gives over there: the two
       # components each name it explicitly, so there is no precedence question and no empty
