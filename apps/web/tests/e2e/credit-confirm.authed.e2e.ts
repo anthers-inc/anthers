@@ -4,7 +4,7 @@
  *
  * 🚨 **What only a browser can prove here is the FLAG, not the route.** The API suites prove the
  * accept and reject routes and the overlay's withholding; nothing there can see whether the
- * Work page renders Accept/Decline only for the person the credit names, whether the Studio
+ * Work page renders Accept/Decline only for the person the credit names, whether the creator side
  * marks the row as waiting, or whether a stranger's page shows no controls and no credit at
  * all. The flag is the whole gate — the UI is forbidden from deciding identity for itself —
  * so these walks assert what each user's serialization actually rendered.
@@ -171,7 +171,7 @@ test("a creator credits a person by DID, the person confirms, and the credit res
 	await sweep();
 
 	// ── The creator writes the credit ────────────────────────────────────────────
-	// Through the Studio's own editor, because the walk's subject includes that the
+	// Through the creator side's own editor, because the walk's subject includes that the
 	// contributor field round-trips a raw DID verbatim — the acceptance keys on it.
 	const created = await fetch(`${API_URL}/api/content/works`, {
 		method: "POST",
@@ -217,7 +217,7 @@ test("a creator credits a person by DID, the person confirms, and the credit res
 	await expect(remove).toHaveClass(/text-error/);
 	await expect(remove.locator("svg")).toHaveCount(1);
 
-	// The Studio does NOT yet know whether the person has confirmed — the credit is new —
+	// The creator side does NOT yet know whether the person has confirmed — the credit is new —
 	// but the marker appears the moment the save returns the owner overlay's flag.
 	await expect(page.getByText(/waiting on/i)).toHaveCount(0);
 
@@ -356,7 +356,7 @@ test("a creator credits a person by DID, the person confirms, and the credit res
 		"the confirm controls survived their own acceptance",
 	).toHaveCount(0);
 
-	// ── The Studio's marker clears ───────────────────────────────────────────────
+	// ── The creator side's marker clears ───────────────────────────────────────────────
 	// Back on the creator's page — a reload, since the acceptance happened elsewhere.
 	// The role edit above means the marker-clear read also proves the DID survived a save
 	// made with the flagged row in draft state.

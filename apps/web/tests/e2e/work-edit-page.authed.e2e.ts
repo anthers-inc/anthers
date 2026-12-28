@@ -9,7 +9,7 @@
  *     plays in the user's player rather than appearing as a file name in a form.
  *   - **Loading is not a save**: with the per-field model there is no page-wide bar to lie.
  *   - **A field saves itself alone, and Cancel puts back what is saved.**
- *   - **The user's view and the editing surface lead to each other** — the Studio route
+ *   - **The user's view and the editing surface lead to each other** — the creator-side route
  *     redirects to the page, and the preview's Edit button comes back.
  *
  * Runs on `media_fixture`, whose Works nothing else resets, and whose seeded video is a real
@@ -83,7 +83,7 @@ test.afterAll(async () => {
 });
 
 /**
- * A video's editing surface is the Work's own page (Parker, 2026-10-13): the Studio route
+ * A video's editing surface is the Work's own page (Parker, 2026-10-13): the creator-side route
  * redirects there, the editing banner is the mode, the work's player is on the page, and
  * the user's view and it lead to each other.
  */
@@ -95,7 +95,7 @@ test("a video's editing surface is its own page, and the two lead to each other"
 	const [video] = (await ownWorks()).filter((w) => w.title === FIXTURE_VIDEO);
 	expect(video, "the media fixture's video is missing").toBeTruthy();
 
-	// The Studio route REDIRECTS: the creator lands on the Work's own page, in editor mode.
+	// The creator-side route REDIRECTS: the creator lands on the Work's own page, in editor mode.
 	await page.goto(`/creator/works/${video.publicId}/edit`);
 	await expect(page).toHaveURL(/\/works\/[^/?]+$/);
 	// The editing banner is gone (the View As task, 2026-10-16): the editor mode is
@@ -143,7 +143,7 @@ test("a video's editing surface is its own page, and the two lead to each other"
 	expect(asStranger.work?.recordUrl).toBe(`https://atproto.at/uri/${owner?.atprotoUri}`);
 
 	// The user's view, and back again from it — by way of the View As control in the top
-	// bar, and its Creator button leaving the preview (the page does not round a Studio
+	// bar, and its Creator button leaving the preview (the page does not round a creator-side
 	// redirect).
 	await page.getByRole("button", { name: "Signed-Out" }).click();
 	await expect(page).toHaveURL(/\/works\/[^/?]+\?previewAs=out$/);
@@ -176,7 +176,7 @@ test("a field saves itself alone, and Cancel puts back what is saved", async ({
 	const { work } = (await created.json()) as { work: { publicId: number } };
 
 	await page.goto(`/creator/works/${work.publicId}/edit`);
-	// The Studio route redirected; the page under test is the Work's own.
+	// The creator-side route redirected; the page under test is the Work's own.
 	await expect(page).toHaveURL(/\/works\/[^/?]+$/);
 	// The editing banner is gone (the View As task, 2026-10-16): the editor mode is
 	// what the page is, and the View As control in the top bar is its one marker.

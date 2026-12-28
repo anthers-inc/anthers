@@ -4,7 +4,7 @@
  *
  * This is the path everything else in the Catalog rests on, and until 2026-08-13 it did
  * not exist: a Work is born `private` with an access table that admits nobody
- * (`defaultSeedAccess()`), and the Studio had no control for either. So a creator could
+ * (`defaultSeedAccess()`), and the creator side had no control for either. So a creator could
  * upload a complete catalog and publish exactly none of it, with nothing anywhere
  * saying so.
  *
@@ -56,12 +56,12 @@ test.describe.configure({ mode: "serial" });
  * 🚨 **This walk borrows `media_fixture`, and not owning the creator is what it must not
  * do.** It used to create its own account, and that could not work.
  *
- * `StudioAuthGate.tsx` redirects a signed-in non-creator to `/settings`, and `PATCH
+ * `CreatorAuthGate.tsx` redirects a signed-in non-creator to `/settings`, and `PATCH
  * /api/accounts/me` refuses `creatorMode: true` unless `emailVerified` (routes/accounts.ts),
  * which a spec cannot satisfy without receiving an email. So an account the spec signs up
- * is a user the Studio bounces to /settings — the Studio never renders, and every
+ * is a user the creator side bounces to /settings — the creator side never renders, and every
  * assertion below fails at the first `goto("/creator/works")`. The handoff that tried it
- * landed on that redirect, which reads as a Studio bug and is a test-harness one.
+ * landed on that redirect, which reads as a creator-side bug and is a test-harness one.
  *
  * The earlier cause was the opposite mistake — borrowing `gauntlet_creator`. The
  * `gauntlet` project's `beforeAll` runs `deleteGauntletPosts`, which removes **every Work

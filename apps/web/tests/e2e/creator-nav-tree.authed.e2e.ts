@@ -6,14 +6,14 @@
  *
  * 🚨 **This spec exists because the sidebar's shape is a DOM-order and placement claim, and
  * nothing else in the repository can see it.** The unit suite pins the top-level data's order
- * (`studio-nav.test.ts`); what it cannot see is whether the layout draws that order, whether a
+ * (`creator-nav.test.ts`); what it cannot see is whether the layout draws that order, whether a
  * page's registered rows sit below the divider rather than inside the Creator nav, or whether
  * the rail and the phone drawer still carry every top-level destination. Those are all
  * browser facts, and each is asserted by measuring or clicking rather than by reading markup.
  *
  * ⚠️ **A page's rows are visible exactly while its page is on screen.** Projects, Works, Posts
  * and Settings register their own second level through the sidebar's `pageContent` slot, and
- * `StudioAdminLayout` registers Admin's three operational pages while one is open. The layout
+ * `CreatorAdminLayout` registers Admin's three operational pages while one is open. The layout
  * draws all of them below the same persistent divider user mode uses, so the filters under
  * Works never sit between Works and Posts.
  */
@@ -126,7 +126,7 @@ test("Admin is a top-level page whose subpages sit below the divider while it is
 		await expect(page, `the "${name}" subpage did not land on its route`).toHaveURL(
 			new RegExp(`${path}$`),
 		);
-		await expect(nav, `"${name}" left the Studio shell`).toBeVisible();
+		await expect(nav, `"${name}" left the creator-side shell`).toBeVisible();
 		await expect(
 			nav.getByRole("link", { name: "Admin", exact: true }),
 			`Admin is not marked current on "${name}"`,
@@ -192,7 +192,7 @@ test("Settings carries its sections below the divider in order and still opens o
 	// The page's own mechanism chooses a section: the query changes, the heading takes focus.
 	await rows.nth(0).click();
 	await expect(page).toHaveURL(/\/creator\/settings\?tab=atproto$/);
-	await expect(page.locator("#studio-settings-section-atproto")).toBeFocused();
+	await expect(page.locator("#creator-settings-section-atproto")).toBeFocused();
 	await expect(rows.nth(0)).toHaveAttribute("aria-current", "page");
 	await expect(page.getByRole("heading", { name: "Your ATProto Connection" })).toBeVisible();
 });
@@ -294,5 +294,5 @@ test("a phone's drawer carries the top-level pages, and choosing a place closes 
 		page.getByRole("button", { name: "Close sidebar" }),
 		"the drawer stayed open after choosing an Admin subpage",
 	).toHaveCount(0);
-	await expect(nav, "the phone left the Studio shell").toBeVisible();
+	await expect(nav, "the phone left the creator-side shell").toBeVisible();
 });

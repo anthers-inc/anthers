@@ -85,7 +85,7 @@ setup("reset the gauntlet fixture and sign the user in", async () => {
 	// started, and which broke a spec in a different file. Three specs in the `authed`
 	// project each spawning `bun run db:media-fixture` meant three concurrent Bun processes
 	// opening database connections against the same dev Postgres, and the contention showed
-	// up as an unrelated Studio modal timing out on save. A fixture that several specs share
+	// up as an unrelated creator-side modal timing out on save. A fixture that several specs share
 	// wants one owner, and the setup project is it.
 	leashedExecFileSync("bun", ["run", "db:media-fixture"], { cwd: REPO_ROOT, stdio: "inherit" });
 

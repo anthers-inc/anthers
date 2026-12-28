@@ -248,7 +248,7 @@ function zeroEarnings() {
 }
 
 test("a failed earnings read is not a scope that earned nothing", async ({ page, context }) => {
-	// The Studio gate needs a creator; the authed project's user is not one.
+	// The creator-side gate needs a creator; the authed project's user is not one.
 	await signInAsCreator(context);
 
 	const failures = { remaining: 1 };

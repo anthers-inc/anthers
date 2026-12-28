@@ -353,7 +353,7 @@ test("a video Work takes its file on the page and edits while the file uploads",
  * A comic is made from page images and a book from a PDF — the two paged kinds' sources,
  * through the same pick, upload and render join.
  *
- * The Studio could not make an ebook at all until 2026-09-16, though everything downstream of the
+ * The creator side could not make an ebook at all until 2026-09-16, though everything downstream of the
  * upload — the rasterizer, the page route, the user — already existed. What this walk proves is
  * the join: the kind is offered, the file goes up as a private asset, and arriving starts the
  * rendering. A comic takes JPG or PNG (Parker, 2026-10-19); a book still takes a PDF. No worker

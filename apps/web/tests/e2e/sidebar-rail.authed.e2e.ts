@@ -6,7 +6,7 @@
  * `sidebar-phone.authed.e2e.ts` pins the phone half — closed is 0 there, and opening it
  * lays it over the page — so this spec pins the desktop half: the aside keeps 4rem, the
  * nav's icons stay reachable, their labels survive as accessible names and hover titles,
- * and the expanded column comes back intact. The Studio test covers that mode's own nav,
+ * and the expanded column comes back intact. The creator-side test covers that mode's own nav,
  * which would otherwise be the one branch a rail change could miss. Two more pin the
  * state's other half (Parker, 2026-11-13): a choice survives the seam between a Work's
  * shell and the user tabs, and narrowing the window is the one thing allowed to override
@@ -58,7 +58,7 @@ async function railState(page: Page) {
 				iconX: icon ? Math.round(icon.x) : -1,
 				iconRight: icon ? Math.round(icon.right) : -1,
 				labelWidth,
-				// A rail row names itself on hover: the Studio's rows carry the native `title`,
+				// A rail row names itself on hover: the creator side's rows carry the native `title`,
 				// the user nav's daisyUI menu rows carry a `data-tip` tooltip.
 				title: a.getAttribute("title") ?? a.getAttribute("data-tip"),
 			};
@@ -132,12 +132,12 @@ test.describe("on a desktop", () => {
 
 	test("Creator mode's nav collapses to its own icons", async ({ page, context }) => {
 		test.setTimeout(60_000);
-		// The authed walker is not a creator, so the Studio's gate would bounce this walk
+		// The authed walker is not a creator, so the creator side's gate would bounce this walk
 		// to /settings. The creator sign-in lands in this test's own context only.
 		await signInAsCreator(context);
 		await page.goto(`${WEB_ORIGIN}/creator`);
-		const studioNav = page.getByRole("navigation", { name: "Creator", exact: true });
-		await expect(studioNav).toBeVisible();
+		const creatorNav = page.getByRole("navigation", { name: "Creator", exact: true });
+		await expect(creatorNav).toBeVisible();
 		await expect.poll(async () => (await railState(page)).asideWidth).toBe(256);
 
 		const expandedRows = (await railState(page)).rows.map((row) => row.href);
@@ -209,7 +209,7 @@ test("a collapse on a Work stays collapsed on the user tabs", async ({ page }) =
 
 /**
  * The same seam from the other side, and back again, on the one account that can cross it
- * by a click in the header: the User/Creator switch moves between Studio (a `PublicShell`
+ * by a click in the header: the User/Creator switch moves between the creator side (a `PublicShell`
  * page) and the user tabs (the authenticated group). A click, never a `page.goto`.
  */
 test("a collapse survives the switch between the creator side and the user tabs", async ({
@@ -235,7 +235,7 @@ test("a collapse survives the switch between the creator side and the user tabs"
 	await modeSwitch.getByRole("link", { name: "Creator" }).click();
 	await page.waitForURL("**/creator/works");
 	await expect
-		.poll(width, { message: "the sidebar reopened on the way back into the Studio" })
+		.poll(width, { message: "the sidebar reopened on the way back into the creator side" })
 		.toBe(64);
 
 	await toggle(page).click();

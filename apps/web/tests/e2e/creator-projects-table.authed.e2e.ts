@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Studio's Projects table, walked in a browser: tall rows carrying the project block
+ * The creator side's Projects table, walked in a browser: tall rows carrying the project block
  * (header image, title, description) and a grid of the works it holds, with the filters
  * registered below the creator sidebar's divider — the Works table's walk's twin
- * (`studio-works-table.authed.e2e.ts`).
+ * (`creator-works-table.authed.e2e.ts`).
  *
  * What only a browser can prove is the join the page depends on: the works grid reads
  * `worksSummary`, which rides the owner listing and only the owner listing — the server
@@ -117,7 +117,7 @@ test("the works grid renders the project's summary thumbnails as a way into each
 }) => {
 	session = await signInAsMediaFixture(context);
 	// A Work made while this run is signed in does not join a Project by itself; the
-	// Works list is edit-only, and this is the assignment the Studio's Works picker makes.
+	// Works list is edit-only, and this is the assignment the creator side's Works picker makes.
 	const work = await fetch(`${API_URL}/api/content/works`, {
 		method: "POST",
 		headers: await sessioned(),

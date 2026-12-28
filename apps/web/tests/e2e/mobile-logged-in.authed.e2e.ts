@@ -4,7 +4,7 @@
  *
  * The signed-in layout is a different shell from the marketing pages: its page lives in a
  * scrolling `<main>` beside a drawer-shaped sidebar, the header carries the account's
- * controls, and creator mode adds the Studio. These pin the phone pass:
+ * controls, and creator mode adds the creator side. These pin the phone pass:
  *
  *   - the header fits its controls and draws the brand for a user, a creator in user mode
  *     and creator mode, with the mode pair in the drawer where the header has no room;
@@ -126,7 +126,7 @@ test.describe("the signed-in phone shell", () => {
 
 		await signInAsCreator(context);
 
-		// Studio mode: the header carries menu, brand and three controls.
+		// Creator-side mode: the header carries menu, brand and three controls.
 		await page.goto("/creator/works");
 		await expect(page.getByRole("heading", { name: "Works", exact: true })).toBeVisible();
 		expectHeaderFits(await headerAudit(page), "creator mode");

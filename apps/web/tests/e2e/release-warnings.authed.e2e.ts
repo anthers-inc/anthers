@@ -6,7 +6,7 @@
  * the release refusal (`creditsMissing`, `!fromRows`, `fileMissing`, the creator's standing),
  * so a marker cannot say a Work is fine while the Release control refuses it. The warning
  * icons mark the tabs where a fix lives (Parker narrowed that pass to those three markers);
- * the floating card is the Work's overview, and the Studio's front door carries the creator's
+ * the floating card is the Work's overview, and the creator side's front door carries the creator's
  * own two conditions until they are met.
  *
  * A video Work with no file is the fixture because it trips all three Work conditions at
@@ -124,7 +124,7 @@ test("a creator whose own setup is unfinished sees that checklist instead of the
 		route.fulfill({ json: { payoutsEnabled: false, onboardingComplete: false } }),
 	);
 
-	// The Studio's front door carries the onboarding card while setup is incomplete, in the
+	// The creator side's front door carries the onboarding card while setup is incomplete, in the
 	// same floating card the Work page uses.
 	await page.goto("/creator/works");
 	await expect(page.getByRole("heading", { name: "Works" })).toBeVisible();

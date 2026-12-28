@@ -50,7 +50,7 @@ test.describe("@-prefixed profile URLs", () => {
 	test("the paths that have actually been mis-linked here now say so", async ({ page }) => {
 		// Each of these pointed somewhere real-looking for weeks. `/studio/payouts` is where
 		// Connect's onboarding returned creators from the day it was written; `/projects/new`
-		// is where the Studio's own "New Project" button pointed after the merge into
+		// is where the creator side's own "New Project" button pointed after the merge into
 		// `apps/web`; `/demo-user` is one of four retired cards on `/resources`.
 		for (const path of ["/studio/payouts", "/projects/new", "/demo-user"]) {
 			await page.goto(path);
