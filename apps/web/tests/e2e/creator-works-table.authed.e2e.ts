@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * The creator side's Works table, walked in a browser: the table renders, the creator sidebar
- * carries its filters below the divider, and the filters and the sort both move the rows.
+ * carries its filters below the divider, the filters and the sort both move the rows, and each
+ * row's overflow menu carries Delete behind a button named for its Work.
  *
  * What the walk owns is the join no unit test sees: the filter sections are registered into
  * the signed-in layout's sidebar by a page inside the web-shared package, so a broken
@@ -43,6 +44,16 @@ async function ownWorks(): Promise<OwnedWork[]> {
 async function sweep(): Promise<void> {
 	if (!session) return;
 	for (const w of (await ownWorks()).filter((w) => w.title.startsWith(TITLE_PREFIX))) {
+		await fetch(`${API_URL}/api/content/works/${w.id}?force=1`, {
+			method: "DELETE",
+			headers: { Cookie: `session=${session}`, Origin: WEB_ORIGIN },
+		});
+	}
+}
+
+/** Delete this run's Work with this title now, so a later test's type filter cannot count it. */
+async function deleteWorkTitled(title: string): Promise<void> {
+	for (const w of (await ownWorks()).filter((w) => w.title === title)) {
 		await fetch(`${API_URL}/api/content/works/${w.id}?force=1`, {
 			method: "DELETE",
 			headers: { Cookie: `session=${session}`, Origin: WEB_ORIGIN },
@@ -119,6 +130,133 @@ test("the Works table renders with its filters below the sidebar divider", async
 	await expect(rowFor(page, title)).toHaveCount(1);
 	// Unreleased by birth — the row's visibility cell says so in words.
 	await expect(rowFor(page, title)).toContainText("Private");
+});
+
+test("a row's menu is named for its Work, opens on the keyboard, and deletes through the confirmation", async ({
+	page,
+	context,
+}) => {
+	session = await signInAsMediaFixture(context);
+	const title = `${TITLE_PREFIX} menu`;
+	await createWork(title, "service");
+
+	await page.goto("/creator/works");
+	const row = rowFor(page, title);
+	await expect(row).toHaveCount(1);
+
+	// The Work leads the row: the title is the row's link, and no Delete button sits beside it.
+	await expect(row.getByRole("link", { name: title })).toHaveCount(1);
+	await expect(row.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);
+
+	// The row's one action is the overflow button, named for the Work it acts on.
+	const menuButton = row.getByRole("button", { name: `Actions for ${title}` });
+	await expect(menuButton).toBeVisible();
+	await expect(menuButton).toHaveAttribute("aria-haspopup", "true");
+
+	// Keyboard: focus reaches the button, Enter opens the menu, Tab moves into it, and Escape
+	// closes the menu again.
+	await menuButton.focus();
+	await expect(menuButton).toBeFocused();
+	await page.keyboard.press("Enter");
+	const deleteItem = page.getByRole("button", { name: "Delete", exact: true });
+	await expect(deleteItem).toBeVisible();
+	await page.keyboard.press("Tab");
+	await expect(deleteItem).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(deleteItem).toBeHidden();
+	await expect(menuButton).toBeFocused();
+
+	// Opening the menu and confirming Delete deletes the Work through the page's own dialog.
+	await menuButton.click();
+	await expect(deleteItem).toBeVisible();
+	await deleteItem.click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog.getByRole("heading", { name: "Delete content?" })).toBeVisible();
+	await expect(dialog).toContainText(`"${title}"`);
+	await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+	await expect(rowFor(page, title)).toHaveCount(0);
+});
+
+test("the Work column holds a two-line title, and the table scrolls inside its wrapper at 1024", async ({
+	page,
+	context,
+}) => {
+	session = await signInAsMediaFixture(context);
+	const title = `${TITLE_PREFIX} a deliberately long Work title that wraps across two lines before it truncates in the Work column`;
+	await createWork(title, "service");
+
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto("/creator/works");
+	const row = rowFor(page, title);
+	await expect(row).toHaveCount(1);
+
+	// The title clamps at two lines and still carries the whole text in the DOM.
+	const titleParagraph = row.locator("td").first().locator("p").first();
+	const clamp = await titleParagraph.evaluate((p) => {
+		const style = getComputedStyle(p);
+		return {
+			lineClamp: style.webkitLineClamp,
+			height: p.getBoundingClientRect().height,
+			lineHeight: parseFloat(style.lineHeight),
+			text: p.textContent ?? "",
+		};
+	});
+	expect(clamp.text).toBe(title);
+	expect(clamp.lineClamp).toBe("2");
+	expect(clamp.height).toBeGreaterThanOrEqual(clamp.lineHeight * 1.5);
+	expect(clamp.height).toBeLessThanOrEqual(clamp.lineHeight * 2.5);
+
+	// Hovering the Work link underlines the title and tints it, so the row reads as a way in.
+	const titleLink = row.getByRole("link", { name: title });
+	const inkBefore = await titleLink.evaluate((el) => getComputedStyle(el).color);
+	await titleLink.hover();
+	const hovered = await titleLink.evaluate((el) => ({
+		color: getComputedStyle(el).color,
+		decoration: getComputedStyle(el).textDecorationLine,
+	}));
+	expect(hovered.color).not.toBe(inkBefore);
+	expect(hovered.decoration).toContain("underline");
+
+	// At 1440 the page itself does not scroll sideways, and the New Work header and sidebar
+	// filters both sit inside the viewport.
+	const fits = await page.evaluate(() => {
+		const newWork = [...document.querySelectorAll("a")].find(
+			(a) => a.textContent?.trim() === "New Work",
+		);
+		const search = [...document.querySelectorAll("aside h3")].find(
+			(h) => h.textContent?.trim() === "Search",
+		);
+		const box = (el?: Element | null) => {
+			const r = el?.getBoundingClientRect();
+			return r ? { left: r.left, right: r.right } : null;
+		};
+		return {
+			pageOverflows: document.documentElement.scrollWidth > window.innerWidth,
+			newWork: box(newWork),
+			search: box(search),
+			viewport: window.innerWidth,
+		};
+	});
+	expect(fits.pageOverflows, "the page itself should not scroll horizontally at 1440").toBe(false);
+	expect(fits.newWork, "the New Work header button is drawn").not.toBeNull();
+	expect(fits.newWork!.right).toBeLessThanOrEqual(fits.viewport);
+	expect(fits.search, "the sidebar filter section is drawn").not.toBeNull();
+	expect(fits.search!.left).toBeGreaterThanOrEqual(0);
+
+	// At 1024 the table is wider than its wrapper and scrolls inside it, not the page.
+	await page.setViewportSize({ width: 1024, height: 900 });
+	const scroller = page.locator("table").locator("xpath=parent::div");
+	const scroll = await scroller.evaluate((el) => ({
+		scrollWidth: el.scrollWidth,
+		clientWidth: el.clientWidth,
+		pageOverflows: document.documentElement.scrollWidth > window.innerWidth,
+	}));
+	expect(scroll.scrollWidth).toBeGreaterThan(scroll.clientWidth);
+	expect(scroll.pageOverflows, "the page itself should not scroll horizontally at 1024").toBe(
+		false,
+	);
+
+	await deleteWorkTitled(title);
 });
 
 test("the sidebar filters move the rows and ride the URL", async ({ page, context }) => {

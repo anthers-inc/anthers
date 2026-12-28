@@ -120,7 +120,9 @@ interface VideoPlayerProps {
 	/**
 	 * The Work's chapters, parsed from its description by the shared parser — the rows
 	 * the seek bar segments over and the list this player mounts beneath the picture.
-	 * Absent or empty leaves both out; the transport reads unchanged.
+	 * Inside the page's fixed stage the list stands from `sm` up; a phone's 16:9 stage
+	 * holds only the picture and its transport. Absent or empty leaves both out; the
+	 * transport reads unchanged.
 	 */
 	chapters?: WorkChapter[];
 	/**
@@ -809,13 +811,20 @@ export default function VideoPlayer({
 				</div>
 
 				{chapters && chapters.length > 0 && (
-					<ChapterList
-						chapters={chapters}
-						position={position}
-						duration={duration}
-						onSeek={seekTo}
-						dark
-					/>
+					// On a phone the 16:9 stage is barely 180px tall: the rail's 105px would
+					// leave the picture a 78px strip with the transport painted across it.
+					// The rail stands from `sm` up, where the stage has room for both; on a
+					// phone the picture takes the stage and the transport keeps the cues
+					// (the current chapter beside the clock, the segmented seek rail).
+					<div className={fillsFrame ? "max-sm:hidden" : "contents"}>
+						<ChapterList
+							chapters={chapters}
+							position={position}
+							duration={duration}
+							onSeek={seekTo}
+							dark
+						/>
+					</div>
 				)}
 			</section>
 			{publicAccess && <PublicAccessFooter />}
