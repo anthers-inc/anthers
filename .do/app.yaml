@@ -72,8 +72,8 @@ domains:
     type: PRIMARY
   - domain: www.anthers.org
     type: ALIAS
-  # The admin app. On this app rather than its own, because it is a second static site over the
-  # same API and database; the ingress rule below is what sends its host to the admin site.
+  # The admin app. On this app rather than its own, because it is a second app over the same
+  # API and database; the ingress rule below is what sends its host to the admin service.
   - domain: admin.anthers.org
     type: ALIAS
 
@@ -431,7 +431,7 @@ ingress:
         name: api
         preserve_path_prefix: true
     # 🚨 The admin host's API rules have to name the host themselves. A rule that matches on
-    # authority outranks one that matches on path alone, so without these the admin site's
+    # authority outranks one that matches on path alone, so without these the admin app's
     # catch-all below took `/api` on admin.anthers.org as well: a GET came back as the app's own
     # index.html with a 200 and a POST as a storage error, and the app could not sign anybody in.
     # The admin app's pages call `/api` on their own origin, which is what these route.
@@ -451,9 +451,9 @@ ingress:
       component:
         name: api
         preserve_path_prefix: true
-    # Everything else on the admin host is the admin site. Listed before the site's catch-all so
+    # Everything else on the admin host is the admin app. Listed before the site's catch-all so
     # the host match is not shadowed by it. The API itself refuses operator routes on any other
-    # host, so a routing mistake between the two sites fails closed.
+    # host, so a routing mistake between the two apps fails closed.
     - match:
         authority:
           exact: admin.anthers.org
@@ -627,6 +627,28 @@ services:
         scope: RUN_TIME
         value: https://anthers.org
 
+  # The operator console, served at admin.anthers.org by the ingress rule above. It is a Bun
+  # service rather than an App Platform static site because a static site cannot set response
+  # headers: the admin HTML must carry `Content-Security-Policy: frame-ancestors 'none'` and
+  # `X-Frame-Options: DENY`, or a same-site page can frame the console (apps/admin/serve.ts).
+  - name: admin
+    source_dir: /
+    github:
+      repo: anthers-inc/anthers
+      branch: release
+      deploy_on_push: false
+    build_command: bun install && bun run --cwd apps/admin build
+    run_command: bun run apps/admin/serve.ts
+    http_port: 3000
+    instance_size_slug: basic-xxs
+    instance_count: 1
+    health_check:
+      http_path: /_health
+    envs:
+      - key: PORT
+        scope: RUN_TIME
+        value: "3000"
+
 workers:
   - name: worker
     # The same rendered alert set on the worker — rendered and explained at services:
@@ -723,16 +745,4 @@ jobs:
     instance_size_slug: basic-xxs
     instance_count: 1
 
-static_sites:
-  # The admin app, served at admin.anthers.org by the ingress rule above. Not typechecked here:
-  # the site's build above typechecks the whole monorepo at the same commit, and doing it twice
-  # would only double the deploy.
-  - name: admin
-    source_dir: /
-    github:
-      repo: anthers-inc/anthers
-      branch: release
-      deploy_on_push: false
-    build_command: bun install && bun run --cwd apps/admin build
-    output_dir: apps/admin/dist
-    catchall_document: index.html
+

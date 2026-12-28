@@ -123,6 +123,20 @@ describe("the admin host", () => {
 		).toBe(true);
 	});
 
+	test("an HTTP deployment with no ADMIN_URL refuses the admin host and the dev-origin fallback", async () => {
+		// The finding: an HTTP staging or self-hosted deployment is not a public deployment, so
+		// the old `!isPublicDeployment(env)` fallback accepted every host. Only a checkout may
+		// fall back, and a deployment with no ADMIN_URL has no admin host at all.
+		const { isAdminHost, isAdminOrigin } = await import("../lib/admin-host.js");
+		const staging = { FRONTEND_URL: "http://staging.anthers.test" };
+		expect(isAdminHost("admin.anthers.org", staging, false)).toBe(false);
+		expect(isAdminHost("anthers.org", staging, false)).toBe(false);
+		expect(isAdminOrigin("http://localhost:3000", staging, false)).toBe(false);
+		// A checkout with no ADMIN_URL still accepts its local hosts.
+		expect(isAdminHost("localhost:8000", staging, true)).toBe(true);
+		expect(isAdminOrigin("http://localhost:3000", staging, true)).toBe(true);
+	});
+
 	test("a site-origin GET with a live admin cookie is refused and carries no CORS grant", async () => {
 		const email = addr("cors");
 		await createAdminAccount({ email, displayName: "Cors" }, null);

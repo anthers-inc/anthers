@@ -12,12 +12,14 @@
  * plus the rule in `middleware/admin.ts` that a mutation must come from the admin origin. A
  * forged `Host` reaches a sign-in form and nothing behind it.
  *
- * ⭐ **Every answer here fails closed.** A public deployment with no `ADMIN_URL` has no admin host,
- * so the routes answer nowhere rather than everywhere. Only a repository checkout with no
- * `ADMIN_URL` — `make dev` and the test runner, where the admin app and the API are on different
- * ports of one machine — accepts any host, and a test that wants the check exercised sets
- * `ADMIN_URL` to a `.test` address.
+ * ⭐ **Every answer here fails closed.** A deployment with no `ADMIN_URL` has no admin host, so
+ * the routes answer nowhere rather than everywhere — including an HTTP staging or self-hosted
+ * deployment, where `isPublicDeployment` is false and the old check therefore let every host in.
+ * Only a repository checkout with no `ADMIN_URL` — `make dev` and the test runner, where the
+ * admin app and the API are on different ports of one machine — accepts any host, and a test
+ * that wants the check exercised sets `ADMIN_URL` to a `.test` address.
  */
+import { isDevCheckout } from "@anthers/db/dev-only";
 import { allowedOrigins } from "../origins.js";
 import { isPublicDeployment } from "./deployment.js";
 
@@ -40,10 +42,14 @@ export function adminOrigin(env: Env = process.env): string | null {
  * Takes the host of the request URL rather than a `Host` header, because that is what `Bun.serve`
  * builds the URL from and what a test's `app.request` URL carries.
  */
-export function isAdminHost(host: string, env: Env = process.env): boolean {
+export function isAdminHost(
+	host: string,
+	env: Env = process.env,
+	devCheckout: boolean = isDevCheckout(),
+): boolean {
 	const origin = adminOrigin(env);
 	if (origin) return host.toLowerCase() === new URL(origin).host;
-	return !isPublicDeployment(env);
+	return devCheckout && !isPublicDeployment(env);
 }
 
 /**
@@ -53,10 +59,14 @@ export function isAdminHost(host: string, env: Env = process.env): boolean {
  * has any business changing anything through the admin routes. In a checkout with no `ADMIN_URL`
  * the admin app runs on a localhost port, so the dev origins the site-wide check allows stand in.
  */
-export function isAdminOrigin(origin: string | undefined, env: Env = process.env): boolean {
+export function isAdminOrigin(
+	origin: string | undefined,
+	env: Env = process.env,
+	devCheckout: boolean = isDevCheckout(),
+): boolean {
 	if (!origin) return false;
 	const admin = adminOrigin(env);
 	if (admin) return origin === admin;
-	if (isPublicDeployment(env)) return false;
+	if (!devCheckout || isPublicDeployment(env)) return false;
 	return allowedOrigins().includes(origin);
 }
