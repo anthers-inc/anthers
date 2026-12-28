@@ -465,9 +465,9 @@
 		}
 	}
 
-	/* A one-shot scale for an icon or count that just changed — the saved bookmark, a
-	   cast vote, a badge whose count moved. It peaks quickly and ends still; reduced
-	   motion lands it at rest through the blanket rule below. */
+	/* A one-shot scale for an icon or count that just changed — a cast vote, a sticker, or
+	   a badge whose count moved. It peaks quickly and ends still; reduced motion lands it
+	   at rest through the blanket rule below. */
 	--animate-pop: pop 0.28s var(--ease-settle) both;
 	@keyframes pop {
 		0% {

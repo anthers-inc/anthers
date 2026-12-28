@@ -15,7 +15,6 @@
  */
 
 import { useAuth } from "@anthers/web-shared/auth";
-import { useChangePulse } from "@anthers/web-shared/motion";
 import { BookmarkIcon as BookmarkOutline } from "@heroicons/react/24/outline";
 import { BookmarkIcon as BookmarkSolid } from "@heroicons/react/24/solid";
 import { useState } from "react";
@@ -27,6 +26,7 @@ import {
 	setHidden,
 	useLibrary,
 } from "../../lib/library";
+import { saveFillClass } from "./save-settle";
 
 export default function SaveButton({
 	workId,
@@ -46,6 +46,12 @@ export default function SaveButton({
 	const [busy, setBusy] = useState(false);
 	/** Set when the server refuses removal because it was purchased. */
 	const [purchased, setPurchased] = useState(false);
+	/**
+	 * Whether this button's own save or unsave request has been accepted. The fill only
+	 * transitions once armed, so a Library load that reveals an existing save — or a
+	 * request that fails — changes the resting state without playing the settle.
+	 */
+	const [armed, setArmed] = useState(false);
 
 	const itemId =
 		workId != null
@@ -56,7 +62,13 @@ export default function SaveButton({
 					? library.posts.get(postId)
 					: undefined;
 	const saved = itemId != null;
-	const savedPulse = useChangePulse(saved);
+	const buttonClass = saved
+		? size === "xs"
+			? "btn btn-xs btn-primary gap-1.5"
+			: "btn btn-sm btn-primary gap-1.5"
+		: size === "xs"
+			? "btn btn-xs btn-outline gap-1.5"
+			: "btn btn-sm btn-outline gap-1.5";
 
 	// Signed out there is no Library to put anything in, and a control that prompts a
 	// sign-in from every card is noise. The Library is reachable from the nav.
@@ -73,13 +85,17 @@ export default function SaveButton({
 				if (result === "purchased") {
 					setPurchased(true);
 					await setHidden(itemId, true);
+				} else if (result === "ok") {
+					// The Library re-read that follows flips `saved`; only the server's yes
+					// arms the settle, so a refusal never animates.
+					setArmed(true);
 				}
 			} else if (workId != null) {
-				await saveWork(workId);
+				if (await saveWork(workId)) setArmed(true);
 			} else if (projectId != null) {
-				await saveProject(projectId);
+				if (await saveProject(projectId)) setArmed(true);
 			} else if (postId != null) {
-				await savePost(postId);
+				if (await savePost(postId)) setArmed(true);
 			}
 		} finally {
 			setBusy(false);
@@ -94,16 +110,12 @@ export default function SaveButton({
 				disabled={busy}
 				aria-pressed={saved}
 				title={saved ? "Remove from your Library" : "Save to your Library"}
-				className={`btn btn-${size} ${saved ? "btn-primary" : "btn-outline"} gap-1.5 ${className}`}
+				className={[buttonClass, className].filter(Boolean).join(" ")}
 			>
-				{saved ? (
-					<BookmarkSolid
-						key={savedPulse.key}
-						className={`size-4 ${savedPulse.pulsing ? "animate-pop" : ""}`}
-					/>
-				) : (
-					<BookmarkOutline className="size-4" />
-				)}
+				<span aria-hidden="true" className="inline-grid size-4 place-items-center">
+					<BookmarkOutline className="col-start-1 row-start-1 size-4" />
+					<BookmarkSolid data-testid="save-fill" className={saveFillClass(saved, armed)} />
+				</span>
 				{saved ? "Saved" : "Save"}
 			</button>
 			{/* Only ever appears on the path where removal was refused, and says what
