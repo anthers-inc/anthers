@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * A Work's tags, in the Details tab below its description.
+ * A Work's tags, in the Details tab.
  *
  * The read view is the same chips a visitor sees. The edit view is the creator's: up to
  * `MAX_WORK_TAGS` tags, picked from the **directory of tags released Works actually carry**,

@@ -34,9 +34,8 @@ import { useChangePulse } from "@anthers/web-shared/motion";
 import type { ReactNode } from "react";
 
 /**
- * One group's panels, stacked in one grid cell. The shells (`WorkInfoTabs`,
- * `WorkSideColumn`) own the tab bar, the choice and the labels; this owns the
- * height, so both surfaces draw the one rule and cannot drift.
+ * One group's panels, stacked in one grid cell. The shell (`WorkInfoTabs`) owns the tab
+ * bar, the choice and the labels; this owns the height.
  */
 export default function TabPanels({
 	tabs,
@@ -47,8 +46,8 @@ export default function TabPanels({
 	tabs: { key: string; content: ReactNode }[];
 	/** The chosen tab's key — every other panel lays out beneath the visible one. */
 	activeKey: string;
-	/** The panels' id namespace — `work-tab`/`work-side`, matching the buttons'
-	 * `aria-controls` targets in the shells above. */
+	/** The panels' id namespace — `work-tab`, matching the buttons'
+	 * `aria-controls` targets in the shell above. */
 	idPrefix: string;
 }) {
 	// A panel that becomes active replays the shared fade-and-rise; the first render does

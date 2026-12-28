@@ -169,12 +169,9 @@ test("a creator creates, releases and re-gates a Work from the Creator side", as
 	// Release appears on the far side of create, in the byline under the media, at a URL
 	// that can be linked to — the Work's own page is the editing surface (the kinds pass).
 	await expect(page.getByText("Unreleased", { exact: true })).toBeVisible();
-	// The Details tab carries what the Work is and the tags that describe it; the dates
-	// live in the byline now (Parker, 2026-11-06).
-	await expect(page.getByRole("tabpanel", { name: "Details" }).locator("h3")).toHaveText([
-		"Description",
-		"Tags",
-	]);
+	// The Details tab carries the tags that describe the Work; the description is prose
+	// under the byline and the dates live in the byline (Parker, 2026-12-28).
+	await expect(page.getByRole("tabpanel", { name: "Details" }).locator("h3")).toHaveText(["Tags"]);
 
 	// ── Unrated, and therefore unreleasable ─────────────────────────────────
 	// A Work is born `unrated` and the server refuses to release one (`maturity_undeclared`),

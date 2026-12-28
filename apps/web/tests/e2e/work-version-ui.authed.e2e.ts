@@ -112,16 +112,17 @@ test("the Versions section lists a previous version with its original", async ({
 		await page.waitForTimeout(300);
 		await page.screenshot({ path: `${SHOTS}/17-versions-tab.png`, fullPage: true });
 
-		// The user's page, in its own signed-out context: the creator's own view is the
-		// editor, whose byline is not the user's. The byline states the count and the
-		// newest version, and the Details tab lists every version added after release.
+		// The user's page, in its own context: the creator's own view is the editor,
+		// whose byline is not the user's. The Details tab lists every version added
+		// after release; the byline no longer repeats a summary line of them.
 		const reader = await browser.newContext();
 		try {
 			const readerPage = await reader.newPage();
 			await readerPage.goto(draft.url);
 			await expect(
-				readerPage.getByText(/Updated 2 times since release, most recently 1\.1 on/),
-			).toBeVisible();
+				readerPage.getByText(/Updated (once|\d+ times) since release/),
+				"the byline should not repeat the Versions list as a summary line",
+			).toHaveCount(0);
 			await readerPage.getByRole("tab", { name: "Details" }).click();
 			await expect(readerPage.getByRole("heading", { name: "Versions" })).toBeVisible();
 			await expect(readerPage.getByText("1.0.1")).toBeVisible();

@@ -45,7 +45,6 @@ import { PublicAccessWall } from "../components/media/PublicAccessNotice";
 import InlineUnlock from "../components/post/InlineUnlock";
 import ProjectDownloads from "../components/project/ProjectDownloads";
 import ProjectPricing from "../components/project/ProjectPricing";
-import WorkReviews from "../components/project/WorkReviews";
 import CaptionsSummary from "../components/work/CaptionsSummary";
 import CoverCardStage, { CoverFallback } from "../components/work/CoverCardStage";
 import LockedWorkComposition from "../components/work/LockedWorkComposition";
@@ -72,7 +71,7 @@ import {
 	WorkRating,
 } from "../components/work/WorkLayout";
 import WorkMediaFrame from "../components/work/WorkMediaFrame";
-import WorkSideColumn, { ShowingsStub } from "../components/work/WorkSideColumn";
+import WorkReviewsSection from "../components/work/WorkReviewsSection";
 import { WorkTagChips } from "../components/work/WorkTags";
 import { RatingMatrixReadOnly } from "../creator/RatingMatrix";
 import { pageShowsDeliverable, reportExternalActivity, useAttentionClaim } from "../lib/attention";
@@ -137,7 +136,6 @@ function DownloadCard({
 }
 
 const WORK_SKELETON_INFO_TABS = ["details", "credits", "rating", "accessibility"];
-const WORK_SKELETON_SIDE_TABS = ["reviews", "showings"];
 
 function WorkPageSkeleton() {
 	return (
@@ -169,45 +167,33 @@ function WorkPageSkeleton() {
 					</div>
 					<div className="flex flex-col items-center gap-1.5 pt-1">
 						<Skeleton className="h-3.5 w-40" />
-						<Skeleton className="h-3.5 w-28" />
 					</div>
+				</div>
+				<div className="mx-auto w-full max-w-2xl space-y-2">
+					<SkeletonText lines={2} />
 				</div>
 				<div className="space-y-6">
 					<div className="h-0.5 bg-base-content/20" />
-					<div className="grid lg:grid-cols-[minmax(0,1fr)_2px_minmax(0,1fr)]">
-						<div className="lg:pr-4">
-							<div className="flex flex-col gap-6">
-								<div className="flex gap-1 rounded-box bg-base-200/70 p-1 shadow-sm">
-									{WORK_SKELETON_INFO_TABS.map((key) => (
-										<Skeleton key={key} className="h-8 flex-1 md:h-9" />
-									))}
-								</div>
-								<div className="flex flex-col gap-6">
-									<div className="flex flex-col gap-2">
-										<Skeleton className="h-3 w-24" />
-										<SkeletonText lines={3} />
-									</div>
-									<div className="flex flex-col gap-2">
-										<Skeleton className="h-3 w-16" />
-										<Skeleton className="h-4 w-2/3" />
-									</div>
-								</div>
+					<div className="flex flex-col gap-6">
+						<div className="flex gap-1 rounded-box bg-base-200/70 p-1 shadow-sm">
+							{WORK_SKELETON_INFO_TABS.map((key) => (
+								<Skeleton key={key} className="h-8 flex-1 md:h-9" />
+							))}
+						</div>
+						<div className="flex flex-col gap-6">
+							<div className="flex flex-col gap-2">
+								<Skeleton className="h-3 w-24" />
+								<SkeletonText lines={3} />
+							</div>
+							<div className="flex flex-col gap-2">
+								<Skeleton className="h-3 w-16" />
+								<Skeleton className="h-4 w-2/3" />
 							</div>
 						</div>
-						<div className="w-0.5 self-stretch bg-base-content/20 max-lg:hidden" />
-						<div className="lg:pl-4">
-							<div className="flex flex-col gap-6">
-								<div className="flex gap-1 rounded-box bg-base-200/70 p-1 shadow-sm">
-									{WORK_SKELETON_SIDE_TABS.map((key) => (
-										<Skeleton key={key} className="h-8 flex-1 md:h-9" />
-									))}
-								</div>
-								<div className="flex flex-col gap-3">
-									<Skeleton className="h-3 w-20" />
-									<SkeletonText lines={4} />
-								</div>
-							</div>
-						</div>
+					</div>
+					<div className="flex flex-col gap-3">
+						<Skeleton className="h-3 w-20" />
+						<SkeletonText lines={4} />
 					</div>
 				</div>
 			</div>
@@ -660,8 +646,8 @@ export default function WorkPage() {
 						// is no bar preference at all and the page plays inline.
 						persistentMiniPlayer={isAuthenticated ? (user?.persistentMiniplayer ?? true) : false}
 						// A piece of writing's description is its standfirst, above the
-						// article where a user expects one — and it also rides in the Details
-						// tab below, kept in both places on purpose (Parker, 2026-10-14).
+						// article where a user expects one; every other kind reads its
+						// description as prose under the byline (Parker, 2026-12-28).
 						lead={isWriting(work.type) ? <WorkDescription work={work} /> : undefined}
 						// A share link announces itself on arrival and then gets out of the way;
 						// see `shareNotice` above.
@@ -679,7 +665,6 @@ export default function WorkPage() {
 			    them. The signed-in strip is unchanged. */}
 			<WorkByline
 				work={work}
-				versions={versionHistory}
 				actions={
 					isAuthenticated ? (
 						<div className="flex shrink-0 items-center gap-1">
@@ -693,10 +678,20 @@ export default function WorkPage() {
 				chips={isAuthenticated ? <WorkAccessChip access={access} /> : undefined}
 			/>
 
-			{/* Every kind gets the SAME tab groups its editor renders — a user's read-only
-			    version of the very same information, in the same two columns (the kinds pass,
-			    2026-10-14); the per-kind linear pages and the goods two-up are gone. An owner
-			    previewing keeps the View As control in the top bar, where it never moved. */}
+			{/* The description reads as prose under the byline, before any tab (Parker,
+			    2026-12-28) — the thing a visitor most wants, so it is not behind one. A piece
+			    of writing keeps its standfirst in the media stage above instead, where its
+			    article carries it; the gate's own branches render that standfirst too. */}
+			{!isWriting(work.type) && work.description && (
+				<div className="mx-auto w-full max-w-2xl">
+					<WorkDescription work={work} />
+				</div>
+			)}
+
+			{/* Every kind gets the SAME tab row its editor renders — a user's read-only
+			    version of the very same information (the kinds pass, 2026-10-14); the
+			    per-kind linear pages and the goods two-up are gone. An owner previewing
+			    keeps the View As control in the top bar, where it never moved. */}
 			<VisitorRecord
 				work={work}
 				refetch={refetch}
@@ -710,12 +705,13 @@ export default function WorkPage() {
 }
 
 /**
- * A Work's information for a viewer — the same Info and side tab groups its owner
- * edits in (`WorkInfoTabs`/`WorkSideColumn`), read-only, for every kind (the kinds
- * pass, 2026-10-14). The owner previewing their own Work sees the same Record; the
- * View As control that put them here stays in the top bar (Parker, 2026-11-07). Rough
- * views on purpose: Parker reviews the layout in screenshots and the reads get tuned
- * against what they look like, not a spec.
+ * A Work's information for a viewer — the same tab row its owner edits
+ * (`WorkInfoTabs`), one column wide, with Reviews below it full width
+ * (`WorkReviewsSection`), read-only, for every kind (the kinds pass, 2026-10-14;
+ * the one tab row, 2026-12-28). The owner previewing their own Work sees the same
+ * Record; the View As control that put them here stays in the top bar (Parker,
+ * 2026-11-07). Rough views on purpose: Parker reviews the layout in screenshots and
+ * the reads get tuned against what they look like, not a spec.
  */
 function VisitorRecord({
 	work,
@@ -744,136 +740,108 @@ function VisitorRecord({
 	const ratingRows = normalizeMaturityRows(work.maturityRows, ratingGrid);
 	return (
 		<>
-			{/* The columns' hairline above (Parker, 2026-10-16) — the same two-pixel rule the
-			    halves' own divider draws, laid flat, so the tab columns read separately from
-			    the title's lines above them; the column's `space-y-6` sets its air. */}
+			{/* The record's hairline above (Parker, 2026-10-16) — the same two-pixel rule
+			    the page has always drawn, laid flat, so the tab row reads separately from
+			    the title's lines and the description above it; the column's `space-y-6`
+			    sets its air. */}
 			<div aria-hidden className="h-0.5 bg-base-content/20" />
-			<div className="grid lg:grid-cols-[minmax(0,1fr)_2px_minmax(0,1fr)]">
-				<div className="lg:pr-4">
-					<WorkInfoTabs
-						tabs={[
-							{
-								key: "details",
-								label: "Details",
-								content: (
-									// Named parts, as the creator's Details tab is (Parker, 2026-10-13):
-									// what it says, when it came out and who may open it. The
-									// buyer's files ride at its end when the kind carries any: they
-									// are part of what owning this opens, and a record column had
-									// them wedged under a store panel before. The description leads
-									// the tab (Parker, 2026-10-19): what the Work is comes before
-									// when it came out.
-									<div className="flex flex-col gap-6">
-										<section className="flex flex-col gap-2">
-											<h2 className={WORK_DETAILS_HEADING_CLASS}>Description</h2>
-											<WorkDescription work={work} />
-										</section>
-										{(work.tags?.length ?? 0) > 0 && (
-											<section className="flex flex-col gap-2">
-												<h2 className={WORK_DETAILS_HEADING_CLASS}>Tags</h2>
-												<WorkTagChips tags={work.tags ?? []} />
-											</section>
-										)}
-										{versions.length > 0 && (
-											// Every version added since release, by name and date — the byline
-											// carries the newest, and this is the record. Nothing here opens a
-											// file or reaches an earlier original; those stay in the creator's
-											// media manager.
-											<section className="flex flex-col gap-2">
-												<h2 className={WORK_DETAILS_HEADING_CLASS}>Versions</h2>
-												<ol className="flex flex-col gap-1 text-sm">
-													{versions.map((version) => (
-														<li
-															key={version.addedAt}
-															className="flex flex-wrap items-baseline gap-2"
-														>
-															{version.versionLabel && (
-																<span className="font-medium">{version.versionLabel}</span>
-															)}
-															<time dateTime={version.addedAt} className="text-base-content/60">
-																{formatVersionDate(version.addedAt)}
-															</time>
-														</li>
-													))}
-												</ol>
-											</section>
-										)}
-										<section className="flex flex-col gap-2">
-											<h2 className={WORK_DETAILS_HEADING_CLASS}>Access</h2>
-											{/* The chip names this in the byline strip; the line says the terms. */}
-											<p className="text-sm">
-												{publicAccess ? (
-													"Free to everyone."
-												) : (
-													<span className="text-base-content/60">
-														Not free to everyone — the unlock above says what opens it.
-													</span>
-												)}
-											</p>
-										</section>
-										{/* The buyer's files, when the kind carries any: they are part of what
-								    owning this opens, and a record column had them wedged under a
-								    store panel before. No section heading of its own —
-								    `ProjectDownloads` names itself. */}
-										{work.assets.length > 0 && !downloadsInMedia && (
-											<ProjectDownloads
-												assets={work.assets}
-												contentType={work.type}
-												workId={work.id}
-												canAccess={canAccess}
-											/>
-										)}
-									</div>
-								),
-							},
-							{
-								key: "credits",
-								label: "Credits",
-								content: <WorkCredits work={work} onCreditDecided={refetch} />,
-							},
-							{
-								key: "rating",
-								label: "Ratings",
-								// The full table, read-only, whatever the Work is rated (Parker,
-								// 2026-10-16): the tab exists for the table, and a General Work's
-								// all-General table says the rating in the same shape the other rungs
-								// say theirs in. The badge above still carries the user-facing words.
-								content: (
-									<div className="flex flex-col gap-3">
-										{(rating === "mature" || rating === "adult") && <WorkRating work={work} />}
-										<RatingMatrixReadOnly grid={ratingGrid} rows={ratingRows} />
-									</div>
-								),
-							},
-							{
-								key: "accessibility",
-								label: "Accessibility",
-								content: <CaptionsSummary captions={work.captions ?? []} />,
-							},
-						]}
-					/>
-				</div>
-				<div aria-hidden className="w-0.5 self-stretch bg-base-content/20 max-lg:hidden" />
-				<div className="lg:pl-4">
-					<WorkSideColumn
-						tabs={[
-							{
-								key: "reviews",
-								label: "Reviews",
-								// 🚨 A Work takes no votes and no comments: a review is the only feedback
-								// it accepts (Parker, 2026-09-13).
-								content: <WorkReviews workId={work.id} creatorId={work.creatorId ?? null} />,
-							},
-							{
-								key: "showings",
-								label: "Showings",
-								content: <ShowingsStub work={work} />,
-							},
-						]}
-						work={work}
-					/>
-				</div>
-			</div>
+			<WorkInfoTabs
+				tabs={[
+					{
+						key: "details",
+						label: "Details",
+						content: (
+							// Named parts, as the creator's Details tab is (Parker, 2026-10-13):
+							// tags, when it changed and who may open it. The description lives
+							// above the tabs as prose now (Parker, 2026-12-28). The buyer's files
+							// ride at its end when the kind carries any: they are part of what
+							// owning this opens, and a record column had them wedged under a
+							// store panel before.
+							<div className="flex flex-col gap-6">
+								{(work.tags?.length ?? 0) > 0 && (
+									<section className="flex flex-col gap-2">
+										<h2 className={WORK_DETAILS_HEADING_CLASS}>Tags</h2>
+										<WorkTagChips tags={work.tags ?? []} />
+									</section>
+								)}
+								{versions.length > 0 && (
+									// Every version added since release, by name and date — the record.
+									// Nothing here opens a file or reaches an earlier original; those
+									// stay in the creator's media manager.
+									<section className="flex flex-col gap-2">
+										<h2 className={WORK_DETAILS_HEADING_CLASS}>Versions</h2>
+										<ol className="flex flex-col gap-1 text-sm">
+											{versions.map((version) => (
+												<li key={version.addedAt} className="flex flex-wrap items-baseline gap-2">
+													{version.versionLabel && (
+														<span className="font-medium">{version.versionLabel}</span>
+													)}
+													<time dateTime={version.addedAt} className="text-base-content/60">
+														{formatVersionDate(version.addedAt)}
+													</time>
+												</li>
+											))}
+										</ol>
+									</section>
+								)}
+								{/* The access terms. When the Work is not free and this user cannot open
+								    it, the unlock, buy or coming-soon control in the stage above already
+								    says what opens it, so the line is gone (Parker, 2026-12-28). */}
+								{(publicAccess || canAccess) && (
+									<section className="flex flex-col gap-2">
+										<h2 className={WORK_DETAILS_HEADING_CLASS}>Access</h2>
+										<p className="text-sm">
+											{publicAccess ? (
+												"Free to everyone."
+											) : (
+												<span className="text-base-content/60">Not free to everyone.</span>
+											)}
+										</p>
+									</section>
+								)}
+								{/* The buyer's files, when the kind carries any: they are part of what
+							    owning this opens. No section heading of its own — `ProjectDownloads`
+							    names itself. */}
+								{work.assets.length > 0 && !downloadsInMedia && (
+									<ProjectDownloads
+										assets={work.assets}
+										contentType={work.type}
+										workId={work.id}
+										canAccess={canAccess}
+									/>
+								)}
+							</div>
+						),
+					},
+					{
+						key: "credits",
+						label: "Credits",
+						content: <WorkCredits work={work} onCreditDecided={refetch} />,
+					},
+					{
+						key: "rating",
+						label: "Ratings",
+						// The full table, read-only, whatever the Work is rated (Parker,
+						// 2026-10-16): the tab exists for the table, and a General Work's
+						// all-General table says the rating in the same shape the other rungs
+						// say theirs in. The badge above still carries the user-facing words.
+						content: (
+							<div className="flex flex-col gap-3">
+								{(rating === "mature" || rating === "adult") && <WorkRating work={work} />}
+								<RatingMatrixReadOnly grid={ratingGrid} rows={ratingRows} />
+							</div>
+						),
+					},
+					{
+						key: "accessibility",
+						label: "Accessibility",
+						content: <CaptionsSummary captions={work.captions ?? []} />,
+					},
+				]}
+			/>
+			{/* Reviews sits beneath the tab row, full width, and is always rendered —
+			    it is no longer a second tab group beside the record (Parker, 2026-12-28). */}
+			<WorkReviewsSection work={work} />
 		</>
 	);
 }
