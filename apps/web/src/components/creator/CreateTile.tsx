@@ -9,8 +9,9 @@
  * New Work page, and Posts links to the New Post page. The tile is the owner's alone — a
  * visitor's grid never carries it.
  */
+
+import { creatorNewPostUrl, creatorNewWorkUrl } from "@anthers/web-shared/creator";
 import { Link } from "@anthers/web-shared/router";
-import { studioNewPostUrl, studioNewWorkUrl } from "@anthers/web-shared/studio";
 import { PlusIcon } from "@heroicons/react/24/outline";
 import { useState } from "react";
 
@@ -84,7 +85,7 @@ export function CreateMenuTile() {
 					>
 						<Link
 							role="menuitem"
-							to={studioNewPostUrl()}
+							to={creatorNewPostUrl()}
 							className="rounded-lg px-3 py-2 text-sm hover:bg-base-200"
 							onClick={() => setOpen(false)}
 						>
@@ -92,7 +93,7 @@ export function CreateMenuTile() {
 						</Link>
 						<Link
 							role="menuitem"
-							to={studioNewWorkUrl()}
+							to={creatorNewWorkUrl()}
 							className="rounded-lg px-3 py-2 text-sm hover:bg-base-200"
 							onClick={() => setOpen(false)}
 						>

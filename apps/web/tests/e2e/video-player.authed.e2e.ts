@@ -27,7 +27,7 @@
  *
  * The fixture is seeded ONCE by the setup project. It used to be seeded here, in a
  * `beforeAll`, and so were two other specs' — three concurrent seeder processes against one
- * dev Postgres, which surfaced as an unrelated Studio spec timing out on save.
+ * dev Postgres, which surfaced as an unrelated creator-side spec timing out on save.
  *
  * Runs in the `authed` project only because that is what depends on `setup` — the Work
  * itself is Public Access and the player behaves identically signed out.

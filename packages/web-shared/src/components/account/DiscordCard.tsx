@@ -3,7 +3,7 @@
  * The Discord connection — the account's own connection, on the account settings page.
  *
  * ⭐ **It lives with the account, not with creator preferences.** A Discord link is an account
- * connection rather than something a creator's publishing settings own; the Studio's retired
+ * connection rather than something a creator's publishing settings own; the creator side's retired
  * General tab was the second copy, and removing it is what made this one canonical.
  *
  * ⭐ **The card leads with state and roles, not with prose.** The title row says whether the

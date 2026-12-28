@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Filtering and sorting for the Studio's Posts table — the third twin of `works-list.ts`
+ * Filtering and sorting for the creator side's Posts table — the third twin of `works-list.ts`
  * (Projects is the second), for the same reason: **the failure mode is an empty table
  * rather than an error.** A filter whose predicate silently stops matching renders exactly
  * what an empty list renders, so a suite has to prove it cannot.
@@ -27,7 +27,7 @@ export function stateOf(post: PostListItem): PostStatus {
 /**
  * The table's Date column, as a comparable: when the post went out, falling back to when
  * it was written — the same date the feed itself orders by (`COALESCE(published_at,
- * created_at)` on the API), so the Studio's rows and the feed's order answer the same
+ * created_at)` on the API), so the creator side's rows and the feed's order answer the same
  * question. A post neither dated is the oldest thing present, not an NaN.
  */
 export function postDate(post: PostListItem): number {

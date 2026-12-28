@@ -25,7 +25,7 @@ describe("Stripe return paths", () => {
 	it("composes cleanly onto an origin, with no doubled or missing slash", () => {
 		// The call sites build `${base}${path}`, and `base` never carries a trailing slash —
 		// it comes from `PUBLIC_WEB_URL` or the request's `Origin`. A path that forgot its
-		// leading slash would produce `https://anthers.orgstudio/settings`, which is a real
+		// leading slash would produce `https://anthers.orgcreator/settings`, which is a real
 		// URL pointing at a domain nobody owns.
 		for (const [key, path] of Object.entries(STRIPE_RETURN_PATHS)) {
 			expect(new URL(`https://example.test${path}`).pathname, key).toBe(path.split("?")[0]);

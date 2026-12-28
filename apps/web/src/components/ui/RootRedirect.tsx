@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useAuth } from "@anthers/web-shared/auth";
+import { creatorUrl } from "@anthers/web-shared/creator";
 import { desktopHome } from "@anthers/web-shared/desktop";
 import { isDesktop, isNative } from "@anthers/web-shared/rpc";
-import { studioUrl } from "@anthers/web-shared/studio";
 import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import { Navigate } from "react-router-dom";
 import { userTabPath } from "../../lib/user-tabs";
@@ -13,7 +13,7 @@ import AppSignIn from "../auth/AppSignIn";
 /**
  * Handles the / route:
  * - A packaged shell opens at the app's front door: signed out, the sign-in handoff;
- *   signed in, the account's starting tab (a desktop that chose the Studio gets that)
+ *   signed in, the account's starting tab (a desktop that chose the creator side gets that)
  * - Authenticated browsers are redirected to their account's starting tab — Discovery
  *   unless they chose another in Settings
  * - Unauthenticated browsers see the For Users page, which serves as the homepage
@@ -43,14 +43,14 @@ export default function RootRedirect() {
 	 * It used to send every desktop launch to `/creator` unconditionally — the app was the
 	 * creator side and nothing else, even though the bundle has always carried the whole SPA.
 	 * Anthers Desktop is the whole platform now, so the default is the user's side and
-	 * the Studio is a preference. ⚠️ **That preference is the desktop's alone**: a phone
-	 * has no Studio setting and does not read the desktop's stored answer.
+	 * the creator side is a preference. ⚠️ **That preference is the desktop's alone**: a phone
+	 * has no creator-side setting and does not read the desktop's stored answer.
 	 *
 	 * 🚨 An unauthenticated launch renders the sign-in handoff INLINE rather than routing
 	 * to `/login`. A shell cannot navigate away: `/login` is a normal route, but the
 	 * shell's sign-in is an in-app-browser handoff (`AppSignIn`), and a packaged window
 	 * that follows an ordinary login flow abandons the bundled SPA for a page it cannot
-	 * come back from. `StudioAuthGate` already makes exactly this distinction for
+	 * come back from. `CreatorAuthGate` already makes exactly this distinction for
 	 * `/creator`; `/` needs it too now that `/` is a real destination in a shell.
 	 *
 	 * Kept as a CLIENT-SIDE redirect rather than pointing the Tauri window at a deep path,
@@ -62,8 +62,8 @@ export default function RootRedirect() {
 	if (native) {
 		if (!isAuthenticated) return <AppSignIn />;
 		const home =
-			isDesktop() && desktopHome() === "studio"
-				? studioUrl("/")
+			isDesktop() && desktopHome() === "creator"
+				? creatorUrl("/")
 				: userTabPath(user?.homeDefaultTab);
 		return <Navigate to={home} replace />;
 	}

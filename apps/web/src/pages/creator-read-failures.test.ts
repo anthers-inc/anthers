@@ -6,10 +6,10 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { AuthProvider } from "@anthers/web-shared/auth";
+import CreatorPaymentsPage from "@anthers/web-shared/CreatorPaymentsPage";
 import PostsPage from "@anthers/web-shared/PostsPage";
 import ProjectsPage from "@anthers/web-shared/ProjectsPage";
 import { MemoryRouter } from "@anthers/web-shared/router";
-import StudioPaymentsPage from "@anthers/web-shared/StudioPaymentsPage";
 import WorksPage from "@anthers/web-shared/WorksPage";
 import { act, createElement, render } from "../components/payments/render-hooks";
 
@@ -142,7 +142,7 @@ describe("Creator-side read failures", () => {
 		expect(calls).toBe(2);
 	});
 
-	test("StudioPaymentsPage treats a failed onboard read as an error, not an unconnected account", async () => {
+	test("CreatorPaymentsPage treats a failed onboard read as an error, not an unconnected account", async () => {
 		let onboardCalls = 0;
 		responder = (url) => {
 			if (url.pathname === "/api/payments/stripe/onboard") {
@@ -158,7 +158,7 @@ describe("Creator-side read failures", () => {
 			}
 			return undefined;
 		};
-		mounted = renderPage(createElement(StudioPaymentsPage));
+		mounted = renderPage(createElement(CreatorPaymentsPage));
 		await flush();
 		expect(text()).toContain("Could not load your payout setup.");
 		expect(text()).not.toContain("Connect a Stripe account");

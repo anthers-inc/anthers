@@ -21,12 +21,12 @@ import FormField from "../components/ui/FormField";
 import ImageFrameModal from "../components/ui/ImageFrameModal";
 import LoadingSpinner from "../components/ui/LoadingSpinner";
 import { useAuth } from "../lib/auth";
+import { creatorUrl } from "../lib/creator";
 import { usePayoutsReady } from "../lib/payouts";
 import { creatorProjectUrl } from "../lib/profile";
 import { usePublishingPermissionMissing } from "../lib/publishing";
 import { Link } from "../lib/router";
 import { client } from "../lib/rpc";
-import { studioUrl } from "../lib/studio";
 import type { Project } from "../lib/types";
 
 function slugify(text: string): string {
@@ -215,7 +215,7 @@ export default function ProjectFormPage() {
 			}
 			const { project } = (await res.json()) as { project: Project };
 			// Creating ends on the Project's own page — which is the editor now, shelves and
-			// all. The old landing (the studio form) is the route that redirects away.
+			// all. The old landing (the creator-side form) is the route that redirects away.
 			navigate(creatorProjectUrl(user?.handle ?? "me", project.slug));
 		} catch {
 			setError("Failed to save project.");
@@ -337,7 +337,7 @@ export default function ProjectFormPage() {
 					{permissionMissing === true && (
 						<p className="text-xs text-warning mt-1">
 							Give Anthers permission to publish in{" "}
-							<Link to={studioUrl("/settings")} className="link">
+							<Link to={creatorUrl("/settings")} className="link">
 								Creator Settings
 							</Link>{" "}
 							before publishing, since a project is written into your own repository. You can keep
@@ -347,7 +347,7 @@ export default function ProjectFormPage() {
 					{payoutsReady === false && (
 						<p className="text-xs text-warning mt-1">
 							Set up payouts in{" "}
-							<Link to={studioUrl("/payments")} className="link">
+							<Link to={creatorUrl("/payments")} className="link">
 								Creator Payments
 							</Link>{" "}
 							before publishing. You can keep building the project as a draft until then.
@@ -363,7 +363,7 @@ export default function ProjectFormPage() {
 					>
 						{saving ? "Saving..." : "Create Project"}
 					</button>
-					<button type="button" className="btn btn-ghost" onClick={() => navigate(studioUrl("/"))}>
+					<button type="button" className="btn btn-ghost" onClick={() => navigate(creatorUrl("/"))}>
 						Cancel
 					</button>
 				</div>

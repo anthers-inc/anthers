@@ -175,7 +175,7 @@ test.beforeAll(async ({ browser }) => {
 
 	await sweep();
 
-	// Create and price the Work directly through the API — the Studio's access editor is
+	// Create and price the Work directly through the API — the creator side's access editor is
 	// another surface's business (`cart-checkout-flow.authed.e2e.ts` carries the full
 	// reasoning for the shape: software type, released, priced, credited, payout-ready
 	// creator — the fixture carries that).
@@ -205,7 +205,7 @@ test.beforeAll(async ({ browser }) => {
 			// Release refuses a Work whose rating matrix is incomplete
 			// (`maturity_undeclared`), so the matrix is answered here — every row
 			// General, the same move `rowsRatedAs("general")` makes for the specs that
-			// go through the Studio's grid.
+			// go through the creator side's grid.
 			maturityRows: rowsRatedAs("general"),
 			access: [
 				{ threshold: 0, allow: false, price: "0" },

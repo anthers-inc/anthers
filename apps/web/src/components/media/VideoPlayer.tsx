@@ -77,7 +77,7 @@ interface VideoPlayerProps {
 	fillsFrame?: boolean;
 	/**
 	 * Whose Time Pool minutes this playback earns. Omit on surfaces where playback
-	 * shouldn't be credited (previews, the Studio); the player then just plays.
+	 * shouldn't be credited (previews, the creator side); the player then just plays.
 	 */
 	attention?: { creatorId: number | null; workId: number | null };
 	/**
@@ -215,7 +215,7 @@ export default function VideoPlayer({
 	 *
 	 * ⚠️ This is deliberate rather than a `<track src="/api…">` direct: in production the
 	 * API is same-origin and the direct form would work, but everywhere the page does NOT
-	 * share the API's origin — the Studio preview, a desktop app, any future split — a
+	 * share the API's origin — the creator-side preview, a desktop app, any future split — a
 	 * native text-track fetch runs CORS-anonymous, dropping the session cookie and 401ing,
 	 * which reads on screen as "captions are missing" instead of "fetch failed". `apiFetch`
 	 * is the one place credentials are resolved; the menu's bytes then belong to whatever

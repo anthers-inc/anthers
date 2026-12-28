@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Desktop sign-in confirmation — the browser half of the desktop Studio's enrollment.
+ * Desktop sign-in confirmation — the browser half of the desktop creator-side app's enrollment.
  *
  * The desktop app never asks for a password. It opens this page in the SYSTEM browser,
  * where the creator usually already holds a normal cookie session, and one confirm

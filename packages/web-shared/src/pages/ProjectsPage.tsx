@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Studio's **Projects** tab: the creator's Projects, and the way to start another one.
+ * The creator side's **Projects** tab: the creator's Projects, and the way to start another one.
  *
  * 🚨 **One object, one place** (Parker, 2026-10-10). This, the Works page, and Posts were one
  * "Catalog" page with a Projects table above a Works grid, and each object now has its own
@@ -12,7 +12,7 @@
  * with room for a different row: the project's thumbnail and its title down the left,
  * the description as its own column beside the title (2026-10-16), and a grid of the works
  * it holds on the right — a project described by what it contains. The rows sort by header
- * and filter from the left sidebar below the Studio nav, the Works page's mechanism; the
+ * and filter from the left sidebar below the creator navigation, the Works page's mechanism; the
  * filters and the sort are `projects-list.ts`'s, extracted so a suite can fail on them. The
  * works in the grid come from the owner listing's batched `worksSummary`; a Work's tile
  * opens its Edit page, the place a creator acts on it.
@@ -38,19 +38,19 @@ import EmptyState from "../components/ui/EmptyState";
 import LoadingSpinner from "../components/ui/LoadingSpinner";
 import Modal from "../components/ui/Modal";
 import { useAuth } from "../lib/auth";
+import { creatorEditWorkUrl, creatorNewProjectUrl } from "../lib/creator";
 import { creatorProjectUrl } from "../lib/profile";
 import { RequestFailure, useResource } from "../lib/request-state";
 import { Link, useSearchParams } from "../lib/router";
 import { client } from "../lib/rpc";
 import { useSidebar } from "../lib/sidebar";
-import { studioEditWorkUrl, studioNewProjectUrl } from "../lib/studio";
 import type { Project, ProjectWorkSummary } from "../lib/types";
 import { hasSeveralOwners, ownerNames } from "../lib/work-owners";
 
 export default function ProjectsPage() {
 	const { user } = useAuth();
 	const projectsRead = useResource<Project[]>(
-		"studio-projects",
+		"creator-projects",
 		async () => {
 			const res = await client.api.content.projects.$get({ query: { mine: "true" } });
 			if (!res.ok) throw new Error("Could not load your Projects.");
@@ -138,7 +138,7 @@ export default function ProjectsPage() {
 		}
 	};
 
-	// The sidebar's filter sections, below the Studio nav — registered here, the Feed
+	// The sidebar's filter sections, below the creator navigation — registered here, the Feed
 	// page's mechanism by way of the Works page. The sections read the URL.
 	const { setPageContent } = useSidebar();
 	const filters = useMemo(() => ({ q, status, type: contentType }), [q, status, contentType]);
@@ -182,7 +182,7 @@ export default function ProjectsPage() {
 		<div className="w-full px-6 py-6">
 			<div className="flex items-center justify-between mb-4">
 				<h1 className="text-lg font-semibold">Projects</h1>
-				<Link to={studioNewProjectUrl()} className="btn btn-primary btn-sm">
+				<Link to={creatorNewProjectUrl()} className="btn btn-primary btn-sm">
 					<PlusIcon className="w-4 h-4" /> New Project
 				</Link>
 			</div>
@@ -198,7 +198,7 @@ export default function ProjectsPage() {
 						title="No projects yet"
 						description="A Project groups related Works and Posts: an album and its tracks, a game and its devlogs, a book and its chapters. It can hold other Projects too, as deep as the body of work goes, and it holds no files, prices or gates of its own; everything it shows belongs to the Works inside it. A Works page sits beside this one, and a single can ship there first and join an album here as the album forms."
 						action={
-							<Link to={studioNewProjectUrl()} className="btn btn-primary btn-sm">
+							<Link to={creatorNewProjectUrl()} className="btn btn-primary btn-sm">
 								<PlusIcon className="w-4 h-4" /> New Project
 							</Link>
 						}
@@ -452,7 +452,7 @@ function WorksGrid({ works }: { works: ProjectWorkSummary[] }) {
 			{shown.map((work) => (
 				<Link
 					key={work.id}
-					to={studioEditWorkUrl(work.publicId ?? work.id)}
+					to={creatorEditWorkUrl(work.publicId ?? work.id)}
 					className="block w-28 aspect-video rounded bg-base-200 overflow-hidden"
 					title={work.title || "Untitled"}
 				>

@@ -21,13 +21,13 @@ import {
 	XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { CREATOR_NAV, type CreatorNavPlace, isCreatorNavActive } from "../../creator/creator-nav";
 import { useCart } from "../../lib/cart";
+import { creatorUrl } from "../../lib/creator";
 import { useMediaPlayer } from "../../lib/media-player";
 import { isApplePlatform } from "../../lib/platform";
-import { studioUrl } from "../../lib/studio";
 import { USER_TABS, userTabPath } from "../../lib/user-tabs";
 import { CREATOR_GUIDE_URL } from "../../lib/wiki";
-import { isStudioNavActive, STUDIO_NAV, type StudioNavPlace } from "../../studio/studio-nav";
 import PlayerBar from "../media/PlayerBar";
 import AccountMenu from "./AccountMenu";
 import AlphaNotice from "./AlphaNotice";
@@ -72,8 +72,8 @@ const navItemClass = (active: boolean, rail: boolean, dense = false) =>
  * person rather than the product — User|Creator (Parker, 2026-10-16) — and each side goes to
  * its mode's home, since the mode of the page on screen is decided by where it is (`app-mode.ts`).
  * The user home is the account's starting tab, the same rule `RootRedirect` follows, and the
- * creator home is the Studio's root, which forwards to the Dashboard tab on the creator's own
- * profile — the place that replaced the Studio's old Dashboard tab.
+ * creator home is the creator side's root, which forwards to the Dashboard tab on the creator's own
+ * profile — the place that replaced the creator side's old Dashboard tab.
  *
  * ⚠️ **The toggle is bounded, because an unbounded one is unreadable.** Its inactive side used
  * to be `bg-base-200`, the sidebar's own color, so the pair had no visible edge and the
@@ -85,7 +85,7 @@ const navItemClass = (active: boolean, rail: boolean, dense = false) =>
  * 2026-10-26). The switch names which half of the app the person is in, so somebody already
  * managing their account expects the same job in the other half rather than that half's
  * home; the old behavior sent a flip to User from Creator Settings to Discovery, and a flip
- * to Creator from User Settings to the Studio's root. Every other page still sends each
+ * to Creator from User Settings to the creator side's root. Every other page still sends each
  * side to its mode's home.
  */
 function ModeSwitch({
@@ -101,14 +101,14 @@ function ModeSwitch({
 }) {
 	const here = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
 	const onUserSettings = here === "/settings";
-	const onCreatorSettings = here === studioUrl("/settings");
+	const onCreatorSettings = here === creatorUrl("/settings");
 
 	const sides = [
 		{ to: onCreatorSettings ? "/settings" : userHome, label: "User", on: mode === "user" },
 		{
-			to: onUserSettings ? studioUrl("/settings") : creatorHome,
+			to: onUserSettings ? creatorUrl("/settings") : creatorHome,
 			label: "Creator",
-			on: mode === "studio",
+			on: mode === "creator",
 		},
 	];
 	return (
@@ -137,7 +137,7 @@ function ModeSwitch({
 /**
  * The creator's own profile as a sidebar row: their thumbnail where every other tab draws an
  * icon, their display name where it draws a label, and their handle as the subtext beneath it
- * (Parker, 2026-10-23). It replaces the Studio's Dashboard tab, which moved to a tab on this
+ * (Parker, 2026-10-23). It replaces the creator side's Dashboard tab, which moved to a tab on this
  * same profile.
  *
  * ⚠️ **The thumbnail survives the rail**, because it IS this row's icon — a rail that dropped
@@ -189,12 +189,12 @@ function ProfileRow({ rail, active }: { rail: boolean; active: boolean }) {
  * navigation column rather than a set of decorative glyphs: the label moves into an `sr-only`
  * span, the hover title keeps the pointer's name, and the glyph stays centered.
  */
-function StudioPlaceRow({
+function CreatorPlaceRow({
 	place,
 	active,
 	rail,
 }: {
-	place: StudioNavPlace;
+	place: CreatorNavPlace;
 	active: boolean;
 	rail: boolean;
 }) {
@@ -219,7 +219,7 @@ function StudioPlaceRow({
  * desktop's sidebar is a drawer below `md`, so every destination there costs two taps — open
  * the drawer, then tap — on the surface a user navigates from most. The bar puts the two
  * content tabs and the account door one tap away, and leaves the drawer for its real phone
- * job: the filters and page sections the sidebar carries. The Studio keeps that drawer and
+ * job: the filters and page sections the sidebar carries. The creator side keeps that drawer and
  * has no bar, because its seven places are a tool's nav rather than a user's.
  *
  * The bar is hidden while the drawer is open so the backdrop and the bar never compete for
@@ -308,7 +308,7 @@ export default function LoggedInLayout() {
 	const cartPulse = useChangePulse(cartCount);
 	const creatorMode = Boolean(user?.creatorMode);
 	const mode = useAppMode(creatorMode);
-	const studio = mode === "studio";
+	const creatorSide = mode === "creator";
 
 	/**
 	 * Where user mode begins: the account's starting tab, which is Discovery unless
@@ -335,7 +335,7 @@ export default function LoggedInLayout() {
 	 * profile itself matters — a profile belongs to neither mode, so a link straight to it
 	 * would leave the sidebar on whichever side the person arrived from.
 	 */
-	const creatorHome = studioUrl("/");
+	const creatorHome = creatorUrl("/");
 
 	// An account that has not finished onboarding owns nothing the sidebar points at:
 	// Library and Discovery are both behind ProtectedRoute, which bounces a
@@ -347,11 +347,11 @@ export default function LoggedInLayout() {
 	const onboarding = user ? user.termsAcceptedAt === null : false;
 	const chromeHidden = !user || onboarding;
 	/**
-	 * The phone tab bar's presence. Studio keeps the drawer because its seven places are a
+	 * The phone tab bar's presence. The creator side keeps the drawer because its seven places are a
 	 * tool's nav, and onboarding has nothing the drawer or the bar can point at — both would
 	 * be dead ends behind ProtectedRoute.
 	 */
-	const phoneTabbed = !studio && !chromeHidden;
+	const phoneTabbed = !creatorSide && !chromeHidden;
 
 	/**
 	 * Collapsed reads as a RAIL rather than a closed drawer (Parker, 2026-10-19): on a desktop
@@ -425,7 +425,7 @@ export default function LoggedInLayout() {
 				<AlphaNotice />
 
 				{/* Top bar: brand and the mode switch on the left, search in the middle, the
-		    user's own controls on the right. It is the one header in both modes; studio
+		    user's own controls on the right. It is the one header in both modes; creator-side
 		    mode leaves out search, the notifications and the cart, which belong to user mode,
 		    and keeps the theme picker, which belongs to the whole app. The account menu left
 		    on 2026-10-26 — the sidebar is the door to Settings and Badges and Purchases live
@@ -475,7 +475,7 @@ export default function LoggedInLayout() {
 					    LoggedOutLayout: the ghost button's hover background draws a rectangle the trimmed
 					    logo artwork doesn't fill. */}
 							<Link
-								to={studio ? creatorHome : userHome}
+								to={creatorSide ? creatorHome : userHome}
 								className="flex shrink-0 items-center gap-2 pl-1 pr-1 sm:pl-2 sm:pr-1"
 							>
 								<Logo variant="oneline" className="h-8 sm:h-9" />
@@ -496,9 +496,9 @@ export default function LoggedInLayout() {
 						<div className="navbar-center hidden sm:flex min-w-0 flex-1 justify-center px-4">
 							{/* The page's own header content — today the owner's View As control —
 							    takes the search bar's place, so the same control lands in the same
-							    spot on every subject page that registers one. Studio mode has no
+							    spot on every subject page that registers one. Creator-side mode has no
 							    search to displace, so the slot simply fills the center there. */}
-							{topBarContent ?? (!studio ? <SearchBar /> : null)}
+							{topBarContent ?? (!creatorSide ? <SearchBar /> : null)}
 						</div>
 
 						<div className="navbar-end w-auto flex-none gap-0.5 sm:gap-1" style={{ width: "auto" }}>
@@ -513,7 +513,7 @@ export default function LoggedInLayout() {
 					    Creator mode leaves out the bell and the cart: creator chrome, not
 					    reader chrome. Help stays in both modes, because the wiki is the
 					    creator's documentation as much as the user's. */}
-							{compactHeader && !studio && (
+							{compactHeader && !creatorSide && (
 								<button
 									type="button"
 									aria-label={phoneSearchOpen ? "Close search" : "Open search"}
@@ -529,8 +529,8 @@ export default function LoggedInLayout() {
 								</button>
 							)}
 							<ThemeSelect />
-							{!studio && <NotificationBell />}
-							{!studio && (
+							{!creatorSide && <NotificationBell />}
+							{!creatorSide && (
 								<Link
 									to="/cart"
 									className="btn btn-ghost btn-sm btn-circle"
@@ -559,7 +559,7 @@ export default function LoggedInLayout() {
 						</div>
 					</div>
 
-					{compactHeader && !studio && phoneSearchOpen && (
+					{compactHeader && !creatorSide && phoneSearchOpen && (
 						<div className="border-t border-base-300/50 px-3 py-2">
 							<div className="flex items-start gap-2">
 								<div className="min-w-0 flex-1">
@@ -648,28 +648,28 @@ export default function LoggedInLayout() {
 									/>
 								</div>
 							)}
-							{/* Each mode's own nav, and never both: the Studio's places used to be tabs
+							{/* Each mode's own nav, and never both: the creator side's places used to be tabs
 						    under a second header inside this layout, beside a sidebar still offering
 						    Library and Discovery. Each nav is named, so a user (and a spec) can
 						    tell which one is on screen.
 
-						    ⭐ **The Studio's nav is its top-level pages, and a page's second level is
+						    ⭐ **The creator side's nav is its top-level pages, and a page's second level is
 						    the page's own rows below the divider.** Projects, Works, Posts and
 						    Settings register their rows through the sidebar's `pageContent` slot;
-						    `StudioAdminLayout` registers Admin's three operational pages while one of
+						    `CreatorAdminLayout` registers Admin's three operational pages while one of
 						    them is open. That is the same shape as the user sidebar, so the top level
 						    reads as peers and a page's options sit together in the lower section. */}
-							{studio ? (
+							{creatorSide ? (
 								<nav aria-label="Creator" className="p-3 flex flex-col gap-0.5">
 									{/* The creator's own profile, where the Dashboard lives now. It leads the nav
 									    because it is the creator's home, and it carries their face rather than an
 									    icon — the one row here that names a person instead of a place in the app. */}
 									<ProfileRow rail={rail} active={pathname === profileUrl(user?.handle ?? "")} />
-									{STUDIO_NAV.map((place) => (
-										<StudioPlaceRow
+									{CREATOR_NAV.map((place) => (
+										<CreatorPlaceRow
 											key={place.to}
 											place={place}
-											active={isStudioNavActive(place, pathname)}
+											active={isCreatorNavActive(place, pathname)}
 											rail={rail}
 										/>
 									))}
@@ -718,7 +718,7 @@ export default function LoggedInLayout() {
 								</nav>
 							)}
 
-							{!studio && !rail && (
+							{!creatorSide && !rail && (
 								<>
 									{/* The divider below the nav is PERSISTENT (Parker, 2026-10-11): it
 								    stands whether or not anything is registered below it, so the
@@ -737,10 +737,10 @@ export default function LoggedInLayout() {
 									</div>
 								</>
 							)}
-							{/* Studio shares the user sidebar's structure: the same persistent divider
+							{/* The creator side shares the user sidebar's structure: the same persistent divider
 						    below the top-level pages, and the open page's own rows — listing filters,
 						    settings sections or Admin's subpages — in the scroll region beneath it. */}
-							{studio && !rail && (
+							{creatorSide && !rail && (
 								<>
 									<div className="divider my-0 mx-3" />
 									<div className="flex-1 min-h-0 overflow-y-auto">
@@ -786,11 +786,11 @@ export default function LoggedInLayout() {
 				</div>
 
 				{/* The creator's onboarding checklist, in the corner every setup checklist
-				    sits in, on the Works page alone: the Studio's front door is where a
+				    sits in, on the Works page alone: the creator side's front door is where a
 				    creator lands, and the Work editor already carries its own card in that
 				    corner. It lifts above the player bar, which is up in either mode when
 				    something is playing. */}
-				{!chromeHidden && studio && pathname === studioUrl("/works") && (
+				{!chromeHidden && creatorSide && pathname === creatorUrl("/works") && (
 					<CreatorChecklist
 						playerUp={playerUp}
 						guide={{ label: "Follow the full walkthrough", href: CREATOR_GUIDE_URL }}

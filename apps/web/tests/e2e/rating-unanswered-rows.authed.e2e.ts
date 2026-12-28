@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * A Work holding a rating with no rows behind it, walked in a browser: the Studio treats it as
+ * A Work holding a rating with no rows behind it, walked in a browser: the creator side treats it as
  * unrated until every row of its matrix is answered, as the server does.
  *
  * 🚨 **Rated means every row answered** (Parker, 2026-09-18). A Work rated before the matrix
@@ -88,7 +88,7 @@ test("a Work rated before the matrix is released only once every row is answered
 	await row.getByRole("button", { name: "Cancel editing the release date" }).click();
 
 	await row.getByRole("link", { name: "Rate this" }).click();
-	// The Studio route redirects to the Work's page (every kind's editing surface now);
+	// The creator-side route redirects to the Work's page (every kind's editing surface now);
 	// the incomplete rating is the Ratings tab's read, and the Title and Dates section says why
 	// its own control waits (the kinds pass, 2026-10-14).
 	await expect(page).toHaveURL(/\/works\/[a-z0-9-]+$/, { timeout: 15_000 });

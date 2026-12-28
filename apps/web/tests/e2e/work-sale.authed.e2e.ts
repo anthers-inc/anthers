@@ -8,7 +8,7 @@
  * task's whole display promise — and that the headline is the figure checkout will charge,
  * not the list price with a discount buried somewhere.
  *
- * The Work is inserted rather than created through the Studio so the spec does not depend on
+ * The Work is inserted rather than created through the creator side so the spec does not depend on
  * the release gate or on a media upload; its creator is the gauntlet's, which is the one
  * fixture account with a connected Stripe account, so the purchase card renders its live
  * state rather than "Payments not available yet".

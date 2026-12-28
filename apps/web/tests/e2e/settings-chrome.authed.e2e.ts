@@ -63,7 +63,7 @@ test("the settings sections are a sidebar tablist, not a row at the top of the p
 	await expect(page.getByRole("tablist")).toHaveCount(0);
 
 	// The Creator Tools card was removed from user settings (Parker, 2026-11-06); the
-	// Studio is the creator's tool surface and this page no longer advertises a second one.
+	// The creator side is the creator's tool surface and this page no longer advertises a second one.
 	await expect(page.getByRole("heading", { name: "Creator Tools" })).toHaveCount(0);
 
 	// Choosing a section writes the URL and selects the sidebar row.

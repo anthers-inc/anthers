@@ -14,7 +14,7 @@
  * - the comments, reviews, votes and follows the person made stay in their repository;
  * - nothing in the Anthers account is deleted.
  *
- * ⭐ **Both Settings pages render this component**, so the account card and the Studio's ATProto
+ * ⭐ **Both Settings pages render this component**, so the account card and the creator side's ATProto
  * tab cannot drift into two different accounts of the same action.
  */
 import { useState } from "react";

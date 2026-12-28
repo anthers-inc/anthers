@@ -29,7 +29,7 @@ import { signInAsCreator } from "./fixtures";
  */
 const EXPECTATIONS: Record<keyof typeof STRIPE_RETURN_PATHS, (page: Page) => Promise<void>> = {
 	/**
-	 * The Payments tab, inside the Studio shell — payout setup's home.
+	 * The Payments tab, inside the creator-side shell — payout setup's home.
 	 *
 	 * ⭐ The `?stripe=complete` acknowledgment itself is deliberately not asserted: it renders
 	 * only for an account Stripe has not yet enabled, so whether the fixture creator sees it
@@ -40,7 +40,7 @@ const EXPECTATIONS: Record<keyof typeof STRIPE_RETURN_PATHS, (page: Page) => Pro
 		await expect(page.getByRole("heading", { name: "Payments" })).toBeVisible();
 		await expect(
 			page.getByRole("navigation", { name: "Creator", exact: true }),
-			"left the Studio shell — this is the catch-all rendering something else",
+			"left the creator-side shell — this is the catch-all rendering something else",
 		).toBeVisible();
 	},
 
@@ -98,7 +98,7 @@ test("every Stripe return path is pinned here", () => {
 for (const [key, path] of Object.entries(STRIPE_RETURN_PATHS)) {
 	test(`Stripe's ${key} lands on a page that answers: ${path}`, async ({ page, context }) => {
 		// Signed in as the creator rather than the stored user: two of the three paths sit
-		// behind the Studio's creator gate, and signed out every route on this app renders the
+		// behind the creator side's gate, and signed out every route on this app renders the
 		// same marketing page — which would make all three assertions vacuous.
 		await signInAsCreator(context);
 

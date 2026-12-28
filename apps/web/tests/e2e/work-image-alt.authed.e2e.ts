@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The image Work's own description — authored beside the picture in the Studio and
+ * The image Work's own description — authored beside the picture in the creator side and
  * announced on the Work page.
  *
  * 🚨 **What this walk pins is the user side of the pipe.** An image Work's picture is
- * its whole deliverable, so the alt text the creator writes in the Studio is the only
+ * its whole deliverable, so the alt text the creator writes in the creator side is the only
  * sentence a screen reader gets for it; the API's gated-blanks cases live under the
  * delivery-access suite (it blanks a locked image's description beside the picture),
  * and this walk proves the two ends a green API test cannot see: the field on the Edit
@@ -68,7 +68,7 @@ test("an image Work's description is authored on the creator side and announced 
 	await expect(page.getByText(DESCRIPTION)).toBeVisible({ timeout: 15_000 });
 
 	// What the save actually stored, from the API the page saves through — the owner
-	// shape, which is the shape the Studio would reload on the next visit.
+	// shape, which is the shape the creator side would reload on the next visit.
 	const owned = (await (
 		await fetch(`${API_URL}/api/content/works`, { headers: { Cookie: `session=${session}` } })
 	).json()) as { works: { id: number; title: string }[] };

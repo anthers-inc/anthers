@@ -17,7 +17,7 @@ import {
 } from "@heroicons/react/24/outline";
 
 const config = {
-	// Writing, the Studio's word for the kind, which covers an essay, a story and a poem alike.
+	// Writing, the creator side's word for the kind, which covers an essay, a story and a poem alike.
 	text: { label: "Writing", Icon: DocumentTextIcon, color: "badge-info" },
 	image: { label: "Image", Icon: PhotoIcon, color: "badge-accent" },
 	// ⚠️ The fallback below is `config.text`, so a type missing from this map would render as

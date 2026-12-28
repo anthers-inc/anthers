@@ -56,7 +56,7 @@ describe("readerChecklistItems", () => {
 			follow: "todo",
 			save: "todo",
 			profile: "todo",
-			studio: "todo",
+			creator: "todo",
 		});
 	});
 
@@ -71,7 +71,7 @@ describe("readerChecklistItems", () => {
 		expect(
 			states(readerChecklistItems(NO_FACTS, { ...BARE, avatar: "a.png", bio: "hello" })).profile,
 		).toBe("done");
-		expect(states(readerChecklistItems(NO_FACTS, { ...BARE, creatorMode: true })).studio).toBe(
+		expect(states(readerChecklistItems(NO_FACTS, { ...BARE, creatorMode: true })).creator).toBe(
 			"done",
 		);
 	});
@@ -82,7 +82,7 @@ describe("readerChecklistItems", () => {
 			follow: "done",
 			save: "done",
 			profile: "done",
-			studio: "done",
+			creator: "done",
 		});
 		expect(checklistComplete(items)).toBe(true);
 	});
@@ -97,7 +97,7 @@ describe("readerChecklistItems", () => {
 			follow: null,
 			save: "/library",
 			profile: "/settings?tab=account",
-			studio: "/creator",
+			creator: "/creator",
 		});
 	});
 
@@ -105,8 +105,8 @@ describe("readerChecklistItems", () => {
 	// to be on the user's list, and it must be the Creator side's own gate rather than a
 	// settings page the person has to interpret.
 	it("opens the Creator side for somebody who wants to make something", () => {
-		const studio = readerChecklistItems(NO_FACTS, BARE).find((item) => item.key === "studio");
-		expect(studio?.href).toBe("/creator");
+		const creator = readerChecklistItems(NO_FACTS, BARE).find((item) => item.key === "creator");
+		expect(creator?.href).toBe("/creator");
 	});
 });
 

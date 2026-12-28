@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Shared Anthers theme — four palette families (Meadow, Reef, Ember and Heather), each
    with a light and a dark variant, used by every app that renders the shared client layer
-   (the consumer site, the Studio and the admin app). Imported by each app's globals.css
+   (the consumer site, the creator side and the admin app). Imported by each app's globals.css
    AFTER `@plugin "daisyui"` so these :root overrides win over the theme defaults. Keep
    app-specific styling (e.g. the consumer wiki `.prose` block) out of here — this file is
    the single source of truth for the brand look, so every surface stays in lockstep.
@@ -655,7 +655,7 @@ body {
       appears on tall pages and vanishes on short ones. This only matters where the
       *document* scrolls, which on the consumer site is exactly the marketing shell
       (LoggedOutLayout), so it opts in via `html.gutter-stable` (toggled on mount).
-      The app shell and Studio scroll an inner <main> instead, so a blanket
+      The app shell and creator side scroll an inner <main> instead, so a blanket
       `html { scrollbar-gutter: stable }` would just leave an empty strip down their
       right edge — hence the scoping.
    2. Dress the bar to match the Meadow palette instead of the raw OS chrome —

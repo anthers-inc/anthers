@@ -232,7 +232,7 @@ export const NAVIGATION_INDEX: readonly NavigationEntry[] = [
 	{
 		id: "setting-creator-mode",
 		label: "Enable Creator Mode",
-		keywords: ["settings", "creator", "publish", "studio"],
+		keywords: ["settings", "creator", "publish"],
 		href: "/settings?tab=account#enable-creator-mode",
 		kind: "setting",
 	},

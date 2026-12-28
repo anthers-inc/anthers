@@ -7,7 +7,7 @@ import { Navigate } from "react-router-dom";
 import AppSignIn from "../components/auth/AppSignIn";
 
 /**
- * The Studio is the creator management surface, so its pages require a signed-in
+ * The creator side is the creator management surface, so its pages require a signed-in
  * *creator*. It shares the consumer session (the `.anthers.org`-scoped cookie; see
  * epic E50) but has no login of its own, and creator mode is enabled on the consumer
  * site. So:
@@ -21,19 +21,19 @@ import AppSignIn from "../components/auth/AppSignIn";
  * There, an unauthenticated creator gets the in-app browser handoff instead, and a
  * non-creator gets a link that opens the consumer settings in their real browser.
  */
-export default function StudioAuthGate({ children }: { children: ReactNode }) {
+export default function CreatorAuthGate({ children }: { children: ReactNode }) {
 	const { user, isAuthenticated, isLoading } = useAuth();
 	const creatorMode = Boolean(user?.creatorMode);
 	// Any packaged shell carries a bearer token instead of a cookie, so the sign-in
 	// surface is the shell's own on every platform — desktop and phone alike.
 	const native = isNative();
 
-	// In a browser these are ordinary in-app routes now — the Studio is a section of this
+	// In a browser these are ordinary in-app routes now — the creator side is a section of this
 	// app, not a separate origin, so what used to be a cross-origin `window.location.href`
 	// is a client-side redirect that keeps the session, the history entry and the bundle.
 	if (!native && !isLoading && !isAuthenticated) return <Navigate to="/login" replace />;
 	// ⚠️ **`?creator=1`, because the bare redirect was a silent one.** The destination is
-	// right — creator mode is enabled on that page — but somebody who clicked into the Studio
+	// right — creator mode is enabled on that page — but somebody who clicked into the creator side
 	// arrived at account settings with nothing saying why they were moved or which of the
 	// switches there was the one they wanted. The flag is what `SettingsPage` reads to say so.
 	if (!native && !isLoading && !creatorMode) return <Navigate to="/settings?creator=1" replace />;

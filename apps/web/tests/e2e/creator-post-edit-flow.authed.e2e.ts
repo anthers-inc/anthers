@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The studio opens the viewable post, editable in place (Parker, 2026-10-16).
+ * The creator side opens the viewable post, editable in place (Parker, 2026-10-16).
  *
  * 🚨 **What this walk catches is exactly what the change was for**: clicking one of your
  * own posts from `/creator/posts` used to open a separate builder-form edit page — no way
@@ -13,7 +13,7 @@
  * (each test here gets its own context, so the steps ride one test): draft save landing
  * on the POST's page with its badge and Publish button on it; the title pencil whose
  * save settles the URL to the re-derived slug; the body pencil whose save reaches the
- * stored markdown; and the studio row click landing on that same page.
+ * stored markdown; and the creator-side row click landing on that same page.
  */
 import {
 	API_URL,
@@ -24,7 +24,7 @@ import {
 	WEB_ORIGIN,
 } from "./fixtures";
 
-const PREFIX = "Studio edit-flow post ";
+const PREFIX = "Creator edit-flow post ";
 const RUN = Date.now().toString(36);
 
 async function sweep(session: string): Promise<void> {
@@ -50,17 +50,17 @@ test("the creator side's post is its own page, with pencils on it", async ({ pag
 	await page.goto("/creator/posts/new");
 	await page.getByPlaceholder("Post title").fill(`${PREFIX}one ${RUN}`);
 	await page.locator(".tiptap").click();
-	await page.keyboard.type("Draft words, written on the builder the studio still offers.");
+	await page.keyboard.type("Draft words, written on the builder the creator side still offers.");
 	await page.getByRole("button", { name: "Save as Draft" }).click();
 
-	// The landing: the post's own page — NOT the studio — and the owner's machinery on it.
+	// The landing: the post's own page — NOT the creator side — and the owner's machinery on it.
 	await page.waitForURL(/\/posts\/.+-\d{6,}$/);
 	const publicId = page.url().match(/-(\d{6,})$/)?.[1];
 	expect(publicId, "the post's public address resolved").toBeTruthy();
 	await expect(page.getByText("Draft", { exact: true })).toBeVisible();
 	await expect(page.getByRole("button", { name: "Publish" })).toBeVisible();
 	await expect(page.getByRole("button", { name: "Pin" })).toBeVisible();
-	// Delete is the Studio Posts table's, not the page's (Parker, 2026-10-19).
+	// Delete is the creator-side Posts table's, not the page's (Parker, 2026-10-19).
 	await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
 
 	// The creator's read is the page itself: the words render where a user reads them.
@@ -96,7 +96,7 @@ test("the creator side's post is its own page, with pencils on it", async ({ pag
 	await page.getByRole("button", { name: "Save Body" }).click();
 	await expect(page.locator("article .post-body")).toContainText(words);
 
-	// ── The studio row now leads here too: the edit address is a redirect away. ──
+	// ── The creator-side row now leads here too: the edit address is a redirect away. ──
 	await page.goto("/creator/posts");
 	await page
 		.locator("table a")

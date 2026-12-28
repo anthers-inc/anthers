@@ -47,7 +47,7 @@ import { API_URL, signInAsCreator, WEB_ORIGIN } from "./fixtures";
  * The nav is the marker rather than a row, since 2026-10-23: the row that used to be Dashboard
  * is now the creator's own profile, and its label is an account's name rather than a constant.
  */
-function studioNav(page: Page) {
+function creatorNav(page: Page) {
 	return page.getByRole("navigation", { name: "Creator", exact: true });
 }
 
@@ -70,7 +70,7 @@ test("/creator resolves to the creator side and its creator gate", async ({ page
 
 test("legacy /dashboard paths redirect into /creator", async ({ page }) => {
 	await page.goto("/dashboard/analytics");
-	// StudioRedirect strips /dashboard → /creator/analytics, then the creator gate applies,
+	// CreatorRedirect strips /dashboard → /creator/analytics, then the creator gate applies,
 	// and the page's own `?creator=1` → `tab=account` swap runs after that.
 	await expect(page).toHaveURL(/\/settings\?tab=account$/);
 });
@@ -82,7 +82,7 @@ test("the creator root opens the Works page", async ({ page, context }) => {
 	// The creator side's root is the catalog since 2026-11-06: the Dashboard tab is gone, and the
 	// creator's Works page is its front door.
 	await expect(page).toHaveURL(/\/creator\/works$/);
-	await expect(studioNav(page)).toBeVisible();
+	await expect(creatorNav(page)).toBeVisible();
 	await expect(page.getByRole("heading", { name: "Works", exact: true })).toBeVisible();
 });
 
@@ -151,20 +151,20 @@ test("the creator side has its own chrome, and keeps it where neither mode owns 
 	// asks for. A loaded CI runner is exactly where that arithmetic bites.
 	test.setTimeout(120_000);
 	await signInAsCreator(context);
-	const studioSidebar = page.getByRole("navigation", { name: "Creator", exact: true });
+	const creatorSidebar = page.getByRole("navigation", { name: "Creator", exact: true });
 	const userSidebar = page.getByRole("navigation", { name: "Anthers", exact: true });
 	const modeSwitch = page.getByRole("navigation", { name: "User or Creator" });
 	const header = page.getByRole("banner");
 
 	await page.goto("/creator");
-	await expect(studioSidebar).toBeVisible();
+	await expect(creatorSidebar).toBeVisible();
 	await expect(userSidebar).toHaveCount(0);
 	await expect(header.getByPlaceholder("Search...")).toHaveCount(0);
 
 	// A profile belongs to neither mode, so arriving on one from the creator side stays there.
 	// The profile row leads the creator-side nav, and it is the creator's door to that page now that
 	// the header carries no account menu (2026-10-26).
-	await studioNav(page).getByRole("link").first().click();
+	await creatorNav(page).getByRole("link").first().click();
 	await expect(page).toHaveURL(/\/@[^/]+$/);
 	// Keep the address for the user-mode leg below, where no profile row exists to click.
 	const profileHref = page.url();
@@ -177,31 +177,31 @@ test("the creator side has its own chrome, and keeps it where neither mode owns 
 	await expect(page.getByRole("button", { name: "Customize Layout", exact: true })).toBeVisible({
 		timeout: 30_000,
 	});
-	await expect(studioSidebar).toBeVisible();
+	await expect(creatorSidebar).toBeVisible();
 	await expect(userSidebar).toHaveCount(0);
 
 	// Still in the creator side after a reload, which starts every component from nothing.
 	await page.reload();
-	await expect(studioSidebar).toBeVisible();
+	await expect(creatorSidebar).toBeVisible();
 
 	// The switch leaves for the account's starting tab — Discovery unless somebody chose
 	// another in Settings — and user mode is sticky the same way.
 	await modeSwitch.getByRole("link", { name: "User", exact: true }).click();
 	await expect(page).toHaveURL(/\/discovery$/);
 	await expect(userSidebar).toBeVisible();
-	await expect(studioSidebar).toHaveCount(0);
+	await expect(creatorSidebar).toHaveCount(0);
 	await expect(header.getByPlaceholder("Search...")).toBeVisible();
 
 	// A full load rather than a click, because the user sidebar carries no profile row: the
 	// stored mode survives one, so this reads the stickiness rather than a transition.
 	await page.goto(profileHref);
 	await expect(userSidebar).toBeVisible();
-	await expect(studioSidebar).toHaveCount(0);
+	await expect(creatorSidebar).toHaveCount(0);
 
 	// And back again, from the same switch. Creator mode's home is the creator side's Works page.
 	await modeSwitch.getByRole("link", { name: "Creator", exact: true }).click();
 	await expect(page).toHaveURL(/\/creator\/works$/);
-	await expect(studioSidebar).toBeVisible();
+	await expect(creatorSidebar).toBeVisible();
 });
 
 /**
@@ -263,19 +263,19 @@ test("every creator-side top-level page and Admin subpage lands on its own route
 	];
 
 	await page.goto("/creator");
-	await expect(studioNav(page)).toBeVisible();
+	await expect(creatorNav(page)).toBeVisible();
 
 	// The first row is the creator's own profile, carrying their thumbnail and name.
-	await studioNav(page).getByRole("link").first().click();
+	await creatorNav(page).getByRole("link").first().click();
 	await expect(page, "the profile row did not land on the creator's profile").toHaveURL(
 		/\/@[^/?]+$/,
 	);
-	await expect(studioNav(page), "the profile row left the creator side shell").toBeVisible();
+	await expect(creatorNav(page), "the profile row left the creator-side shell").toBeVisible();
 
 	for (const { name, url } of tabs) {
-		await studioNav(page).getByRole("link", { name, exact: true }).click();
+		await creatorNav(page).getByRole("link", { name, exact: true }).click();
 		await expect(page, `the "${name}" page did not land on its route`).toHaveURL(url);
-		await expect(studioNav(page), `the "${name}" page left the creator side shell`).toBeVisible();
+		await expect(creatorNav(page), `the "${name}" page left the creator-side shell`).toBeVisible();
 	}
 
 	// Admin's subpages sit below the divider while an Admin page is open.
@@ -290,8 +290,8 @@ test("every creator-side top-level page and Admin subpage lands on its own route
 		await adminSections.getByRole("link", { name, exact: true }).click();
 		await expect(page, `the "${name}" subpage did not land on its route`).toHaveURL(url);
 		await expect(
-			studioNav(page),
-			`the "${name}" subpage left the creator side shell`,
+			creatorNav(page),
+			`the "${name}" subpage left the creator-side shell`,
 		).toBeVisible();
 	}
 });
@@ -313,10 +313,10 @@ test("every New button lands inside the creator side", async ({ page, context })
 
 	for (const { from, name, url } of buttons) {
 		await page.goto(from);
-		await expect(studioNav(page)).toBeVisible();
+		await expect(creatorNav(page)).toBeVisible();
 		await page.getByRole("link", { name, exact: true }).first().click();
 		await expect(page, `"${name}" did not land on its creator-side route`).toHaveURL(url);
-		await expect(studioNav(page), `"${name}" left the creator side shell`).toBeVisible();
+		await expect(creatorNav(page), `"${name}" left the creator-side shell`).toBeVisible();
 	}
 });
 

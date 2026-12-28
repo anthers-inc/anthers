@@ -24,7 +24,7 @@ let session = "";
 test.describe.configure({ mode: "serial" });
 
 // The suite shares `media_fixture` with every other walk, and a leftover service Work
-// would widen the Works table's type filter for whoever reads it next (`studio-works-table`
+// would widen the Works table's type filter for whoever reads it next (`creator-works-table`
 // asserts that `service` isolates exactly its own row). Sweep by the run's own prefix.
 test.afterAll(async () => {
 	if (!session) return;

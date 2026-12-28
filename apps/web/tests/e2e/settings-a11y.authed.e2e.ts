@@ -12,7 +12,7 @@ import { expect, signInAsCreator, test } from "./fixtures";
 
 const settingsNav = (page: Page) =>
 	page.locator("aside").getByRole("navigation", { name: "Settings sections" });
-const studioNav = (page: Page) =>
+const creatorNav = (page: Page) =>
 	page.locator("aside").getByRole("navigation", { name: "Creator settings sections" });
 
 test("the section lists navigate, and the heading levels nest", async ({ page }) => {
@@ -34,8 +34,8 @@ test("the Creator Settings section list navigates too", async ({ page, context }
 	await signInAsCreator(context);
 	await page.goto("/creator/settings");
 
-	await expect(studioNav(page).getByRole("link")).toHaveCount(3);
-	await expect(studioNav(page).getByRole("link", { name: "Communications" })).toHaveAttribute(
+	await expect(creatorNav(page).getByRole("link")).toHaveCount(3);
+	await expect(creatorNav(page).getByRole("link", { name: "Communications" })).toHaveAttribute(
 		"aria-current",
 		"page",
 	);

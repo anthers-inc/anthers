@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Studio's Works table, walked in a browser: the table renders, the creator sidebar
+ * The creator side's Works table, walked in a browser: the table renders, the creator sidebar
  * carries its filters below the divider, and the filters and the sort both move the rows.
  *
  * What the walk owns is the join no unit test sees: the filter sections are registered into

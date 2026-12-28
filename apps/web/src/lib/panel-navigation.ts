@@ -68,7 +68,7 @@ export function guidedPages(pages: PanelPage[]): PanelPage[] {
  *
  * The server already applies this for anyone but the Work's owner; applying it here too is
  * what keeps the creator's own preview honest, because the owner is sent the proposals the
- * Studio needs.
+ * creator side needs.
  */
 export function readerPages(pages: PanelPage[]): PanelPage[] {
 	return pages.map((page) => ({

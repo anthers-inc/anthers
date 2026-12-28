@@ -2,7 +2,7 @@
 
 import { sanitizeNextPath } from "@anthers/shared/next-path";
 import { useAuth } from "@anthers/web-shared/auth";
-import { studioUrl } from "@anthers/web-shared/studio";
+import { creatorUrl } from "@anthers/web-shared/creator";
 import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -102,16 +102,17 @@ export default function ATProtoCallbackPage() {
 		// page whose only job is finishing can only be about finishing.
 		// ⭐ **Both publishing outcomes land in the same place, because a decline is an answer
 		// rather than a failure.** Somebody who said no at the consent screen cannot publish until
-		// they give the permission, and Studio settings is where that is explained and where the
+		// they give the permission, and Creator Settings is where that is explained and where the
 		// button to give it is — an apology page would say something went wrong and offer nothing.
 		//
 		// ⚠️ **Unless the round trip named somewhere else.** The banner asks from whatever page the
-		// person was on, and a user has no Studio to land in, so they go back where they were and
+		// person was on, and a user has no creator side to land in, so they go back where they were and
 		// the banner there says whether it worked.
 		if (success === "publishing" || success === "publish_declined") {
 			refreshUser().then(() => {
 				navigate(
-					next ?? studioUrl(`/settings?publishing=${success === "publishing" ? "on" : "declined"}`),
+					next ??
+						creatorUrl(`/settings?publishing=${success === "publishing" ? "on" : "declined"}`),
 					{ replace: true },
 				);
 			});

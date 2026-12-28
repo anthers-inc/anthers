@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The creator's checklist on the Studio's Works page, in two phases and one corner.
+ * The creator's checklist on the creator side's Works page, in two phases and one corner.
  *
  * ⭐ **The required pair first, then the steps that make a catalog.** While publishing is
  * refused for want of the ATProto grant or payout setup, the card is those two rows and is
@@ -9,12 +9,13 @@
  * which is guidance and can be put away — one card reading as one sequence rather than two
  * designs competing for the page.
  *
- * ⚠️ **Only on the Works page.** The Studio's front door is where a creator lands, and the
+ * ⚠️ **Only on the Works page.** The creator side's front door is where a creator lands, and the
  * Work editor already carries its own floating checklist in the same corner; a second card
  * there would stack two overlays on one screen.
  */
 import { useState } from "react";
 import { useAuth } from "../../lib/auth";
+import { creatorUrl } from "../../lib/creator";
 import {
 	checklistComplete,
 	creatorChecklistItems,
@@ -23,7 +24,6 @@ import {
 } from "../../lib/onboarding";
 import { usePayoutsReady } from "../../lib/payouts";
 import { usePublishingPermissionMissing } from "../../lib/publishing";
-import { studioUrl } from "../../lib/studio";
 import SetupChecklist, {
 	checklistCornerClass,
 	type SetupChecklistItem,
@@ -51,13 +51,13 @@ export default function CreatorChecklist({
 			key: "permission",
 			label: "Allow ATProto creator permissions",
 			state: permissionMissing ? "todo" : "done",
-			href: studioUrl("/settings"),
+			href: creatorUrl("/settings"),
 		},
 		{
 			key: "payouts",
 			label: "Complete your Stripe Payout Setup",
 			state: payoutsReady ? "done" : "todo",
-			href: studioUrl("/payments"),
+			href: creatorUrl("/payments"),
 		},
 	];
 

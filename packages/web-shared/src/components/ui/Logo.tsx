@@ -18,7 +18,7 @@ const SOURCES: Record<Variant, Record<"light" | "dark", string>> = {
 
 /**
  * The Anthers logo — the orchid spray and bee beside or above the "Anthers" wordmark.
- * Shared by the consumer site and the Studio. Three cuts:
+ * Shared by the consumer site and the creator side. Three cuts:
  *   • "full"    — horizontal, with the "Our Creative Garden" tagline; roomy horizontal surfaces.
  *   • "oneline" — horizontal wordmark with no tagline; the compact navbar cut.
  *   • "stacked" — the orchids arched over the wordmark and tagline; the footer, and roomy

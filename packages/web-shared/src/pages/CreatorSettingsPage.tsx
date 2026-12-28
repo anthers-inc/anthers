@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Studio Settings — the creator-operational settings that live on the Studio side of
+ * Creator Settings — the creator-operational settings that live on the creator side side of
  * the boundary: what the creator has earned, the Communications table for creator
  * emails, the account's AT Protocol connection, and the collaborations they share.
  * Account settings (profile, password, email, identity, the become-a-creator toggle)
@@ -17,7 +17,7 @@
  * same shared card as the user settings page's Account tab, and the only way to log out
  * now that the header carries no account menu at all.
  *
- * ⚠️ **Payout setup is not here.** Its surface is the Studio's Payments tab
+ * ⚠️ **Payout setup is not here.** Its surface is the creator side's Payments tab
  * (`/creator/payments`), which is also where Connect's return legs land and where Stripe's
  * requirements, schedule and balance are shown. A Settings card that only linked there
  * was redundant with the nav (removed 2026-10-19).
@@ -35,14 +35,14 @@ import CollaborationsInbox, {
 	useCollaborationsInbox,
 } from "../components/account/CollaborationsInbox";
 import { useAuth } from "../lib/auth";
+import { creatorUrl } from "../lib/creator";
 import type { PublishingState } from "../lib/publishing";
 import { RequestFailure, useResource } from "../lib/request-state";
 import { apiFetch } from "../lib/rpc";
 import { useSidebar } from "../lib/sidebar";
 import { sidebarRowClass } from "../lib/sidebar-row-class";
-import { studioUrl } from "../lib/studio";
 
-/** The order and copy of the Studio's Communications table. */
+/** The order and copy of the creator side's Communications table. */
 const CREATOR_EMAIL_COPY: Record<CreatorEmailKind, { label: string; hint: string }> = {
 	sale: {
 		label: "Sales",
@@ -481,23 +481,23 @@ function AtmospherePublishingSection({
 	);
 }
 
-type StudioSettingsTab = "communications" | "atproto" | "collabs";
+type CreatorSettingsTab = "communications" | "atproto" | "collabs";
 
 /**
  * The visible order of the creator-settings sections, which is the creator sidebar's order
  * under Settings: ATProto, Communications, Collabs. ⚠️ **The page still OPENS on
  * Communications** — this list is a directory of sections, not a statement about which one a
- * visit starts on — so the order below and the default in `StudioSettingsPage` are decided
+ * visit starts on — so the order below and the default in `CreatorSettingsPage` are decided
  * separately on purpose.
  */
-const STUDIO_TABS: { id: StudioSettingsTab; label: string }[] = [
+const CREATOR_TABS: { id: CreatorSettingsTab; label: string }[] = [
 	{ id: "atproto", label: "ATProto" },
 	{ id: "communications", label: "Communications" },
 	{ id: "collabs", label: "Collabs" },
 ];
 
-function isStudioSettingsTab(value: string | null): value is StudioSettingsTab {
-	return STUDIO_TABS.some((tab) => tab.id === value);
+function isCreatorSettingsTab(value: string | null): value is CreatorSettingsTab {
+	return CREATOR_TABS.some((tab) => tab.id === value);
 }
 
 /**
@@ -506,22 +506,22 @@ function isStudioSettingsTab(value: string | null): value is StudioSettingsTab {
  * The layout draws these rows below the creator sidebar's divider while Settings is open;
  * this page owns only the rows.
  */
-function StudioSettingsSidebar({
+function CreatorSettingsSidebar({
 	active,
 	onSelect,
 	pending,
 }: {
-	active: StudioSettingsTab;
-	onSelect: (id: StudioSettingsTab) => void;
+	active: CreatorSettingsTab;
+	onSelect: (id: CreatorSettingsTab) => void;
 	/** Collaboration invitations waiting, shown on the tab before it is opened. */
 	pending: number;
 }) {
 	return (
 		<nav aria-label="Creator settings sections" className="flex flex-col gap-0.5">
-			{STUDIO_TABS.map((tab) => (
+			{CREATOR_TABS.map((tab) => (
 				<a
 					key={tab.id}
-					href={studioUrl(`/settings?tab=${tab.id}`)}
+					href={creatorUrl(`/settings?tab=${tab.id}`)}
 					aria-current={active === tab.id ? "page" : undefined}
 					className={sidebarRowClass(active === tab.id)}
 					onClick={(event) => {
@@ -548,7 +548,7 @@ function StudioSettingsSidebar({
 	);
 }
 
-export default function StudioSettingsPage() {
+export default function CreatorSettingsPage() {
 	const { setPageContent, sidebarOpen, closeDrawer } = useSidebar();
 	const inbox = useCollaborationsInbox();
 	const [searchParams, setSearchParams] = useSearchParams();
@@ -558,10 +558,10 @@ export default function StudioSettingsPage() {
 	// bar settles on the canonical `?tab=atproto` and a reload keeps the tab.
 	const [publishingNotice, setPublishingNotice] = useState<string | null>(null);
 	const publishingOutcome = searchParams.get("publishing");
-	const activeTab: StudioSettingsTab =
+	const activeTab: CreatorSettingsTab =
 		publishingOutcome || tabParam === "atproto"
 			? "atproto"
-			: isStudioSettingsTab(tabParam)
+			: isCreatorSettingsTab(tabParam)
 				? tabParam
 				: "communications";
 	useEffect(() => {
@@ -580,7 +580,7 @@ export default function StudioSettingsPage() {
 
 	// The same visited-tab rule the account settings page uses: a tab stays mounted so a
 	// switch does not re-run its loads and reflow the page.
-	const [visitedTabs, setVisitedTabs] = useState<Set<StudioSettingsTab>>(
+	const [visitedTabs, setVisitedTabs] = useState<Set<CreatorSettingsTab>>(
 		() => new Set([activeTab]),
 	);
 	useEffect(() => {
@@ -591,20 +591,20 @@ export default function StudioSettingsPage() {
 	useEffect(() => {
 		const id = pendingFocus.current;
 		if (!id || id !== activeTab || !visitedTabs.has(id)) return;
-		const heading = document.getElementById(`studio-settings-section-${id}`);
+		const heading = document.getElementById(`creator-settings-section-${id}`);
 		if (!heading) return;
 		pendingFocus.current = null;
 		heading.focus();
 	}, [activeTab, visitedTabs]);
 
 	/** Focus the section heading after a change, once the pane is mounted and visible. */
-	const pendingFocus = useRef<StudioSettingsTab | null>(null);
-	const focusSection = useCallback((id: StudioSettingsTab) => {
+	const pendingFocus = useRef<CreatorSettingsTab | null>(null);
+	const focusSection = useCallback((id: CreatorSettingsTab) => {
 		pendingFocus.current = id;
 	}, []);
 
 	const selectTab = useCallback(
-		(id: StudioSettingsTab) => {
+		(id: CreatorSettingsTab) => {
 			setSearchParams(
 				(prev) => {
 					const next = new URLSearchParams(prev);
@@ -627,16 +627,16 @@ export default function StudioSettingsPage() {
 	// open — the same `pageContent` slot the account settings page uses.
 	useEffect(() => {
 		setPageContent(
-			<StudioSettingsSidebar active={activeTab} onSelect={selectTab} pending={inbox.pending} />,
+			<CreatorSettingsSidebar active={activeTab} onSelect={selectTab} pending={inbox.pending} />,
 		);
 		return () => setPageContent(null);
 	}, [activeTab, selectTab, setPageContent, inbox.pending]);
 
 	// The old Earnings tab is Payments now, and the retired General tab is gone with its
 	// duplicated account card. Both addresses redirect rather than fall silently to a default.
-	if (tabParam === "earnings") return <Navigate to={studioUrl("/payments")} replace />;
+	if (tabParam === "earnings") return <Navigate to={creatorUrl("/payments")} replace />;
 	if (tabParam === "general")
-		return <Navigate to={studioUrl("/settings?tab=communications")} replace />;
+		return <Navigate to={creatorUrl("/settings?tab=communications")} replace />;
 
 	return (
 		<div className="mx-auto w-full min-w-0 max-w-7xl px-4 py-8 sm:px-6">
@@ -645,18 +645,18 @@ export default function StudioSettingsPage() {
 			{/* The section selector where the sidebar list is a drawer or a label-less rail. */}
 			<div className={`mb-5 ${sidebarOpen ? "md:hidden" : ""}`}>
 				<label
-					htmlFor="studio-settings-section-select"
+					htmlFor="creator-settings-section-select"
 					className="mb-1 block text-xs font-semibold uppercase tracking-wide text-base-content/70"
 				>
 					Creator settings section
 				</label>
 				<select
-					id="studio-settings-section-select"
+					id="creator-settings-section-select"
 					className="select select-bordered w-full"
 					value={activeTab}
-					onChange={(event) => selectTab(event.target.value as StudioSettingsTab)}
+					onChange={(event) => selectTab(event.target.value as CreatorSettingsTab)}
 				>
-					{STUDIO_TABS.map((tab) => (
+					{CREATOR_TABS.map((tab) => (
 						<option key={tab.id} value={tab.id}>
 							{tab.label}
 						</option>
@@ -665,7 +665,7 @@ export default function StudioSettingsPage() {
 			</div>
 			{visitedTabs.has("communications") && (
 				<div hidden={activeTab !== "communications"}>
-					<h2 id="studio-settings-section-communications" tabIndex={-1} className="sr-only">
+					<h2 id="creator-settings-section-communications" tabIndex={-1} className="sr-only">
 						Communications
 					</h2>
 					<CommunicationsSection />
@@ -674,7 +674,7 @@ export default function StudioSettingsPage() {
 
 			{visitedTabs.has("atproto") && (
 				<div hidden={activeTab !== "atproto"}>
-					<h2 id="studio-settings-section-atproto" tabIndex={-1} className="sr-only">
+					<h2 id="creator-settings-section-atproto" tabIndex={-1} className="sr-only">
 						ATProto
 					</h2>
 					<AtmospherePublishingSection active={activeTab === "atproto"} notice={publishingNotice} />
@@ -683,7 +683,7 @@ export default function StudioSettingsPage() {
 
 			{visitedTabs.has("collabs") && (
 				<div hidden={activeTab !== "collabs"}>
-					<h2 id="studio-settings-section-collabs" tabIndex={-1} className="sr-only">
+					<h2 id="creator-settings-section-collabs" tabIndex={-1} className="sr-only">
 						Collabs
 					</h2>
 					<CollaborationsInbox inbox={inbox} />

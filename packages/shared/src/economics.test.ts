@@ -481,7 +481,7 @@ describe("calculateFees — direct purchase, all-in list price, zero platform cu
 		expect(digital.buyerTotal.toFixed(2)).toBe("20.00");
 	});
 
-	test("the flat $0.30 dominates at the small end — this is the number the Creator side must show", () => {
+	test("the flat $0.30 dominates at the small end — this is the number the creator side must show", () => {
 		const f = calculateFees(new Decimal("1.00"), { type: "digital" });
 		// $1.00 − ($0.029 + $0.30) = $0.67, and 90% of that deduction is the flat fee.
 		expect(f.creatorEarnings.toFixed(2)).toBe("0.67");

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Studio's captions editor for a video Work — one track per language per kind, whose
+ * The creator side's captions editor for a video Work — one track per language per kind, whose
  * rows the access-checked captions route serves the moment the viewer can reach the Work.
  *
  * The flow is the platform's standard two-step attach: upload the `.vtt` through the

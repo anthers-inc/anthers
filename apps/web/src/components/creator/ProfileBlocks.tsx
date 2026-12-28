@@ -26,7 +26,7 @@ import {
 	type ProfileLayoutDocument,
 	profileLayoutRows,
 } from "@anthers/shared/profile-layout";
-import { studioNewPostUrl, studioNewWorkUrl } from "@anthers/web-shared/studio";
+import { creatorNewPostUrl, creatorNewWorkUrl } from "@anthers/web-shared/creator";
 import type {
 	CreatorBadge,
 	CreatorStatus,
@@ -205,9 +205,9 @@ function contentEntries(
 		};
 		if (source === "all") leading = <CreateMenuTile />;
 		else if (source === "posts")
-			leading = <CreateTile href={studioNewPostUrl()} label="New Post" />;
+			leading = <CreateTile href={creatorNewPostUrl()} label="New Post" />;
 		else
-			leading = <CreateTile href={studioNewWorkUrl()} label={createLabel[source] ?? "New Work"} />;
+			leading = <CreateTile href={creatorNewWorkUrl()} label={createLabel[source] ?? "New Work"} />;
 	}
 	return { items, leading };
 }

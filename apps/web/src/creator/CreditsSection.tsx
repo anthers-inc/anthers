@@ -15,7 +15,7 @@
  * - **The contributor area is the identity picker.** Clicking it offers the signed-in
  *   creator first, before any typing, marked with a "You" chip; typing searches the accounts
  *   Anthers already knows (`/api/accounts/identity-search`). ⚠️ **A picked suggestion writes
- *   the DID into the row, never the display name** — the Studio edit path sends `contributor`
+ *   the DID into the row, never the display name** — the creator-side edit path sends `contributor`
  *   back verbatim on save and the acceptance keys on the DID, so resolving a suggestion to a
  *   name would overwrite the identity on the next save and break the acceptance linkage
  *   (`WorkCredit`'s serialization rules carry this). A freeform name stays exactly that: a

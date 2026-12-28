@@ -193,7 +193,7 @@ export function devApiPort(
  * CORS never applies.
  *
  * The URL is re-rooted on `apiBaseUrl()` per-request rather than at module load. That
- * matters twice: it lets the Studio subdomain reach the apex API from a relative path,
+ * matters twice: it lets the creator side reach the apex API from a relative path,
  * and it survives the shell injecting its runtime after this module was first
  * evaluated — otherwise a baked-in base would silently win and the app would talk to
  * itself. Only API paths belong here; it is not a general-purpose fetch.
@@ -220,7 +220,7 @@ export function apiFetch(input: string | URL | Request, init: RequestInit = {}):
 }
 
 export const client = hc<AppType>(apiBaseUrl(), {
-	// Send cookies for session auth (cross-origin on the Studio); on the desktop this
+	// Send cookies for session auth on the web app; on the desktop this
 	// swaps to a bearer header instead — see apiFetch.
 	fetch: apiFetch,
 });

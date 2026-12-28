@@ -33,7 +33,7 @@ export interface User {
 	 * Whether this account is a creator — completed creator setup, answered on the server by
 	 * `services/creator-standing` and never written by a client.
 	 *
-	 * ⚠️ **Not the same claim as `creatorMode`.** Mode says the person turned the Studio on;
+	 * ⚠️ **Not the same claim as `creatorMode`.** Mode says the person turned the creator side on;
 	 * this says they finished setting it up.
 	 */
 	isCreator: boolean;
@@ -98,7 +98,7 @@ export interface User {
 	 * whether one exists.
 	 */
 	readerChecklistDismissedAt: string | null;
-	/** The same, for the creator follow-up checklist on the Studio's Works page. */
+	/** The same, for the creator follow-up checklist on the creator side's Works page. */
 	creatorChecklistDismissedAt: string | null;
 	/** Every account holds exactly one ATProto identity, so it is always present. */
 	atprotoDid: string;
@@ -186,7 +186,7 @@ interface AuthContextValue {
 	 * hand over read access to their email address.
 	 */
 	signUpWithBluesky: (handle: string, next?: string | null) => Promise<void>;
-	/** `next` is where to land afterwards; without it the round trip ends on Studio settings. */
+	/** `next` is where to land afterwards; without it the round trip ends on Creator Settings. */
 	grantPublishing: (next?: string) => Promise<void>;
 	refreshUser: () => Promise<void>;
 }

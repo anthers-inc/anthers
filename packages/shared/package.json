@@ -46,7 +46,7 @@
 		"./figures": "./src/figures.ts",
 		"./version": "./src/version.ts",
 		"./lexicons": "./src/lexicons.ts",
-		"./studio-panels": "./src/studio-panels.ts",
+		"./creator-panels": "./src/creator-panels.ts",
 		"./tax-codes": "./src/tax-codes.ts",
 		"./sales-tax-thresholds": "./src/sales-tax-thresholds.ts",
 		"./us-states": "./src/us-states.ts",

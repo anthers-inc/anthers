@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * The two onboarding checklists in the browser: the user's floating in the shell's
- * lower-right corner, and the creator's on the Studio's Works page.
+ * lower-right corner, and the creator's on the creator side's Works page.
  *
  * 🚨 **What this spec pins is the vocabulary and the whole loop.** Both cards are the same
  * floating `SetupChecklist` the Work page already uses: expanded on arrival, collapsible to
@@ -10,7 +10,7 @@
  * a card kept away in `localStorage` would pass the click and fail here.
  *
  * ⚠️ **Both cards are page-scoped, and that is part of the rule.** The user's belongs to
- * Discovery, the page a session starts on, and the creator's to the Studio's Works page;
+ * Discovery, the page a session starts on, and the creator's to the creator side's Works page;
  * neither follows a person onto a Work, the cart or a player, where an overlay would sit on
  * somebody else's controls. The Library absence below is the user half of that. The
  * accounts are throwaways made with `db:local-account`, so neither card is meeting state

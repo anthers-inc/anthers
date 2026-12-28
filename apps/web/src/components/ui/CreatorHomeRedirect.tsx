@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { studioUrl } from "@anthers/web-shared/studio";
+import { creatorUrl } from "@anthers/web-shared/creator";
 import { Navigate } from "react-router-dom";
 
 /**
@@ -13,9 +13,9 @@ import { Navigate } from "react-router-dom";
  * It stays a route rather than being deleted because the address is a destination in the
  * world: `RootRedirect` sends a desktop app whose home is the creator side here, the creator
  * side of the mode switch goes through it, and `/dashboard/* → /creator/*` lands on it. ⚠️
- * **The gate has already run** — this renders inside `StudioAuthGate`, so the Works page is
+ * **The gate has already run** — this renders inside `CreatorAuthGate`, so the Works page is
  * only reached by a signed-in creator.
  */
-export default function StudioHomeRedirect() {
-	return <Navigate to={studioUrl("/works")} replace />;
+export default function CreatorHomeRedirect() {
+	return <Navigate to={creatorUrl("/works")} replace />;
 }

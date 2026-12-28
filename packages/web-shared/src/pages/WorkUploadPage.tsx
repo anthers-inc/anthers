@@ -13,9 +13,9 @@
 
 import { useNavigate } from "react-router-dom";
 import NewWorkFlow from "../components/content/NewWorkFlow";
+import { creatorUrl } from "../lib/creator";
 import { workUrl } from "../lib/postUrl";
 import { Link } from "../lib/router";
-import { studioUrl } from "../lib/studio";
 import type { Work } from "../lib/types";
 
 export default function WorkUploadPage() {
@@ -37,7 +37,7 @@ export default function WorkUploadPage() {
 			/>
 
 			<div className="mt-6 border-t border-base-300 pt-4">
-				<Link to={studioUrl("/works")} className="btn btn-ghost">
+				<Link to={creatorUrl("/works")} className="btn btn-ghost">
 					Back to your Works
 				</Link>
 			</div>

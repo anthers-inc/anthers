@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Paths into the Creator Studio.
+ * Paths into the creator side.
  *
  * These returned absolute URLs at `studio.anthers.org` until 2026-08-11, because the Studio
  * was a separate origin and every entry point had to be a full-page cross-origin link. The
- * Studio is a section of this app now, so they are in-app paths and the whole
+ * creator side is a section of this app now, so they are in-app paths and the whole
  * origin-sniffing branch (localhost:3001, `studio.<apex>`, stripping `www.`) is gone.
  *
- * 🚨 The definitions moved to `@anthers/web-shared/studio` on 2026-08-17 and this file is a
- * re-export, not a second copy. Most of the Studio's PAGES live in that package and link to
+ * 🚨 The definitions moved to `@anthers/web-shared/creator` on 2026-08-17 and this file is a
+ * re-export, not a second copy. Most of the creator side's PAGES live in that package and link to
  * each other; its ROUTES are mounted here. A prefix defined on this side of that boundary is one
  * the pages cannot reach, which is exactly how they spent six days linking to the pre-merge
  * root paths — see the header there for what that rendered instead.
@@ -19,10 +19,10 @@
  */
 
 export {
-	STUDIO_ROOT,
-	studioEditPostUrl,
-	studioNewPostUrl,
-	studioNewProjectUrl,
-	studioOrigin,
-	studioUrl,
-} from "@anthers/web-shared/studio";
+	CREATOR_ROOT,
+	creatorEditPostUrl,
+	creatorNewPostUrl,
+	creatorNewProjectUrl,
+	creatorOrigin,
+	creatorUrl,
+} from "@anthers/web-shared/creator";

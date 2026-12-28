@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Studio's Works page's sidebar filters — SEARCH over the title and description,
+ * The creator side's Works page's sidebar filters — SEARCH over the title and description,
  * VISIBILITY (what the creator set: released, private, withdrawn), and TYPES —
- * registered below the Studio nav by the page that binds them.
+ * registered below the creator navigation by the page that binds them.
  *
  * The layout's shape follows the signed-in feed's sidebar (`FeedFilterSections`, an
  * apps/web component this package cannot import — the dependency runs the other way), with
  * this page's own filter vocabulary in place of the feed's access ladder. Everything here
- * is a client-side filter over the creator's own list: the Studio loads the whole Catalog,
+ * is a client-side filter over the creator's own list: the creator side loads the whole Catalog,
  * so nothing here can fail to land in a server query.
  */
 
@@ -15,10 +15,14 @@ import { MagnifyingGlassIcon } from "@heroicons/react/24/outline";
 import { useMemo } from "react";
 import type { Work } from "../../lib/types";
 import InfoTip from "../ui/InfoTip";
-import { filterBtnClass, sectionHeadingClass, sectionTitleRowClass } from "./studio-filter-classes";
+import {
+	filterBtnClass,
+	sectionHeadingClass,
+	sectionTitleRowClass,
+} from "./creator-filter-classes";
 import { LIBRARY_TYPE_OPTIONS, TypeIcon, typeLabel } from "./works";
 
-/** The distinct kinds actually present in a list, in the Studio's own type order. */
+/** The distinct kinds actually present in a list, in the creator side's own type order. */
 export function presentWorkTypes(items: Work[]): string[] {
 	const present = new Set(items.map((item) => item.type));
 	return LIBRARY_TYPE_OPTIONS.filter((o) => present.has(o.value)).map((o) => o.value);
@@ -115,7 +119,7 @@ export default function WorksFilterSections({
 				</div>
 			</section>
 
-			{/* TYPES — the kinds this Catalog holds, in the Studio's own type order. */}
+			{/* TYPES — the kinds this Catalog holds, in the creator side's own type order. */}
 			<section>
 				<div className={sectionTitleRowClass}>
 					<h3 className={sectionHeadingClass}>Types</h3>

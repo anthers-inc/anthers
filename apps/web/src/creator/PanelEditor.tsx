@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Studio's guided-view surface for a comic Work.
+ * The creator side's guided-view surface for a comic Work.
  *
  * ⭐ **Guided view is off until it is turned on, page by page.** Every page starts off and
  * reads as a whole page to everybody; a page that is off shows no rectangles here and asks

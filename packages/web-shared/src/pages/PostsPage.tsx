@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Studio's **Posts** tab: everything the creator has written, and the way to write more.
+ * The creator side's **Posts** tab: everything the creator has written, and the way to write more.
  *
  * 🚨 **A tab, not a button.** The nav read *Dashboard · Catalog · New Post · Analytics ·
  * Settings* until 2026-09-11 — one action sitting among locations, and the action belonging
@@ -12,13 +12,13 @@
  * an omission.
  *
  * The listing is a **table of tall rows** (Parker, 2026-10-11), the Works table's treatment:
- * the treatment the third listing's plain rows were missing, so the three Studio listings —
+ * the treatment the third listing's plain rows were missing, so the three creator-side listings —
  * Works, Projects, Posts — read as one product. The filters live in the left sidebar below
- * the Studio nav and ride the URL as query parameters; the table re-derives client-side over
+ * the creator navigation and ride the URL as query parameters; the table re-derives client-side over
  * the loaded list. Filtering and sorting are `posts-list.ts`'s, extracted so a suite can fail
  * on them; the row is `PostRow.tsx`'s.
  *
- * ⚠️ **No `creatorMode` gates on this page** — the Studio's `StudioAuthGate` already admits
+ * ⚠️ **No `creatorMode` gates on this page** — the creator side's `CreatorAuthGate` already admits
  * only signed-in creators, so gating the New button again was checking the same thing the
  * gate did, one layer late; the Works and Projects pages carry no such gate.
  */
@@ -36,16 +36,16 @@ import SortableHeader, { ariaSort } from "../components/content/SortableHeader";
 import EmptyState from "../components/ui/EmptyState";
 import LoadingSpinner from "../components/ui/LoadingSpinner";
 import Modal from "../components/ui/Modal";
+import { creatorNewPostUrl } from "../lib/creator";
 import { RequestFailure, useResource } from "../lib/request-state";
 import { Link, useSearchParams } from "../lib/router";
 import { client } from "../lib/rpc";
 import { useSidebar } from "../lib/sidebar";
-import { studioNewPostUrl } from "../lib/studio";
 import type { PostListItem } from "../lib/types";
 
 export default function PostsPage() {
 	const postsRead = useResource<PostListItem[]>(
-		"studio-posts",
+		"creator-posts",
 		async () => {
 			const res = await client.api.content.posts.$get({ query: { mine: "true" } });
 			if (!res.ok) throw new Error("Could not load your Posts.");
@@ -143,7 +143,7 @@ export default function PostsPage() {
 		}
 	};
 
-	// The sidebar's filter sections, below the Studio nav — registered here, the Feed
+	// The sidebar's filter sections, below the creator navigation — registered here, the Feed
 	// page's mechanism by way of the Works page. The sections read the URL, so they
 	// re-register as it changes.
 	const { setPageContent } = useSidebar();
@@ -169,7 +169,7 @@ export default function PostsPage() {
 		<div className="w-full px-6 py-6">
 			<div className="flex items-center justify-between mb-4">
 				<h1 className="text-lg font-semibold">Posts</h1>
-				<Link to={studioNewPostUrl()} className="btn btn-primary btn-sm">
+				<Link to={creatorNewPostUrl()} className="btn btn-primary btn-sm">
 					<PlusIcon className="w-4 h-4" /> New Post
 				</Link>
 			</div>
@@ -185,7 +185,7 @@ export default function PostsPage() {
 						title="No posts yet"
 						description="A post announces — a devlog, a release note, an update. It carries no access of its own, so what it is about lives in your Catalog as a Work."
 						action={
-							<Link to={studioNewPostUrl()} className="btn btn-primary btn-sm">
+							<Link to={creatorNewPostUrl()} className="btn btn-primary btn-sm">
 								Write a Post
 							</Link>
 						}

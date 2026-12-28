@@ -16,7 +16,7 @@ import { expect, signInAsCreator, test } from "./fixtures";
 
 const settingsSelect = (page: import("@playwright/test").Page) =>
 	page.getByLabel("Settings section", { exact: true });
-const studioSelect = (page: import("@playwright/test").Page) =>
+const creatorSelect = (page: import("@playwright/test").Page) =>
 	page.getByLabel("Creator settings section", { exact: true });
 
 test("a phone gets a labeled section selector, and choosing one closes the drawer", async ({
@@ -101,13 +101,13 @@ test("Creator Settings has the same selector, drawer close and focus at phone wi
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto("/creator/settings?tab=collabs");
 
-	await expect(studioSelect(page)).toBeVisible();
-	await expect(studioSelect(page)).toHaveValue("collabs");
+	await expect(creatorSelect(page)).toBeVisible();
+	await expect(creatorSelect(page)).toHaveValue("collabs");
 
 	// The selector works with the drawer closed, as it is on a phone's first paint.
-	await studioSelect(page).selectOption("atproto");
+	await creatorSelect(page).selectOption("atproto");
 	await expect(page).toHaveURL(/tab=atproto/);
-	await expect(page.locator("#studio-settings-section-atproto")).toBeFocused();
+	await expect(page.locator("#creator-settings-section-atproto")).toBeFocused();
 	await expect(page.getByRole("heading", { name: "Your ATProto Connection" })).toBeVisible();
 
 	// The drawer's own list closes it too, and moves focus the same way.
@@ -115,5 +115,5 @@ test("Creator Settings has the same selector, drawer close and focus at phone wi
 	await expect(page.getByRole("button", { name: "Close sidebar" })).toBeVisible();
 	await page.locator("aside").getByRole("link", { name: "Collabs", exact: true }).click();
 	await expect(page.getByRole("button", { name: "Close sidebar" })).toHaveCount(0);
-	await expect(page.locator("#studio-settings-section-collabs")).toBeFocused();
+	await expect(page.locator("#creator-settings-section-collabs")).toBeFocused();
 });

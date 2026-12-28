@@ -137,10 +137,10 @@ test.describe("the app's launch destination", () => {
 		const session = (await page.context().cookies()).find((c) => c.name === "session")?.value;
 		expect(session, "the authed project's storage state carries a session").toBeTruthy();
 		await injectAndroidRuntime(page, session ?? null);
-		// A phone must not inherit the desktop's Studio preference: it is per-install and
+		// A phone must not inherit the desktop's creator-side preference: it is per-install and
 		// the desktop's alone. Storing it here makes the redirect prove that, not just that
 		// the default happens to agree.
-		await page.addInitScript(() => localStorage.setItem("anthers_desktop_home", "studio"));
+		await page.addInitScript(() => localStorage.setItem("anthers_desktop_home", "creator"));
 
 		await page.goto("/");
 

@@ -11,13 +11,13 @@ import { Link, Outlet, useLocation } from "@anthers/web-shared/router";
 import { useSidebar } from "@anthers/web-shared/sidebar";
 import { sidebarRowClass } from "@anthers/web-shared/sidebar-row-class";
 import { useEffect } from "react";
-import { isStudioNavActive, STUDIO_ADMIN_PAGES } from "./studio-nav";
+import { CREATOR_ADMIN_PAGES, isCreatorNavActive } from "./creator-nav";
 
-function StudioAdminSections({ pathname }: { pathname: string }) {
+function CreatorAdminSections({ pathname }: { pathname: string }) {
 	return (
 		<nav aria-label="Admin sections" className="flex flex-col gap-0.5">
-			{STUDIO_ADMIN_PAGES.map((page) => {
-				const active = isStudioNavActive(page, pathname);
+			{CREATOR_ADMIN_PAGES.map((page) => {
+				const active = isCreatorNavActive(page, pathname);
 				return (
 					<Link
 						key={page.to}
@@ -33,11 +33,11 @@ function StudioAdminSections({ pathname }: { pathname: string }) {
 	);
 }
 
-export default function StudioAdminLayout() {
+export default function CreatorAdminLayout() {
 	const { pathname } = useLocation();
 	const { setPageContent } = useSidebar();
 	useEffect(() => {
-		setPageContent(<StudioAdminSections pathname={pathname} />);
+		setPageContent(<CreatorAdminSections pathname={pathname} />);
 		return () => setPageContent(null);
 	}, [pathname, setPageContent]);
 	return <Outlet />;

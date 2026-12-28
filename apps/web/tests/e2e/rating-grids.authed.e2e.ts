@@ -62,7 +62,7 @@ test("a piece of writing is rated on the light grid, where its language can make
 	});
 
 	await page.goto(`/creator/works/${work.publicId}/edit`);
-	// The Studio route is a redirect for every kind now (the kinds pass, 2026-10-14);
+	// The creator-side route is a redirect for every kind now (the kinds pass, 2026-10-14);
 	// the Ratings tab opens on the visitor's read-only table, and its pencil enters the
 	// edit state (Parker, 2026-11-07).
 	await page.getByRole("tab", { name: "Ratings" }).click();

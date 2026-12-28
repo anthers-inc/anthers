@@ -620,7 +620,7 @@ test("a creator adds and removes a Badge's Works from the Unlocks tab", async ({
 	await expect(
 		dialog.getByRole("link", { name: `Open ${gated.title} on the Creator side` }),
 	).toBeVisible();
-	await expect(dialog.getByRole("button", { name: "Open in Studio" })).toHaveCount(0);
+	await expect(dialog.getByRole("button", { name: "Open in Creator" })).toHaveCount(0);
 	await expect(dialog.getByRole("button", { name: "Remove from Badge" })).toBeVisible();
 
 	// Add a second Work through the same picker the Project page uses.

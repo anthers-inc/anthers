@@ -18,6 +18,7 @@
 import { useAuth } from "@anthers/web-shared/auth";
 import MentionTitleInput from "@anthers/web-shared/content/MentionTitleInput";
 import { RecordLinkButton } from "@anthers/web-shared/content/RecordLink";
+import { creatorUrl } from "@anthers/web-shared/creator";
 import { isoToLocalInput, localInputToIso } from "@anthers/web-shared/local-datetime";
 import { usePageTitle } from "@anthers/web-shared/page-title";
 import { usePayoutsReady } from "@anthers/web-shared/payouts";
@@ -28,7 +29,6 @@ import { profileUrl } from "@anthers/web-shared/profile";
 import { usePublishingPermissionMissing } from "@anthers/web-shared/publishing";
 import { Link, useLocation, useNavigate, useParams } from "@anthers/web-shared/router";
 import { client } from "@anthers/web-shared/rpc";
-import { studioUrl } from "@anthers/web-shared/studio";
 import type { Post, PostListItem } from "@anthers/web-shared/types";
 import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import Modal from "@anthers/web-shared/ui/Modal";
@@ -398,7 +398,7 @@ export default function PostPage() {
 			{/* The creator's action pack sits at the title's right (Parker, 2026-10-19):
 			    one pair for the post's state — Publish/Unpublish and Pin/Unpin — where the
 			    page used to scatter a publish button, an unpublish link, a delete link and
-			    two toggles across three rows. Delete lives in the Studio's Posts table. */}
+			    two toggles across three rows. Delete lives in the creator side's Posts table. */}
 			<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
 				<div className="min-w-0">
 					{isOwner ? (
@@ -489,7 +489,7 @@ export default function PostPage() {
 							<>
 								<strong>Anthers can't publish for you yet.</strong> A post is written into your own
 								repository when it goes out, and we don't have your permission to do that.{" "}
-								<Link to={studioUrl("/payments")} className="link">
+								<Link to={creatorUrl("/payments")} className="link">
 									Give it in Creator Payments
 								</Link>
 								.
@@ -498,7 +498,7 @@ export default function PostPage() {
 							<>
 								<strong>Set up payouts before publishing.</strong> A post can be paid for with
 								Stickers, and payout setup is also what lets us say every creator here is an adult.{" "}
-								<Link to={studioUrl("/payments")} className="link">
+								<Link to={creatorUrl("/payments")} className="link">
 									Set it up in Creator Payments
 								</Link>
 								.

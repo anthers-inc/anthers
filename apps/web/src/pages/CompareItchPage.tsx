@@ -34,7 +34,7 @@ import {
 	PuzzlePieceIcon,
 	UserGroupIcon,
 } from "@heroicons/react/24/outline";
-import { studioUrl } from "../lib/studio";
+import { creatorUrl } from "../lib/creator";
 
 const serif = { fontFamily: FONTS.fraunces };
 
@@ -424,7 +424,7 @@ export default function CompareItchPage() {
 				<Reveal delay={120}>
 					<div className="mt-9 flex flex-wrap justify-center gap-3">
 						<Link
-							to={isAuthenticated ? studioUrl("/works/new") : "/signup"}
+							to={isAuthenticated ? creatorUrl("/works/new") : "/signup"}
 							className="btn btn-primary rounded-full px-7"
 						>
 							{isAuthenticated ? "Add a Work" : "Get Started"}

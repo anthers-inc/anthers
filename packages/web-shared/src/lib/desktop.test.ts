@@ -4,9 +4,10 @@
  *
  * ⚠️ **The legacy case is the point of the file.** Installs wrote `"feed"` before the user
  * side was renamed to "your tabs" (2026-10-20), and that value still means the user's tabs.
- * A reader that treated it as unknown would be harmless — it falls back to the same place —
- * but a reader that treated *every* unknown value as the user side is what makes the
- * distinction worth pinning: `"studio"` must survive, and `""` must not.
+ * The creator side's stored value was renamed on 2026-12-27; the value it replaced still reads
+ * as the creator side and is rewritten to the new one. A reader that treated *every* unknown
+ * value as the user side is what makes the distinction worth pinning: `"creator"` must
+ * survive, and `""` must not.
  */
 import { afterAll, beforeEach, describe, expect, it } from "bun:test";
 import { desktopHome, deviceLabel, setDesktopHome } from "./desktop";
@@ -37,9 +38,15 @@ describe("the desktop's opening surface", () => {
 		expect(desktopHome()).toBe("user");
 	});
 
-	it("round-trips the Studio", () => {
-		setDesktopHome("studio");
-		expect(desktopHome()).toBe("studio");
+	it("round-trips the creator side", () => {
+		setDesktopHome("creator");
+		expect(desktopHome()).toBe("creator");
+	});
+
+	it("reads the retired creator-side value as the creator side and rewrites it", () => {
+		stored.set("anthers_desktop_home", "studio");
+		expect(desktopHome()).toBe("creator");
+		expect(stored.get("anthers_desktop_home")).toBe("creator");
 	});
 
 	it("reads the retired 'feed' value as the user's tabs", () => {

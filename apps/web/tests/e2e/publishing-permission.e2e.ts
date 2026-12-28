@@ -89,7 +89,7 @@ test("a creator who denies the publishing permission is warned until they give i
 	await atConsent(page, password);
 	await page.getByRole("button", { name: /deny/i }).click();
 
-	// Studio settings says what it means, and carries the one button — the banner stays off here.
+	// Creator Settings says what it means, and carries the one button — the banner stays off here.
 	await expect(page).toHaveURL(/\/creator\/settings\?tab=atproto$/, { timeout: 15_000 });
 	await expect(page.getByText("No permission was given.")).toBeVisible();
 	await expect(
@@ -156,7 +156,7 @@ test("a user whose permission lapsed cannot follow until they give it, and comes
 	await atConsent(page, password);
 	await page.getByRole("button", { name: "Authorize", exact: true }).click();
 
-	// Back where they were rather than in a Studio a user does not have.
+	// Back where they were rather than in a creator side a user does not have.
 	await expect(page).toHaveURL(new RegExp(`${creatorUrl}$`), { timeout: 15_000 });
 	await page.waitForLoadState("networkidle");
 	await expect(page.getByText(BANNER_TEXT)).toHaveCount(0);

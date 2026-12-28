@@ -15,7 +15,7 @@
  * picker picks and nothing else — no create path; making a Work is `/creator/works/new`'s
  * job, and realizing mid-arrangement that one does not exist is a reason to go and come back.
  *
- * Columns follow the Studio's Works table, narrowed to what adding a member needs:
+ * Columns follow the creator side's Works table, narrowed to what adding a member needs:
  * thumbnail · title · work type · status · the two dates in one column (the release
  * date, with the original release date above it when the Work names one).
  */
