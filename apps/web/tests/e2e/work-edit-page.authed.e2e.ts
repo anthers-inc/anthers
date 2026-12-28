@@ -15,6 +15,7 @@
  * Runs on `media_fixture`, whose Works nothing else resets, and whose seeded video is a real
  * processed file. Works made here are titled with this spec's prefix and swept in `afterAll`.
  */
+import { rowsRatedAs } from "@anthers/shared/content-rating-fixtures";
 import {
 	API_URL,
 	CREATED_CREDIT,
@@ -517,6 +518,7 @@ async function releaseWriting(title: string, bodyHtml: string) {
 			type: "text",
 			title,
 			bodyHtml,
+			maturityRows: rowsRatedAs("general"),
 			streamEnabled: true,
 			access: [{ threshold: 0, allow: true, price: "0" }],
 			credits: CREATED_CREDIT,
