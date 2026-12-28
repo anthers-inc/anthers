@@ -64,7 +64,7 @@ const ISSUE_REPORT = {
 	id: 51,
 	summary: "Test fixture: publishing a Work fails with no message",
 	details: "The Publish button does nothing and the console is empty.",
-	pageUrl: "https://anthers.test/studio/works/12",
+	pageUrl: "https://anthers.test/creator/works/12",
 	reporterEmail: "",
 	reporterId: null,
 	status: "open",

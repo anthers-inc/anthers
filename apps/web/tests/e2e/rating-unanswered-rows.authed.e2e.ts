@@ -80,7 +80,7 @@ test("a Work rated before the matrix is released only once every row is answered
 	// The Works table is how a back catalog is released thirty rows at a time, so it has to
 	// say which ones still need answering. The rating link rides the Release Date cell,
 	// where the release act it blocks lives.
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 	const row = page.locator("tbody tr").filter({ hasText: TITLE });
 	await expect(row).toContainText("Rate this");
 	await row.getByRole("button", { name: "Edit Release Date" }).click();

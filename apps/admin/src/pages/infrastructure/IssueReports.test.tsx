@@ -38,7 +38,7 @@ const OPEN_REPORT = {
 	id: 41,
 	summary: "Publishing a Work fails with no message",
 	details: "The Publish button does nothing and the console is empty.",
-	pageUrl: "https://anthers.test/studio/works/12",
+	pageUrl: "https://anthers.test/creator/works/12",
 	reporterEmail: "",
 	reporterId: 3,
 	status: "open",

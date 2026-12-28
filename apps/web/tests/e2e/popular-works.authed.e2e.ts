@@ -269,7 +269,7 @@ test("Popular Works ranks the server's rows and names what its columns count", a
 		if (request.url().includes("/api/subscriptions/earnings")) earningsRequests += 1;
 	});
 
-	await page.goto("/studio/analytics");
+	await page.goto("/creator/analytics");
 
 	// The default window is the cycle, and all four reads answer it.
 	await expect(page.getByLabel("Period")).toHaveValue("cycle");

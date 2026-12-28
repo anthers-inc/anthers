@@ -53,7 +53,7 @@ test("the creator settings page reaches the same menu", async ({ browser }) => {
 	const creatorContext = await browser.newContext();
 	await signInAsCreator(creatorContext);
 	const creatorPage = await creatorContext.newPage();
-	await creatorPage.goto("/studio/settings");
+	await creatorPage.goto("/creator/settings");
 
 	await expect(creatorPage.getByRole("heading", { name: "Creator Settings" })).toBeVisible();
 	await menuButton(creatorPage).click();

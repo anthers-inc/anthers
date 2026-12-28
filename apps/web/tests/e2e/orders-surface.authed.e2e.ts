@@ -83,7 +83,7 @@ test("the creator marks the order shipped, and the buyer's page follows", async 
 }) => {
 	await signInAsMediaFixture(context);
 
-	await page.goto("/studio/orders");
+	await page.goto("/creator/orders");
 	const card = page.locator("li", { hasText: `Orders walk ${RUN}` });
 	await expect(card).toBeVisible({ timeout: 15_000 });
 	await expect(card.getByText("To ship")).toBeVisible();
@@ -123,7 +123,7 @@ test("the buyer confirms receipt and reports a problem inside the window", async
 	});
 
 	// And the creator's list shows the same complaint, which is what freezes the payout.
-	await page.goto("/studio/orders");
+	await page.goto("/creator/orders");
 	const card = page.locator("li", { hasText: `Orders walk ${RUN}` });
 	await expect(card.getByText("A buyer reported a problem")).toBeVisible({ timeout: 15_000 });
 });

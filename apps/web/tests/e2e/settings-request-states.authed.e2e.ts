@@ -258,7 +258,7 @@ test("a failed earnings read is not a scope that earned nothing", async ({ page,
 		}
 	});
 
-	await page.goto("/studio/payments");
+	await page.goto("/creator/payments");
 
 	await expect(page.getByText(/could not load your earnings/i)).toBeVisible();
 	await expect(page.getByText(/No earnings are recorded/)).toHaveCount(0);
@@ -284,7 +284,7 @@ test("a failed By Work read is not a scope with no Work earnings", async ({ page
 		}
 	});
 
-	await page.goto("/studio/payments");
+	await page.goto("/creator/payments");
 	const section = page.getByRole("region", { name: "Earnings" });
 	await section.getByRole("button", { name: "By Work" }).click();
 

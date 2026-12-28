@@ -82,7 +82,7 @@ test("a creator schedules a Work's release from its page", async ({ page, contex
 	});
 	const { work } = (await created.json()) as { work: OwnedWork };
 
-	await page.goto(`/studio/works/${work.publicId}/edit`);
+	await page.goto(`/creator/works/${work.publicId}/edit`);
 	// The schedule lives in the Release field's edit state, on the Work's page (the
 	// kinds pass, 2026-10-14) — three date fields, saved together.
 	await page.getByRole("button", { name: "Edit Title and Dates" }).click();
@@ -103,7 +103,7 @@ test("a creator schedules a Work's release from its page", async ({ page, contex
 	await page.getByRole("button", { name: "Save Title and Dates" }).click();
 	// Saving keeps the creator on the Work's page, looking at the result.
 	await expect(page.getByText(/scheduled for/i)).toBeVisible({ timeout: 15_000 });
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 	const row = page.locator("tbody tr").filter({ hasText: TITLE });
 	// The Release Date cell names the schedule itself, the words the Work's page uses.
 	await expect(row).toContainText(/scheduled for/i);
@@ -117,7 +117,7 @@ test("a creator schedules a Work's release from its page", async ({ page, contex
 	);
 
 	// A past date replaces the schedule with the release-now act, as the server would.
-	await page.goto(`/studio/works/${work.publicId}/edit`);
+	await page.goto(`/creator/works/${work.publicId}/edit`);
 	await page.getByRole("button", { name: "Edit Title and Dates" }).click();
 	await expect(releaseAt).toHaveValue(local);
 	await releaseAt.fill("2020-01-01T09:00");

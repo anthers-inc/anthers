@@ -79,7 +79,9 @@ async function mockBadgeReads(page: Page, paid: () => boolean) {
 	);
 }
 
-test("a Studio arrival stops explaining the toggle once the toggle is on", async ({ page }) => {
+test("a creator-side arrival stops explaining the toggle once the toggle is on", async ({
+	page,
+}) => {
 	let creatorMode = false;
 	await page.route("**/api/auth/me", async (route) => {
 		if (route.request().method() !== "GET") return route.fallback();
@@ -175,11 +177,11 @@ test("Creator Settings drops the tour and folds the Atmosphere note away", async
 		}),
 	);
 
-	await page.goto("/studio/settings?tab=communications");
+	await page.goto("/creator/settings?tab=communications");
 	await expect(page.getByRole("heading", { name: "Creator Settings" })).toBeVisible();
 	await expect(page.getByText(/Earnings live on Payments/)).toHaveCount(0);
 
-	await page.goto("/studio/settings?tab=atproto");
+	await page.goto("/creator/settings?tab=atproto");
 	await expect(page.getByRole("heading", { name: "Your ATProto Connection" })).toBeVisible();
 	const atmosphere = page.getByText(/an open format for social data/);
 	await expect(atmosphere).not.toBeVisible();

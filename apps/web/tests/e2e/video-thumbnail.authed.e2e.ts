@@ -80,7 +80,7 @@ test("a video's thumbnail can be the frame its creator paused on", async ({ page
 
 	// The editing surface is the Work's own page now (2026-10-13); the thumbnail is the
 	// media manager's Thumbnail section since the media-area pass (Parker, 2026-10-23).
-	await page.goto(`/studio/works/${CLIP.publicId}/edit`);
+	await page.goto(`/creator/works/${CLIP.publicId}/edit`);
 	await expect(page).toHaveURL(/\/works\/[^/?]+$/);
 	await page.getByRole("button", { name: "Edit Media" }).click();
 	await page.getByRole("tab", { name: "Thumbnail" }).click();

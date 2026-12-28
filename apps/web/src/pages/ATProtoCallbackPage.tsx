@@ -2,6 +2,7 @@
 
 import { sanitizeNextPath } from "@anthers/shared/next-path";
 import { useAuth } from "@anthers/web-shared/auth";
+import { studioUrl } from "@anthers/web-shared/studio";
 import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -110,7 +111,7 @@ export default function ATProtoCallbackPage() {
 		if (success === "publishing" || success === "publish_declined") {
 			refreshUser().then(() => {
 				navigate(
-					next ?? `/studio/settings?publishing=${success === "publishing" ? "on" : "declined"}`,
+					next ?? studioUrl(`/settings?publishing=${success === "publishing" ? "on" : "declined"}`),
 					{ replace: true },
 				);
 			});

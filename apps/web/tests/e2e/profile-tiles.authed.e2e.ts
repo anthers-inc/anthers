@@ -121,11 +121,11 @@ test("the creator's own profile leads with a create tile", async ({ page }) => {
 	await expect(menu).toBeVisible();
 	await expect(menu.getByRole("menuitem", { name: "New Post" })).toHaveAttribute(
 		"href",
-		"/studio/posts/new",
+		"/creator/posts/new",
 	);
 	await expect(menu.getByRole("menuitem", { name: "New Work" })).toHaveAttribute(
 		"href",
-		"/studio/works/new",
+		"/creator/works/new",
 	);
 	// The menu's backdrop is the click-outside dismiss; close it before switching tabs.
 	await page.getByRole("button", { name: "Close the new content menu" }).click();
@@ -137,6 +137,6 @@ test("the creator's own profile leads with a create tile", async ({ page }) => {
 	await expect(page.getByTestId("profile-create-tile")).toContainText("New Post");
 	await expect(page.getByTestId("profile-create-tile")).toHaveAttribute(
 		"href",
-		"/studio/posts/new",
+		"/creator/posts/new",
 	);
 });

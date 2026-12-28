@@ -52,6 +52,7 @@ import { MONEY_FLOWS } from "@anthers/shared/figures";
 import { useState } from "react";
 import { ResponsiveContainer, Sankey, type SankeyLinkProps, type SankeyNodeProps } from "recharts";
 import { CalcNotes, CalcPageHeader, StatCard } from "../components/calculators/ui";
+import { WIKI_WHAT_YOU_GIVE_URL } from "../lib/wiki";
 
 // ─── Composition helpers ─────────────────────────────────────────────────────
 
@@ -491,6 +492,10 @@ export default function HowMoneyMovesPage() {
 			<CalcPageHeader
 				eyebrow="The mechanism"
 				title="How the Money Moves"
+				backLink={{
+					href: WIKI_WHAT_YOU_GIVE_URL,
+					label: "What You Give, and Where It Goes",
+				}}
 				lede={
 					<>
 						A person&rsquo;s money reaches Anthers one of three ways — a monthly subscription to

@@ -45,7 +45,7 @@ test("the New Work flow walks name, category, type and delivery", async ({ page,
 	mkdirSync(SHOTS, { recursive: true });
 	await page.setViewportSize({ width: 1440, height: 1000 });
 
-	await page.goto("/studio/works/new");
+	await page.goto("/creator/works/new");
 	await expect(page.getByRole("heading", { name: "New Work" })).toBeVisible();
 	await expect(page.getByRole("heading", { name: "Name this Work" })).toBeVisible();
 	await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
@@ -117,7 +117,7 @@ test("a game's empty media card carries the build intake", async ({ page, contex
 	mkdirSync(SHOTS, { recursive: true });
 	await page.setViewportSize({ width: 1440, height: 1000 });
 
-	await page.goto("/studio/works/new");
+	await page.goto("/creator/works/new");
 	await page.getByPlaceholder("A name").fill(`${RUN} game`);
 	await page.getByRole("button", { name: "Continue" }).click();
 	await page.getByRole("button", { name: /^Digital/ }).click();
@@ -148,7 +148,7 @@ test("the Non-Digital branch stops at fulfillment", async ({ page, context }) =>
 	mkdirSync(SHOTS, { recursive: true });
 	await page.setViewportSize({ width: 1440, height: 1000 });
 
-	await page.goto("/studio/works/new");
+	await page.goto("/creator/works/new");
 	await page.getByPlaceholder("A name").fill(`${RUN} service`);
 	await page.getByRole("button", { name: "Continue" }).click();
 	await page.getByRole("button", { name: /^Non-Digital/ }).click();

@@ -289,6 +289,7 @@ describe("every way of publishing", () => {
 		expect(notices).toHaveLength(1);
 		expect(notices[0].kind).toBe("scheduled_publish_refused");
 		expect(notices[0].body).toContain("permission");
+		expect(notices[0].linkPath).toBe(`/creator/posts/${post.slug}/edit`);
 	});
 
 	it("refuses a credit acceptance rather than recording one it cannot write", async () => {
@@ -348,6 +349,11 @@ describe("every way of publishing", () => {
 			);
 		expect(notices).toHaveLength(1);
 		expect(notices[0].body).toContain("permission");
+		const [staged] = await db
+			.select({ publicId: works.publicId })
+			.from(works)
+			.where(eq(works.id, workId));
+		expect(notices[0].linkPath).toBe(`/creator/works/${staged.publicId}/edit`);
 	});
 });
 

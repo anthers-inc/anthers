@@ -509,7 +509,7 @@ describe("coming back from the consent screen", () => {
 			const state = JSON.stringify({
 				intent,
 				userId: user.id,
-				next: "/studio/catalog",
+				next: "/creator/catalog",
 				nonce,
 			});
 			nextCallbackError = new OAuthCallbackError(
@@ -528,7 +528,7 @@ describe("coming back from the consent screen", () => {
 		const publish = await denied("publish");
 		expect(publish.searchParams.get("success")).toBe("publish_declined");
 		expect(publish.searchParams.get("error")).toBeNull();
-		expect(publish.searchParams.get("next")).toBe("/studio/catalog");
+		expect(publish.searchParams.get("next")).toBe("/creator/catalog");
 		expect((await publishingStateFor(user.id)).route).toBe("ungranted");
 
 		// A denied sign-in is still a round trip that did not happen.
