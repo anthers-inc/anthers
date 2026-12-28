@@ -8,11 +8,14 @@
 // `listen-positions.test.ts` runs against).
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+	clampProgress,
+	pageFraction,
 	readPage,
 	readPageFraction,
 	readScrollFraction,
 	readStoredPage,
 	readStoredPanel,
+	scrollDepthFraction,
 	writePage,
 	writePanel,
 	writeScroll,
@@ -136,6 +139,32 @@ describe("the shelf's page fraction", () => {
 		// marker backwards.
 		writePage(3, 6);
 		expect(readPageFraction(3, 10)).toBe(9 / 10);
+	});
+});
+
+describe("the one 0–1 fraction", () => {
+	test("clampProgress keeps every fraction between the ends", () => {
+		expect(clampProgress(0.4)).toBe(0.4);
+		expect(clampProgress(-0.2)).toBe(0);
+		expect(clampProgress(1.7)).toBe(1);
+	});
+
+	test("a paged fraction is page over count, clamped at the ends", () => {
+		expect(pageFraction(2, 8)).toBe(0.25);
+		expect(pageFraction(9, 8)).toBe(1);
+		expect(pageFraction(1, 0)).toBe(0);
+		expect(pageFraction(1, null)).toBe(0);
+	});
+
+	test("a scroll depth is how much of the article the surface's bottom edge has passed", () => {
+		// Surface bottom 500px into a 1000px-tall article started at y=100: half read.
+		expect(scrollDepthFraction(100, 1000, 600)).toBe(0.5);
+		// An article that fits on one screen is read as soon as it is seen (clamped to 1).
+		expect(scrollDepthFraction(100, 100, 600)).toBe(1);
+		// Scrolled past the top, the surface bottom above the article start: the start.
+		expect(scrollDepthFraction(100, 1000, 0)).toBe(0);
+		// An article with no height yet reads as the start rather than dividing by zero.
+		expect(scrollDepthFraction(0, 0, 500)).toBe(0);
 	});
 });
 

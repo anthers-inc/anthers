@@ -85,6 +85,7 @@ export default function EbookReader({
 	apiBase,
 	title,
 	shareToken = null,
+	onProgress,
 }: {
 	workId: number;
 	/** API origin, so the ladder URLs are built the one blessed way (see `rpc.ts`). */
@@ -96,6 +97,13 @@ export default function EbookReader({
 	 * share-link reader the same way they resolve a signed-in one.
 	 */
 	shareToken?: string | null;
+	/**
+	 * Reports the book-wide 0–1 fraction the viewer records upward, so the stage's
+	 * page-level hairline draws progress through the whole book. The reader's own footer
+	 * keeps the section label and the SeekBar, which is the accessible control; this is
+	 * the read-only line above the reading surface.
+	 */
+	onProgress?: (fraction: number) => void;
 }) {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const theater = useWorkTheater();
@@ -113,6 +121,12 @@ export default function EbookReader({
 	const [fullscreen, setFullscreen] = useState(false);
 	const [fraction, setFraction] = useState(0);
 	const [section, setSection] = useState<{ current: number; total: number } | null>(null);
+
+	// The stage's page-level hairline draws this same book-wide fraction — the one the
+	// relocate handler updates and `writeReflow` stores — so the two never diverge.
+	useEffect(() => {
+		onProgress?.(fraction);
+	}, [fraction, onProgress]);
 
 	// 🚨 **A turn the paginator is locked out of is dropped, and a dropped keypress is
 	// lost input.** The vendored paginator refuses while a turn is in flight (its own
