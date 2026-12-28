@@ -398,8 +398,9 @@ test("releasing through the Release Date cell settles the chip and confirms it, 
 	await row.getByRole("button", { name: "Edit Release Date" }).click();
 	await row.getByRole("button", { name: "Release now", exact: true }).click();
 
-	// The server-confirmed release flips the access chip and plays its one-shot pop.
-	await expect(row).toContainText("Public Access");
+	// The server-confirmed release flips the access chip (born locked, so it lands on
+	// Nobody Can Open) and plays its one-shot pop.
+	await expect(row).toContainText("Nobody Can Open");
 	await expect(row.locator(".animate-pop")).toHaveCount(1);
 	// A short confirmation sits beside the chip, then fades out on its own.
 	const confirmation = row.getByRole("status").filter({ hasText: /^Released$/ });

@@ -315,9 +315,10 @@ test("a video Work takes its file on the page and edits while the file uploads",
 	// store outlives an in-app navigation, so the table row shows the held file moving
 	// while the Work's own page says it too. Then back to the Work, still uploading.
 	await page
-		.getByRole("navigation", { name: "Creator", exact: true })
-		.getByRole("link", { name: "Works", exact: true })
+		.getByRole("navigation", { name: "User or Creator", exact: true })
+		.getByRole("link", { name: "Creator", exact: true })
 		.click();
+	await expect(page).toHaveURL(/\/creator\/works$/, { timeout: 15_000 });
 	const uploadingRow = rowFor(page);
 	await expect(uploadingRow).toHaveCount(1);
 	await expect(
