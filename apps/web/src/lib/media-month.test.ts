@@ -215,7 +215,8 @@ describe("the support line's floor is computed, and it bites below the floor", (
 		for (const anthersAmt of [3, 6, 9, 12, 25.5]) {
 			const b = computeMonth(lines, { anthersAmt, directedAmt: 0, directedTouched: true }).anthers
 				.breakdown;
-			const sum = b.timePoolByTime + b.stickers + b.storage + b.cardOnAnthers + b.support;
+			const sum =
+				b.timePoolByTime + b.stickers + b.storage + b.cardOnAnthers + b.taxOnAnthers + b.support;
 			expect(cent(sum)).toBe(cent(b.anthers));
 			// The two creator channels are the half, and neither contains the other.
 			expect(cent(b.timePoolByTime + b.stickers)).toBe(cent(b.timePool));
@@ -230,8 +231,10 @@ describe("the support line's floor is computed, and it bites below the floor", (
 		}).anthers.breakdown;
 		// One fee on the whole charge, and the two shares reconstruct it.
 		expect(cent(b.cardOnAnthers + b.cardOnDirected)).toBe(cent(b.card));
-		// The support line is the side's own remainder, not the fee's whole weight.
-		const sum = b.timePoolByTime + b.stickers + b.storage + b.cardOnAnthers + b.support;
+		expect(cent(b.taxOnAnthers + b.taxOnDirected)).toBe(cent(b.taxService));
+		// The support line is the side's own remainder, not the fees' whole weight.
+		const sum =
+			b.timePoolByTime + b.stickers + b.storage + b.cardOnAnthers + b.taxOnAnthers + b.support;
 		expect(cent(sum)).toBe(cent(b.anthers));
 	});
 });

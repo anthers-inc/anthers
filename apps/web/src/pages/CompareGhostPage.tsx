@@ -459,8 +459,9 @@ export default function CompareGhostPage() {
 						<p className="mx-auto mt-5 max-w-4xl text-lg leading-relaxed text-base-content/70">
 							If you're a writer or journalist, Ghost is an excellent choice. If you make games,
 							videos, music, or multimedia creative work, Anthers was built for you. Free to use,
-							and Anthers takes no cut of any support or sale; the only deduction is card
-							processing, at cost, itemized in full.
+							and Anthers takes no cut of any support or sale; the only deductions are at-cost
+							payment processing: card processing and, where Stripe Tax calculates sales tax, its
+							0.5% tax-calculation fee, itemized in full.
 						</p>
 						<div className="mt-8 flex flex-wrap justify-center gap-3">
 							<Link to={startHref} className="btn btn-primary rounded-full px-7">

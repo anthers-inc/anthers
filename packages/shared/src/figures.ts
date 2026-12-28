@@ -21,6 +21,7 @@ import {
 	stickerBudgetFor,
 	storageReserveFor,
 	supportLineFor,
+	taxServiceFeeDisplay,
 	timePoolByTimeFor,
 	timePoolFor,
 } from "./constants.js";
@@ -38,9 +39,9 @@ export const BADGE_TABLE = [
 		timePoolByTime: "1.00",
 		stickers: "0.50",
 		storage: "0.81",
-		payments: "0.39",
-		remainder: "1.11",
-		support: "0.30",
+		payments: "0.41",
+		remainder: "1.09",
+		support: "0.28",
 	},
 	{
 		badge: "Sprout",
@@ -50,9 +51,9 @@ export const BADGE_TABLE = [
 		timePoolByTime: "2.00",
 		stickers: "1.00",
 		storage: "1.61",
-		payments: "0.47",
-		remainder: "2.53",
-		support: "0.92",
+		payments: "0.50",
+		remainder: "2.50",
+		support: "0.89",
 	},
 	{
 		badge: "Petal",
@@ -62,9 +63,9 @@ export const BADGE_TABLE = [
 		timePoolByTime: "3.00",
 		stickers: "1.50",
 		storage: "2.42",
-		payments: "0.56",
-		remainder: "3.94",
-		support: "1.52",
+		payments: "0.61",
+		remainder: "3.89",
+		support: "1.47",
 	},
 	{
 		badge: "Blossom",
@@ -74,9 +75,9 @@ export const BADGE_TABLE = [
 		timePoolByTime: "4.00",
 		stickers: "2.00",
 		storage: "3.22",
-		payments: "0.65",
-		remainder: "5.35",
-		support: "2.13",
+		payments: "0.71",
+		remainder: "5.29",
+		support: "2.07",
 	},
 ] as const;
 
@@ -89,36 +90,41 @@ export const SALE_TABLE = [
 		label: "game-10-1gib",
 		price: "10.00",
 		sizeGiB: 1,
-		creatorReceives: "9.41",
+		creatorReceives: "9.36",
 		cardFee: "0.59",
+		taxServiceFee: "0.05",
 	},
 	{
 		label: "game-10-2gib",
 		price: "10.00",
 		sizeGiB: 2,
-		creatorReceives: "9.41",
+		creatorReceives: "9.36",
 		cardFee: "0.59",
+		taxServiceFee: "0.05",
 	},
 	{
 		label: "game-20-10gib",
 		price: "20.00",
 		sizeGiB: 10,
-		creatorReceives: "19.12",
+		creatorReceives: "19.02",
 		cardFee: "0.88",
+		taxServiceFee: "0.10",
 	},
 	{
 		label: "album-10-1gib",
 		price: "10.00",
 		sizeGiB: 1,
-		creatorReceives: "9.41",
+		creatorReceives: "9.36",
 		cardFee: "0.59",
+		taxServiceFee: "0.05",
 	},
 	{
 		label: "merch-25-physical",
 		price: "25.00",
 		sizeGiB: 0,
-		creatorReceives: "23.97",
+		creatorReceives: "23.84",
 		cardFee: "1.03",
+		taxServiceFee: "0.13",
 	},
 ] as const;
 
@@ -127,27 +133,29 @@ export const SAMPLE_RECEIPT = {
 	anthersDollars: 6,
 	creatorDollars: 6,
 	directedGross: "6.00",
-	directedNet: "5.67",
+	directedNet: "5.64",
 	timePool: "3.00",
 	timePoolByTime: "2.00",
 	stickers: "1.00",
 	storage: "1.61",
-	payments: "0.65",
-	paymentsAnthers: "0.32",
-	paymentsCreator: "0.33",
-	remainder: "2.68",
-	support: "1.07",
+	payments: "0.71",
+	paymentsAnthers: "0.35",
+	paymentsCreator: "0.36",
+	taxService: "0.06",
+	remainder: "2.65",
+	support: "1.04",
 	supportSubtotal: "12.00",
 	salesTax: "0.78",
 	totalBilled: "12.78",
-	toCreators: "8.67",
+	toCreators: "8.64",
 } as const;
 
 /** A lone $3 to one creator — the worst case, and what creator-facing copy quotes. */
 export const DIRECTED_SUPPORT_WORST_CASE = {
 	gross: "3.00",
-	net: "2.61",
+	net: "2.59",
 	cardFee: "0.39",
+	taxServiceFee: "0.02",
 } as const;
 
 /**
@@ -170,7 +178,11 @@ function anthersSubLines(monthly: number) {
 	const timePoolByTime = timePoolByTimeFor(monthly);
 	const stickers = stickerBudgetFor(monthly);
 	const storage = storageReserveFor(monthly);
-	const card = cardFeeDisplay(monthly);
+	const cardFee = cardFeeDisplay(monthly);
+	const taxService = taxServiceFeeDisplay(monthly);
+	// The Payments line is both at-cost processor charges: card processing and the
+	// worst case of Stripe's tax-service fee.
+	const payments = Math.round((cardFee + taxService) * 100) / 100;
 	const support = supportLineFor(monthly);
 	// What the charitable side can be at its best: the support floor plus whatever of the
 	// storage reserve the month does not use.
@@ -181,14 +193,15 @@ function anthersSubLines(monthly: number) {
 		timePoolByTime,
 		stickers,
 		storage,
-		card,
+		card: payments,
+		taxService,
 		support,
 		remainder,
 		timePoolPct: share(timePool),
 		timePoolByTimePct: share(timePoolByTime),
 		stickersPct: share(stickers),
 		storagePct: share(storage),
-		cardPct: share(card),
+		cardPct: share(payments),
 		supportPct: share(support),
 		remainderPct: share(remainder),
 	};
@@ -214,35 +227,35 @@ export const MONEY_FLOWS = {
 	creatorSub: {
 		at: {
 			monthly: 10,
-			card: 0.59,
-			creator: 9.41,
-			cardPct: 5.9,
-			creatorPct: 94.1,
+			card: 0.64,
+			creator: 9.36,
+			cardPct: 6.4,
+			creatorPct: 93.6,
 		},
 		worst: {
 			monthly: 3,
-			card: 0.39,
-			creator: 2.61,
-			cardPct: 13,
-			creatorPct: 87,
+			card: 0.41,
+			creator: 2.59,
+			cardPct: 13.7,
+			creatorPct: 86.3,
 		},
 	},
 	purchase: {
 		at: {
 			item: "An album",
 			price: 10,
-			card: 0.59,
-			creator: 9.41,
-			cardPct: 5.9,
-			creatorPct: 94.1,
+			card: 0.64,
+			creator: 9.36,
+			cardPct: 6.4,
+			creatorPct: 93.6,
 		},
 		worst: {
 			item: "A single track",
 			price: 1,
-			card: 0.33,
-			creator: 0.67,
-			cardPct: 33,
-			creatorPct: 67,
+			card: 0.34,
+			creator: 0.66,
+			cardPct: 34,
+			creatorPct: 66,
 		},
 	},
 } as const;
@@ -357,4 +370,4 @@ export const RIVAL_SPEND = [
  * both sides are rounded — not roundable from a formula, because the concession
  * turns on whose rounding wins.
  */
-export const STOREFRONT_CROSSOVER = "1.11" as const;
+export const STOREFRONT_CROSSOVER = "1.14" as const;

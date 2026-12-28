@@ -32,6 +32,7 @@ import {
 	stickerBudgetFor,
 	storageReserveFor,
 	supportLineFor,
+	taxServiceFeeDisplay,
 	thresholdForBadge,
 	timePoolByTimeFor,
 } from "@anthers/shared/constants";
@@ -229,7 +230,8 @@ describe("what a rung adds over the one below it", () => {
 				stickerBudgetFor(amount) +
 				storageReserveFor(amount) +
 				supportLineFor(amount) +
-				cardFeeDisplay(amount);
+				cardFeeDisplay(amount) +
+				taxServiceFeeDisplay(amount);
 			expect(sum, `$${amount} does not add up`).toBeCloseTo(amount, 10);
 		}
 	});

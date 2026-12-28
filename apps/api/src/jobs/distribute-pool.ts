@@ -56,7 +56,7 @@ import {
 } from "@anthers/db/schema";
 import { currentCycleKey, cycleEnd, cycleKeyFor, cycleStart } from "@anthers/shared/billing-cycle";
 import { supportAmount, timePoolFor } from "@anthers/shared/constants";
-import { creatorFeeShare } from "@anthers/shared/fees";
+import { creatorFeeShare, creatorTaxFeeShare } from "@anthers/shared/fees";
 import { SHARE_LINK_POOL_FRACTION } from "@anthers/shared/public-access";
 import Decimal from "decimal.js";
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
@@ -118,6 +118,12 @@ export interface MonthCharge {
 	anthers: Decimal;
 	/** GROSS dollars directed at each creator on this charge, before its card fee. */
 	directed: Map<number, Decimal>;
+	/**
+	 * Sales tax Stripe collected on this charge. When positive, Stripe Tax calculated tax
+	 * on it and its 0.5% tax-service fee comes off the creator side too; badge checkout
+	 * charges carry their tax-service share already in `pinnedFee`, so they leave this unset.
+	 */
+	tax?: Decimal;
 	/**
 	 * The PINNED per-line fee shares the charge's creators settle net of, summed — a
 	 * Checkout Session's badge lines pin their pro-rata share of the charge's ONE fee at
@@ -323,7 +329,8 @@ export async function computeMonth(input: {
 		// The card fee is charged once on the WHOLE batched charge and split pro-rata, so a
 		// user who also gives to Anthers amortizes the fixed $0.30 and every creator on that
 		// charge is paid more. Worst case is a lone directed $3 on its own charge: $3.00 gross
-		// → $2.61 net.
+		// → $2.61 net untaxed, or $2.59 where Stripe Tax calculates tax and its 0.5%
+		// tax-service fee also comes off the creator side.
 		if (grossDirected.gt(0)) {
 			const anthersGross = Decimal.max(0, charge.anthers);
 			// 🚨 One arithmetic, one caller: `creatorFeeShare` decides the model's split
@@ -334,16 +341,22 @@ export async function computeMonth(input: {
 				grossDirected.toNumber(),
 				charge.pinnedFee ?? null,
 			);
-			if (creatorFee.gt(0)) {
+			// A subscription invoice whose tax Stripe calculated also bears the 0.5%
+			// tax-service fee on the creator side, split pro-rata like the card fee.
+			const creatorTaxFee = charge.tax?.gt(0)
+				? creatorTaxFeeShare(anthersGross.toNumber(), grossDirected.toNumber(), charge.tax)
+				: new Decimal(0);
+			const creatorFees = creatorFee.plus(creatorTaxFee);
+			if (creatorFees.gt(0)) {
 				for (const d of onCharge.values()) {
-					// Each creator bears the fee in proportion to what was directed at them.
-					const share = CENTS(creatorFee.mul(d.badgeAmount).div(grossDirected));
+					// Each creator bears the fees in proportion to what was directed at them.
+					const share = CENTS(creatorFees.mul(d.badgeAmount).div(grossDirected));
 					d.badgeAmount = Decimal.max(0, d.badgeAmount.minus(share));
 				}
 				// Conserve exactly: rounding must not leave Anthers over- or under-paying.
 				correctDrift(
 					onCharge,
-					grossDirected.minus(creatorFee),
+					grossDirected.minus(creatorFees),
 					(d) => d.badgeAmount,
 					(d, v) => {
 						d.badgeAmount = v;

@@ -3,6 +3,7 @@
 import {
 	cardFeeDisplay,
 	STORAGE_PER_GIB_MONTH,
+	taxServiceFeeDisplay,
 	thresholdForBadge,
 	timePoolFor,
 } from "@anthers/shared/constants";
@@ -91,9 +92,13 @@ test.describe("Resources calculators", () => {
 		const charge = thresholdForBadge(badge) + directed;
 		const fee = cardFeeDisplay(charge);
 		const feeOnDirected = Math.round(((fee * directed) / charge) * 100) / 100;
-		const perSupporter = Math.round((tpPer + (directed - feeOnDirected)) * 100) / 100;
-		// Plus the sales line the same headline totals: each sale its own charge.
-		const sale = Math.round((10 - cardFeeDisplay(10)) * 100) / 100;
+		const taxService = taxServiceFeeDisplay(charge);
+		const taxOnDirected = Math.round(((taxService * directed) / charge) * 100) / 100;
+		const perSupporter =
+			Math.round((tpPer + (directed - feeOnDirected - taxOnDirected)) * 100) / 100;
+		// Plus the sales line the same headline totals: each sale its own charge, at the
+		// worst case (tax service applies).
+		const sale = Math.round((10 - cardFeeDisplay(10) - taxServiceFeeDisplay(10)) * 100) / 100;
 		const expectedRevenue = Math.round((perSupporter * count + sale * 40) * 100) / 100;
 
 		// The headline stat is the one the verdict restates — read the number out of the

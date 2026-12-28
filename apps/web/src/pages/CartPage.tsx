@@ -341,7 +341,7 @@ export default function CartPage() {
 				<EmptyState
 					icon={<ShoppingCartIcon className="w-12 h-12" />}
 					title="Your Cart is empty"
-					description="Add a few things — from one creator or many — and buy them together. The card fee is charged once per purchase, not once per item, so buying together leaves more with them."
+					description="Add a few things — from one creator or many — and buy them together. Payment processing, including Stripe's tax-service fee where it calculates tax, is charged once per purchase, not once per item, so buying together leaves more with them."
 				/>
 			</div>
 		);
@@ -452,7 +452,7 @@ export default function CartPage() {
 							<span className="flex w-6 shrink-0 items-center justify-center">
 								<InfoTip
 									align="right"
-									text={`Each price is all-in: card processing (${(CARD_RATE * 100).toFixed(1)}% + $${CARD_FLAT.toFixed(2)}, at cost) is taken out of it, not added on top. This cart's one fee is split pro-rata by item value; Anthers keeps none of it.`}
+									text={`Each price is all-in: card processing (${(CARD_RATE * 100).toFixed(1)}% + $${CARD_FLAT.toFixed(2)}, at cost) and, where Stripe Tax calculates sales tax, its 0.5% tax-service fee are taken out of it, not added on top. The fees are split pro-rata by item value; Anthers keeps none of them.`}
 								/>
 							</span>
 						</div>
