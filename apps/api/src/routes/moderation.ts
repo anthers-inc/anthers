@@ -116,9 +116,9 @@ const moderationRoutes = new Hono()
 
 		// A person report has to say where to look. A comment IS its own evidence —
 		// an operator opens it and sees what the reporter saw — while "harassment"
-		// against an account names no artifact at all. The six reasons are unchanged;
+		// against an account names no artifact at all. The eight reasons are unchanged;
 		// it is the intake that differs, which is why this is a route check and not a
-		// seventh reason code.
+		// ninth reason code.
 		if (reportRequiresDetails(subjectType) && !(details ?? "").trim()) {
 			return c.json(
 				{

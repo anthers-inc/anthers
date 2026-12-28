@@ -238,7 +238,7 @@ describe("selfSufficiency", () => {
 	 *
 	 * Until 2026-08-16 this module and `growth.ts` answered the same question with two
 	 * different models — a hand-typed four-rung Badge mix here, a geometric decay there —
-	 * and published **10.3%** and **8.8%** for the floor paying share. 61.01 had to carry a
+	 * and published **10.3%** and **8.8%** for the floor paying share. One page had to carry a
 	 * warning naming which one governed, and the ladder could only be re-derived by reviving
 	 * a file that had been retired to the Graveyard.
 	 *
@@ -262,7 +262,7 @@ describe("selfSufficiency", () => {
 	});
 
 	/**
-	 * The rows report the two lines 11.02 and 61.01 were implicitly comparing all along, so
+	 * The rows report the two lines 11.02 and the growth ladder were implicitly comparing all along, so
 	 * each must equal the ladder's own landmark at that share. A `FIXED_MONTHLY_OVERHEAD`
 	 * of $12,600 stood here instead, sourced to nothing — which is how the two documents
 	 * came to disagree without either being wrong on its own terms.

@@ -59,7 +59,7 @@
  * real users (Parker, 2026-08-27) — so this ships, we see whether anybody is actually shut
  * out, and only then is it raised. Do not build a fallback nobody has asked for, and do not
  * write one into user-facing copy as coming. **ID verification of any kind is never required
- * to use Anthers**, which wiki 62.03 carries as a hard rule.
+ * to use Anthers**, which the wiki's *Young People* carries as a hard rule.
  */
 
 import { db } from "@anthers/db/client";
