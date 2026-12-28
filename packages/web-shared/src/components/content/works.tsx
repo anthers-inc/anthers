@@ -32,7 +32,7 @@ import { type AccessState, accessState } from "./work-state";
 export { type AccessState, accessState } from "./work-state";
 
 /**
- * The Work kinds the Studio can make, in the order its type pickers list them: every one of
+ * The Work kinds the creator side can make, in the order its type pickers list them: every one of
  * `WORK_TYPES` in `@anthers/shared/content`, which is the authority on the list.
  *
  * ⭐ **Text is labeled Writing**, the word the creator profile's tab already uses and one that

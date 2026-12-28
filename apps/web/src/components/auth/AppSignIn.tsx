@@ -16,7 +16,7 @@
  * what the handoff exists to avoid.
  *
  * Browser builds never render this: `RootRedirect` sends a signed-out browser to the marketing
- * page, and `StudioAuthGate` bounces a signed-out browser to the consumer login.
+ * page, and `CreatorAuthGate` bounces a signed-out browser to the consumer login.
  */
 import { useAuth } from "@anthers/web-shared/auth";
 import { BrandGlyph } from "@anthers/web-shared/decor/BrandGlyph";

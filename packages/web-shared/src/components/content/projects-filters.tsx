@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Studio's Projects page's sidebar filters — SEARCH over the title and description,
+ * The creator side's Projects page's sidebar filters — SEARCH over the title and description,
  * STATUS (published or draft), and TYPES matching any Work the project holds. The
  * Works table's sections' twin (`works-filters.tsx`), with this page's vocabulary: a
  * Project has no visibility ladder of its own (a project publishes or is a draft — the
@@ -17,7 +17,7 @@ import {
 	sectionHeadingClass,
 	sectionTitleClass,
 	sectionTitleRowClass,
-} from "./studio-filter-classes";
+} from "./creator-filter-classes";
 import { LIBRARY_TYPE_OPTIONS, TypeIcon, typeLabel } from "./works";
 
 const STATUSES = [
@@ -43,7 +43,7 @@ export default function ProjectsFilterSections({
 	contentType: string;
 	onUpdateParams: (updates: Record<string, string>) => void;
 }) {
-	// The kinds present across every project's works, in the Studio's type order — the
+	// The kinds present across every project's works, in the creator side's type order — the
 	// same vocabulary the Works table's sections offer, computed over the members.
 	const kinds = useMemo(() => {
 		const present = new Set(items.flatMap((p) => (p.worksSummary ?? []).map((w) => w.type)));

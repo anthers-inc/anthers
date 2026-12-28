@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * When the Studio tells a creator that a rated Work in Public Access is not seen by everyone.
+ * When the creator side tells a creator that a rated Work in Public Access is not seen by everyone.
  *
  * The rule is Parker's, 2026-09-18: only when a Mature or Adult Work is being released into
  * Public Access, and never as part of choosing the rating. So the cases that matter are the

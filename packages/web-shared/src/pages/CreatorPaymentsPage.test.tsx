@@ -3,11 +3,11 @@
  * The Payments tab's derivations, kept out of the component because **the failure mode is a
  * wrong state rendered quietly** — a pending account offered a link the creator has already
  * used, or an incomplete one told to wait. Nothing here reaches the network or the DOM; the
- * browser-level coverage of the page is the e2e return-path walk and the Studio routes walk.
+ * browser-level coverage of the page is the e2e return-path walk and the creator-side routes walk.
  */
 import { describe, expect, it } from "bun:test";
 import type { StripeAccountStatus } from "../lib/types";
-import { availabilitySentence, deriveSetupState, scheduleSentence } from "./StudioPaymentsPage";
+import { availabilitySentence, deriveSetupState, scheduleSentence } from "./CreatorPaymentsPage";
 
 function status(over: Partial<StripeAccountStatus> = {}): StripeAccountStatus {
 	return {

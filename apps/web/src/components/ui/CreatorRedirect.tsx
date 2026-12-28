@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { STUDIO_ROOT } from "@anthers/web-shared/studio";
+import { CREATOR_ROOT } from "@anthers/web-shared/creator";
 import { Navigate, useLocation } from "react-router-dom";
 
 /**
@@ -11,8 +11,8 @@ import { Navigate, useLocation } from "react-router-dom";
  * `/creator`). Client-side, so it costs no round trip and keeps the history entry tidy via
  * `replace`.
  */
-export default function StudioRedirect() {
+export default function CreatorRedirect() {
 	const { pathname, search } = useLocation();
 	const rest = pathname.replace(/^\/dashboard/, "");
-	return <Navigate to={`${STUDIO_ROOT}${rest}${search}`} replace />;
+	return <Navigate to={`${CREATOR_ROOT}${rest}${search}`} replace />;
 }

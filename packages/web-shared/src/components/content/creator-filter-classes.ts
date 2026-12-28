@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The sidebar filter sections' shared classes, for the Studio listing pages whose filters
+ * The sidebar filter sections' shared classes, for the creator-side listing pages whose filters
  * register below the nav (Works, Projects — the Feed's sections are an apps/web sibling,
  * so these classes mirror its row rather than importing it; see
  * `@anthers/web-shared/sidebar-row-class`, whose active treatment this carries by hand —

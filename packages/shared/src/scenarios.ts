@@ -237,7 +237,7 @@ export interface PurchaseExample extends SaleScenario {
 }
 
 /**
- * The creator-facing worked examples — the single-item worst case Studio quotes.
+ * The creator-facing worked examples — the single-item worst case the creator side quotes.
  *
  * Single-item on purpose: a multi-item cart amortizes the fixed $0.30 and only ever
  * pays the creator more, so quoting the cart price would be quoting a best case. The

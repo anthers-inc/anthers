@@ -15,7 +15,7 @@
  * deploy can clobber live config that exists only in App Platform. It is to make the
  * drift **loud**: accept that the two diverge, and have something say so out loud.
  *
- * ⚠️ **The Studio is not a second app and `.do/studio.app.yaml` does not exist.** The
+ * ⚠️ **The creator side is not a second app and `.do/studio.app.yaml` does not exist.** The
  * Studio merged into `apps/web` at `/studio` on 2026-08-11 and the `anthers-studio` app
  * was deleted; anything here describing two covered apps is describing a shape the repo
  * left behind. Adding a second entry to `SPECS` needs a second app to actually exist.

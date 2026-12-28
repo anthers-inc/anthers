@@ -6,7 +6,7 @@
  * 🚨 **A profile link built inline does not fail, it points somewhere else.** `/name` and
  * `/@name` are both valid paths and both render a page, so a link that forgets the prefix
  * navigates, renders the 404, and passes every other assertion around it — which is the same
- * shape of defect that let the Studio's nav point at `/projects/new` for six days and Connect's
+ * shape of defect that let the creator side's nav point at `/projects/new` for six days and Connect's
  * `return_url` point at `/studio/payouts` from the day it was written. There were 24 of these
  * literals before the prefix landed, spread across cards, players, tables and two packages, and
  * nothing tied them together except that each began with a slash.

@@ -263,7 +263,7 @@ async function seedFixtures(): Promise<{
 	if (!walker) fail("the gauntlet walker was not seeded");
 
 	// Give the creator completed payout setup the way the e2e setup project does, so the
-	// Studio's Payments and Analytics surfaces render their real state rather than a setup hint.
+	// The creator side's Payments and Analytics surfaces render their real state rather than a setup hint.
 	await db
 		.insert(stripeConnectAccounts)
 		.values({

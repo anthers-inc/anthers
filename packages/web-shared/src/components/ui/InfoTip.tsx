@@ -3,7 +3,7 @@
  * A hoverable (i) with a small overlay — the explainer beside a figure or heading a
  * user could otherwise only wonder about (what the sales tax was derived from, what
  * a creator's "receives" figure lost to the card fee, what a visibility word means).
- * Lives in the shared package beside the other UI primitives so the Studio's sections
+ * Lives in the shared package beside the other UI primitives so the creator side's sections
  * share it rather than copying it.
  *
  * Shared here after living on `/subscription`, which still renders its own ladder copy

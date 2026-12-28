@@ -32,8 +32,8 @@
 import { isEmptyWriting, isGoodsType, workNeedsFile } from "@anthers/shared/content";
 import { gridFor, isRatingComplete } from "@anthers/shared/content-rating";
 import { TrashIcon } from "@heroicons/react/24/outline";
+import { creatorEditWorkUrl } from "../../lib/creator";
 import { Link } from "../../lib/router";
-import { studioEditWorkUrl } from "../../lib/studio";
 import type { Work } from "../../lib/types";
 import { isUploading, useSourceUpload } from "../../lib/work-uploads";
 import { VideoMediaStatusChips } from "./media-status";
@@ -65,7 +65,7 @@ export default function WorkRow({
 	const preview = itemPreviewUrl(item);
 	const released = item.visibility === "released";
 	const state = accessState(item);
-	const editUrl = studioEditWorkUrl(item.publicId ?? item.id);
+	const editUrl = creatorEditWorkUrl(item.publicId ?? item.id);
 
 	// The server refuses to release a Work whose media is still encoding, and refuses one
 	// with no delivery switch on. Disable rather than let the click earn an error.

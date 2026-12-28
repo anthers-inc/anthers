@@ -21,9 +21,9 @@
 import { useEffect, useState } from "react";
 import type { SetupChecklistItem } from "../components/ui/SetupChecklist";
 import type { User } from "./auth";
+import { creatorNewPostUrl, creatorNewWorkUrl, creatorUrl } from "./creator";
 import { profileUrl } from "./profile";
 import { client } from "./rpc";
-import { studioNewPostUrl, studioNewWorkUrl, studioUrl } from "./studio";
 
 /** What `GET /api/accounts/me/onboarding` answers; mirrors `OnboardingFacts` in the API. */
 export interface OnboardingFacts {
@@ -124,10 +124,10 @@ export function readerChecklistItems(
 			href: "/settings?tab=account",
 		},
 		{
-			key: "studio",
+			key: "creator",
 			label: "Open the Creator side if you want to make something",
 			state: user.creatorMode ? "done" : "todo",
-			href: studioUrl("/"),
+			href: creatorUrl("/"),
 		},
 	];
 }
@@ -166,19 +166,19 @@ export function creatorChecklistItems(
 			key: "work",
 			label: "Create your first Work",
 			state: facts.works > 0 ? "done" : "todo",
-			href: studioNewWorkUrl(),
+			href: creatorNewWorkUrl(),
 		},
 		{
 			key: "release",
 			label: "Release a Work so people can find it",
 			state: facts.releasedWorks > 0 ? "done" : "todo",
-			href: studioUrl("/works"),
+			href: creatorUrl("/works"),
 		},
 		{
 			key: "post",
 			label: "Write your first post",
 			state: facts.posts > 0 ? "done" : "todo",
-			href: studioNewPostUrl(),
+			href: creatorNewPostUrl(),
 		},
 		{
 			key: "badges",

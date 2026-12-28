@@ -152,7 +152,7 @@ export default function WorkCard({ work: post }: { work: WorkCardItem }) {
 			) : (
 				/* No picture: the kind's own poster, so a card never reads as a broken
 				   thumbnail. A goods Work's store mockup, where the store has one, wins
-				   above: a shirt with no photo is a setup gap the Studio owns. */
+				   above: a shirt with no photo is a setup gap the creator side owns. */
 				<WorkPoster type={post.type} className="aspect-video" />
 			)}
 

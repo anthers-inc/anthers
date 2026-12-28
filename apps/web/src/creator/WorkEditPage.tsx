@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Studio's Work-edit address — a redirect only, since the kinds pass
+ * The creator side's Work-edit address — a redirect only, since the kinds pass
  * (2026-10-14) put every kind's editing surface on the Work's own page
  * (`components/work/OwnerWorkEditor.tsx`), the video pass having proved the
  * shape and this pass having propagated it.
@@ -20,10 +20,10 @@
  * spinner while the row is found, then on its way.
  */
 
+import { creatorUrl } from "@anthers/web-shared/creator";
 import { workUrl } from "@anthers/web-shared/postUrl";
 import { Link, Navigate, useParams } from "@anthers/web-shared/router";
 import { client } from "@anthers/web-shared/rpc";
-import { studioUrl } from "@anthers/web-shared/studio";
 import type { Work } from "@anthers/web-shared/types";
 import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import { useEffect, useState } from "react";
@@ -72,7 +72,7 @@ export default function WorkEditPage() {
 				<p className="mt-2 text-sm text-base-content/60">
 					It may have been deleted, or it belongs to someone else.
 				</p>
-				<Link to={studioUrl("/works")} className="btn btn-primary btn-sm mt-6">
+				<Link to={creatorUrl("/works")} className="btn btn-primary btn-sm mt-6">
 					Back to your Works
 				</Link>
 			</div>

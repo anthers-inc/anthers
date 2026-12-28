@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Theme families and variants — the single source of truth shared by every app that
-// renders the shared client layer (the consumer site, the Studio and the admin app).
+// renders the shared client layer (the consumer site, the creator side and the admin app).
 //
 // A theme is a palette family (Meadow, Reef, Ember or Heather) plus a variant (Light or
 // Dark). One stored value names both, and it is also the `data-theme` attribute the

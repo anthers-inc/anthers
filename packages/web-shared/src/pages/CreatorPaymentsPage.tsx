@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Studio Payments — the money surface: the payout flow from the account's own Stripe state
+ * Creator Payments — the money surface: the payout flow from the account's own Stripe state
  * through the money available, pending and awaiting transfer to the deliberate hold, then one
  * Earnings section whose scope and grain choose the window and the chart, in one tab.
  *
@@ -37,7 +37,7 @@ import { RequestFailure, useResource } from "../lib/request-state";
 import { useSearchParams } from "../lib/router";
 import { client } from "../lib/rpc";
 
-// recharts is the heaviest dependency in Studio; the chart chunk is fetched when the
+// recharts is the heaviest dependency on the creator side; the chart chunk is fetched when the
 // Earnings section renders with data, after the payout flow has already painted.
 const CycleEarningsChart = lazy(() =>
 	import("../components/economics/CycleEarningsChart").then((m) => ({

@@ -29,9 +29,9 @@ export interface User {
 	 * `services/creator-standing`. Carried by the signed-in payloads and by listings, which
 	 * compute it in the query.
 	 *
-	 * ⚠️ **Not the same claim as `creatorMode`.** Mode says the person turned the Studio on;
+	 * ⚠️ **Not the same claim as `creatorMode`.** Mode says the person turned the creator side on;
 	 * this says they finished setting it up. A client that shows creator standing reads this
-	 * one, and a client deciding whether to offer the Studio reads `creatorMode`.
+	 * one, and a client deciding whether to offer the creator side reads `creatorMode`.
 	 */
 	isCreator?: boolean;
 	/** Whether this deployment can offer the Discord link at all. Private payloads only. */
@@ -145,7 +145,7 @@ export type WorkCreditType = "created" | "generated";
  * storage): on the user-facing path, one that has been accepted by the person it names
  * ships with `contributor` resolved to their display name or handle — never a bare `did:`
  * string — and one that has not is withheld from every user except the two it belongs to.
- * The owner-facing path (the Studio load and create/PATCH responses) is the deliberate
+ * The owner-facing path (the creator side's load and create/PATCH responses) is the deliberate
  * exception: the edit form sends `contributor` back verbatim on save, so it always keeps
  * the stored identity — resolving it to a name there would overwrite the DID on the next
  * save and break the acceptance linkage.
@@ -176,7 +176,7 @@ export interface WorkCredit {
 	 */
 	awaitingYourConfirmation?: true;
 	/**
-	 * Present only in an owner-facing serialization (the Studio load and create/PATCH
+	 * Present only in an owner-facing serialization (the creator side's load and create/PATCH
 	 * responses), on a credit that names an on-network identity nobody has accepted yet.
 	 * Tells the creator which of their credits are still pending the contributor's word.
 	 * Never stored.
@@ -282,7 +282,7 @@ export interface AccessResult {
  *
  * `Work` is the ONE type for both serializations the server sends, so its `access` is a
  * union and this is the honest way to tell the halves apart — an array is the creator's
- * table (the owner shape, which the Studio edits) and an object is the resolver's verdict
+ * table (the owner shape, which the creator side edits) and an object is the resolver's verdict
  * (the user shape, which every reading surface consumes). Inline `Array.isArray` checks
  * blur the two again; reading through these keeps each call site saying which page it is.
  */
@@ -399,7 +399,7 @@ export interface WorkCaptionTrack {
 	kind: string;
 	url: string;
 	/**
-	 * The row's size and cue count — the Studio editor's facts about what was uploaded.
+	 * The row's size and cue count — the creator-side editor's facts about what was uploaded.
 	 * Owner-shape only; the user's player payload omits them.
 	 */
 	byteSize?: number;
@@ -646,7 +646,7 @@ export interface Work {
 	viewCount?: number;
 	downloadCount?: number;
 	/**
-	 * The counts behind the Studio's Reviews column, on the owner's own Works listing.
+	 * The counts behind the creator side's Reviews column, on the owner's own Works listing.
 	 *
 	 * ⚠️ **Present only where the listing computes them** — a single Work read and every
 	 * user-facing serialization omit the key, so the column is a listing surface and not a
@@ -1053,12 +1053,12 @@ export interface Project {
 	 * arrived and TypeScript had no name for it.
 	 */
 	works?: ProjectWork[];
-	/** The works grid's summaries — the Studio's owner listing only; the public shape carries none. */
+	/** The works grid's summaries — the creator side's owner listing only; the public shape carries none. */
 	worksSummary?: ProjectWorkSummary[];
 }
 
 /**
- * A Work as it appears in the Studio's Projects listing, beside the project block as a
+ * A Work as it appears in the creator side's Projects listing, beside the project block as a
  * thumbnail grid. A summary rather than the `Work` entire — the owner's Projects listing
  * carries it in one batched fetch, and the grid needs identity and state, not media
  * payload and access tables — and named separately from `works` on purpose: one field
@@ -2040,7 +2040,7 @@ export interface AnalyticsOverview {
  *
  * 🚨 **`work`, not `post`.** Attention is recorded against a Work — a post announces and is
  * never consumed — so every non-project row here is a Work, and the `post` label this said
- * until 2026-09-11 was a leftover from before the split that the Studio believed and built a
+ * until 2026-09-11 was a leftover from before the split that the creator side believed and built a
  * broken URL out of.
  */
 export interface ContentAnalyticsItem {

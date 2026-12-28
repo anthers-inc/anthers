@@ -116,7 +116,7 @@ export default function LoggedOutLayout({ quiet = false }: { quiet?: boolean }) 
 	// The marketing surface scrolls the document, so reserve the scrollbar gutter
 	// while this shell is mounted — pages that scroll and pages that don't then stay
 	// the same width (no left/right shift on navigation). Scoped to this shell so the
-	// inner-scrolling app shell / Studio don't get an empty gutter strip. See theme.css.
+	// inner-scrolling app shell / creator side don't get an empty gutter strip. See theme.css.
 	useEffect(() => {
 		if (bareFrontDoor) return;
 		const root = document.documentElement;

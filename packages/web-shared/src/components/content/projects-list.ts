@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Filtering and sorting for the Studio's Projects table — the Works table's twin module
+ * Filtering and sorting for the creator side's Projects table — the Works table's twin module
  * (`works-list.ts`), for the same reason: **the failure mode is an empty table rather than
  * an error.** A filter whose predicate silently stops matching renders exactly what an
  * empty list renders, so a suite has to prove these cannot.

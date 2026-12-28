@@ -60,8 +60,8 @@ import {
 import { BADGE_ART_MAX_BYTES, STRIPE_MIN_CHARGE, supportAmount } from "@anthers/shared/constants";
 import { ArrowUpTrayIcon, TrashIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useEffect, useRef, useState } from "react";
+import { creatorUrl } from "../../lib/creator";
 import { apiFetch, client } from "../../lib/rpc";
-import { studioUrl } from "../../lib/studio";
 import type { CreatorBadge, Work } from "../../lib/types";
 import WorkPicker from "../content/WorkPicker";
 import { TypeIcon } from "../content/works";
@@ -445,7 +445,7 @@ function GatedWorks({
 								</div>
 							) : (
 								<a
-									href={studioUrl(`/works/${work.publicId}/edit`)}
+									href={creatorUrl(`/works/${work.publicId}/edit`)}
 									className="h-10 w-10 shrink-0 overflow-hidden rounded border border-base-300"
 									target="_blank"
 									rel="noreferrer"

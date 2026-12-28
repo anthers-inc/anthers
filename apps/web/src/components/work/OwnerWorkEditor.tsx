@@ -5,7 +5,7 @@
  * and any user see the SAME page, and the creator's edit controls live inline in
  * the very places the user sees the result.
  *
- * ⭐ **The Studio ends at the Works list.** Editing one Work happens on its page, which is
+ * ⭐ **The creator side ends at the Works list.** Editing one Work happens on its page, which is
  * a place users can see; the only things here a user never sees are the things carried in
  * styling that says so — the editing banner, the pencils, the working tables inside a
  * field's edit state, and the Media Status card.
@@ -93,6 +93,7 @@ import {
 	typeLabel,
 	WORK_TYPE_DESCRIPTIONS,
 } from "@anthers/web-shared/content/works";
+import { creatorUrl } from "@anthers/web-shared/creator";
 import { TakeHomeInline } from "@anthers/web-shared/economics/TakeHome";
 import { isoToLocalInput, localInputToIso } from "@anthers/web-shared/local-datetime";
 import TranscodingStatus from "@anthers/web-shared/media/TranscodingStatus";
@@ -117,7 +118,6 @@ import {
 } from "@anthers/web-shared/rated-public-access";
 import { Link, useNavigate } from "@anthers/web-shared/router";
 import { apiBaseUrl, client } from "@anthers/web-shared/rpc";
-import { studioUrl } from "@anthers/web-shared/studio";
 import {
 	accessRowsOf,
 	type ContentType,
@@ -154,12 +154,12 @@ import {
 } from "@heroicons/react/24/outline";
 import { PauseIcon, PlayIcon } from "@heroicons/react/24/solid";
 import { type FormEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
+import CreditsSection from "../../creator/CreditsSection";
+import PanelEditor from "../../creator/PanelEditor";
+import RatingMatrix, { RatingMatrixReadOnly } from "../../creator/RatingMatrix";
+import WorkCaptionsEditor from "../../creator/WorkCaptionsEditor";
 import { useMediaPlayer } from "../../lib/media-player";
 import { useExclusivePlayback } from "../../lib/playback";
-import CreditsSection from "../../studio/CreditsSection";
-import PanelEditor from "../../studio/PanelEditor";
-import RatingMatrix, { RatingMatrixReadOnly } from "../../studio/RatingMatrix";
-import WorkCaptionsEditor from "../../studio/WorkCaptionsEditor";
 import { formatTime } from "../media/transport/format";
 import SeekBar from "../media/transport/SeekBar";
 import TransportButton from "../media/transport/TransportButton";
@@ -295,7 +295,7 @@ export default function OwnerWorkEditor({
 	const [downloadEnabled, setDownloadEnabled] = useState(work.downloadEnabled ?? false);
 
 	// The content rating, as the matrix a creator marks row by row. Nothing is preselected
-	// (see `studio/WorkEditPage.tsx`'s docblock — the rule binds here identically; a field
+	// (see `creator/WorkEditPage.tsx`'s docblock — the rule binds here identically; a field
 	// that saves alone makes it truer still).
 	const [rows, setRows] = useState<MaturityRows>(() =>
 		normalizeMaturityRows(work.maturityRows, gridFor(current.type)),
@@ -446,7 +446,7 @@ export default function OwnerWorkEditor({
 	/**
 	 * An upload landing re-reads the media half of the row — the file attach is a
 	 * separate request whose answer arrives under nobody's cursor, and nothing typed
-	 * should be touched on the way (the Studio editor's landed/readAfter counter,
+	 * should be touched on the way (the creator-side editor's landed/readAfter counter,
 	 * carried whole but simpler: per-field saves own the typed fields here). The
 	 * store keeps a settled upload's entry, so each settled id fires once.
 	 */
@@ -831,7 +831,7 @@ export default function OwnerWorkEditor({
 					state: permissionMissing ? "todo" : "done",
 					refusal:
 						"Give Anthers permission to publish before releasing — the notice below says where.",
-					href: studioUrl("/settings"),
+					href: creatorUrl("/settings"),
 				};
 	const payoutsItem: ReleaseItem | null =
 		payoutsReady === null
@@ -841,7 +841,7 @@ export default function OwnerWorkEditor({
 					label: "Complete your Stripe Payout Setup",
 					state: payoutsReady ? "done" : "todo",
 					refusal: "Set up payouts before releasing — the notice below says where.",
-					href: studioUrl("/payments"),
+					href: creatorUrl("/payments"),
 				};
 	const creatorSetupItems = [permissionItem, payoutsItem].filter(
 		(item): item is ReleaseItem => item !== null,
@@ -1034,7 +1034,7 @@ export default function OwnerWorkEditor({
 
 	const asRead: WorkDetail = {
 		...current,
-		// The image's deliverable reads its key as an address, as the Studio editor's row did.
+		// The image's deliverable reads its key as an address, as the creator-side editor's row did.
 		sourceKey:
 			current.type === "image" && current.sourceKey
 				? keyToPreview(current.sourceKey)
@@ -1320,7 +1320,7 @@ export default function OwnerWorkEditor({
 							<span>
 								<strong>Give Anthers permission to publish before releasing.</strong> A release
 								writes this Work's listing into your own repository.{" "}
-								<Link to={studioUrl("/settings")} className="link">
+								<Link to={creatorUrl("/settings")} className="link">
 									Give it in Creator Settings
 								</Link>
 								.
@@ -1334,7 +1334,7 @@ export default function OwnerWorkEditor({
 								also what lets us say every creator here is an adult — Stripe checks identity so
 								Anthers never has to ask you for an ID. Anthers takes no cut, so all of it comes to
 								you.{" "}
-								<Link to={studioUrl("/payments")} className="link">
+								<Link to={creatorUrl("/payments")} className="link">
 									Set it up in Creator Payments
 								</Link>
 								.
@@ -1837,7 +1837,7 @@ export default function OwnerWorkEditor({
 					workId={current.id}
 					workTitle={current.title || "this Work"}
 					onChanged={() => void onRefetch?.()}
-					onLeft={() => navigate(studioUrl("/works"))}
+					onLeft={() => navigate(creatorUrl("/works"))}
 				/>
 			),
 		},
@@ -3115,7 +3115,7 @@ function formatFileSize(bytes: number): string {
 
 /**
  * A game or software's downloadable builds — the table and its add/delete form, moved
- * whole from the Studio editor's section (the kinds pass, 2026-10-14). These persist the
+ * whole from the creator-side editor's section (the kinds pass, 2026-10-14). These persist the
  * moment they are added or deleted, as they always have here too: nothing waits a save,
  * and `onChanged` re-reads the row so the table and the deliverable follow.
  */

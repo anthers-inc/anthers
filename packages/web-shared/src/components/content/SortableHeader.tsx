@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * A sortable table column header, shared by the Studio listing tables (Works, Projects):
+ * A sortable table column header, shared by the creator-side listing tables (Works, Projects):
  * a button whose repeat click flips the direction, an arrow that shows only while the
  * column is the one sorted by, and an `aria-sort` the caller sets on its `th` — this
  * component renders the control, the column semantics stay in the table.

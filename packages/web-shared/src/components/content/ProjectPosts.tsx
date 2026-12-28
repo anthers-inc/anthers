@@ -7,7 +7,7 @@
  * ⚠️ The endpoints for this were implemented, owner-checked, and called from nowhere.
  * `POST /projects/:slug/posts`, its delete and its reorder all existed; the public Project
  * page rendered a Posts section beneath the Works; and the wiki's *Projects* says plainly
- * that a Project holds both in two separate ordered lists. The Studio had one list, so the
+ * that a Project holds both in two separate ordered lists. The creator side had one list, so the
  * only way a post ever joined a Project was the `projectId` select on the **New Post** form
  * — hidden on edit, and ignored by `PATCH /posts/:slug`, which accepts the field and never
  * reads it. Membership was therefore set at birth or never, could not be removed, and could

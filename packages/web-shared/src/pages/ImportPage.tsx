@@ -10,10 +10,10 @@ import { useState } from "react";
 import EmptyState from "../components/ui/EmptyState";
 import LoadingSpinner from "../components/ui/LoadingSpinner";
 import { useAuth } from "../lib/auth";
+import { creatorUrl } from "../lib/creator";
 import { creatorProjectUrl } from "../lib/profile";
 import { Link } from "../lib/router";
 import { apiFetch, client } from "../lib/rpc";
-import { studioUrl } from "../lib/studio";
 
 interface ItchioGame {
 	url: string;
@@ -196,7 +196,7 @@ export default function ImportPage() {
 						))}
 					</div>
 					<div className="mt-4">
-						<Link to={studioUrl("/")} className="btn btn-primary">
+						<Link to={creatorUrl("/")} className="btn btn-primary">
 							Go to Dashboard
 						</Link>
 					</div>

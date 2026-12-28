@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Studio's browser-build section: the multi-file upload surface for a game or
+ * The creator side's browser-build section: the multi-file upload surface for a game or
  * software Work's own hosted build.
  *
  * 🚨 **A build is one unit with a whole file list, and `complete` is the creator's act.**

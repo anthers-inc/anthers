@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Studio's **Works** tab: the creator's Works, and the way to make another one.
+ * The creator side's **Works** tab: the creator's Works, and the way to make another one.
  *
  * 🚨 **One object, one place** (Parker, 2026-10-10). This, the Projects page, and Posts were
  * one "Catalog" page with a Projects table above a Works grid, and each object now has its own
@@ -13,7 +13,7 @@
  * description beside it, then the media status, the release date (editable — the same
  * acts the Work's own page offers), the counts and the review figures as columns, sortable
  * by header and filterable. The filters live in the left sidebar below
- * the Studio nav — the Feed page's pattern — rather than in tabs above the table; they ride
+ * the creator navigation — the Feed page's pattern — rather than in tabs above the table; they ride
  * the URL as query parameters, and the table (client-side over the loaded list) re-derives
  * from them. The filtering and sorting themselves are `works-list.ts`'s, extracted so a
  * suite can fail on them.
@@ -40,11 +40,11 @@ import {
 import EmptyState from "../components/ui/EmptyState";
 import LoadingSpinner from "../components/ui/LoadingSpinner";
 import Modal from "../components/ui/Modal";
+import { creatorNewWorkUrl } from "../lib/creator";
 import { RequestFailure, useResource } from "../lib/request-state";
 import { Link, useSearchParams } from "../lib/router";
 import { client } from "../lib/rpc";
 import { useSidebar } from "../lib/sidebar";
-import { studioNewWorkUrl } from "../lib/studio";
 import type { Work } from "../lib/types";
 import { useWorkUploads } from "../lib/work-uploads";
 
@@ -59,7 +59,7 @@ export default function WorksPage() {
 	const [nextCursor, setNextCursor] = useState<string | null>(null);
 	const [loadingMore, setLoadingMore] = useState(false);
 	const works = useResource<Work[]>(
-		"studio-works",
+		"creator-works",
 		async () => {
 			const res = await client.api.content.works.$get();
 			if (!res.ok) throw new Error("Could not load your Works.");
@@ -311,7 +311,7 @@ export default function WorksPage() {
 		}
 	};
 
-	// The sidebar's filter sections, below the Studio nav — registered here, the Feed
+	// The sidebar's filter sections, below the creator navigation — registered here, the Feed
 	// page's mechanism. The sections read the URL, so they re-register as it changes.
 	const { setPageContent } = useSidebar();
 	const filters = useMemo(
@@ -345,7 +345,7 @@ export default function WorksPage() {
 		<div className="w-full px-6 py-6">
 			<div className="flex items-center justify-between mb-4">
 				<h1 className="text-lg font-semibold">Works</h1>
-				<Link to={studioNewWorkUrl()} className="btn btn-primary btn-sm">
+				<Link to={creatorNewWorkUrl()} className="btn btn-primary btn-sm">
 					<PlusIcon className="w-4 h-4" /> New Work
 				</Link>
 			</div>
@@ -367,7 +367,7 @@ export default function WorksPage() {
 						title="Your Catalog is empty"
 						description="Upload video, music and other audio, images, comics and books, games or software, or list physical goods and services. Each one is a Work you can release, gate or sell on its own — with or without ever writing a post about it."
 						action={
-							<Link to={studioNewWorkUrl()} className="btn btn-primary btn-sm">
+							<Link to={creatorNewWorkUrl()} className="btn btn-primary btn-sm">
 								<PlusIcon className="w-4 h-4" /> New Work
 							</Link>
 						}

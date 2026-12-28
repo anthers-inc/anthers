@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * A Work's page as a user sees it, in parts, shared by the public Work page and the Studio's
+ * A Work's page as a user sees it, in parts, shared by the public Work page and the creator side's
  * Edit page. Parker's direction (2026-09-17) is that the Edit page looks like the Work, with its
  * details editable where they appear, rather than being a form a creator fills in blind.
  *
@@ -64,7 +64,7 @@ import CreditConfirmationControls from "./CreditConfirmationControls";
 import { LyricsBody, WORK_LYRICS_CLASS, WORK_LYRICS_HEADING_CLASS } from "./LyricsPanel";
 import WorkMediaFrame from "./WorkMediaFrame";
 
-// ⭐ The lyrics classes live beside the card that owns them; re-exported for the Studio's InlineField.
+// ⭐ The lyrics classes live beside the card that owns them; re-exported for the creator side's InlineField.
 export { WORK_LYRICS_CLASS, WORK_LYRICS_HEADING_CLASS };
 
 import { PublicAccessFooter } from "../media/PublicAccessNotice";
@@ -418,7 +418,7 @@ export function pageHoldsTheMeter(type: string): boolean {
  * The page's column, shared so the Edit page is the width a user's page is. A piece of writing
  * gets a reading column, narrow enough that a line of its body stays a comfortable length.
  *
- * `wide` is the Studio Edit page's own width, and deliberately not the user's: the Edit page
+ * `wide` is the creator-side Edit page's own width, and deliberately not the user's: the Edit page
  * is a working form whose Access table, rating matrix and credits editor are controls rather
  * than reader surfaces, and each scrunched badly at the reading width (the "Widen and Reorder
  * the Work Edit Layout" task). The one-layout rule still binds — the parts above are the same
@@ -803,7 +803,7 @@ export function WorkDeliverable({
 	/**
 	 * Audio playback rides the persistent footer bar instead of the page — the
 	 * account's Use Persistent Miniplayer setting, decided by the routes: the user's
-	 * Work page passes it, the embed and the Studio preview do not, because an
+	 * Work page passes it, the embed and the creator-side preview do not, because an
 	 * embedded frame has no bar and a preview should not take over the creator's
 	 * bar as they type.
 	 */
@@ -823,7 +823,7 @@ export function WorkDeliverable({
 	overlay?: ReactNode;
 	/**
 	 * Start the Work's player on its own. Set by a creator's Work Embed block with
-	 * autoplay on; the Work page, embed route and Studio preview leave it off.
+	 * autoplay on; the Work page, embed route and creator-side preview leave it off.
 	 */
 	autoPlay?: boolean;
 }) {

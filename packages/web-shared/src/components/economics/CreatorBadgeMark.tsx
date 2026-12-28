@@ -140,8 +140,8 @@ export function CreatorBadgeMark({
 				label={label}
 				emblem={art.artEmblem ?? fallback.emblem}
 				// 🚨 `imageSrc` is rooted on `apiBaseUrl()` rather than written as `/api/...`. The
-				// web app and the API are not always the same origin — the Studio subdomain, the
-				// desktop shell, and the e2e preview all separate them — and a root-relative src
+				// web app and the API are not always the same origin — the desktop shell and the e2e preview
+				// separate them — and a root-relative src
 				// asks the page's own host, gets HTML or a 404, and silently falls back to the
 				// emblem. Found in the browser; nothing else could have.
 				imageSrc={imageSrc}

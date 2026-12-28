@@ -207,8 +207,8 @@ function DesktopHomeSection() {
 							type="radio"
 							name="desktop-home"
 							className="radio radio-sm"
-							checked={home === "studio"}
-							onChange={() => choose("studio")}
+							checked={home === "creator"}
+							onChange={() => choose("creator")}
 						/>
 						<span className="label-text">
 							<span className="font-medium">The Creator side</span>
@@ -310,7 +310,7 @@ function MediaPlaySection() {
  * which survives navigation, instead of leaving it in the Work page's own player, which
  * dies on it. Account-level on purpose: where a person's playback lives is *how they
  * listen*, so it follows the account beside the theme and the nav order rather than this
- * browser — an embedded frame has no bar, and the Studio preview stays inline regardless.
+ * browser — an embedded frame has no bar, and the creator-side preview stays inline regardless.
  */
 function MiniPlayerSection() {
 	const { user, refreshUser } = useAuth();
@@ -1711,7 +1711,7 @@ function HostedPasswordForm({ handle }: { handle: string }) {
  * Works, posts and projects Anthers published out of the repository *before* it revokes, because
  * deleting a record needs the permission being returned, and revoking an OAuth session ends every
  * write rather than only publishing. The confirmation that says both halves is
- * `AtprotoDisconnect`, shared with the Studio's ATProto tab so the two surfaces cannot describe
+ * `AtprotoDisconnect`, shared with the creator side's ATProto tab so the two surfaces cannot describe
  * the same action differently.
  *
  * ⚠️ **A hosted identity sees no card.** `hosted_accounts` answers that in `route`, and there is
@@ -2203,7 +2203,7 @@ function AnthersHandleCard({
  * without its identity, and swapping it for another is not built.
  *
  * ⚠️ **The copy is easy to overclaim.** It names the identity and what it is for, and says
- * nothing about what Anthers publishes into it — that is the Studio's publishing card. The
+ * nothing about what Anthers publishes into it — that is the creator side's publishing card. The
  * framing has drifted onto pages it did not belong on before, so the copy stays here.
  */
 function BroughtIdentityCard({ handle, did }: { handle: string; did: string }) {
@@ -2877,7 +2877,7 @@ export default function SettingsPage() {
 	/**
 	 * The active tab. Defaults to Account.
 	 *
-	 * ⚠️ **`?creator=1` is an inbound redirect from `StudioAuthGate`, not a tab.** It
+	 * ⚠️ **`?creator=1` is an inbound redirect from `CreatorAuthGate`, not a tab.** It
 	 * asks for the toggle it names, which now lives on the Account tab, so the param
 	 * swaps itself for `tab=account` on arrival rather than fighting the tab bar.
 	 */
@@ -2900,9 +2900,9 @@ export default function SettingsPage() {
 	}, [settingsParams, setSettingsParams]);
 
 	/**
-	 * Somebody the Studio's gate sent here, rather than somebody who came to change a setting.
+	 * Somebody the creator side's gate sent here, rather than somebody who came to change a setting.
 	 *
-	 * ⚠️ **The redirect was right and silent.** `StudioAuthGate` bounces a signed-in
+	 * ⚠️ **The redirect was right and silent.** `CreatorAuthGate` bounces a signed-in
 	 * non-creator to this page because creator mode is enabled here — but arriving with no
 	 * explanation reads as a dead end, and this page has a dozen switches, only one of which
 	 * is the one they wanted. Gone as soon as they turn it on, so it never becomes furniture.
@@ -2911,7 +2911,7 @@ export default function SettingsPage() {
 	 * immediately (the effect below), so a live re-read of the param would un-explain the
 	 * visit the moment the effect ran.
 	 */
-	const [sentFromStudio] = useState(
+	const [sentFromCreator] = useState(
 		() => settingsParams.get("creator") === "1" && !user?.creatorMode,
 	);
 
@@ -3014,7 +3014,7 @@ export default function SettingsPage() {
 			await refreshUser();
 
 			// ⭐ **Setting up to publish is the moment to ask for the one permission publishing
-			// needs**, rather than leaving it as a switch to discover in the Studio later. This is
+			// needs**, rather than leaving it as a switch to discover on the creator side later. This is
 			// how permissions work everywhere else: you authorize an application for what it does
 			// when you connect it, and then stop thinking about it.
 			if (checked && (await handOverToPublishingGrant())) return;
@@ -3132,7 +3132,7 @@ export default function SettingsPage() {
 				</div>
 			)}
 
-			{sentFromStudio && !creatorMode && (
+			{sentFromCreator && !creatorMode && (
 				<div className="alert alert-info mb-4">
 					<span>
 						{user && !user.emailVerified
@@ -3153,7 +3153,7 @@ export default function SettingsPage() {
 
 					{/* Creator mode toggle */}
 					<div
-						className={`card mb-6 ${sentFromStudio && !creatorMode ? "bg-base-200 ring-2 ring-info" : "bg-base-200"}`}
+						className={`card mb-6 ${sentFromCreator && !creatorMode ? "bg-base-200 ring-2 ring-info" : "bg-base-200"}`}
 					>
 						<div className="card-body">
 							{/* The heading is the anchor rather than the toggle: the toggle is disabled
@@ -3265,7 +3265,7 @@ export default function SettingsPage() {
 					{/* The account's identity on the network — issued here, or brought from elsewhere. */}
 					<IdentitySection />
 
-					{/* Signed-in devices — revocation for browsers and the desktop Studio. */}
+					{/* Signed-in devices — revocation for browsers and the desktop creator side. */}
 					<DevicesSection />
 				</div>
 			)}

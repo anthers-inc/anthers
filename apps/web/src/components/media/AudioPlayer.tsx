@@ -6,7 +6,7 @@
  * The player has two ownership modes and only one renders an element:
  *
  * - **Local** (default): the page owns a `<audio>` element, an attention claim, the
- *   meter's wall and the full element wiring. This is the Studio preview's mode, and
+ *   meter's wall and the full element wiring. This is the creator-side preview's mode, and
  *   the Work page's when the account's Use Persistent Miniplayer is off.
  * - **Bar-driven** (`persistent` set to the Work's queue track): pressing play queues
  *   the track into `MediaPlayerProvider` — the persistent footer bar, which survives
@@ -79,7 +79,7 @@ interface AudioPlayerProps {
 	aside?: ReactNode;
 	/**
 	 * Whose Time Pool minutes this playback earns. Omit on surfaces where playback
-	 * shouldn't be credited (previews, the Studio); the player then just plays.
+	 * shouldn't be credited (previews, the creator side); the player then just plays.
 	 * Bar-driven playback claims through the bar instead, so this never double-claims.
 	 */
 	attention?: { creatorId: number | null; workId: number | null };

@@ -14,11 +14,11 @@
  */
 
 import { moveProjectItem } from "@anthers/shared/project-sort";
+import { creatorNewProjectUrl } from "@anthers/web-shared/creator";
 import { useDragReorder } from "@anthers/web-shared/drag-reorder";
 import { creatorProjectUrl } from "@anthers/web-shared/profile";
 import { Link } from "@anthers/web-shared/router";
 import { client } from "@anthers/web-shared/rpc";
-import { studioNewProjectUrl } from "@anthers/web-shared/studio";
 import type { Project, ProjectChild } from "@anthers/web-shared/types";
 import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import Modal from "@anthers/web-shared/ui/Modal";
@@ -235,7 +235,7 @@ export default function ProjectChildren({
 					>
 						<PlusIcon className="w-4 h-4" /> Add an existing Project
 					</button>
-					<Link to={studioNewProjectUrl(project.slug)} className="btn btn-outline btn-sm">
+					<Link to={creatorNewProjectUrl(project.slug)} className="btn btn-outline btn-sm">
 						<PlusIcon className="w-4 h-4" /> New Subproject
 					</Link>
 				</div>

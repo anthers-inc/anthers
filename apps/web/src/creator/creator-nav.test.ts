@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Which creator-side tab a page belongs to, and the top-level pages the sidebar draws, so the sidebar says where the creator is. */
 import { describe, expect, it } from "bun:test";
-import { isStudioNavActive, STUDIO_ADMIN_PAGES, STUDIO_NAV } from "./studio-nav";
+import { CREATOR_ADMIN_PAGES, CREATOR_NAV, isCreatorNavActive } from "./creator-nav";
 
 const active = (pathname: string) =>
-	STUDIO_NAV.filter((item) => isStudioNavActive(item, pathname)).map((item) => item.label);
+	CREATOR_NAV.filter((item) => isCreatorNavActive(item, pathname)).map((item) => item.label);
 
-describe("STUDIO_NAV", () => {
+describe("CREATOR_NAV", () => {
 	it("is the creator's top-level pages, in the sidebar's order", () => {
-		expect(STUDIO_NAV.map((place) => place.label)).toEqual([
+		expect(CREATOR_NAV.map((place) => place.label)).toEqual([
 			"Projects",
 			"Works",
 			"Posts",
@@ -18,7 +18,7 @@ describe("STUDIO_NAV", () => {
 	});
 
 	it("lists Admin's three operational pages in the order the sidebar draws them below the divider", () => {
-		expect(STUDIO_ADMIN_PAGES.map((page) => page.label)).toEqual([
+		expect(CREATOR_ADMIN_PAGES.map((page) => page.label)).toEqual([
 			"Payments",
 			"Orders",
 			"Analytics",
@@ -26,7 +26,7 @@ describe("STUDIO_NAV", () => {
 	});
 });
 
-describe("isStudioNavActive", () => {
+describe("isCreatorNavActive", () => {
 	it("marks exactly one top-level page on each creator-side page", () => {
 		expect(active("/creator/projects")).toEqual(["Projects"]);
 		expect(active("/creator/works")).toEqual(["Works"]);

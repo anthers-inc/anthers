@@ -206,7 +206,7 @@ export function isBuildType(type: string): boolean {
 /**
  * The Work kinds that carry an ordered set of source files in `work_source_files`: the
  * paged kinds, whose set renders into the pages a user turns, and the image kind,
- * whose set IS the gallery the Work displays. The set routes and the Studio's set
+ * whose set IS the gallery the Work displays. The set routes and the creator side's set
  * editor are shared by both families; what differs is what the set becomes.
  */
 export const SOURCE_SET_WORK_TYPES = [
@@ -322,7 +322,7 @@ export function isOwnThumbnail(type: string): boolean {
  * or a service is described rather than uploaded.
  *
  * 🚨 **A Work of these kinds exists before its file does, and that is the design** (Parker,
- * 2026-09-16). The Studio creates the Work the moment a file is picked and uploads into it
+ * 2026-09-16). The creator side creates the Work the moment a file is picked and uploads into it
  * while the creator fills in its details, so a Work of one of these kinds with no `sourceKey`
  * is an upload still in flight or one that never finished. Release refuses it
  * (`media_missing`), because processing cannot be waited on for a file that is not there.
@@ -443,7 +443,7 @@ const ANTHERS_DOMAIN = "anthers.org";
  * address is fine and means the Work has no browser build.
  *
  * The address becomes the `src` of the Work page's "Play in Browser" iframe, so the server
- * refuses a bad one on the way in, the serializer refuses to hand one out, and the Studio form
+ * refuses a bad one on the way in, the serializer refuses to hand one out, and the creator-side form
  * shows the same reason before anybody submits.
  *
  * 🚨 **https only, and the check is here rather than trusted to the renderer.** React replaces a

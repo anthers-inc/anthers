@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Studio's post-edit address — a **redirect only**, since 2026-10-16: a post's
+ * The creator side's post-edit address — a **redirect only**, since 2026-10-16: a post's
  * editing surface is the post's own page (`pages/PostPage.tsx` carries the ruling and
- * the inline editor), the Work pattern (`studio/WorkEditPage.tsx`) applied to posts.
- * The route stays because it is a published address: Studio rows, the Dashboard's
+ * the inline editor), the Work pattern (`creator/WorkEditPage.tsx`) applied to posts.
+ * The route stays because it is a published address: creator-side rows, the Dashboard's
  * Schedule panel and bookmarks round it, and the redirect keeps them honest — the
- * Studio stopped having a page of its own for the work, and its addresses walk to the
+ * the creator side stopped having a page of its own for the work, and its addresses walk to the
  * place that now owns it.
  */
 
+import { creatorUrl } from "@anthers/web-shared/creator";
 import { postUrl } from "@anthers/web-shared/postUrl";
 import { Link, Navigate, useParams } from "@anthers/web-shared/router";
 import { client } from "@anthers/web-shared/rpc";
-import { studioUrl } from "@anthers/web-shared/studio";
 import type { Post } from "@anthers/web-shared/types";
 import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import { useEffect, useState } from "react";
@@ -55,7 +55,7 @@ export default function PostEditPage() {
 				<p className="mt-2 text-sm text-base-content/60">
 					It may have been deleted, or it belongs to someone else.
 				</p>
-				<Link to={studioUrl("/posts")} className="btn btn-primary btn-sm mt-6">
+				<Link to={creatorUrl("/posts")} className="btn btn-primary btn-sm mt-6">
 					Back to your Posts
 				</Link>
 			</div>

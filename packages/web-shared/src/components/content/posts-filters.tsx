@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Studio's Posts page's sidebar filters — SEARCH over the title and tags, and STATUS
- * (published, scheduled, draft) — registered below the Studio nav by the page that binds
- * them. The Studio listing tables' sections' twin (`works-filters.tsx`,
+ * The creator side's Posts page's sidebar filters — SEARCH over the title and tags, and STATUS
+ * (published, scheduled, draft) — registered below the creator navigation by the page that binds
+ * them. The creator-side listing tables' sections' twin (`works-filters.tsx`,
  * `projects-filters.tsx`), with this page's own vocabulary: a post has no access ladder
  * and no media to type — it announces, and its states are the three the lifecycle has.
  */
@@ -14,7 +14,7 @@ import {
 	sectionHeadingClass,
 	sectionTitleClass,
 	sectionTitleRowClass,
-} from "./studio-filter-classes";
+} from "./creator-filter-classes";
 
 const STATUSES = [
 	{ id: "", label: "All" },

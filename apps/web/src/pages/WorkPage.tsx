@@ -74,11 +74,11 @@ import {
 import WorkMediaFrame from "../components/work/WorkMediaFrame";
 import WorkSideColumn, { ShowingsStub } from "../components/work/WorkSideColumn";
 import { WorkTagChips } from "../components/work/WorkTags";
+import { RatingMatrixReadOnly } from "../creator/RatingMatrix";
 import { pageShowsDeliverable, reportExternalActivity, useAttentionClaim } from "../lib/attention";
 import { publicAccessSpent, useMeteredBudget } from "../lib/public-access";
 import { useShareToken, withShareToken } from "../lib/share-link";
 import { useWorkVersionHistory } from "../lib/version-history";
-import { RatingMatrixReadOnly } from "../studio/RatingMatrix";
 
 // The owner's editing surface, fetched only when the owner opens their own Work.
 const OwnerWorkEditor = lazy(() => import("../components/work/OwnerWorkEditor"));

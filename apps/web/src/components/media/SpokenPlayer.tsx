@@ -13,7 +13,7 @@
  * ## Two ownership modes, and only one renders an element
  *
  * - **Local** (default): the page owns a `<audio>` element, a claim, resume writes and
- *   the meter's wall — the Studio preview's mode, and the Work page's when the account's
+ *   the meter's wall — the creator-side preview's mode, and the Work page's when the account's
  *   Use Persistent Miniplayer is off.
  * - **Bar-driven** (`persistent` set to the Work's queue track): pressing play queues
  *   the track into `MediaPlayerProvider` — the persistent footer bar, which survives
@@ -77,12 +77,12 @@ interface SpokenPlayerProps {
 	stage?: boolean;
 	/**
 	 * Restore from a remembered position and persist as it moves. Off only where resume
-	 * would be a lie — the Studio's own preview, which is not the listening the Work is for.
+	 * would be a lie — the creator side's own preview, which is not the listening the Work is for.
 	 */
 	remember?: boolean;
 	/**
 	 * Whose Time Pool minutes this playback earns. Omit on surfaces where playback
-	 * shouldn't be credited (previews, the Studio); the player then just plays.
+	 * shouldn't be credited (previews, the creator side); the player then just plays.
 	 * Bar-driven playback claims through the bar instead, so this never double-claims.
 	 */
 	attention?: { creatorId: number | null; workId: number | null };

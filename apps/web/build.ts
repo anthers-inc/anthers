@@ -30,7 +30,7 @@ const result = await Bun.build({
 	},
 	// Route-level chunks. Without this Bun INLINES every dynamic import, so the eight
 	// React.lazy authoring pages in App.tsx ship to every user (+484 KB) instead of
-	// loading when someone opens the Studio.
+	// loading when someone opens the creator side.
 	splitting: true,
 	// Root-absolute asset URLs (/chunk-*.js) so deep SPA routes resolve them from
 	// the site root. Without this, refreshing e.g. /user/project requests the JS
