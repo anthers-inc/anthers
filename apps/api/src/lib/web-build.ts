@@ -156,7 +156,7 @@ export function mintPlayToken(workId: number, ttlSeconds: number, env: Env = pro
  * Mint a Work-scoped media token for an account.
  *
  * ⚠️ **This is the shell's missing credential, not a second session.** A packaged webview
- * serves from `tauri.localhost`, where the `.anthers.org` session cookie is never sent, and
+ * serves from `tauri.localhost`, where the site's host-only session cookie is never sent, and
  * a `<video>`, `<audio>` or hls.js request cannot carry the bearer header the rest of the
  * app uses. The token rides the media URL instead: it names the account and the Work, is
  * signed, expires with the play session, and is accepted only by the delivery door — where
