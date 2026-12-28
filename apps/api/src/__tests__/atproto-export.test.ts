@@ -14,7 +14,7 @@ import { eq } from "drizzle-orm";
 import { unzipSync } from "fflate";
 import app from "../index";
 import { buildAtprotoExport } from "../services/atproto-export.js";
-import { gatedSpaceUri, studioSpaceUri, syncCreatorSpace } from "../services/creator-space.js";
+import { creatorSpaceUri, gatedSpaceUri, syncCreatorSpace } from "../services/creator-space.js";
 import { CREATOR_SPACE_COLLECTIONS } from "../services/creator-space-records.js";
 import { managingAppFor } from "../services/managing-app.js";
 import { USER_SPACE_COLLECTIONS } from "../services/space-records.js";
@@ -88,7 +88,7 @@ describe("the AT Protocol export", () => {
 		expect(row?.atprotoExportedAt).not.toBeNull();
 	});
 
-	it("carries a creator's studio and a gated Work's space alongside the Library", async () => {
+	it("carries a creator's private space and a gated Work's space alongside the Library", async () => {
 		const ctx = await spaceContext();
 		const mediaKey = `creators/${ctx.userId}/media/nightjar.epub`;
 		await storage.upload(mediaKey, SAVE, "application/epub+zip");
@@ -105,7 +105,7 @@ describe("the AT Protocol export", () => {
 			managingApp: managingAppFor("http://localhost:4321"),
 			fetchImpl: ctx.pds.fetch,
 		});
-		const studio = studioSpaceUri(ctx.did);
+		const ownSpace = creatorSpaceUri(ctx.did);
 		const gated = gatedSpaceUri(ctx.did, work.publicId);
 
 		try {
@@ -116,13 +116,13 @@ describe("the AT Protocol export", () => {
 			if (!built.ok) throw new Error(`export failed: ${built.reason}`);
 
 			expect(built.manifest.spaces.map((space) => space.spaceUri).sort()).toEqual(
-				[ctx.spaceUri, studio, gated].sort(),
+				[ctx.spaceUri, ownSpace, gated].sort(),
 			);
 			const files = unzipSync(built.zip);
 			const names = Object.keys(files);
-			const studioDir = `spaces/org.anthers.creatorSpace/self`;
+			const ownSpaceDir = `spaces/org.anthers.creatorSpace/self`;
 			const gatedDir = `spaces/org.anthers.creatorSpace/${work.publicId}`;
-			expect(names).toContain(`${studioDir}/records.json`);
+			expect(names).toContain(`${ownSpaceDir}/records.json`);
 			expect(names).toContain(`${gatedDir}/records.json`);
 
 			const gatedRecords = JSON.parse(

@@ -250,7 +250,7 @@ export const MONEY_FLOWS = {
 /**
  * The storefronts a creator actually compares us with, and their revenue share.
  *
- * Generated rather than typed into the creator side because the wiki's *How Anthers Talks About Itself* § Comparisons binds every
+ * Generated rather than typed into the Creator side because the wiki's *How Anthers Talks About Itself* § Comparisons binds every
  * comparison to **all-in against all-in** — a rival's take-home has to be computed from
  * the same card fee ours is, and must move when that fee moves. `absorbsProcessing` is
  * Valve's model: their 30% covers the card cost, so nothing further comes off.

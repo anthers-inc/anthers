@@ -15,10 +15,10 @@
  * deploy can clobber live config that exists only in App Platform. It is to make the
  * drift **loud**: accept that the two diverge, and have something say so out loud.
  *
- * ⚠️ **The creator side is not a second app and `.do/studio.app.yaml` does not exist.** The
- * Studio merged into `apps/web` at `/studio` on 2026-08-11 and the `anthers-studio` app
- * was deleted; anything here describing two covered apps is describing a shape the repo
- * left behind. Adding a second entry to `SPECS` needs a second app to actually exist.
+ * ⚠️ **The Creator side is not a second app and `.do/studio.app.yaml` does not exist.** The
+ * Creator side merged into `apps/web` at `/studio` on 2026-08-11 and the `anthers-studio`
+ * app was deleted; anything here describing two covered apps is describing a shape the
+ * repo left behind. Adding a second entry to `SPECS` needs a second app to actually exist.
  *
  * WHAT IT COMPARES, and why not a raw diff: live SECRET values come back encrypted
  * (`EV[1:...]`), so a textual diff is pure noise and would be ignored within a week.
@@ -62,7 +62,7 @@ import {
  *
  * ⚠️ One entry, and the surrounding prose has not caught up. This list and this file's
  * header both still describe covering `anthers-studio` / `.do/studio.app.yaml` — that app
- * was deleted on 2026-08-11 when the Studio merged into `apps/web` at `/studio`, and its
+ * was deleted on 2026-08-11 when the Creator side merged into `apps/web` at `/studio`, and its
  * spec went with it. Left as a note rather than a silent tidy because the reasoning it
  * carried is still the live one: a spec that exists only in App Platform is a single point
  * of loss, since apps cannot be transferred between DigitalOcean accounts and have to be
@@ -228,7 +228,7 @@ async function diffSpec({ path, idEnv }: { path: string; idEnv: string }): Promi
 	 * while production ran `.anthers.org` on the api component, and this tool's first
 	 * report described it as a scope mismatch. Acting on that reading would have removed
 	 * a domain-scoped session cookie: every live session stranded (a cookie set with a
-	 * domain can only be cleared with the same domain) and the Studio subdomain, which
+	 * domain can only be cleared with the same domain) and the Creator side's subdomain, which
 	 * authenticates with it, signed out.
 	 */
 	const relocated: string[] = [];

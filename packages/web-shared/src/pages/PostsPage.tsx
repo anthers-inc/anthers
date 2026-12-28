@@ -7,7 +7,7 @@
  * to the object that carries the least. Anthers has three clean objects and the tabs now
  * divide along them: the Catalog owns Projects and Works, this owns posts.
  *
- * A post announces and carries no access of its own — see the wiki's *What You Can Publish*.
+ * A post announces and carries no access of its own — see the wiki's *Types of Works*.
  * Nothing here gates, prices or releases anything, and that absence is the model rather than
  * an omission.
  *

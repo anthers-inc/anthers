@@ -2,7 +2,7 @@
 /**
  * The creator emails Anthers sends, and the one place their preference vocabulary lives.
  *
- * These are the transaction mails a creator can turn off from the creator side's Communications
+ * These are the transaction mails a creator can turn off from the Creator side's Communications
  * table: a sale on their work, a refund on one, and a payout to their balance. They are
  * `none` or `email` — there is no app-notification counterpart for a receipt, so a second
  * value would be a control that means nothing.

@@ -11,10 +11,10 @@
  * 🚨 **Every authorization decision about a Project goes through this module.** The old
  * routes compared `projects.creatorId` to the signed-in user, which is still correct for the
  * publisher and wrong for every collaborator. A route that keeps that comparison is a route
- * where the second owner cannot edit, add a Work, or see the Project in their own Studio.
+ * where the second owner cannot edit, add a Work, or see the Project on their Creator side.
  *
  * A Project carries no access, no purchases and no Time Pool minutes, so unlike a Work there
- * is no money or access path reading this set. The owner set is what the Studio, the profile
+ * is no money or access path reading this set. The owner set is what the Creator side, the profile
  * catalog and the display read; the helpers return ids in publisher-first order because the
  * display wants the publisher to lead.
  */
@@ -55,7 +55,7 @@ export async function projectOwnerIds(projectId: number): Promise<number[]> {
 	return [publisher.creatorId, ...collaborators.map((row) => row.creatorId)];
 }
 
-/** Batch form of {@link projectOwnerIds}, for a profile grid or the Studio's table. */
+/** Batch form of {@link projectOwnerIds}, for a profile grid or the Creator side's table. */
 export async function projectOwnerIdsForProjects(
 	projectIds: readonly number[],
 ): Promise<Map<number, number[]>> {

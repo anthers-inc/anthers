@@ -47,7 +47,7 @@ export const LIBRARY_TYPE_OPTIONS: { value: ContentType; label: string }[] = [
 	{ value: "music", label: "Music" },
 	{ value: "audio", label: "Audio" },
 	{ value: "image", label: "Image" },
-	// Each is one PDF, rendered to pages after it lands; *What You Can Publish* says which is which.
+	// Each is one PDF, rendered to pages after it lands; the wiki's *Types of Works* says which is which.
 	{ value: "comic", label: "Comic" },
 	{ value: "ebook", label: "Book" },
 	{ value: "game", label: "Game" },

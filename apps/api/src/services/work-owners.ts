@@ -11,10 +11,10 @@
  * 🚨 **Every authorization decision about a Work goes through this module.** The old
  * routes compared `works.creatorId` to the signed-in user, which is still correct for the
  * publisher and wrong for every collaborator. A route that keeps that comparison is a route
- * where the second owner cannot edit, upload, delete, or see the Work in their own Studio.
+ * where the second owner cannot edit, upload, delete, or see the Work on their Creator side.
  *
  * The owner set is also what the money and display paths read: a Work's purchases split
- * across these ids, and every owner's profile and Studio lists it. The helpers return ids
+ * across these ids, and every owner's profile and Creator side list it. The helpers return ids
  * in publisher-first order — the display and the split both want the publisher to lead.
  */
 import { db } from "@anthers/db/client";

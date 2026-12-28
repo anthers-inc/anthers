@@ -28,7 +28,7 @@
  * fixture — the creator is the instance's, and `--purchase` accepts only the instance's
  * slugs.
  *
- * Spec: the Anthers wiki, `70-79 Testing & QA/70 - User Gauntlet.md`
+ * Spec: the Anthers wiki, `80-89 Development/81 Testing/81.03 The User Gauntlet.md`
  */
 
 import { cycleKeyFor } from "@anthers/shared/billing-cycle";

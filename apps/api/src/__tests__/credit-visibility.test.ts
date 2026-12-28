@@ -8,7 +8,7 @@
  * 1. **The overlay.** An unaccepted identity-credit is withheld from everyone except the
  *    person it names and the Work's creator; an accepted one resolves to a handle and never
  *    ships a bare `did:` string on the user path; a named credit is untouched in every
- *    case. The OWNER shape keeps the stored identity verbatim — the Studio round-trips
+ *    case. The OWNER shape keeps the stored identity verbatim — the Creator side round-trips
  *    `contributor` on save, so a resolved name there would destroy the acceptance linkage.
  * 2. **The notification.** Making a credit public — releasing the Work, or changing
  *    credits on a released one — tells the person it names, once per (work, contributor,
@@ -222,8 +222,8 @@ describe("creditsForUser", () => {
 		expect(seen.find((c) => c.role === "Written by")?.contributor).toBe("Contributor Display Name");
 	});
 
-	it("keeps the raw did in the owner shape after acceptance, so a Studio save round-trips it", async () => {
-		// The Studio edit form loads `credits` from the owner serializer and sends
+	it("keeps the raw did in the owner shape after acceptance, so a Creator side save round-trips it", async () => {
+		// The Creator side's edit form loads `credits` from the owner serializer and sends
 		// `contributor` back verbatim on every save. The credit was accepted two tests ago
 		// and the display name is set, so this is the exact state that would silently
 		// destroy the linkage if the owner shape resolved: the acceptance row keys on the

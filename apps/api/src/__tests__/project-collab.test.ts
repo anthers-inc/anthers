@@ -4,7 +4,7 @@
  *
  * The suite exercises the properties the feature is for, not the UI: a Project is one row
  * with an owner set, an invitation is private until accepted, every owner can edit and add
- * their own Works but only remove themselves, the Project appears in each owner's Studio and
+ * their own Works but only remove themselves, the Project appears in each owner's Creator side and
  * profile, and the publisher role can be handed over without changing the Project or anyone's
  * ownership. The image namespace is the Project's own, so none of these moves a byte.
  */
