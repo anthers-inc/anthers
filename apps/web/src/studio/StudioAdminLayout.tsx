@@ -5,7 +5,7 @@
  * It registers Admin's subpages in the sidebar's page-content slot, so they draw below the
  * persistent divider while an Admin page is open — the same place Settings and the three
  * listings register their own rows — rather than as nested rows under the Admin row in the
- * top-level nav. `/studio/admin` is Admin's own address and forwards to Payments.
+ * top-level nav. `/creator/admin` is Admin's own address and forwards to Payments.
  */
 import { Link, Outlet, useLocation } from "@anthers/web-shared/router";
 import { useSidebar } from "@anthers/web-shared/sidebar";

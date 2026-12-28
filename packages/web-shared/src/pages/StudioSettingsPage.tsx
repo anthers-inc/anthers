@@ -18,7 +18,7 @@
  * now that the header carries no account menu at all.
  *
  * ⚠️ **Payout setup is not here.** Its surface is the Studio's Payments tab
- * (`/studio/payments`), which is also where Connect's return legs land and where Stripe's
+ * (`/creator/payments`), which is also where Connect's return legs land and where Stripe's
  * requirements, schedule and balance are shown. A Settings card that only linked there
  * was redundant with the nav (removed 2026-10-19).
  */
@@ -40,6 +40,7 @@ import { RequestFailure, useResource } from "../lib/request-state";
 import { apiFetch } from "../lib/rpc";
 import { useSidebar } from "../lib/sidebar";
 import { sidebarRowClass } from "../lib/sidebar-row-class";
+import { studioUrl } from "../lib/studio";
 
 /** The order and copy of the Studio's Communications table. */
 const CREATOR_EMAIL_COPY: Record<CreatorEmailKind, { label: string; hint: string }> = {
@@ -520,7 +521,7 @@ function StudioSettingsSidebar({
 			{STUDIO_TABS.map((tab) => (
 				<a
 					key={tab.id}
-					href={`/studio/settings?tab=${tab.id}`}
+					href={studioUrl(`/settings?tab=${tab.id}`)}
 					aria-current={active === tab.id ? "page" : undefined}
 					className={sidebarRowClass(active === tab.id)}
 					onClick={(event) => {
@@ -633,8 +634,9 @@ export default function StudioSettingsPage() {
 
 	// The old Earnings tab is Payments now, and the retired General tab is gone with its
 	// duplicated account card. Both addresses redirect rather than fall silently to a default.
-	if (tabParam === "earnings") return <Navigate to="/studio/payments" replace />;
-	if (tabParam === "general") return <Navigate to="/studio/settings?tab=communications" replace />;
+	if (tabParam === "earnings") return <Navigate to={studioUrl("/payments")} replace />;
+	if (tabParam === "general")
+		return <Navigate to={studioUrl("/settings?tab=communications")} replace />;
 
 	return (
 		<div className="mx-auto w-full min-w-0 max-w-7xl px-4 py-8 sm:px-6">

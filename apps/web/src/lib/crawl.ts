@@ -45,7 +45,7 @@ User-agent: *
 Allow: /
 
 # An account's own surfaces, and the doors into one.
-Disallow: /studio
+Disallow: /creator
 Disallow: /settings
 Disallow: /notifications
 Disallow: /cart

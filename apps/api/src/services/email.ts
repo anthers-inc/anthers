@@ -1070,7 +1070,7 @@ export function renderPayoutReceiptEmail(args: {
 				total: args.amount,
 			})}
 			<p style="margin:0 0 18px;"><strong style="color:${MEADOW.ink};">${usd(args.amount)}</strong> is in your account's balance now. Moving it to your bank is your choice, whenever you like — that payout, and its fee, stays yours.</p>
-			<p style="margin:0 0 18px;"><a href="${frontendUrl()}/studio/payments" style="color:${BRAND};">Your balance and transfer record</a> are on your Creator Payments page.</p>
+			<p style="margin:0 0 18px;"><a href="${frontendUrl()}/creator/payments" style="color:${BRAND};">Your balance and transfer record</a> are on your Creator Payments page.</p>
 			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">You're receiving this because receipt emails are on for your creator account; you can turn them off in Creator Settings. Anthers keeps none of this money.</p>`,
 		),
 	};
