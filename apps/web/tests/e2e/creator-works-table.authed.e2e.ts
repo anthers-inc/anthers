@@ -275,16 +275,21 @@ test("the sidebar filters move the rows and ride the URL", async ({ page, contex
 	await page.getByRole("button", { name: "Clear filters" }).click();
 	await expect(page.locator("tbody tr").first()).toBeVisible();
 
-	// The work-type filter isolates the one service Work this run made.
+	// The work-type filter narrows the table to Service Works and keeps this run's row.
+	// Other specs share the fixture account and may hold a Service Work of their own
+	// while this walk runs, so compare against the unfiltered size rather than expecting
+	// exactly one row.
+	const allRows = await page.locator("tbody tr").count();
 	await page.locator("aside").getByRole("button", { name: "Service", exact: true }).click();
 	await expect(page).toHaveURL(/type=service/);
-	await expect(page.locator("tbody tr")).toHaveCount(1);
 	await expect(rowFor(page, title)).toBeVisible();
+	await expect.poll(async () => page.locator("tbody tr").count()).toBeLessThan(allRows);
 
 	// And the URL is the shareable state — a fresh navigation onto the filtered URL
-	// shows the same single row, then the sidebar's All resets it.
+	// holds the same narrowed view, then the sidebar's All resets it.
 	await page.goto("/creator/works?type=service");
-	await expect(page.locator("tbody tr")).toHaveCount(1);
+	await expect(rowFor(page, title)).toBeVisible();
+	await expect.poll(async () => page.locator("tbody tr").count()).toBeLessThan(allRows);
 	await page.locator("aside").getByRole("button", { name: "All", exact: true }).click();
 	await expect(page).not.toHaveURL(/type=/);
 	await expect(rowFor(page, title)).toBeVisible();
