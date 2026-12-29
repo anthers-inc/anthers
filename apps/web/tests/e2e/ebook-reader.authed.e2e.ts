@@ -303,9 +303,13 @@ test("the reading hairline at the top of the stage follows the book's progress",
 	await expect(reader).toContainText("Section 3 of 3");
 	await expect.poll(chromeFraction, { timeout: 10_000 }).toBeGreaterThan(0.9);
 	await expect.poll(() => hairlineFraction(page), { timeout: 10_000 }).toBeGreaterThan(0.9);
-	expect(Math.abs((await hairlineFraction(page)) - (await chromeFraction()))).toBeLessThanOrEqual(
-		0.02,
-	);
+	// The fill takes its 200ms settle from the turn to the end of the book; poll the gap
+	// until the transition lands rather than comparing mid-flight.
+	await expect
+		.poll(async () => Math.abs((await hairlineFraction(page)) - (await chromeFraction())), {
+			timeout: 10_000,
+		})
+		.toBeLessThanOrEqual(0.02);
 
 	const atEnd = await hairlineFraction(page);
 	await reader.getByRole("button", { name: "Previous page" }).click();
