@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { isEmptySecret, secretPlaintextLength } from "./do-spec";
+import { isEmptySecret, liveOnlyComponents, secretPlaintextLength } from "./do-spec";
 
 /** `EV[1:<24-byte nonce>:<sealed box>]`, where the box is a 16-byte GCM tag + ciphertext. */
 function ev(plaintextBytes: number): string {
@@ -61,6 +61,35 @@ describe("isEmptySecret", () => {
 	test("a malformed blob is not guessed at", () => {
 		expect(isEmptySecret({ key: "K", value: "EV[1:only-two-fields]" })).toBe(false);
 		expect(isEmptySecret({ key: "K", value: "EV[" })).toBe(false);
+	});
+});
+
+describe("liveOnlyComponents", () => {
+	test("a static site the committed spec replaced with a service is a removal", () => {
+		const live = {
+			services: [{ name: "api" }, { name: "web" }],
+			static_sites: [{ name: "admin" }],
+		};
+		const committed = {
+			services: [{ name: "api" }, { name: "web" }, { name: "admin" }],
+		};
+		expect(liveOnlyComponents(live, committed)).toEqual(["static_sites/admin"]);
+	});
+
+	test("declared components of every kind are kept", () => {
+		const spec = {
+			services: [{ name: "api" }],
+			workers: [{ name: "worker" }],
+			jobs: [{ name: "migrate" }],
+			static_sites: [{ name: "site" }],
+		};
+		expect(liveOnlyComponents(spec, spec)).toEqual([]);
+	});
+
+	test("a component dropped from a declared kind is still a removal", () => {
+		const live = { services: [{ name: "api" }, { name: "old" }] };
+		const committed = { services: [{ name: "api" }] };
+		expect(liveOnlyComponents(live, committed)).toEqual(["services/old"]);
 	});
 });
 
