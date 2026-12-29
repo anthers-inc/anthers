@@ -71,6 +71,29 @@ export interface ReleaseNotesEntry {
  */
 export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 	{
+		version: "2026.12.11",
+		date: "2026-12-28",
+		lede: "The Creator side moved onto its own address, Work pages and media players received a visual pass, and pricing, Terms and take-home figures now account for Stripe's tax-calculation fee.",
+		entries: [
+			"Where Stripe Tax calculates sales tax, Stripe's tax-calculation fee now comes off the creator's side at cost, and the pricing pages, take-home figures, legal Terms and pages quoting a creator's take-home show it.",
+			"The Creator side moved to `/creator` with old links redirecting to their new addresses, and the Resources hub and pay-comparison page retired to the wiki, where the navigation and the remaining Resources links now point.",
+			"Site cookies became host-only on `anthers.org`, and `www.anthers.org` redirects to the apex so a sign-in started on one host stays valid on the other.",
+			"A Work's description moved under its byline, the Work's details and reviews share one tab row, and a gated Work's tile keeps its kind's poster and names the level that clears it.",
+			"Audio Works show their cover, title and length inside the player stage, the video player's play overlay and controls fade smoothly while a chapter change is announced, and on phones the video picture fills its stage.",
+			"The comic reader turns pages and panels instead of swapping them, and reading Work stages show a hairline reading-progress mark.",
+			"On the Creator side, the Works table leads with each Work's title and thumbnail and moves Delete into a row menu, the ratings matrix fits a 1440-wide window, and scheduled release dates wrap inside their column.",
+			"A creator's pinned post now leads their profile, creators can leave a Project or Work from its Collaborators row, and a Project cover uploaded during creation now appears on Project pages, Library cards and the music player.",
+			"Media uploads show a moving progress bar that settles to a check when the file attaches, and a confirmed release plays a short confirmation beat.",
+			"Changing a cart line's quantity now re-quotes once the change saves, so the displayed price matches the count shown.",
+			"The packaged Android app loads a signed-in user's content preferences after the session token arrives, so blur and hide settings stay in effect across launches.",
+			"The share sheet says a share link or embed draws on the sharer's existing monthly Public Access allowance, up to its relay ceiling, rather than describing a separate budget.",
+			"Accessibility fixes added visible keyboard focus rings across the shell, marketing header and signup handle fields, a skip link to main content in both layouts, named landmarks, heading and definition-list order, higher-contrast muted labels, and a cart link whose accessible name includes its item count.",
+			"Work placeholders and empty states now name the kind of Work for screen readers and no longer describe where controls sit on the page, and the setup checklist button's spoken name includes its visible count.",
+			"The admin console refuses to be framed by another page and fails closed when its host is not configured, and streaming playlists are refused before media probing so their segments cannot direct the server to arbitrary addresses.",
+			"The published Lexicon descriptions for the Creator side were refreshed.",
+		],
+	},
+	{
 		version: "2026.12.10",
 		date: "2026-12-21",
 		lede: "Pages across the site load less JavaScript, list images wait until they scroll into view, and fixes reached creator edits, the comic and video readers, and failed reads.",
