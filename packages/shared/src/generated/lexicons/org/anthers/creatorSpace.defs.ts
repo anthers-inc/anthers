@@ -12,7 +12,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** The space a creator owns for the private half of their Work: the draft only they can read, and the manifest a gated Work's audience can. The key `self` is the creator's own studio space, and a Work's durable public id is that Work's gated space. One type carries both because the collections are the same and the policy is what differs. */
+/** The space a creator owns for the private half of their Work: the draft only they can read, and the manifest a gated Work's audience can. The key `self` is the creator's own private space, and a Work's durable public id is that Work's gated space. One type carries both because the collections are the same and the policy is what differs. */
 const main = /*#__PURE__*/ l.space("any", $nsid, [/*#__PURE__*/ l.typedRef(() => AnthersDraft.main),/*#__PURE__*/ l.typedRef(() => AnthersManifest.main)]);
 
 export { main };
