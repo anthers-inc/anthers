@@ -142,4 +142,14 @@ describe("workTypeFacts", () => {
 			expect(workTypeFacts(type).points.join(" ")).toContain("Nothing is uploaded");
 		}
 	});
+
+	it("shows a fallback instead of throwing for a Work kind this build does not know", () => {
+		// `kind` is an open set in the published org.anthers.work Lexicon, so a record
+		// written by a newer build can name a medium this one has no facts for.
+		for (const type of ["hologram", "toString", "__proto__"]) {
+			const facts = workTypeFacts(type);
+			expect(facts.heading, type).toBe("What this build knows about this Work kind");
+			expect(facts.points.join(" "), type).toContain("does not recognize this Work kind");
+		}
+	});
 });
