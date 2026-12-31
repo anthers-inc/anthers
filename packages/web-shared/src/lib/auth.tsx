@@ -246,9 +246,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 		// app's real page replaces. The token went with it, the page asked "who am I" without
 		// one, and a perfectly good session rendered as a signed-out app. Pulling on boot
 		// cannot be mistimed: this page is the one that exists.
+		//
+		// ⚠️ **Only an older Android shell that has no transport needs this pull.** A holding
+		// shell supplies `fetch` and keeps the session natively, so asking for `session_token`
+		// would hand the token into JavaScript for no reason; its `refreshUser` goes through
+		// the transport and already carries the bearer.
 		void (async () => {
 			const native = nativeRuntime();
-			if (native?.platform === "android") {
+			if (native?.platform === "android" && !native.fetch) {
 				try {
 					const { invoke } = await import("@tauri-apps/api/core");
 					const token = await invoke<string | null>("session_token");

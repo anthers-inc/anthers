@@ -49,6 +49,36 @@ export interface NativeTransportResponse {
 /** A shell's replacement HTTP transport; see the `NativeRuntime` docblock. */
 export type NativeTransport = (request: NativeTransportRequest) => Promise<NativeTransportResponse>;
 
+/** What every shell runtime carries, however it holds the session. */
+interface NativeRuntimeBase {
+	/** Which shell this is. */
+	platform: NativePlatform;
+	/** Absolute API origin, e.g. "https://anthers.org". No trailing slash. */
+	apiBaseUrl: string;
+}
+
+/** How a shell holds the session: a transport (holding) or a token getter (older shell). */
+type NativeSessionFields =
+	| {
+			/** The shell transport; present means the shell holds the session itself. */
+			fetch: NativeTransport;
+			/** Never called while `fetch` is present; a holding shell omits it. */
+			getToken?(): string | null;
+			/** Called only when a sign-in result still carries a token; omitted by a holding shell. */
+			setToken?(token: string | null): void;
+	  }
+	| {
+			/** No transport: the web client reads `getToken()` and sends the bearer itself. */
+			fetch?: undefined;
+			/** The session token, or null before sign-in completes. */
+			getToken(): string | null;
+			/** Replace the token the shell holds, where the shell keeps it outside JS. */
+			setToken?(token: string | null): void;
+	  };
+
+/** The desktop shell's original shape, from before the runtime carried a platform. */
+type LegacyDesktopRuntime = { apiBaseUrl: string } & NativeSessionFields;
+
 /**
  * Runtime injected by a packaged Anthers shell — the desktop app or the mobile app — on
  * `globalThis.__ANTHERS_NATIVE__`.
@@ -102,8 +132,9 @@ export type NativeTransport = (request: NativeTransportRequest) => Promise<Nativ
  *     `name` is `"AbortError"`).
  *   - `onUploadProgress` — optional `(loaded, total) => void`, called as request body
  *     bytes leave the client, both in bytes (for a `form` body, both count encoded
- *     multipart bytes). `total` is null when unknown. Upload UIs draw their bar from it; a shell
- *     that cannot report progress may not call it and the UI falls back to indeterminate.
+ *     multipart bytes). `total` is null when unknown. Upload UIs draw their bar from it;
+ *     a shell that cannot report progress may not call it and the UI falls back to
+ *     indeterminate.
  *
  * The promise resolves to `NativeTransportResponse` for EVERY HTTP answer, including 4xx
  * and 5xx:
@@ -121,31 +152,26 @@ export type NativeTransport = (request: NativeTransportRequest) => Promise<Nativ
  * 200 whose body is HTML (a server answering every path with `index.html`) still makes
  * `res.json()` throw and remains an error at the call site. No cookies are involved; the
  * bearer is the whole credential.
+ *
+ * ## Sign-in and holding the session
+ *
+ * A **holding shell** supplies `fetch` and injects only `{ platform, apiBaseUrl, fetch }`
+ * — no `getToken` and no `setToken`. Its `await_sign_in` and `complete_sign_in` commands
+ * return `{ persistence: "keychain" | "memoryOnly" }` with no `token` (absent, `null` and
+ * `""` all mean the shell already holds the session). The web client treats that as a
+ * completed sign-in, refreshes `/api/auth/me` through the transport, and calls neither
+ * `setToken` nor `getToken`; in particular it never sends `setToken(null)`, which would
+ * clear the shell's session. The Android boot pull of `session_token` is skipped whenever
+ * `fetch` is present.
+ *
+ * An **older shell** supplies no `fetch`, so it must supply `getToken()` (and may supply
+ * `setToken`); its sign-in commands return `{ token: string, persistence }`. A sign-in
+ * result that carries a non-empty token string is handed to `setToken(token)`;
+ * `getToken()` is still read for requests. The union below encodes exactly that: a runtime
+ * with `fetch` requires neither token accessor, while one without it requires
+ * `getToken()`.
  */
-export interface NativeRuntime {
-	/** Which shell this is. */
-	platform: NativePlatform;
-	/** Absolute API origin, e.g. "https://anthers.org". No trailing slash. */
-	apiBaseUrl: string;
-	/** The session token, or null before sign-in completes. */
-	getToken(): string | null;
-	/** Replace the token the shell holds, where the shell keeps it outside JS. */
-	setToken?(token: string | null): void;
-	/**
-	 * Optional shell transport. When present it carries every API request and upload
-	 * and the web client never calls `getToken()`; see the docblock above for the exact
-	 * request and response contract.
-	 */
-	fetch?: NativeTransport;
-}
-
-/** The desktop shell's original shape, from before the runtime carried a platform. */
-interface LegacyDesktopRuntime {
-	apiBaseUrl: string;
-	getToken(): string | null;
-	setToken?(token: string | null): void;
-	fetch?: NativeTransport;
-}
+export type NativeRuntime = NativeRuntimeBase & NativeSessionFields;
 
 /**
  * The shell's runtime, or null in a browser.

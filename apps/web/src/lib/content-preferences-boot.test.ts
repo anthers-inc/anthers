@@ -21,6 +21,7 @@ import {
 	DEFAULT_PREFERENCES,
 	useContentPreferences,
 } from "@anthers/web-shared/content-preferences";
+import type { NativeRuntime, NativeTransportRequest } from "@anthers/web-shared/rpc";
 import { act, createElement, render } from "../components/payments/render-hooks";
 
 const TOKEN = "EXAMPLE-session-token-not-a-real-credential";
@@ -143,6 +144,68 @@ describe("a packaged Android launch loads the account's content preferences", ()
 			expect(latest.mature).toBe("show");
 			expect(latest.adult).toBe("blur");
 			expect(document.body.textContent).toBe("show");
+		} finally {
+			view.unmount();
+		}
+	});
+});
+
+describe("a shell that holds the session natively", () => {
+	test("loads a signed-in launch through its transport without any token in JavaScript", async () => {
+		const requests: NativeTransportRequest[] = [];
+		const invoked: string[] = [];
+		const answer = (body: unknown) => ({
+			status: 200,
+			headers: { "content-type": "application/json" },
+			body: new TextEncoder().encode(JSON.stringify(body)),
+		});
+		// No `getToken` and no `setToken`: the holding shell's runtime injects only these.
+		const runtime: NativeRuntime = {
+			platform: "android",
+			apiBaseUrl: "http://api.anthers.test",
+			fetch: async (request) => {
+				requests.push(request);
+				if (request.url.endsWith("/api/auth/me")) return answer({ user: USER });
+				if (request.url.endsWith("/api/accounts/me/content-preferences")) return answer(SAVED);
+				return answer({});
+			},
+		};
+		(globalThis as { __ANTHERS_NATIVE__?: NativeRuntime }).__ANTHERS_NATIVE__ = runtime;
+		(globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+			invoke: (cmd: string) => {
+				invoked.push(cmd);
+				return Promise.resolve(null);
+			},
+			transformCallback: () => 1,
+			unregisterCallback: () => {},
+		};
+
+		let latest: ContentPreferences = DEFAULT_PREFERENCES;
+		function Probe() {
+			latest = useContentPreferences().prefs;
+			return createElement("output", null, latest.mature);
+		}
+
+		const view = render(
+			createElement(
+				AuthProvider,
+				null,
+				createElement(ContentPreferencesProvider, null, createElement(Probe)),
+			),
+		);
+		try {
+			for (let attempt = 0; attempt < 20 && latest.mature !== "show"; attempt++) {
+				await flush();
+			}
+			expect(latest.mature).toBe("show");
+			expect(latest.adult).toBe("blur");
+			expect(requests.map((r) => [r.method, r.url, r.auth])).toEqual([
+				["GET", "http://api.anthers.test/api/auth/me", "session"],
+				["GET", "http://api.anthers.test/api/accounts/me/content-preferences", "session"],
+			]);
+			// The old Android boot pull must not run: the shell holds the session, and
+			// `session_token` would hand it into JavaScript.
+			expect(invoked).toEqual([]);
 		} finally {
 			view.unmount();
 		}
