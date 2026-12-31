@@ -219,6 +219,85 @@ export async function recordDisputeClosed(dispute: Stripe.Dispute): Promise<void
 }
 
 /**
+ * Anthers' own status for a `disputes` row that records an early fraud warning rather
+ * than a chargeback.
+ *
+ * Stripe's warning object (`radar.early_fraud_warning`) carries no status of its own, so
+ * this word is ours; the `warning_` prefix is load-bearing, because every dispute count
+ * and the repeat flag exclude those rows as radar rather than a dispute that landed (see
+ * `services/admin-disputes.ts` and `disputeActivityRatio`).
+ */
+export const EARLY_FRAUD_WARNING_STATUS = "warning_early_fraud";
+
+/**
+ * Record an early fraud warning for a person to decide — the warning on a charge above
+ * the automatic refund line, or on a charge the automatic path cannot refund
+ * (`services/refunds.ts` owns that decision).
+ *
+ * The row lives in `disputes` because it joins the same list a person evaluates a
+ * chargeback against, beside the dispute flags (Parker, 2026-10-02): it names the
+ * charge's purchase or invoice and the buyer, carries the charge's amount and the
+ * issuer's `fraud_type` as the reason, and its `warning_early_fraud` status keeps it out
+ * of the dispute counts. Nothing is flipped — a warning is not a chargeback, so the
+ * buyer's access stays until a person decides — and it carries no evidence window.
+ *
+ * Idempotent on the warning's own Stripe id (`issfr_...`): a redelivered event finds the
+ * row already there and changes nothing, the unique constraint the mechanism (the same
+ * latch `recordDisputeCreated` uses).
+ */
+export async function recordEarlyFraudWarning(
+	warning: Stripe.Radar.EarlyFraudWarning,
+	charge: Stripe.Charge,
+): Promise<void> {
+	const intentId = refId(charge.payment_intent) ?? refId(warning.payment_intent);
+
+	// The same lookup `recordDisputeCreated` makes: every purchase on the intent, ordered
+	// so the row's one link is deterministic, and the invoice only when no purchase paid
+	// the charge. The list joins Work, creator and buyer through those links.
+	const purchaseRows = intentId
+		? await db
+				.select()
+				.from(purchases)
+				.where(eq(purchases.stripePaymentIntentId, intentId))
+				.orderBy(asc(purchases.id))
+		: [];
+	const purchase = purchaseRows[0] ?? null;
+
+	const invoiceRow = purchase
+		? null
+		: intentId
+			? await db
+					.select()
+					.from(invoices)
+					.where(eq(invoices.stripePaymentIntentId, intentId))
+					.limit(1)
+					.then((rows) => rows[0] ?? null)
+			: null;
+
+	const userId = purchase?.buyerId ?? invoiceRow?.userId ?? null;
+	// Stripe reports cents; the column holds dollars, the same conversion `recordDisputeCreated`
+	// makes.
+	const amount = new Decimal(charge.amount ?? 0).dividedBy(100).toFixed(2);
+
+	await db
+		.insert(disputes)
+		.values({
+			stripeDisputeId: warning.id,
+			stripeChargeId: charge.id,
+			stripePaymentIntentId: intentId,
+			amount,
+			currency: charge.currency ?? "usd",
+			reason: warning.fraud_type ?? "",
+			status: EARLY_FRAUD_WARNING_STATUS,
+			purchaseId: purchase?.id ?? null,
+			invoiceId: invoiceRow?.id ?? null,
+			userId,
+			evidenceDueBy: null,
+		})
+		.onConflictDoNothing({ target: disputes.stripeDisputeId });
+}
+
+/**
  * The plain evidence fields a contest submits — what Anthers can honestly fill from what
  * it holds. Deliberately this short list and not `Stripe.DisputeUpdateParams.Evidence`:
  * the file-upload fields (`receipt`, `customer_communication`, …) need a Stripe file id

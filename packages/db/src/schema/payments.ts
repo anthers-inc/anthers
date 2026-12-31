@@ -375,7 +375,11 @@ export const disputes = pgTable(
 	"disputes",
 	{
 		id: serial("id").primaryKey(),
-		/** The Stripe `dp_...` id. Unique: a redelivered `charge.dispute.created` finds the row and changes nothing. */
+		/**
+		 * The Stripe `dp_...` id, or an early fraud warning's `issfr_...` id on a
+		 * `warning_early_fraud` row. Unique: a redelivered event finds the row and changes
+		 * nothing.
+		 */
 		stripeDisputeId: text("stripe_dispute_id").notNull().unique(),
 		/** The Stripe `ch_...` id of the disputed charge. */
 		stripeChargeId: text("stripe_charge_id").notNull(),
@@ -394,6 +398,11 @@ export const disputes = pgTable(
 		 * `needs_response | under_review | won | lost | warning_needs_response |
 		 * warning_under_review | warning_closed | unchallengeable`. Never translated — the
 		 * admin list renders Stripe's word, and `outcome` below is what our own users key on.
+		 *
+		 * `warning_early_fraud` is the one value that is ours: an early fraud warning
+		 * (`radar.early_fraud_warning.created`) carries no status of its own, and the
+		 * `warning_` prefix keeps the row out of the dispute counts and the repeat flag as
+		 * radar rather than a chargeback that landed (`services/disputes.ts`).
 		 */
 		status: text("status").notNull(),
 		/** The purchase this charge was, when it was one — null on a support charge. */

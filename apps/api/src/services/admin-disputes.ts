@@ -43,7 +43,7 @@ import type Decimal from "decimal.js";
 import { and, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DisputeContestEvidence } from "./disputes.js";
-import { disputeActivityRatio } from "./disputes.js";
+import { disputeActivityRatio, EARLY_FRAUD_WARNING_STATUS } from "./disputes.js";
 
 /** One day in milliseconds, for the evidence deadline's whole-day arithmetic. */
 const DAY_MS = 86_400_000;
@@ -52,7 +52,7 @@ const DAY_MS = 86_400_000;
 export type DisputeKind = "purchase" | "support" | "unlinked";
 
 /** Which line a dispute crossed, in the sense the alert's states are named. */
-export type DisputeFlag = "repeat" | "large" | "self-pay";
+export type DisputeFlag = "repeat" | "large" | "self-pay" | "fraud-warning";
 
 /** One dispute for the admin list, with everything the evaluation reads joined on. */
 export interface DisputeRow {
@@ -185,11 +185,15 @@ export function evidenceDeadline(
  * - **repeat** — the dispute's creator has 2+ purchase disputes in the trailing window.
  * - **large** — the amount crosses `DISPUTE_LARGE_AMOUNT`, in cents.
  * - **self-pay** — the dispute's buyer is the creator whose Work it is.
+ * - **fraud-warning** — the row is an early fraud warning rather than a chargeback
+ *   (`EARLY_FRAUD_WARNING_STATUS`): the card issuer flagged the charge, and because it
+ *   was above the automatic refund line it is here for a person to decide. It joins the
+ *   dispute flags as a sibling and is computed the same way, at read time.
  *
- * The last two read the joined creator/buyer of this row; the repeat flag needs a
- * second pass over the window's disputes (one grouped count), so the list is two
- * reads rather than one. Both are reads of rows `services/disputes.ts` wrote — this
- * module never writes.
+ * The large and self-pay flags read the joined creator/buyer of this row, and
+ * fraud-warning reads its status; the repeat flag needs a second pass over the window's
+ * disputes (one grouped count), so the list is two reads rather than one. Both are reads
+ * of rows `services/disputes.ts` wrote — this module never writes.
  */
 export async function loadDisputes(now: Date = new Date()): Promise<DisputeRow[]> {
 	const windowStart = new Date(now.getTime() - DISPUTE_WINDOW_DAYS * 86_400_000);
@@ -261,6 +265,9 @@ export async function loadDisputes(now: Date = new Date()): Promise<DisputeRow[]
 			r.dispute.userId === r.purchase!.creatorId
 		) {
 			flags.push("self-pay");
+		}
+		if (r.dispute.status === EARLY_FRAUD_WARNING_STATUS) {
+			flags.push("fraud-warning");
 		}
 		return {
 			id: r.dispute.id,

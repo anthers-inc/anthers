@@ -59,10 +59,24 @@ const PATH = "/api/payments/stripe/webhook";
  * descriptions of production disagreeing without anyone noticing. Parsing the source keeps
  * the check honest when someone adds a branch and forgets to subscribe to it.
  */
-function handledEvents(source: string): string[] {
+export function handledEvents(source: string): string[] {
 	return [
 		...new Set([...source.matchAll(/event\.type === "([a-z_.]+)"/g)].map((m) => m[1] as string)),
 	];
+}
+
+/**
+ * The events the handler branches on that nothing delivers, in the order the handler names
+ * them. `subscribed` is what Stripe's endpoints cover; `*` covers everything.
+ *
+ * Exported so the assertion can be exercised offline against a doctored handler list
+ * (`scripts/webhook-check.test.ts`) rather than only against a healthy live account.
+ */
+export function uncoveredEvents(
+	expected: readonly string[],
+	subscribed: ReadonlySet<string>,
+): string[] {
+	return expected.filter((t) => !subscribed.has(t) && !subscribed.has("*"));
 }
 
 /** The app's public webhook URL, composed from the PRIMARY domain the spec declares. */
@@ -73,99 +87,103 @@ function webhookUrl(spec: string): string {
 	return `https://${primary}${PATH}`;
 }
 
-const problems: string[] = [];
-const note = (ok: boolean, message: string) => {
-	console.log(`  ${ok ? "✓" : "✗"} ${message}`);
-	if (!ok) problems.push(message);
-};
+async function main(): Promise<void> {
+	const problems: string[] = [];
+	const note = (ok: boolean, message: string) => {
+		console.log(`  ${ok ? "✓" : "✗"} ${message}`);
+		if (!ok) problems.push(message);
+	};
 
-const url = webhookUrl(await Bun.file(SPEC).text());
-const expected = handledEvents(await Bun.file(HANDLER).text());
-console.log(`\n## Webhook check — ${url}\n`);
-console.log(`  handler branches on ${expected.length} event types (read from ${HANDLER})\n`);
+	const url = webhookUrl(await Bun.file(SPEC).text());
+	const expected = handledEvents(await Bun.file(HANDLER).text());
+	console.log(`\n## Webhook check — ${url}\n`);
+	console.log(`  handler branches on ${expected.length} event types (read from ${HANDLER})\n`);
 
-const secrets = await bwsSecrets(ROLE);
-const apiKey = secrets.get("STRIPE_SECRET_KEY");
-if (!apiKey) {
-	console.error("webhook-check: no STRIPE_SECRET_KEY in the vault.");
-	process.exit(2);
-}
-const stripe = new Stripe(apiKey);
-
-// ── 1 + 2. Registration ──────────────────────────────────────────────────────────────
-const endpoints = (await stripe.webhookEndpoints.list({ limit: 100 })).data.filter(
-	(e) => e.url === url,
-);
-note(endpoints.length > 0, `Stripe has ${endpoints.length} endpoint(s) at this URL`);
-for (const e of endpoints) {
-	note(e.status === "enabled", `  endpoint ${e.id} is ${e.status}`);
-}
-
-const subscribed = new Set(endpoints.flatMap((e) => e.enabled_events ?? []));
-const uncovered = expected.filter((t) => !subscribed.has(t) && !subscribed.has("*"));
-note(
-	uncovered.length === 0,
-	uncovered.length === 0
-		? "every event the handler branches on is subscribed"
-		: `events the handler branches on but nothing delivers: ${uncovered.join(", ")}`,
-);
-
-// Extra subscriptions are noise rather than danger — the handler ignores them — but they
-// cost delivery attempts and usually mean a copy-pasted event list.
-const unhandled = [...subscribed].filter((t) => !expected.includes(t) && t !== "*");
-if (unhandled.length)
-	console.log(`  · subscribed but not handled (harmless): ${unhandled.join(", ")}`);
-
-// ── 3. The deployed app actually verifies these secrets ──────────────────────────────
-const body = JSON.stringify({
-	id: "evt_webhook_check",
-	object: "event",
-	type: "payment_intent.succeeded",
-	// An id nothing can match, so the handler updates zero rows however far it gets.
-	data: { object: { id: "pi_webhook_check_absent", object: "payment_intent" } },
-});
-
-/**
- * Returns the HTTP status, or 0 when the app could not be reached at all.
- *
- * The unreachable case is caught rather than thrown: a DNS failure or a dropped connection
- * is a finding about production, and it should read as one line in this report next to the
- * others — not as an unhandled rejection and a stack trace, which is what it did until a
- * sabotage run pointed the check at a host that does not exist.
- */
-async function postSigned(secret: string): Promise<number> {
-	const header = await stripe.webhooks.generateTestHeaderStringAsync({ payload: body, secret });
-	try {
-		const res = await fetch(url, {
-			method: "POST",
-			headers: { "Content-Type": "application/json", "stripe-signature": header },
-			body,
-		});
-		return res.status;
-	} catch (err) {
-		console.log(`    (could not reach ${url}: ${(err as Error).message})`);
-		return 0;
+	const secrets = await bwsSecrets(ROLE);
+	const apiKey = secrets.get("STRIPE_SECRET_KEY");
+	if (!apiKey) {
+		console.error("webhook-check: no STRIPE_SECRET_KEY in the vault.");
+		process.exit(2);
 	}
-}
+	const stripe = new Stripe(apiKey);
 
-for (const key of ["STRIPE_WEBHOOK_SECRET", "STRIPE_CONNECT_WEBHOOK_SECRET"]) {
-	const secret = secrets.get(key);
-	if (!secret) {
-		console.log(`  · ${key} not in the vault — skipped`);
-		continue;
+	// ── 1 + 2. Registration ──────────────────────────────────────────────────────────
+	const endpoints = (await stripe.webhookEndpoints.list({ limit: 100 })).data.filter(
+		(e) => e.url === url,
+	);
+	note(endpoints.length > 0, `Stripe has ${endpoints.length} endpoint(s) at this URL`);
+	for (const e of endpoints) {
+		note(e.status === "enabled", `  endpoint ${e.id} is ${e.status}`);
 	}
-	const status = await postSigned(secret);
-	note(status === 200, `live app accepts a payload signed with ${key} (got ${status})`);
+
+	const subscribed = new Set(endpoints.flatMap((e) => e.enabled_events ?? []));
+	const uncovered = uncoveredEvents(expected, subscribed);
+	note(
+		uncovered.length === 0,
+		uncovered.length === 0
+			? "every event the handler branches on is subscribed"
+			: `events the handler branches on but nothing delivers: ${uncovered.join(", ")}`,
+	);
+
+	// Extra subscriptions are noise rather than danger — the handler ignores them — but
+	// they cost delivery attempts and usually mean a copy-pasted event list.
+	const unhandled = [...subscribed].filter((t) => !expected.includes(t) && t !== "*");
+	if (unhandled.length)
+		console.log(`  · subscribed but not handled (harmless): ${unhandled.join(", ")}`);
+
+	// ── 3. The deployed app actually verifies these secrets ────────────────────────────
+	const body = JSON.stringify({
+		id: "evt_webhook_check",
+		object: "event",
+		type: "payment_intent.succeeded",
+		// An id nothing can match, so the handler updates zero rows however far it gets.
+		data: { object: { id: "pi_webhook_check_absent", object: "payment_intent" } },
+	});
+
+	/**
+	 * Returns the HTTP status, or 0 when the app could not be reached at all.
+	 *
+	 * The unreachable case is caught rather than thrown: a DNS failure or a dropped
+	 * connection is a finding about production, and it should read as one line in this
+	 * report next to the others — not as an unhandled rejection and a stack trace, which
+	 * is what it did until a sabotage run pointed the check at a host that does not exist.
+	 */
+	async function postSigned(secret: string): Promise<number> {
+		const header = await stripe.webhooks.generateTestHeaderStringAsync({ payload: body, secret });
+		try {
+			const res = await fetch(url, {
+				method: "POST",
+				headers: { "Content-Type": "application/json", "stripe-signature": header },
+				body,
+			});
+			return res.status;
+		} catch (err) {
+			console.log(`    (could not reach ${url}: ${(err as Error).message})`);
+			return 0;
+		}
+	}
+
+	for (const key of ["STRIPE_WEBHOOK_SECRET", "STRIPE_CONNECT_WEBHOOK_SECRET"]) {
+		const secret = secrets.get(key);
+		if (!secret) {
+			console.log(`  · ${key} not in the vault — skipped`);
+			continue;
+		}
+		const status = await postSigned(secret);
+		note(status === 200, `live app accepts a payload signed with ${key} (got ${status})`);
+	}
+
+	// The control. Without it every line above could pass against an endpoint that
+	// accepts anything, which is precisely the state this check exists to detect.
+	const forged = await postSigned(`whsec_${"0".repeat(32)}`);
+	note(forged === 400, `live app REJECTS a payload signed with an unissued secret (got ${forged})`);
+
+	console.log("");
+	if (problems.length) {
+		console.error(`webhook-check: ${problems.length} problem(s).\n`);
+		process.exit(1);
+	}
+	console.log("webhook-check: Stripe can reach this app and production holds working secrets ✓\n");
 }
 
-// The control. Without it every line above could pass against an endpoint that accepts
-// anything, which is precisely the state this check exists to detect.
-const forged = await postSigned(`whsec_${"0".repeat(32)}`);
-note(forged === 400, `live app REJECTS a payload signed with an unissued secret (got ${forged})`);
-
-console.log("");
-if (problems.length) {
-	console.error(`webhook-check: ${problems.length} problem(s).\n`);
-	process.exit(1);
-}
-console.log("webhook-check: Stripe can reach this app and production holds working secrets ✓\n");
+if (import.meta.main) await main();
