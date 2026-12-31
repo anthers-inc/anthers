@@ -38,7 +38,7 @@ import { type AccessRow, projectItems, type projects, purchases, works } from "@
 import { STRIPE_MIN_CHARGE } from "@anthers/shared/constants";
 import { salePrice as salePriceFor, type WorkSale } from "@anthers/shared/sale";
 import Decimal from "decimal.js";
-import { and, asc, eq, inArray, notInArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import { notSuspendedAccount, notTestAccount } from "./account-visibility.js";
 import { notBlockedBy } from "./blocks.js";
 import { adultVisibility } from "./content-preferences.js";
@@ -217,10 +217,11 @@ export async function loadProjectBundle(
 	const conditions = [
 		eq(projectItems.projectId, project.id),
 		eq(works.visibility, "released"),
-		// A taken-down or quarantined Work must not be sold, and a bundle that included one
-		// would take money for bytes no delivery route will serve.
+		// A taken-down, quarantined or not-published-removed Work must not be sold, and a
+		// bundle that included one would take money for bytes no delivery route will serve.
 		eq(works.takedownStatus, "active"),
 		eq(works.quarantineStatus, "none"),
+		isNull(works.notPublishedAt),
 		// The kinds the bundle checkout cannot deliver — see `BUNDLE_EXCLUDED_TYPES`.
 		notInArray(works.type, BUNDLE_EXCLUDED_TYPES),
 		// A suspended or automated-test publisher is absent from every listing, and a
@@ -269,6 +270,7 @@ export async function loadProjectBundle(
 							eq(works.visibility, "released"),
 							eq(works.takedownStatus, "active"),
 							eq(works.quarantineStatus, "none"),
+							isNull(works.notPublishedAt),
 							notInArray(works.type, BUNDLE_EXCLUDED_TYPES),
 							notSuspendedAccount(works.creatorId),
 							notTestAccount(works.creatorId),

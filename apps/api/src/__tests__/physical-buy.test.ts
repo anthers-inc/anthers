@@ -345,6 +345,57 @@ describe("the shelf", () => {
 		await db.delete(purchases).where(eq(purchases.id, pending.id));
 	});
 
+	it("puts a failed order's count back — a payment that never cleared holds no stock", async () => {
+		// The failed webhook branch (and an expired-session settle) flip the row to
+		// `failed` without releasing its goods, and the sweep used to look only at
+		// `pending` — so a declined payment held the last one forever. The row is fresh
+		// here on purpose: a failed order is dead at once, not after the session window.
+		const [failed] = await db
+			.insert(purchases)
+			.values({
+				buyerId: buyer.userId,
+				workId: stockedWork,
+				creatorId: creator.userId,
+				workTitle: "A declined mug",
+				workType: "physical",
+				workPublicId: 1,
+				type: "physical",
+				amount: "18.00",
+				processingFee: "0.82",
+				salesTax: "0.00",
+				creatorEarnings: "17.18",
+				quantity: 1,
+				options: [{ name: "Size", label: "One" }],
+				shippingAmount: "0.00",
+				stripePaymentIntentId: "pi_failed_test",
+				status: "failed",
+			})
+			.returning();
+
+		await reserveStock([
+			{ workId: stockedWork, picks: [{ name: "Size", label: "One" }], quantity: 1 },
+		]);
+		await releaseAbandonedStock();
+
+		const [row] = await db
+			.select()
+			.from(workPhysicalListings)
+			.where(eq(workPhysicalListings.workId, stockedWork));
+		expect(row.options[0].values[0].stock).toBe(2);
+		const [stamped] = await db.select().from(purchases).where(eq(purchases.id, failed.id));
+		expect(stamped.stockReleasedAt).not.toBeNull();
+
+		// The stamp is the latch: a second sweep does not return the count twice.
+		await releaseAbandonedStock();
+		const [after] = await db
+			.select()
+			.from(workPhysicalListings)
+			.where(eq(workPhysicalListings.workId, stockedWork));
+		expect(after.options[0].values[0].stock).toBe(2);
+
+		await db.delete(purchases).where(eq(purchases.id, failed.id));
+	});
+
 	it("carries the count and the choices in the cart, and prices them", async () => {
 		const add = await call("POST", "/api/payments/cart/items", buyer.cookie, {
 			workId: physicalWork,

@@ -48,6 +48,7 @@ const QUEUE = {
 			context: { kind: "work", slug: "e2e-work", title: "E2E Work Title" },
 			moderatable: false,
 			maturity: "mature",
+			workType: "text",
 			openReports: 2,
 			totalReports: 2,
 			reasons: ["unrated-mature"],
@@ -187,7 +188,9 @@ test.describe
 			});
 			await page.route(WORK_RATING_URL, (route) => {
 				ratings += 1;
-				return route.fulfill({ json: { status: "visible" } });
+				return route.fulfill({
+					json: { workId: 7001, maturity: "general", notes: [], removed: true },
+				});
 			});
 
 			await openQueue(page);
@@ -211,19 +214,24 @@ test.describe
 			// The Work keeps the actions it does own: the rating correction and the legal route.
 			await expect(work.getByText("rated Mature")).toBeVisible();
 			await expect(
-				work.getByRole("button", { name: /^Rate the Work “E2E Work Title” as General$/ }),
-			).toBeEnabled();
-			await expect(
-				work.getByRole("button", { name: /^Rate the Work “E2E Work Title” as Adult$/ }),
+				work.getByRole("button", { name: /^Correct the rating of the Work “E2E Work Title”$/ }),
 			).toBeEnabled();
 			await expect(work.getByRole("button", { name: /^Dismiss\b/ })).toBeVisible();
 			await expect(work.getByRole("button", { name: /^Route to Copyright\b/ })).toBeVisible();
 
 			// The rating correction is the Work's mutation, and it is the only one this row
 			// reaches — no account action exists to send the Work's id to the suspension route.
+			// The dialog names the row of the rating standard and the cell it reached, and the
+			// not-published cell is the one that removes the Work.
 			await work
-				.getByRole("button", { name: /^Rate the Work “E2E Work Title” as General$/ })
+				.getByRole("button", { name: /^Correct the rating of the Work “E2E Work Title”$/ })
 				.click();
+			const dialog = page.getByRole("dialog", { name: "Correct Rating" });
+			await expect(dialog).toBeVisible();
+			await dialog.getByLabel("Row", { exact: true }).selectOption("sexual-themes");
+			await dialog.getByLabel("Cell", { exact: true }).selectOption("not-published");
+			await expect(dialog.getByText("Not Published removes the Work")).toBeVisible();
+			await dialog.getByRole("button", { name: "Remove Work", exact: true }).click();
 			await expect.poll(() => ratings, "the Work's action is a rating correction").toBe(1);
 
 			// The person row is the contrast case: suspension belongs there and only there.

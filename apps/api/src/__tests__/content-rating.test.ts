@@ -162,11 +162,24 @@ describe("content ratings", () => {
 		});
 	}
 
-	function correct(workId: number, maturity: string, notes?: string[], note = "operator call") {
+	/**
+	 * An operator's correction, naming the row and the cell it landed in.
+	 *
+	 * 🚨 **A correction names both** (the wiki's *Content Standards* § A Correction Must Name
+	 * the Row and the Cell That Drove It). Sexual Content is the row that reaches every cell on
+	 * both grids, so it is the default row for a fixture whose subject is not the row choice.
+	 */
+	function correct(
+		workId: number,
+		maturity: string,
+		notes?: string[],
+		note = "operator call",
+		row = "sexual-themes",
+	) {
 		return req("/api/admin/works/rating", {
 			method: "POST",
 			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: operator },
-			body: JSON.stringify({ workId, maturity, notes, note }),
+			body: JSON.stringify({ workId, row, cell: maturity, notes, note }),
 		});
 	}
 
@@ -324,6 +337,10 @@ describe("content ratings", () => {
 			// less reachable, and recording it as either would make the log lie.
 			expect(log[0]!.action).toBe("reclassify");
 			expect(log[0]!.adminActorId).toBe(operatorId);
+			// 🚨 The row of the standard's table and the cell it landed in, drawn from the
+			// table's own vocabulary. This is what an appeal argues against.
+			expect(log[0]!.ratingRow).toBe("sexual-themes");
+			expect(log[0]!.ratingCell).toBe("mature");
 		});
 
 		it("is not reachable by an ordinary account, and is not advertised to a bearer credential", async () => {
@@ -352,9 +369,39 @@ describe("content ratings", () => {
 			const res = await req("/api/admin/works/rating", {
 				method: "POST",
 				headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: operator },
-				body: JSON.stringify({ workId, maturity: "unrated" }),
+				// `unrated` is not a cell of the standard's table, so the schema refuses it
+				// before the service is reached.
+				body: JSON.stringify({ workId, row: "sexual-themes", cell: "unrated" }),
 			});
 			expect(res.status).toBe(400);
+		});
+
+		it("refuses a correction that names no row or cell, and stores nothing", async () => {
+			// 🚨 The wiki's *Content Standards* § A Correction Must Name the Row and the Cell
+			// That Drove It: a correction that cannot name its cell has not been justified. A
+			// request naming only a rating is refused rather than having one filled in on the
+			// operator's behalf.
+			const workId = await makeWork(rated("general"));
+			const res = await req("/api/admin/works/rating", {
+				method: "POST",
+				headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: operator },
+				body: JSON.stringify({ workId, maturity: "mature" }),
+			});
+			expect(res.status).toBe(400);
+			expect((await reload(workId)).maturity).toBe("general");
+		});
+
+		it("refuses a cell the named row never reaches on this Work's grid", async () => {
+			// A Violence row on a piece of writing (the light grid) has no Adult cell, so an
+			// operator naming one is looking at a cell the table does not have. Refused
+			// rather than lowered to the nearest rung the row does reach.
+			const workId = await makeWork(rated("general"));
+			const refused = await correct(workId, "adult", undefined, "operator call", "violence");
+			expect(refused.status).toBe(400);
+			expect((await refused.json()).code).toBe("row_does_not_reach_cell");
+			const row = await reload(workId);
+			expect(row.maturity).toBe("general");
+			expect(row.maturitySource).toBe("creator");
 		});
 
 		it("🚨 moves a Work to Adult and changes nothing but the rating", async () => {

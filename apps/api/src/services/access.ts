@@ -101,6 +101,19 @@ export interface AccessibleWork {
 	 */
 	takedownStatus: string;
 	/**
+	 * When an operator removed this Work at the rating standard's not-published line, or null
+	 * while nothing has.
+	 *
+	 * 🚨 **A denial that reaches everyone, a buyer and the creator included**, on the same
+	 * footing as a takedown and for a shorter reason: content made for the purpose of sexual
+	 * gratification is not published on Anthers at all, so it may not be delivered to
+	 * anybody. What a purchase keeps is its row — nothing here revokes one — exactly as it
+	 * does under a takedown. Checked beside the takedown so every delivery route that calls
+	 * `resolveAccess` inherits the denial without remembering to. See
+	 * `services/content-rating.ts`, its only writer.
+	 */
+	notPublishedAt: Date | string | null;
+	/**
 	 * The Work's content rating — `unrated`, `general`, `mature` or `adult`.
 	 *
 	 * 🚨 **Only `adult` reaches resolution, and `mature` deliberately does not.** A mature
@@ -293,6 +306,7 @@ export type AccessReason =
 	| "login_required"
 	| "takedown"
 	| "quarantined"
+	| "not_published"
 	| "adult_gated"
 	| "pre_release"
 	| "blocked_creator"
@@ -518,6 +532,16 @@ function resolveAccessBase(work: AccessibleWork, ctx: AccessContext): AccessResu
 	// route has to remember to check it separately. See `services/dmca.ts`.
 	if (work.takedownStatus === "taken_down") {
 		return { ...base, canAccess: false, reason: "takedown" };
+	}
+
+	// 🚨 **A Work removed for reaching the rating standard's not-published line is denied to
+	// everyone too — a buyer and the creator included** — and it is the same shape as the
+	// takedown above for a shorter reason: material Anthers may not publish may not be
+	// delivered to anybody, and a receipt is not an exception to that. The purchase row
+	// survives (a purchase outlives everything); it is delivery that stops. See
+	// `services/content-rating.ts`, the only writer of the column.
+	if (work.notPublishedAt != null) {
+		return { ...base, canAccess: false, reason: "not_published" };
 	}
 
 	// Creators always see their own content — the publisher and every accepted co-owner.

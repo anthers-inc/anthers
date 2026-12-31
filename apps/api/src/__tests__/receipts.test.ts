@@ -15,15 +15,20 @@
  *   • **The figures come off the rows, not the catalog.** A receipt rendered from the
  *     Work's *current* title would mail a name the buyer never saw at sale time.
  *
+ *   • **A physical line's shipping rides its own line and the total.** A buyer who paid
+ *     to ship a good is shown a receipt totaling what the card was charged, not the
+ *     goods price and tax alone; a digital row draws no shipping line at all.
+ *
  *   • **The creator's preference is read where it is defined.** On means mailed, off
  *     means not, and null (the stored default) means on.
  *
  * `sendEmail` refuses under the test runner by design, so every send records no `sentAt`
  * and no message goes anywhere — which is the honest test surface: the
- * latch, the row, and the figures are all checkable without mail. The copy itself is
- * pinned where the copy lives, in the senders' module.
+ * latch, the row, and the figures are all checkable without mail. Where a test reads the
+ * rendered body itself it spies `sendEmail` rather than sending, so the figures the
+ * service hands the template are asserted through the real renderer with no provider.
  */
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } from "bun:test";
 import { db } from "@anthers/db/client";
 import {
 	invoiceLines,
@@ -35,7 +40,7 @@ import {
 	works,
 } from "@anthers/db/schema";
 import { and, eq } from "drizzle-orm";
-import { renderSupportReceiptEmail } from "../services/email";
+import * as email from "../services/email";
 import { sendPurchaseReceipts, sendRefundReceipts, sendSupportReceipt } from "../services/receipts";
 import { createAccount } from "./account-fixture";
 import { purgeAccountsCreatedHere } from "./cleanup";
@@ -74,6 +79,8 @@ async function completedPurchase(opts: {
 	amount?: string;
 	tax?: string;
 	earnings?: string;
+	type?: "digital" | "physical";
+	shipping?: string;
 }) {
 	const [row] = await db
 		.insert(purchases)
@@ -81,12 +88,13 @@ async function completedPurchase(opts: {
 			buyerId: opts.buyerId,
 			workId: opts.workId,
 			creatorId: opts.creatorId,
-			type: "digital",
+			type: opts.type ?? "digital",
 			workTitle: opts.title ?? "Receipt test work",
 			amount: opts.amount ?? "5.00",
 			processingFee: "0.45",
 			salesTax: opts.tax ?? "0.36",
 			creatorEarnings: opts.earnings ?? "4.55",
+			shippingAmount: opts.shipping ?? "0.00",
 			stripePaymentIntentId: opts.intentId,
 			status: "completed",
 			updatedAt: new Date(),
@@ -94,6 +102,20 @@ async function completedPurchase(opts: {
 		.returning();
 	return row;
 }
+
+/** What `sendEmail` was asked to send, with the provider's answer set by the test. */
+function spyOnSends() {
+	return spyOn(email, "sendEmail").mockImplementation(async () => ({
+		sent: false,
+		messageId: null,
+	}));
+}
+
+/** The emails one test asked to send to one address. */
+const sendsTo = (spy: ReturnType<typeof spyOnSends>, to: string) =>
+	spy.mock.calls.map(([args]) => args).filter((args) => args.to === to);
+
+afterEach(() => mock.restore());
 
 async function receiptRows(dedupeKey: string) {
 	return db.select().from(outboundEmails).where(eq(outboundEmails.dedupeKey, dedupeKey));
@@ -207,6 +229,46 @@ describe("Receipts: purchases", () => {
 		expect(await receiptRows(`purchase:${intentId}:creator:${buyerId}`)).toHaveLength(0);
 	});
 
+	it("a physical purchase receipt shows the shipping and charges it in the total", async () => {
+		const intentId = `pi_rcp_${run}_physical`;
+		await completedPurchase({
+			buyerId,
+			creatorId,
+			workId,
+			intentId,
+			title: "A mug",
+			type: "physical",
+			amount: "36.00",
+			shipping: "6.50",
+			tax: "2.11",
+			earnings: "42.05",
+		});
+		const send = spyOnSends();
+
+		await sendPurchaseReceipts(await rowsFor(intentId));
+
+		const [buyer] = sendsTo(send, buyerEmailAddress);
+		expect(buyer).toBeDefined();
+		expect(buyer.html).toContain("A mug");
+		expect(buyer.html).toContain("Shipping");
+		expect(buyer.html).toContain("$6.50");
+		expect(buyer.html).toContain("$2.11");
+		expect(buyer.html).toContain("$44.61");
+	});
+
+	it("a digital purchase receipt carries no shipping line and keeps its total", async () => {
+		const intentId = `pi_rcp_${run}_digital`;
+		await completedPurchase({ buyerId, creatorId, workId, intentId });
+		const send = spyOnSends();
+
+		await sendPurchaseReceipts(await rowsFor(intentId));
+
+		const [buyer] = sendsTo(send, buyerEmailAddress);
+		expect(buyer).toBeDefined();
+		expect(buyer.html).not.toContain("Shipping");
+		expect(buyer.html).toContain("$5.36");
+	});
+
 	it("the creator's sale preference off silences the creator copy and only that", async () => {
 		const intentId = `pi_rcp_${run}_pref`;
 		await db
@@ -264,6 +326,33 @@ describe("Receipts: refunds", () => {
 		expect(buyerRows[0].kind).toBe("receipt");
 		expect(buyerRows[0].detail?.receiptKind).toBe("refund");
 		expect(await receiptRows(`refund:${refundId}:creator:${creatorId}`)).toHaveLength(1);
+	});
+
+	it("a physical refund receipt returns the shipping the purchase carried", async () => {
+		const intentId = `pi_rcp_${run}_physical_refund`;
+		const refundId = `re_rcp_${run}_physical`;
+		await completedPurchase({
+			buyerId,
+			creatorId,
+			workId,
+			intentId,
+			title: "A mug",
+			type: "physical",
+			amount: "36.00",
+			shipping: "6.50",
+			tax: "2.11",
+			earnings: "42.05",
+		});
+		await markRefunded(intentId, refundId);
+		const send = spyOnSends();
+
+		await sendRefundReceipts(await refundedRowsFor(intentId));
+
+		const [buyer] = sendsTo(send, buyerEmailAddress);
+		expect(buyer).toBeDefined();
+		expect(buyer.html).toContain("Shipping");
+		expect(buyer.html).toContain("-$6.50");
+		expect(buyer.html).toContain("-$44.61");
 	});
 
 	it("turning sale mail off leaves the refund mail on — the switches are per kind", async () => {
@@ -374,7 +463,7 @@ describe("Receipts: monthly support", () => {
 		const [row] = await receiptRows(`invoice:in_rcp_${run}_anthers:buyer:${buyerId}`);
 		expect(row?.detail?.receiptKind).toBe("invoice");
 
-		const { html } = renderSupportReceiptEmail({
+		const { html } = email.renderSupportReceiptEmail({
 			reference: invoiceRow.stripeInvoiceId,
 			date: new Date(),
 			billingCycle: "2026-11",
@@ -419,7 +508,7 @@ describe("Receipts: monthly support", () => {
 		await sendSupportReceipt(invoiceRow);
 		expect(await receiptRows(`invoice:in_rcp_${run}_discounted:buyer:${buyerId}`)).toHaveLength(1);
 
-		const { html } = renderSupportReceiptEmail({
+		const { html } = email.renderSupportReceiptEmail({
 			reference: invoiceRow.stripeInvoiceId,
 			date: new Date(),
 			billingCycle: "2026-12",

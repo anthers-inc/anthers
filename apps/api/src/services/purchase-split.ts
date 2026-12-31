@@ -28,11 +28,16 @@
  * refunded or disputed in the window owes no transfer at all, and the creator's share of
  * a refund-before-transfer is recovered by not sending it.
  *
- * 🚨 **The idempotency key is derived from (PaymentIntent, creator) and never varies
- * between the completion attempt and every retry** — a crash between the Stripe call and
- * the row stamping cannot double-transfer, because the replay returns the same Transfer.
- * The support cycle's transfer job (`jobs/transfer-held-credits.ts`) carries the same
- * reasoning for its own keys.
+ * 🚨 **The idempotency key names the (PaymentIntent, creator) and the exact row set and
+ * amount the transfer covers**, so it is stable between the completion attempt and every
+ * retry of the same group — a crash between the Stripe call and the row stamping cannot
+ * double-transfer, because the replay returns the same Transfer. It deliberately CHANGES
+ * when the group changes: a retry after a crash plus a refund covers fewer rows and a
+ * smaller amount, and a key derived only from (intent, creator) would make Stripe replay
+ * the larger original transfer onto the smaller surviving set. A changed group is a
+ * different transfer, never a replay of the old one. The support cycle's transfer job
+ * (`jobs/transfer-held-credits.ts`) carries the same reasoning with its coverage set as
+ * the key.
  */
 import { db } from "@anthers/db/client";
 import {
@@ -57,9 +62,32 @@ export interface ChargeRef {
 	latestCharge: string | null;
 }
 
-/** The idempotency key for one creator's share of one charge — stable across retries. */
-function transferKey(intentId: string, creatorId: number): string {
-	return `purchase_transfer_${intentId}_${creatorId}`;
+/**
+ * The idempotency key for one creator's share of one charge — stable for a given group
+ * across retries, and different for a different group.
+ *
+ * ⚠️ **The choice, stated because changing an idempotency key changes what a retry does
+ * after an earlier run partly completed:** the key is (PaymentIntent, creator, the sorted
+ * row ids the transfer stamps, the amount in cents). The completion path and a retry of
+ * the same worklist compute the identical group and therefore the identical key, so the
+ * crash window replays rather than pays twice. If a row refunded between the crash and
+ * the retry the group shrinks, and the key changes with it: the surviving rows get a
+ * transfer for exactly what they are owed instead of Stripe replaying a larger transfer
+ * made for the refunded sibling too. The old `(intent, creator)` key could not tell the
+ * two groups apart.
+ */
+function transferKey(intentId: string, group: CreatorChargeShare): string {
+	const rows = [
+		...group.purchaseIds
+			.slice()
+			.sort((a, b) => a - b)
+			.map((id) => `p${id}`),
+		...group.splitIds
+			.slice()
+			.sort((a, b) => a - b)
+			.map((id) => `s${id}`),
+	];
+	return `purchase_transfer_${intentId}_${group.creatorId}_${rows.join("-")}_${group.cents}`;
 }
 
 /**
@@ -165,7 +193,7 @@ async function transferCreatorShare(
 					creatorId: String(creatorId),
 				},
 			},
-			{ idempotencyKey: transferKey(charge.id, creatorId) },
+			{ idempotencyKey: transferKey(charge.id, group) },
 		);
 		if (!transfer?.id) throw new Error("Stripe returned no transfer");
 		if (group.purchaseIds.length > 0) {

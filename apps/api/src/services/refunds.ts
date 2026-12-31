@@ -45,10 +45,14 @@
  *     A refund that moves money without a ledger row is the silent version of the
  *     gross-vs-net bug that cost ~$0.39 on every lone directed charge.
  *
- *   • **The cap counts refunds after DOWNLOAD, and only buyer-initiated ones.** A
- *     takedown or a defect refunds someone who may well have downloaded, and must
+ *   • **The cap counts refunds after DELIVERY, and only buyer-initiated ones.** A
+ *     takedown or a defect refunds someone who may well have received the Work, and must
  *     not consume the allowance they'd want for a purchase that was genuinely
- *     their own choice. `refund_initiator` is what keeps those apart.
+ *     their own choice. `refund_initiator` is what keeps those apart. "Delivered" is the
+ *     `downloaded_at` stamp, written the first time any full-content route hands the Work
+ *     over — downloading an asset, streaming audio or video, reading a page or a reflow
+ *     section, or opening a text or image Work — so a buyer who read or streamed is
+ *     counted exactly as one who pulled a file.
  *
  * Access revocation needs no code here: `resolveAccess` counts only `completed`
  * purchases, so flipping the status is what takes the unlock away.
@@ -101,11 +105,12 @@ function capWindowStart(now: Date): Date {
 /**
  * How many automatic refunds this buyer has left.
  *
- * Counts only refunds that were **buyer-initiated** and **after download**, which
+ * Counts only refunds that were **buyer-initiated** and **after delivery**, which
  * is exactly the population the Terms describe: "refunds after download are
- * automatic for your first three in any twelve months". A refund of something
- * never downloaded is uncapped, because the bytes the cap exists to bound were
- * never sent.
+ * automatic for your first three in any twelve months". The stamp is `downloaded_at`,
+ * which every full-content route writes (download, stream or read — see the module
+ * docblock). A refund of something never delivered is uncapped, because the Work the
+ * cap exists to bound was never handed over.
  */
 export async function refundsAfterDownloadInWindow(
 	buyerId: number,
@@ -268,6 +273,11 @@ export async function refundPurchase(
 	 * so refunding it in full hands every cent back. The no-amount call is the
 	 * long-tested path for the overwhelmingly common case, and there is no reason to
 	 * move it onto a new one for symmetry's sake.
+	 *
+	 * 🚨 **A physical row's share includes its shipping.** `shippingAmount` is on top of
+	 * the goods price and is part of what the buyer paid for that line (and of what the
+	 * creator's earnings carry — the creator pays the carrier), so leaving it out of a
+	 * cart refund returns the goods and the tax while keeping the shipping.
 	 */
 	// 🚨 **A Badge line is a sibling too.** The test used to count only `purchases`, so a
 	// cart of one Work and one Badge looked like a lone purchase and the refund returned
@@ -287,7 +297,12 @@ export async function refundPurchase(
 	const siblingCount = purchaseSiblings.length + badgeSiblings.length;
 	const itemCents =
 		siblingCount > 1
-			? Math.round(new Decimal(purchase.amount).plus(purchase.salesTax).toNumber() * 100)
+			? new Decimal(purchase.amount)
+					.plus(purchase.shippingAmount ?? 0)
+					.plus(purchase.salesTax)
+					.times(100)
+					.toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+					.toNumber()
 			: undefined;
 
 	let refundId: string;
@@ -471,16 +486,107 @@ export async function settleRefundedPurchase(
 	});
 }
 
+/** One refund object as the webhook reads it off Stripe: its id and, when present, its amount in cents. */
+export interface ChargeRefundRef {
+	id: string;
+	amount?: number | null;
+}
+
 /**
- * Stamp the first time this buyer pulled the payload down, if they reached it
- * through a purchase of their own.
+ * Reconcile a PARTIAL refund on a charge against the purchases it paid.
  *
- * Best-effort and deliberately not awaited by the download route: a failure here
- * must never cost someone the file they paid for. The consequence of losing a
- * stamp is that a refund is treated as pre-download — generous to the buyer,
+ * `charge.refunded` fires for a partial refund with `refunded: false`. The webhook's whole
+ * branch handles the whole-charge case; this handles the reachable partial case: an
+ * operator refunds **one item's full amount** from the Stripe dashboard on a cart charge,
+ * so the money goes back for that item and its row must go `refunded` (revoking access,
+ * reversing that creator's share, booking the shortfall) while its siblings stay
+ * `completed`. Nothing in a charge names which item was meant, so the refund's own
+ * `amount` is the only evidence there is: a refund whose cents equal exactly one completed
+ * row's buyer total (goods + shipping + tax) settles that row, through the same
+ * `reverseCreatorShares` and `settleRefundedPurchase` the whole-charge branch and the
+ * route use. A refund that already names a row (`stripeRefundId`) is skipped — this is
+ * what keeps our own route's per-item refund event from matching an identical sibling.
+ *
+ * ⚠️ **A partial refund of PART of one item is not handled, and cannot be.** The refund
+ * model forbids it ("full refunds only" means full refunds of an item); settling it here
+ * would reverse the creator's whole share for a refund that returned only part of it —
+ * billing the creator for money the buyer never got back. An amount matching no row, or
+ * matching several (identical items), is logged as an operator action to settle by hand
+ * and left alone, so the money and the record never disagree silently.
+ *
+ * Returns the rows this call settled, for the caller's receipts. Idempotent: a redelivered
+ * event finds `stripeRefundId` on the row and settles nothing twice.
+ */
+export async function reconcilePartialRefund(
+	intentId: string,
+	refunds: readonly ChargeRefundRef[],
+	now: Date = new Date(),
+): Promise<Purchase[]> {
+	if (refunds.length === 0) return [];
+	const rows = await db
+		.select()
+		.from(purchases)
+		.where(eq(purchases.stripePaymentIntentId, intentId));
+	if (rows.length === 0) return [];
+
+	const settled: Purchase[] = [];
+	for (const refund of refunds) {
+		if (
+			typeof refund.amount !== "number" ||
+			!Number.isInteger(refund.amount) ||
+			refund.amount <= 0
+		) {
+			continue;
+		}
+		// Already accounted for by whichever door settled it.
+		if (rows.some((row) => row.stripeRefundId === refund.id)) continue;
+		const amountCents = new Decimal(refund.amount);
+		const matches = rows.filter(
+			(row) =>
+				row.status === "completed" &&
+				new Decimal(row.amount)
+					.plus(row.shippingAmount ?? 0)
+					.plus(row.salesTax)
+					.times(100)
+					.toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+					.equals(amountCents),
+		);
+		if (matches.length !== 1) {
+			console.error(
+				`partial refund ${refund.id} of ${refund.amount}¢ on charge ${intentId} matched ${matches.length} completed purchases — ${
+					matches.length === 0
+						? "a partial refund of part of an item is forbidden by the refund model; settle it by hand"
+						: "the amount is ambiguous between items; settle it by hand"
+				}`,
+			);
+			continue;
+		}
+		const [purchase] = matches;
+		if (!purchase) continue;
+		const saleCredits = await settleSaleCreditOnRefund(purchase.id);
+		const clawbacks = await reverseCreatorShares(purchase, { saleCredits });
+		const result = await settleRefundedPurchase(purchase, {
+			initiator: "platform",
+			reason: "Refunded at Stripe",
+			stripeRefundId: refund.id,
+			clawbacks,
+			now,
+		});
+		if (result.ok && !result.alreadyRefunded) settled.push(result.purchase);
+	}
+	return settled;
+}
+
+/**
+ * Stamp the first time this buyer received the Work's content, if they reached it
+ * through a purchase of their own — a download, a stream, a page read or a gallery.
+ *
+ * Best-effort and deliberately not awaited by the delivery routes: a failure here
+ * must never cost someone the Work they paid for. The consequence of losing a
+ * stamp is that a refund is treated as pre-delivery — generous to the buyer,
  * which is the right way for this to fail.
  *
- * Only the first download is recorded (`downloaded_at IS NULL` in the predicate);
+ * Only the first delivery is recorded (`downloaded_at IS NULL` in the predicate);
  * the column answers "has this been delivered at all", not "how often".
  */
 export async function markPurchaseDownloaded(

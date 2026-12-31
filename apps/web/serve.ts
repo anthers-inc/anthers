@@ -12,13 +12,14 @@
  * API because their words are not in the build. Nothing else about the page changes, so the
  * SPA, its routes and its own data fetches are untouched.
  *
- * 🚨 **A Work's page, a post's permalink, a creator's profile and the share link that points
- * at a Work all carry that card.** A `/s/{token}` link is what the Share button hands a
- * sharer, so it is the address that actually gets pasted — and the token carries no slug, so
- * the shell cannot describe it without asking. The token resolves through the API's own
- * read, each card comes from the endpoint its document family owns, and the canonical
- * address is the document's own page: a share link is a locator and never a page, and it
- * must not become one to a crawler.
+ * 🚨 **A Work's page, a post's permalink, a creator's profile, a Project's page, the
+ * creator-scoped Work and post aliases, and the share link that points at a Work all carry
+ * that card.** A `/s/{token}` link is what the Share button hands a sharer, so it is the
+ * address that actually gets pasted — and the token carries no slug, so the shell cannot
+ * describe it without asking. The token resolves through the API's own read, each card
+ * comes from the endpoint its document family owns, and the canonical address is the
+ * document's own page: a share link is a locator and never a page, and the creator-scoped
+ * aliases name the same document as their `/works/...` and `/posts/...` addresses.
  *
  * 🚨 **Fail open is the rule for the card.** No API reachable, a slow answer, a 404, a
  * malformed body — each returns the shell exactly as it shipped, which carries the site
@@ -157,12 +158,13 @@ async function fetchReaderBody(
 /**
  * The reader body the API holds for a dynamic document, or null for a page it cannot read.
  *
- * The three dynamic document families are the ones `previewRoute` names; a share link is a
- * locator rather than a page of its own, so it keeps its card and takes no body.
+ * The dynamic document families are the ones `previewRoute` names. A share link is a
+ * locator rather than a page of its own and a Project page has no reader body yet, so both
+ * keep their card and take no body.
  */
 async function dynamicReaderBody(pathname: string): Promise<string | null> {
 	const route = previewRoute(pathname);
-	if (!route || route.kind === "share") return null;
+	if (!route || route.kind === "share" || route.kind === "project") return null;
 
 	const cached = readerBodyCache.get(pathname);
 	if (cached) {

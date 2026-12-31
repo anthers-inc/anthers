@@ -43,6 +43,13 @@ const dollars = (cents: number) => new Decimal(cents).dividedBy(100).toDecimalPl
  * ⚠️ **Idempotent on Stripe's invoice id**, because a webhook is retried and `invoice.paid`
  * can arrive more than once. The unique constraint is the mechanism rather than a check
  * beforehand, so two concurrent deliveries cannot both pass a lookup and then both insert.
+ *
+ * 🚨 **The invoice row and its lines are ONE transaction.** The row used to land first and
+ * the lines after, so a crash between them left a paid invoice with no per-creator amounts —
+ * settlement credits from the lines, so that month credited nobody, and the redelivery hit
+ * `onConflictDoNothing` and returned without ever repairing it. A failure now rolls both
+ * back so redelivery writes the whole record; and a row that exists without its lines (from
+ * an earlier partial run) is repaired on redelivery beside the same latch.
  */
 export async function recordPaidInvoice(invoice: Stripe.Invoice): Promise<number | null> {
 	if (invoice.status !== "paid" || !invoice.id) return null;
@@ -106,32 +113,68 @@ export async function recordPaidInvoice(invoice: Stripe.Invoice): Promise<number
 	const subtotal = total.minus(tax);
 
 	const payment = await paymentOf(invoice.id);
+	const processingFee = await processingFeeFor(invoice.id, payment);
+	// The split is built before the transaction opens: it reads Stripe (subscription items,
+	// any listed lines) and the DB for the Badge owners, and a transaction should not be
+	// held open across those calls.
+	const lines = await invoiceLineRows(invoice);
 
-	const [row] = await db
-		.insert(invoices)
-		.values({
-			userId: acct.userId,
-			stripeInvoiceId: invoice.id,
-			stripePaymentIntentId: payment.paymentIntentId,
-			billingCycle,
-			// A paused renewal is on the books but settles nowhere — `settle-cycle` reads
-			// `paid` only, and reinstatement re-keys it rather than re-recording it.
-			status: paused ? "paused" : "paid",
-			subtotal: subtotal.toFixed(2),
-			discount: discount.toFixed(2),
-			tax: tax.toFixed(2),
-			total: total.toFixed(2),
-			processingFee: (await processingFeeFor(invoice.id, payment)).toFixed(2),
-			paidAt: new Date((invoice.status_transitions?.paid_at ?? invoice.created) * 1000),
-		})
-		// A redelivered event finds the row already there and changes nothing.
-		.onConflictDoNothing({ target: invoices.stripeInvoiceId })
-		.returning({ id: invoices.id });
-	if (!row) return null;
+	return db.transaction(async (tx) => {
+		const [row] = await tx
+			.insert(invoices)
+			.values({
+				userId: acct.userId,
+				stripeInvoiceId: invoice.id,
+				stripePaymentIntentId: payment.paymentIntentId,
+				billingCycle,
+				// A paused renewal is on the books but settles nowhere — `settle-cycle` reads
+				// `paid` only, and reinstatement re-keys it rather than re-recording it.
+				status: paused ? "paused" : "paid",
+				subtotal: subtotal.toFixed(2),
+				discount: discount.toFixed(2),
+				tax: tax.toFixed(2),
+				total: total.toFixed(2),
+				processingFee: processingFee.toFixed(2),
+				paidAt: new Date((invoice.status_transitions?.paid_at ?? invoice.created) * 1000),
+			})
+			// A redelivered event finds the row already there and changes nothing.
+			.onConflictDoNothing({ target: invoices.stripeInvoiceId })
+			.returning({ id: invoices.id });
+		if (!row) {
+			// Repair on redelivery: a row that exists without any lines is a paid invoice
+			// from a partial run (the old write was two statements), and a redelivery is
+			// the moment to give settlement the per-creator amounts it credits from.
+			const [existing] = await tx
+				.select({ id: invoices.id })
+				.from(invoices)
+				.where(eq(invoices.stripeInvoiceId, invoice.id))
+				.limit(1);
+			if (existing && lines.length > 0) {
+				const [already] = await tx
+					.select({ id: invoiceLines.id })
+					.from(invoiceLines)
+					.where(eq(invoiceLines.invoiceId, existing.id))
+					.limit(1);
+				if (!already) {
+					await tx
+						.insert(invoiceLines)
+						.values(lines.map((line) => ({ ...line, invoiceId: existing.id })));
+					warnIfLinesDisagree(invoice, lines, subtotal);
+				}
+			}
+			return null;
+		}
 
-	await recordLines(row.id, invoice, subtotal);
-	return row.id;
+		if (lines.length > 0) {
+			await tx.insert(invoiceLines).values(lines.map((line) => ({ ...line, invoiceId: row.id })));
+		}
+		warnIfLinesDisagree(invoice, lines, subtotal);
+		return row.id;
+	});
 }
+
+/** The per-destination rows a paid invoice's lines turn into, before they carry an id. */
+type InvoiceLineRow = { creatorId: number | null; amount: string; discount: string };
 
 /**
  * The per-destination split, which is what makes a creator's credit legible rather than
@@ -143,11 +186,7 @@ export async function recordPaidInvoice(invoice: Stripe.Invoice): Promise<number
  * `itemsFromSub` reads — and crediting the wrong side is silent, because both are plausible
  * numbers on a well-formed invoice.
  */
-async function recordLines(
-	invoiceId: number,
-	invoice: Stripe.Invoice,
-	subtotal: Decimal,
-): Promise<void> {
+async function invoiceLineRows(invoice: Stripe.Invoice): Promise<InvoiceLineRow[]> {
 	const subscriptionId = subscriptionOf(invoice);
 	const creatorOfItem = new Map<string, number | null>();
 	const badgeOfItem = new Map<string, number>();
@@ -221,27 +260,33 @@ async function recordLines(
 		add(creatorId, amount, discount);
 	}
 
-	const rows = [...byCreator.entries()]
-		// A fully discounted line still has a discount to explain, and its zero amount is
-		// exactly what the receipt shows beside the note.
-		.filter(([, held]) => !held.amount.isZero() || !held.discount.isZero())
-		.map(([creatorId, held]) => ({
-			invoiceId,
-			creatorId,
-			amount: held.amount.toFixed(2),
-			discount: held.discount.toFixed(2),
-		}));
-	if (rows.length > 0) await db.insert(invoiceLines).values(rows);
+	return (
+		[...byCreator.entries()]
+			// A fully discounted line still has a discount to explain, and its zero amount is
+			// exactly what the receipt shows beside the note.
+			.filter(([, held]) => !held.amount.isZero() || !held.discount.isZero())
+			.map(([creatorId, held]) => ({
+				creatorId,
+				amount: held.amount.toFixed(2),
+				discount: held.discount.toFixed(2),
+			}))
+	);
+}
 
-	/**
-	 * ⚠️ **The lines must reconstruct the subtotal, and a mismatch is reported rather than
-	 * corrected.** Stripe's exact division between line-level and invoice-level discounts is
-	 * the part of this most likely to be subtly wrong, and a settlement built on lines that do
-	 * not add up to what was collected would move real money by the difference. Anthers is
-	 * pre-launch, so the honest response to a disagreement is a loud log and a row that still
-	 * records what Stripe said — never a silent adjustment that makes the sum work.
-	 */
-	const lineTotal = rows.reduce((sum, r) => sum.plus(r.amount), new Decimal(0));
+/**
+ * ⚠️ **The lines must reconstruct the subtotal, and a mismatch is reported rather than
+ * corrected.** Stripe's exact division between line-level and invoice-level discounts is
+ * the part of this most likely to be subtly wrong, and a settlement built on lines that do
+ * not add up to what was collected would move real money by the difference. Anthers is
+ * pre-launch, so the honest response to a disagreement is a loud log and a row that still
+ * records what Stripe said — never a silent adjustment that makes the sum work.
+ */
+function warnIfLinesDisagree(
+	invoice: Stripe.Invoice,
+	lines: ReadonlyArray<{ amount: string }>,
+	subtotal: Decimal,
+): void {
+	const lineTotal = lines.reduce((sum, r) => sum.plus(r.amount), new Decimal(0));
 	if (!lineTotal.equals(subtotal)) {
 		console.error(
 			`invoice ${invoice.id}: lines sum to $${lineTotal.toFixed(2)} but the subtotal is $${subtotal.toFixed(2)} — settlement would credit the difference to nobody. Check how this invoice's discounts were applied.`,

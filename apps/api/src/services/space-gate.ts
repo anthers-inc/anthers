@@ -132,6 +132,7 @@ export async function authorizeSpaceAccess(query: {
 			takedownStatus: works.takedownStatus,
 			maturity: works.maturity,
 			quarantineStatus: works.quarantineStatus,
+			notPublishedAt: works.notPublishedAt,
 			type: works.type,
 			creatorDid: users.atprotoDid,
 		})

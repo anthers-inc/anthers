@@ -11,6 +11,12 @@
  * emptied from underneath — the held object is gone, the hold row remains, and nothing
  * reads as wrong. So every route that deletes, replaces or cancels a Work's stored media
  * asks this first.
+ *
+ * ⚠️ **A Work removed at the rating standard's not-published line is a fourth.** Its record is
+ * what an appeal reads and what a granted appeal puts back, so its media is no more a
+ * creator's to delete than a taken-down Work's is — and the answer is the same silent 404,
+ * because telling the creator which state has the Work would be a signal the removal does not
+ * owe them.
  */
 import { isUnderHold } from "./legal-hold.js";
 
@@ -18,6 +24,7 @@ export interface MutableWork {
 	id: number;
 	quarantineStatus?: string | null;
 	takedownStatus?: string | null;
+	notPublishedAt?: Date | string | null;
 }
 
 export type MediaMutationRefusal =
@@ -29,7 +36,11 @@ export async function mediaMutabilityRefusal(
 	work: MutableWork,
 	options: { allowPreserved?: boolean } = {},
 ): Promise<MediaMutationRefusal | null> {
-	if (work.quarantineStatus === "quarantined" || work.takedownStatus === "taken_down") {
+	if (
+		work.quarantineStatus === "quarantined" ||
+		work.takedownStatus === "taken_down" ||
+		work.notPublishedAt != null
+	) {
 		return { status: 404, body: { error: "Work not found" } };
 	}
 	if (options.allowPreserved !== true && (await isUnderHold("work", work.id))) {
