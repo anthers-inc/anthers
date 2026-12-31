@@ -186,14 +186,14 @@ export function evidenceDeadline(
  * - **large** — the amount crosses `DISPUTE_LARGE_AMOUNT`, in cents.
  * - **self-pay** — the dispute's buyer is the creator whose Work it is.
  * - **fraud-warning** — the row is an early fraud warning rather than a chargeback
- *   (`EARLY_FRAUD_WARNING_STATUS`): Stripe's issuer flagged the charge, and because it
+ *   (`EARLY_FRAUD_WARNING_STATUS`): the card issuer flagged the charge, and because it
  *   was above the automatic refund line it is here for a person to decide. It joins the
  *   dispute flags as a sibling and is computed the same way, at read time.
  *
- * The last three read the joined creator/buyer of this row; the repeat flag needs a
- * second pass over the window's disputes (one grouped count), so the list is two
- * reads rather than one. Both are reads of rows `services/disputes.ts` wrote — this
- * module never writes.
+ * The large and self-pay flags read the joined creator/buyer of this row, and
+ * fraud-warning reads its status; the repeat flag needs a second pass over the window's
+ * disputes (one grouped count), so the list is two reads rather than one. Both are reads
+ * of rows `services/disputes.ts` wrote — this module never writes.
  */
 export async function loadDisputes(now: Date = new Date()): Promise<DisputeRow[]> {
 	const windowStart = new Date(now.getTime() - DISPUTE_WINDOW_DAYS * 86_400_000);
