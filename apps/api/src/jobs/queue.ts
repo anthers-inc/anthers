@@ -471,8 +471,9 @@ export const QUEUES = {
 	// alarm when a poll or fetch hits the exhaustion shape itself. See
 	// `connection-census.ts` for why the dedupe is in memory rather than in a table.
 	CONNECTION_CENSUS: "connection-census",
-	// The daily calm-day baseline beside the alarms: connection census and non-idle queue
-	// depths in one operational email. See services/operations-report.ts.
+	// The daily exception check beside the threshold alarms: mails only when the census or
+	// the 24-hour queue failures cross their alarm thresholds (or a read fails), and stays
+	// silent otherwise. See services/operations-report.ts.
 	OPERATIONS_REPORT: "operations-report",
 	PURCHASE_TRANSFER_RETRY: "purchase-transfer-retry",
 	// Sample every component of the composed public status answer into the recorded
@@ -941,7 +942,8 @@ export const CRON_SCHEDULES: ReadonlyArray<
 	// failure. The read is one cheap query pair, and the alarm's day budget already bounds
 	// what repetition costs.
 	[QUEUES.CONNECTION_CENSUS, "*/15 * * * *"],
-	// 6:00 AM daily, after the night's money and sweep jobs have settled, so the recurring
-	// reading catches any backlog they left. See services/operations-report.ts.
-	[QUEUES.OPERATIONS_REPORT, "0 6 * * *"],
+	// 6:10 AM UTC daily, ten minutes after the 06:00 cron cohort so the night's money and
+	// sweep jobs and the top-of-hour runs have settled rather than being read mid-run.
+	// See services/operations-report.ts.
+	[QUEUES.OPERATIONS_REPORT, "10 6 * * *"],
 ] as const;

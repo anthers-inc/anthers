@@ -49,10 +49,10 @@ export interface ComponentHealth {
 }
 
 /**
- * One queue's depth counts, for the alerting and Admin surfaces. Never rendered on the
- * public status page. The component's own state is the 24-hour failure window; the depth
- * counts are what pg-boss currently holds, which is why a queue can be operational with
- * old failed rows still retained.
+ * One queue's depth counts, carried on the health report for the Admin console. Never
+ * rendered on the public status page. The component's own state is the 24-hour failure
+ * window; the depth counts are what pg-boss currently holds, which is why a queue can be
+ * operational with old failed rows still retained.
  */
 export interface QueueDepth {
 	name: string;
@@ -128,25 +128,6 @@ export function queueDepthsFromRows(
 	return [...depths.values()]
 		.filter((depth) => depth.waiting + depth.retry + depth.active + depth.failed > 0)
 		.sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/**
- * Read the current non-idle queue depths, for the daily operations report.
- *
- * Throws when the queue schema is absent so the report says the queue could not be read
- * rather than claiming it is empty.
- */
-export async function readQueueDepths(): Promise<QueueDepth[]> {
-	const exists = await db.execute(sql`SELECT to_regclass('pgboss.job') IS NOT NULL AS present`);
-	const present = rowsOf<{ present: boolean }>(exists)[0]?.present === true;
-	if (!present) throw new Error("The job queue is not answering.");
-	const depthRows = await db.execute(sql`
-		SELECT name, state::text AS state, count(*)::int AS n
-		FROM pgboss.job
-		WHERE state IN ('created','retry','active','failed')
-		GROUP BY name, state
-	`);
-	return queueDepthsFromRows(rowsOf<{ name: string; state: string; n: number }>(depthRows));
 }
 
 /**
