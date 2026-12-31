@@ -436,7 +436,7 @@ export const userExportLinks = pgTable(
 			.references(() => users.id, { onDelete: "cascade" }),
 		/** SHA-256 of the raw link token, hex. The token is never stored in the clear. */
 		tokenHash: text("token_hash").notNull().unique(),
-		/** The one refusal the link itself carries; see `services/export-links.ts`. */
+		/** When the link was spent. A spent link is refused for good; see `services/export-links.ts`. */
 		consumedAt: timestamp("consumed_at", { withTimezone: true }),
 		expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 		/** When the link was last mailed — the resend throttle's whole state. */
