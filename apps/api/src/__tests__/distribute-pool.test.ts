@@ -10,12 +10,14 @@
  * `supportBreakdown()` rather than against literals wherever the model defines the
  * answer — a copied literal would drift the same way the code did.
  */
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import {
 	badges,
+	financialPlanSettings,
 	poolDistributions,
 	poolDistributionWorks,
+	poolFundLedger,
 	stickers,
 	stripeCustomers,
 	userBadges,
@@ -26,7 +28,7 @@ import { PUBLIC_ACCESS_PRICE, timePoolFor } from "@anthers/shared/constants";
 import { paymentsSplit, supportBreakdown } from "@anthers/shared/fees";
 import { SHARE_LINK_POOL_FRACTION } from "@anthers/shared/public-access";
 import Decimal from "decimal.js";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, gt } from "drizzle-orm";
 import { distributePool } from "../jobs/distribute-pool";
 import { freeSliceForCycle } from "../services/time-pool-fund";
 import { createAccount } from "./account-fixture";
@@ -39,6 +41,27 @@ import { insertWork } from "./work-fixtures";
 // Every account this suite creates is taken back afterward, on success or failure.
 await ensureAnthersLadder();
 purgeAccountsCreatedHere();
+
+/**
+ * Reading a slice actualizes that cycle's Fund ledger row — the suite's fixed cycle and the
+ * current one its never-bought case watches — so the rows it creates go by the id mark
+ * rather than by a list of cycles.
+ */
+const ledgerWater = (async () => {
+	const [row] = await db
+		.select({ id: poolFundLedger.id })
+		.from(poolFundLedger)
+		.orderBy(desc(poolFundLedger.id))
+		.limit(1);
+	return row?.id ?? 0;
+})();
+
+afterAll(async () => {
+	// Reading the slice actualizes the cycle's Fund ledger row and seeds the settings
+	// singleton, neither of which cascades from the accounts.
+	await db.delete(poolFundLedger).where(gt(poolFundLedger.id, await ledgerWater));
+	await db.delete(financialPlanSettings);
+});
 
 /** A cycle far enough out that it can't collide with fixture or dev data. */
 const CYCLE = "2031-03-01";

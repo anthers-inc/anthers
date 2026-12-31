@@ -23,15 +23,18 @@ import {
 	billingReductions,
 	charitableLedger,
 	creatorCredits,
+	financialPlanSettings,
 	invoiceLines,
 	invoices,
+	moderationActions,
+	poolFundLedger,
 	settlementMonths,
 	stripeCustomers,
 	users,
 } from "@anthers/db/schema";
 import { PAYOUT_REVIEW_WINDOW_DAYS, timePoolFor } from "@anthers/shared/constants";
 import Decimal from "decimal.js";
-import { and, eq, like } from "drizzle-orm";
+import { and, eq, inArray, like } from "drizzle-orm";
 import type Stripe from "stripe";
 import { settleCycle } from "../jobs/settle-cycle";
 import { setStripeClient } from "../lib/stripe";
@@ -68,6 +71,21 @@ afterAll(async () => {
 			.where(like(charitableLedger.description, `[settle u${userId} %`));
 	}
 	await db.delete(settlementMonths).where(eq(settlementMonths.billingCycle, MONTH));
+	// Settling the month actualizes its Fund ledger row and seeds the settings singleton.
+	await db.delete(poolFundLedger).where(eq(poolFundLedger.billingCycle, MONTH));
+	await db.delete(financialPlanSettings);
+	// The stale-hold sweep writes an automated `payout_review` action about each account,
+	// with both actor columns null and a bare subject id that no cascade reaches.
+	if (madeUserIds.length > 0) {
+		await db
+			.delete(moderationActions)
+			.where(
+				and(
+					eq(moderationActions.subjectType, "user"),
+					inArray(moderationActions.subjectId, madeUserIds),
+				),
+			);
+	}
 });
 
 async function makeUser(kind: string): Promise<number> {
