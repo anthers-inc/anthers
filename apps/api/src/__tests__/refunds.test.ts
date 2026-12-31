@@ -32,7 +32,9 @@ import { db } from "@anthers/db/client";
 import {
 	badgeCharges,
 	charitableLedger,
+	creatorCredits,
 	creatorNettings,
+	outboundEmails,
 	purchaseReceipts,
 	purchases,
 	users,
@@ -46,8 +48,14 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import Stripe from "stripe";
 import app from "../index";
 import { getStripe, setStripeClient } from "../lib/stripe";
-import { markPurchaseDownloaded, refundsAfterDownloadInWindow } from "../services/refunds";
+import { createSession } from "../services/auth";
+import {
+	markPurchaseDownloaded,
+	refundPlatformDefect,
+	refundsAfterDownloadInWindow,
+} from "../services/refunds";
 import { createAccount } from "./account-fixture";
+import { ensureAnthersLadder } from "./anthers-ladder-fixture";
 import { createBadgeRung } from "./badge-fixtures.js";
 import { purgeAccountsCreatedHere } from "./cleanup";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
@@ -214,6 +222,9 @@ let creatorId: number;
 let creatorCookie = "";
 let buyerId: number;
 let otherId: number;
+/** The Anthers account, the seller the buyer-facing route and its cap belong to. */
+let anthersId: number;
+let anthersCookie = "";
 
 async function signUp(username: string): Promise<{ cookie: string; id: number }> {
 	const account = await createAccount(username);
@@ -227,9 +238,9 @@ async function signUp(username: string): Promise<{ cookie: string; id: number }>
 }
 
 /** A released, download-only Work for sale, with a real-sized asset behind it. */
-async function makeWork(title: string): Promise<number> {
+async function makeWork(title: string, ownerId: number = anthersId): Promise<number> {
 	const work = await insertWork({
-		creatorId,
+		creatorId: ownerId,
 		type: "game",
 		title,
 		streamEnabled: false,
@@ -238,7 +249,7 @@ async function makeWork(title: string): Promise<number> {
 	});
 	await db.insert(workAssets).values({
 		workId: work.id,
-		file: `creators/${creatorId}/builds/${uid()}.zip`,
+		file: `creators/${ownerId}/builds/${uid()}.zip`,
 		filename: `${uid()}.zip`,
 		fileSize: ASSET_BYTES,
 	});
@@ -259,6 +270,11 @@ async function completedPurchase(
 		type?: string;
 		workId?: number | null;
 		/**
+		 * The seller. Defaults to the Anthers account, so the buyer-facing route and its
+		 * cap are what the suite exercises unless a test names a creator.
+		 */
+		sellerId?: number;
+		/**
 		 * The tax Stripe Tax actually collected, as completion stamps it. Left off, the
 		 * fixture is a pre-tax row (the figure `calculateFees` used to invent); set, it
 		 * is a purchase completed under automatic tax, and the refund has to return this
@@ -267,13 +283,15 @@ async function completedPurchase(
 		salesTax?: string;
 	} = {},
 ) {
-	const workId = opts.workId === undefined ? await makeWork(`Refund work ${uid()}`) : opts.workId;
+	const sellerId = opts.sellerId ?? anthersId;
+	const workId =
+		opts.workId === undefined ? await makeWork(`Refund work ${uid()}`, sellerId) : opts.workId;
 	const [row] = await db
 		.insert(purchases)
 		.values({
 			buyerId: opts.buyer ?? buyerId,
 			workId,
-			creatorId,
+			creatorId: sellerId,
 			workTitle: `Refund work ${uid()}`,
 			workType: "game",
 			workPublicId: null,
@@ -304,6 +322,15 @@ function refundAs(cookie: string, purchaseId: number, reason?: string) {
 	});
 }
 
+/** Refund via the creator's sales surface (`/api/orders`, the orders route prefix). */
+function refundAsCreator(cookie: string, purchaseId: number, reason?: string) {
+	return req(`/api/orders/${purchaseId}/refund`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: cookie },
+		body: JSON.stringify(reason ? { reason } : {}),
+	});
+}
+
 async function ledgerFor(purchaseId: number) {
 	return db.select().from(charitableLedger).where(eq(charitableLedger.purchaseId, purchaseId));
 }
@@ -324,7 +351,9 @@ beforeAll(async () => {
 	previousWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 	process.env.STRIPE_WEBHOOK_SECRET = WEBHOOK_SECRET;
 
+	anthersId = await ensureAnthersLadder();
 	({ id: creatorId, cookie: creatorCookie } = await signUp(creatorName));
+	anthersCookie = `session=${await createSession(anthersId)}`;
 	({ cookie: buyerCookie, id: buyerId } = await signUp(buyerName));
 	({ cookie: otherCookie, id: otherId } = await signUp(otherName));
 }, DB_SETUP_TIMEOUT);
@@ -340,16 +369,12 @@ beforeEach(async () => {
 		.from(purchases)
 		.where(or(eq(purchases.buyerId, buyerId), eq(purchases.buyerId, otherId)));
 	if (prior.length > 0) {
-		await db.delete(charitableLedger).where(
-			inArray(
-				charitableLedger.purchaseId,
-				prior.map((p) => p.id),
-			),
-		);
+		const ids = prior.map((p) => p.id);
+		await db.delete(charitableLedger).where(inArray(charitableLedger.purchaseId, ids));
+		// Netting rows survive their purchase too (`purchase_id` is `set null`), so they
+		// go before the purchases do, or they dangle into every later run.
+		await db.delete(creatorNettings).where(inArray(creatorNettings.purchaseId, ids));
 	}
-	// Netting rows survive their purchase too (`purchase_id` is `set null`), so they
-	// go before the purchases do, or they dangle into every later run.
-	await db.delete(creatorNettings).where(eq(creatorNettings.creatorId, creatorId));
 	await db.delete(purchases).where(eq(purchases.buyerId, buyerId));
 	await db.delete(purchases).where(eq(purchases.buyerId, otherId));
 });
@@ -406,7 +431,7 @@ describe("A cart refunds one item at a time", () => {
 				.values({
 					buyerId,
 					workId: await makeWork(`Cart work ${uid()}`),
-					creatorId,
+					creatorId: anthersId,
 					workTitle: `Cart item ${i}`,
 					workType: "audio",
 					workPublicId: null,
@@ -516,7 +541,7 @@ describe("A cart refunds one item at a time", () => {
 			.values({
 				buyerId,
 				workId: await makeWork(`Physical cart item ${uid()}`),
-				creatorId,
+				creatorId: anthersId,
 				workTitle: "A mug",
 				workType: "physical",
 				workPublicId: null,
@@ -536,7 +561,7 @@ describe("A cart refunds one item at a time", () => {
 		await db.insert(purchases).values({
 			buyerId,
 			workId: await makeWork(`Sibling cart item ${uid()}`),
-			creatorId,
+			creatorId: anthersId,
 			workTitle: "A sibling",
 			workType: "audio",
 			workPublicId: null,
@@ -813,6 +838,189 @@ describe("The purchase row after a refund", () => {
 	});
 });
 
+describe("The payee split", () => {
+	it("refuses the buyer's refund of a creator-sold purchase and points them to the creator", async () => {
+		const purchase = await completedPurchase({ sellerId: creatorId, downloadedAt: new Date() });
+		const res = await refundAs(buyerCookie, purchase.id);
+		expect(res.status).toBe(403);
+		const body = (await res.json()) as { error?: string; code?: string };
+		expect(body.code).toBe("creator_sold");
+		expect(body.error).toContain("creator");
+		expect(fake.callsTo("refunds.create")).toHaveLength(0);
+		expect((await reload(purchase.id)).status).toBe("completed");
+	});
+
+	it("still refunds an Anthers-sold purchase through the buyer route, counted against the cap", async () => {
+		const purchase = await completedPurchase({ downloadedAt: new Date() });
+		const res = await refundAs(buyerCookie, purchase.id);
+		expect(res.status).toBe(200);
+		const row = await reload(purchase.id);
+		expect(row.status).toBe("refunded");
+		expect(row.refundInitiator).toBe("buyer");
+		expect(await refundsAfterDownloadInWindow(buyerId)).toBe(1);
+	});
+});
+
+describe("A creator refunds a sale of their own Work", () => {
+	it("refunds it as creator-initiated, reverses the share, and leaves the buyer's allowance alone", async () => {
+		const purchase = await completedPurchase({ sellerId: creatorId, downloadedAt: new Date() });
+		const res = await refundAsCreator(creatorCookie, purchase.id, "The buyer asked for a refund");
+		expect(res.status).toBe(200);
+
+		const row = await reload(purchase.id);
+		expect(row.status).toBe("refunded");
+		expect(row.refundInitiator).toBe("creator");
+		expect(row.refundReason).toBe("The buyer asked for a refund");
+
+		// The creator's share is reversed exactly as on any refund — never more.
+		const reversal = fake.lastCall("transfers.createReversal");
+		expect(reversal?.args[0]).toBe(purchase.stripeTransferId);
+		expect((reversal?.args[1] as { amount?: number }).amount).toBe(
+			Math.round(new Decimal(purchase.creatorEarnings).toNumber() * 100),
+		);
+
+		// A creator-approved refund is not the buyer's own request, so it never spends
+		// the buyer's automatic allowance.
+		expect(await refundsAfterDownloadInWindow(buyerId)).toBe(0);
+
+		// Receipts still reach both sides, latched on the refund's own id.
+		expect(row.stripeRefundId).toBeTruthy();
+		const buyerReceipt = await db
+			.select()
+			.from(outboundEmails)
+			.where(eq(outboundEmails.dedupeKey, `refund:${row.stripeRefundId}:buyer:${buyerId}`));
+		expect(buyerReceipt).toHaveLength(1);
+		const creatorReceipt = await db
+			.select()
+			.from(outboundEmails)
+			.where(eq(outboundEmails.dedupeKey, `refund:${row.stripeRefundId}:creator:${creatorId}`));
+		expect(creatorReceipt).toHaveLength(1);
+	});
+
+	it("refuses a sale that belongs to another creator without confirming it exists", async () => {
+		const rival = await signUp(`ref_rival_${run}`);
+		const purchase = await completedPurchase({ sellerId: creatorId });
+		const res = await refundAsCreator(rival.cookie, purchase.id);
+		expect(res.status).toBe(404);
+		expect(fake.callsTo("refunds.create")).toHaveLength(0);
+		expect((await reload(purchase.id)).status).toBe("completed");
+	});
+
+	it("refuses an Anthers-sold purchase, to a creator and to Anthers itself", async () => {
+		const purchase = await completedPurchase({ downloadedAt: new Date() });
+		const asCreator = await refundAsCreator(creatorCookie, purchase.id);
+		expect(asCreator.status).toBe(404);
+		const asAnthers = await refundAsCreator(anthersCookie, purchase.id);
+		expect(asAnthers.status).toBe(403);
+		expect(((await asAnthers.json()) as { code?: string }).code).toBe("anthers_sold");
+		expect(fake.callsTo("refunds.create")).toHaveLength(0);
+		expect((await reload(purchase.id)).status).toBe("completed");
+	});
+
+	it("is idempotent on a second press", async () => {
+		const purchase = await completedPurchase({ sellerId: creatorId });
+		expect((await refundAsCreator(creatorCookie, purchase.id)).status).toBe(200);
+		const second = await refundAsCreator(creatorCookie, purchase.id);
+		expect(second.status).toBe(200);
+		expect(((await second.json()) as { alreadyRefunded?: boolean }).alreadyRefunded).toBe(true);
+		expect(fake.callsTo("refunds.create")).toHaveLength(1);
+		expect(await ledgerFor(purchase.id)).toHaveLength(1);
+	});
+});
+
+describe("The platform-verified defect path", () => {
+	it("refunds as platform with its reason, leaves the creator's share intact, and books the whole absorbed amount", async () => {
+		const workId = await makeWork(`Defect work ${uid()}`, creatorId);
+		const [purchase] = await db
+			.insert(purchases)
+			.values({
+				buyerId,
+				workId,
+				creatorId,
+				workTitle: "A mug",
+				workType: "physical",
+				workPublicId: null,
+				type: "physical",
+				amount: "18.00",
+				processingFee: "1.34",
+				salesTax: "2.11",
+				shippingAmount: "6.50",
+				quantity: 1,
+				options: [],
+				creatorEarnings: "23.16",
+				stripePaymentIntentId: `pi_${uid()}`,
+				stripeTransferId: `tr_${uid()}`,
+				status: "completed",
+				downloadedAt: new Date(),
+			})
+			.returning();
+		// The physical sale's creator credit is still held, and must stay held: a
+		// platform-verified defect never takes the creator's share.
+		await db.insert(creatorCredits).values({
+			creatorId,
+			subscriberId: buyerId,
+			billingCycle: currentCycleKey(),
+			kind: "sale",
+			fundedBy: "buyer",
+			amount: "23.16",
+			settledAt: new Date(),
+			purchaseId: purchase.id,
+		});
+
+		const result = await refundPlatformDefect(purchase, { reason: "delivery_rail_failed" });
+		expect(result.ok).toBe(true);
+		if (!result.ok) return;
+
+		const row = await reload(purchase.id);
+		expect(row.status).toBe("refunded");
+		expect(row.refundInitiator).toBe("platform");
+		expect(row.refundReason).toBe("delivery_rail_failed");
+
+		// The creator's share is left intact: no reversal, no netting, the held credit
+		// still standing.
+		expect(fake.callsTo("transfers.createReversal")).toHaveLength(0);
+		const nettings = await db
+			.select()
+			.from(creatorNettings)
+			.where(eq(creatorNettings.purchaseId, purchase.id));
+		expect(nettings).toHaveLength(0);
+		const credits = await db
+			.select()
+			.from(creatorCredits)
+			.where(eq(creatorCredits.purchaseId, purchase.id));
+		expect(credits).toHaveLength(1);
+
+		// The remainder absorbs the whole pre-tax charge — goods and shipping, the
+		// creator's share included — not only the sunk processing fee.
+		const ledger = await ledgerFor(purchase.id);
+		expect(ledger).toHaveLength(1);
+		expect(new Decimal(ledger[0].amount).toFixed(2)).toBe("-24.50");
+
+		// Platform-initiated, so the buyer's allowance is untouched.
+		expect(await refundsAfterDownloadInWindow(buyerId)).toBe(0);
+
+		// Receipts still reach buyer and creator.
+		const buyerReceipt = await db
+			.select()
+			.from(outboundEmails)
+			.where(eq(outboundEmails.dedupeKey, `refund:${row.stripeRefundId}:buyer:${buyerId}`));
+		expect(buyerReceipt).toHaveLength(1);
+		const creatorReceipt = await db
+			.select()
+			.from(outboundEmails)
+			.where(eq(outboundEmails.dedupeKey, `refund:${row.stripeRefundId}:creator:${creatorId}`));
+		expect(creatorReceipt).toHaveLength(1);
+	});
+
+	it("refuses to run without a recorded reason", async () => {
+		const purchase = await completedPurchase({ sellerId: creatorId });
+		await expect(refundPlatformDefect(purchase, { reason: "   " })).rejects.toThrow(
+			"records its reason",
+		);
+		expect(fake.callsTo("refunds.create")).toHaveLength(0);
+	});
+});
+
 describe("The cap on refunds after download", () => {
 	/** Park `n` already-refunded, already-downloaded purchases in the window. */
 	async function priorRefunds(n: number, opts: { initiator?: string; downloaded?: boolean } = {}) {
@@ -866,6 +1074,16 @@ describe("The cap on refunds after download", () => {
 		// A takedown or a defect refunds someone who may well have downloaded. Making
 		// that spend their allowance would charge them for our decision.
 		await priorRefunds(REFUND_AUTO_CAP, { initiator: "platform" });
+		expect(await refundsAfterDownloadInWindow(buyerId)).toBe(0);
+
+		const purchase = await completedPurchase({ downloadedAt: new Date() });
+		expect((await refundAs(buyerCookie, purchase.id)).status).toBe(200);
+	});
+
+	it("does not count creator-initiated refunds against the buyer", async () => {
+		// A creator's approval of a buyer's request is the creator's decision recorded
+		// on the sale, not the buyer spending their own automatic allowance.
+		await priorRefunds(REFUND_AUTO_CAP, { initiator: "creator" });
 		expect(await refundsAfterDownloadInWindow(buyerId)).toBe(0);
 
 		const purchase = await completedPurchase({ downloadedAt: new Date() });
@@ -980,7 +1198,7 @@ describe("charge.refunded — the refund that didn't come through our route", ()
 			.values({
 				buyerId,
 				workId: await makeWork(`Partial A ${uid()}`),
-				creatorId,
+				creatorId: anthersId,
 				workTitle: "Partial item A",
 				workType: "audio",
 				workPublicId: null,
@@ -999,7 +1217,7 @@ describe("charge.refunded — the refund that didn't come through our route", ()
 			.values({
 				buyerId,
 				workId: await makeWork(`Partial B ${uid()}`),
-				creatorId,
+				creatorId: anthersId,
 				workTitle: "Partial item B",
 				workType: "audio",
 				workPublicId: null,

@@ -48,11 +48,22 @@
  *   • **The cap counts refunds after DELIVERY, and only buyer-initiated ones.** A
  *     takedown or a defect refunds someone who may well have received the Work, and must
  *     not consume the allowance they'd want for a purchase that was genuinely
- *     their own choice. `refund_initiator` is what keeps those apart. "Delivered" is the
+ *     their own choice. `refund_initiator` is what keeps those apart: a `platform`
+ *     refund is Anthers' decision and a `creator` refund is the seller's, so neither
+ *     counts against the buyer's allowance. "Delivered" is the
  *     `downloaded_at` stamp, written the first time any full-content route hands the Work
  *     over — downloading an asset, streaming audio or video, reading a page or a reflow
  *     section, or opening a text or image Work — so a buyer who read or streamed is
  *     counted exactly as one who pulled a file.
+ *
+ * The refund policy splits by who sold the thing (decided 2026-12-15). Purchases whose
+ * seller is the Anthers account keep the buyer-facing route and the automatic cap above.
+ * A creator-sold purchase is the creator's decision: the creator triggers it with
+ * `initiator: "creator"`, which reverses their share and leaves the buyer's allowance
+ * whole. The narrow platform-verified defect path is `refundPlatformDefect` below: a
+ * `platform` refund whose reason is recorded, whose creator's share is left intact, and
+ * which books the whole pre-tax charge the remainder absorbs rather than only the sunk
+ * processing fee.
  *
  * Access revocation needs no code here: `resolveAccess` counts only `completed`
  * purchases, so flipping the status is what takes the unlock away.
@@ -80,6 +91,7 @@ import { recordEarlyFraudWarning } from "./disputes.js";
 import { recordNettingForRefund } from "./netting.js";
 import { type SaleCreditRefundState, settleSaleCreditOnRefund } from "./purchase-split.js";
 import { purchaseShares } from "./purchase-splits.js";
+import { sendRefundReceipts } from "./receipts.js";
 
 type Purchase = typeof purchases.$inferSelect;
 
@@ -94,8 +106,12 @@ export interface ShareClawback {
 	creatorWasPaid: boolean;
 }
 
-/** Who asked. Only `buyer` refunds count against the cap. */
-export type RefundInitiator = "buyer" | "platform";
+/**
+ * Who asked. Only `buyer` refunds count against the cap — a `platform` refund is
+ * Anthers' decision and a `creator` refund is the seller's, so neither spends the
+ * buyer's automatic allowance.
+ */
+export type RefundInitiator = "buyer" | "platform" | "creator";
 
 export type RefundFailure =
 	| "not_configured" // Stripe isn't wired up
@@ -153,8 +169,20 @@ export async function refundsAfterDownloadInWindow(
  * read. The refund cap reasoning still turns on **whether the bytes went out**
  * (`downloaded_at`), which is the distinction that was ever load-bearing; only the
  * arithmetic that priced the delivery is.
+ *
+ * 🚨 **A platform-verified defect leaves the creator's share with the creator**, so the
+ * remainder absorbs the whole pre-tax charge the buyer got back — the creator's share
+ * and the sunk processing fee together — rather than only the fee an ordinary refund's
+ * clawback would have left behind. The goods and shipping are both what the buyer paid
+ * for the line (see `refundPurchase`); sales tax is a liability that goes back to the
+ * buyer, never an Anthers loss.
  */
-export function refundShortfall(purchase: Purchase): Decimal {
+export function refundShortfall(
+	purchase: Purchase,
+	opts: { creatorShareIntact?: boolean } = {},
+): Decimal {
+	if (opts.creatorShareIntact)
+		return new Decimal(purchase.amount).plus(purchase.shippingAmount ?? 0);
 	return new Decimal(purchase.processingFee);
 }
 
@@ -237,7 +265,17 @@ export async function reverseCreatorShares(
  */
 export async function refundPurchase(
 	purchase: Purchase,
-	opts: { initiator: RefundInitiator; reason?: string; now?: Date },
+	opts: {
+		initiator: RefundInitiator;
+		reason?: string;
+		now?: Date;
+		/**
+		 * Leave the creator's share with the creator and let the remainder absorb it —
+		 * the platform-verified defect path only (`refundPlatformDefect`). Every other
+		 * refund reverses the share to exactly the creator's earnings.
+		 */
+		creatorShareIntact?: boolean;
+	},
 ): Promise<RefundResult> {
 	const now = opts.now ?? new Date();
 
@@ -325,7 +363,10 @@ export async function refundPurchase(
 			{
 				payment_intent: purchase.stripePaymentIntentId,
 				...(itemCents !== undefined ? { amount: itemCents } : {}),
-				reason: opts.initiator === "buyer" ? "requested_by_customer" : undefined,
+				// A buyer's own request and a creator's approval of that request are both
+				// customer-requested as far as the processor is concerned; only a platform
+				// refund (takedown, defect, dashboard) is not the customer's ask.
+				reason: opts.initiator === "platform" ? undefined : "requested_by_customer",
 				metadata: {
 					purchaseId: String(purchase.id),
 					initiator: opts.initiator,
@@ -351,8 +392,15 @@ export async function refundPurchase(
 		// The sale's hold is settled before the clawback: a held credit is taken away (the
 		// creator never received it), and a released one tells the reversal that the money
 		// has left and recovery is netting's. See `settleSaleCreditOnRefund`.
-		const saleCredits = await settleSaleCreditOnRefund(purchase.id);
-		clawbacks = await reverseCreatorShares(purchase, { saleCredits });
+		//
+		// 🚨 **A platform-verified defect leaves the creator's share intact.** Neither the
+		// hold nor the transfer is touched, so the creator keeps what they earned and the
+		// remainder absorbs it (`refundShortfall`). Skipped as a whole: there is no share to
+		// reverse and no netting to open, because nothing was recovered from the creator.
+		if (!opts.creatorShareIntact) {
+			const saleCredits = await settleSaleCreditOnRefund(purchase.id);
+			clawbacks = await reverseCreatorShares(purchase, { saleCredits });
+		}
 	} catch (err) {
 		return {
 			ok: false,
@@ -382,8 +430,46 @@ export async function refundPurchase(
 		reason: opts.reason,
 		stripeRefundId: refundId,
 		clawbacks,
+		creatorShareIntact: opts.creatorShareIntact,
 		now,
 	});
+}
+
+/**
+ * The narrow platform-verified defect path (decided 2026-12-15): Anthers refunds a
+ * creator-sold purchase on its own authority only when its own records show the delivery
+ * rail failed — payment completed without access granted, media missing or unplayable
+ * because of Anthers' processing or storage, a duplicate or erroneous charge, or a
+ * purchased item vanishing from the Library because of a platform bug. Whether the content
+ * matched its description or works on the buyer's device is the creator's call, and an
+ * ambiguous cause goes to the creator through the creator's own refund action.
+ *
+ * ⭐ **The shape of a defect refund, every clause deliberate:**
+ *   • `platform`-initiated, so it does not count against the buyer's automatic allowance;
+ *   • its `reason` is required and recorded on the purchase's `refund_reason`;
+ *   • the creator's share is left intact — no reversal, no netting — because this is
+ *     Anthers' failure and never the creator's loss;
+ *   • the remainder books the whole pre-tax charge the buyer got back rather than only
+ *     the sunk processing fee (`refundShortfall`);
+ *   • the buyer and creator still receive their refund receipts.
+ *
+ * Goes through `refundPurchase` so the single-writer rule holds, and idempotent the same
+ * way a repeated route call is.
+ */
+export async function refundPlatformDefect(
+	purchase: Purchase,
+	opts: { reason: string; now?: Date },
+): Promise<RefundResult> {
+	const reason = opts.reason.trim();
+	if (!reason) throw new Error("A platform defect refund records its reason.");
+	const result = await refundPurchase(purchase, {
+		initiator: "platform",
+		reason,
+		creatorShareIntact: true,
+		now: opts.now,
+	});
+	if (result.ok && !result.alreadyRefunded) await sendRefundReceipts([result.purchase]);
+	return result;
 }
 
 /**
@@ -431,6 +517,8 @@ export async function settleRefundedPurchase(
 		 * reversal could not recover is the paid-out case and does net, at its own slice.
 		 */
 		clawbacks?: ShareClawback[];
+		/** The platform-verified defect case: the share stayed with the creator. */
+		creatorShareIntact?: boolean;
 		now?: Date;
 	},
 ): Promise<RefundResult> {
@@ -481,16 +569,19 @@ export async function settleRefundedPurchase(
 
 		// The remainder absorbs what could not be recovered. Negative, because this is
 		// money leaving the charitable pool — the honest reason the Terms give for the
-		// cap, and it can only stay honest if the ledger records it. The
-		// shortfall is the sunk processing fee alone since the delivery column died —
-		// see `refundShortfall` — so the "and delivered bytes" clause has nothing to
-		// name any more.
-		const shortfall = refundShortfall(updated);
+		// cap, and it can only stay honest if the ledger records it. On an ordinary
+		// refund the shortfall is the sunk processing fee alone since the delivery column
+		// died — see `refundShortfall` — so the "and delivered bytes" clause has nothing
+		// to name any more; on a platform-verified defect it is the whole pre-tax charge,
+		// because the creator's share stayed with them.
+		const shortfall = refundShortfall(updated, { creatorShareIntact: opts.creatorShareIntact });
 		if (shortfall.greaterThan(0)) {
 			await tx.insert(charitableLedger).values({
 				amount: shortfall.negated().toFixed(2),
 				purchaseId: updated.id,
-				description: `Refund shortfall (${opts.initiator}-initiated) — sunk card processing on purchase #${updated.id}`,
+				description: opts.creatorShareIntact
+					? `Refund absorbed (${opts.initiator}-initiated) — creator's share left intact on purchase #${updated.id}`
+					: `Refund shortfall (${opts.initiator}-initiated) — sunk card processing on purchase #${updated.id}`,
 			});
 		}
 

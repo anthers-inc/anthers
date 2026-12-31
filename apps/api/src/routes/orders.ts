@@ -15,11 +15,15 @@
 import { db } from "@anthers/db/client";
 import { purchases } from "@anthers/db/schema";
 import { zValidator } from "@hono/zod-validator";
+import Decimal from "decimal.js";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { requireAuth } from "../middleware/auth.js";
+import { anthersUserId } from "../services/anthers-badges.js";
 import { buyerOrder, creatorOrders, openComplaint } from "../services/orders.js";
+import { sendRefundReceipts } from "../services/receipts.js";
+import { refundPurchase } from "../services/refunds.js";
 import { confirmReceipt, markShipped } from "../services/shipments.js";
 
 const shipSchema = z.object({
@@ -41,8 +45,8 @@ export const orderRoutes = new Hono()
 	.get("/carriers", (c) => c.json({ carriers: ["usps", "ups", "fedex", "dhl", "other"] }))
 
 	/**
-	 * The creator's own orders — what is waiting to be packed, what is in transit, and
-	 * anything a buyer has reported.
+	 * The creator's completed sales — what is waiting to be packed, what is in transit,
+	 * anything a buyer has reported, and every other sale of their Works.
 	 */
 	.get("/selling", requireAuth, async (c) => {
 		const user = c.get("user");
@@ -93,6 +97,70 @@ export const orderRoutes = new Hono()
 			trackingNumber: result.shipment.trackingNumber,
 			trackingUrl: result.shipment.trackingUrl,
 			shippedAt: result.shipment.shippedAt,
+		});
+	})
+
+	/**
+	 * Refund a sale of the creator's own Work, with the creator's own decision.
+	 *
+	 * The seller split (decided 2026-12-15): Anthers decides and absorbs its own sales, so
+	 * an Anthers-sold purchase is refused here and keeps the buyer-facing route. A
+	 * creator-sold purchase is the creator's call — recorded with the `creator` initiator,
+	 * so it does not count against the buyer's automatic refund allowance. Scoped to the
+	 * caller's own sales, so another creator's purchase is the same 404 a missing one is.
+	 */
+	.post("/:id/refund", requireAuth, async (c) => {
+		const user = c.get("user");
+		const id = Number(c.req.param("id"));
+		if (!Number.isInteger(id) || id <= 0) return c.json({ error: "Order not found" }, 404);
+
+		// Authorized by the seller column, filtered in the query so a stranger cannot
+		// probe for somebody else's purchase id.
+		const [purchase] = await db
+			.select()
+			.from(purchases)
+			.where(and(eq(purchases.id, id), eq(purchases.creatorId, user.id)))
+			.limit(1);
+		if (!purchase) return c.json({ error: "Order not found" }, 404);
+
+		if (purchase.creatorId === (await anthersUserId())) {
+			return c.json(
+				{
+					error: "Anthers sold this work, so Anthers handles its refund through its own policy.",
+					code: "anthers_sold",
+				},
+				403 as const,
+			);
+		}
+
+		const body = await c.req.json().catch(() => ({}) as { reason?: unknown });
+		const reason = typeof body.reason === "string" ? body.reason.slice(0, 500).trim() : undefined;
+
+		const result = await refundPurchase(purchase, { initiator: "creator", reason });
+		if (!result.ok) {
+			const status =
+				result.code === "review_required"
+					? (409 as const)
+					: result.code === "not_configured"
+						? (503 as const)
+						: result.code === "not_refundable"
+							? (400 as const)
+							: (502 as const);
+			return c.json({ error: result.message, code: result.code }, status);
+		}
+
+		// Receipts still reach both sides: the buyer's refund receipt and the creator's
+		// copy, latched on the same refund id the Stripe event carries, so the event that
+		// follows mails nobody twice.
+		if (!result.alreadyRefunded) await sendRefundReceipts([result.purchase]);
+
+		return c.json({
+			refunded: true,
+			alreadyRefunded: result.alreadyRefunded,
+			amount: new Decimal(purchase.amount)
+				.plus(purchase.shippingAmount ?? 0)
+				.plus(purchase.salesTax)
+				.toFixed(2),
 		});
 	})
 

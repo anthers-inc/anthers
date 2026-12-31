@@ -40,11 +40,13 @@ import { getStripe, setStripeClient } from "../lib/stripe";
 import { recordNettingForDispute } from "../services/netting";
 import { retryFailedTransfers, splitChargeToCreators } from "../services/purchase-split";
 import { createAccount, type FixtureAccount } from "./account-fixture";
+import { ensureAnthersLadder } from "./anthers-ladder-fixture";
 import { purgeAccountsCreatedHere } from "./cleanup";
 import { enablePayoutsFor } from "./payouts-fixture";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 import { insertWork } from "./work-fixtures";
 
+await ensureAnthersLadder();
 purgeAccountsCreatedHere();
 
 const ORIGIN = "http://localhost:3000";
@@ -345,7 +347,7 @@ describe("a Collab Work's sale", () => {
 	});
 });
 
-describe("a refund of a Collab Work", () => {
+describe("a creator refunds a Collab sale", () => {
 	it("reverses each owner's own slice, and nets each slice it cannot recover", async () => {
 		const purchase = await makePurchase();
 		await splitChargeToCreators({ id: purchase.stripePaymentIntentId, latestCharge: `ch_${RUN}` }, [
@@ -353,14 +355,16 @@ describe("a refund of a Collab Work", () => {
 		]);
 		const splits = await splitsFor(purchase.id);
 
+		// A creator-sold sale is the creator's decision (2026-12-15), so the creator
+		// refunds it from their sales surface rather than through the buyer route.
 		// The paid-out creator: the connected balance cannot fund either reversal.
 		fake.setFailReversals(true);
-		const response = await req(`/api/payments/purchases/${purchase.id}/refund`, {
+		const response = await req(`/api/orders/${purchase.id}/refund`, {
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",
 				Origin: ORIGIN,
-				Cookie: buyer.cookie,
+				Cookie: publisher.cookie,
 			},
 			body: JSON.stringify({}),
 		});

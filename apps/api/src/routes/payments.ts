@@ -3245,6 +3245,20 @@ const paymentRoutes = new Hono()
 			.limit(1);
 		if (!purchase) return c.json({ error: "Purchase not found" }, 404);
 
+		// The refund policy splits by who sold the thing (decided 2026-12-15). A purchase
+		// whose seller is the Anthers account keeps this buyer-facing route and the
+		// automatic cap. A creator-sold purchase is the creator's decision, so the buyer is
+		// pointed there in plain words rather than offered a refund Anthers does not decide.
+		if (purchase.creatorId !== (await anthersUserId())) {
+			return c.json(
+				{
+					error: "This work was sold by a creator, so ask the creator for a refund.",
+					code: "creator_sold",
+				},
+				403 as const,
+			);
+		}
+
 		const result = await refundPurchase(purchase, { initiator: "buyer", reason });
 		if (!result.ok) {
 			// 409 for the cap, because the request is well-formed and the purchase is
