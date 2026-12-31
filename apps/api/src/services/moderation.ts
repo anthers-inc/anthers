@@ -151,20 +151,29 @@ export async function findSubject(
 
 	if (subjectType === "work") {
 		const [row] = await db
-			.select({ id: works.id, userId: works.creatorId, moderationStatus: works.takedownStatus })
+			.select({
+				id: works.id,
+				userId: works.creatorId,
+				moderationStatus: works.takedownStatus,
+				notPublishedAt: works.notPublishedAt,
+			})
 			.from(works)
 			.where(eq(works.id, subjectId))
 			.limit(1);
 		// A Work carries a `takedown_status` rather than a `moderation_status`, but the
 		// `ModerationSubjectRow` shape is the contract every caller reads. `active` is
 		// the Work's normal state and maps to "visible" for a caller that doesn't know
-		// about takedowns; `taken_down` maps to "hidden". The DMCA service reads the
-		// real column directly.
+		// about takedowns; `taken_down` maps to "hidden", and so does a Work removed at the
+		// rating standard's not-published line. The DMCA and rating services read the real
+		// columns directly.
 		return row
 			? {
 					id: row.id,
 					userId: row.userId,
-					moderationStatus: row.moderationStatus === "taken_down" ? "hidden" : "visible",
+					moderationStatus:
+						row.moderationStatus === "taken_down" || row.notPublishedAt != null
+							? "hidden"
+							: "visible",
 				}
 			: null;
 	}
@@ -899,6 +908,16 @@ export interface QueueItem {
 	 * which have no rating to carry.
 	 */
 	maturity?: string | null;
+	/**
+	 * The Work's kind, on a reported Work and nowhere else.
+	 *
+	 * ⭐ **The kind decides which grid of the rating standard the Work is rated on**
+	 * (`gridFor` in `@anthers/shared/content-rating`), and the grid decides both what a
+	 * cell is called ("Mature" on one, "Explicit" on the other) and which cells a row
+	 * reaches at all. A correction names a row and a cell of that grid, so the console
+	 * cannot offer the standard's table without it.
+	 */
+	workType?: string | null;
 	openReports: number;
 	totalReports: number;
 	reasons: string[];
@@ -1279,6 +1298,7 @@ export async function loadQueue(filter: QueueFilter): Promise<QueuePage> {
 				title: works.title,
 				description: works.description,
 				maturity: works.maturity,
+				kind: works.type,
 				createdAt: works.createdAt,
 			})
 			.from(works)
@@ -1300,12 +1320,13 @@ export async function loadQueue(filter: QueueFilter): Promise<QueuePage> {
 					{ kind: "work", slug: r.slug, title: r.title ?? "" },
 				),
 				// Title and blurb: what the operator can judge without opening it, and the
-				// rating they may be being asked to correct.
+				// rating and kind the correction is made against.
 				excerpt: r.description
 					? `${r.title ?? "Untitled"} — ${r.description.slice(0, 400)}`
 					: (r.title ?? "Untitled"),
 				verdict: null,
 				maturity: r.maturity,
+				workType: r.kind,
 			});
 		}
 	}

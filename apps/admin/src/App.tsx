@@ -28,6 +28,7 @@ import Quarantine from "./pages/legal/Quarantine";
 import RightsRequests from "./pages/legal/RightsRequests";
 import BadgeBlocklist from "./pages/moderation/BadgeBlocklist";
 import ModerationQueue from "./pages/moderation/ModerationQueue";
+import NotPublishedAppeals from "./pages/moderation/NotPublishedAppeals";
 import People from "./pages/moderation/People";
 import RatingAppeals from "./pages/moderation/RatingAppeals";
 import SignIn from "./pages/SignIn";
@@ -55,6 +56,7 @@ export default function App() {
 				<Route path="moderation" element={<ModerationQueue />} />
 				<Route path="moderation/noun-blocklist" element={<BadgeBlocklist />} />
 				<Route path="moderation/appeals" element={<RatingAppeals />} />
+				<Route path="moderation/not-published-appeals" element={<NotPublishedAppeals />} />
 				<Route path="moderation/people" element={<People />} />
 				<Route path="moderation/people/:id" element={<People />} />
 				<Route path="infrastructure" element={<Infrastructure />} />

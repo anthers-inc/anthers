@@ -106,7 +106,17 @@ afterAll(async () => {
 	await db
 		.delete(legalHolds)
 		.where(and(eq(legalHolds.subjectType, "user"), eq(legalHolds.subjectId, creatorId)));
-	if (reviewIds.length > 0) await db.delete(reviews).where(inArray(reviews.id, reviewIds));
+	if (reviewIds.length > 0) {
+		await db
+			.delete(moderationActions)
+			.where(
+				and(
+					eq(moderationActions.subjectType, "review"),
+					inArray(moderationActions.subjectId, reviewIds),
+				),
+			);
+		await db.delete(reviews).where(inArray(reviews.id, reviewIds));
+	}
 	if (postIds.length > 0) await db.delete(posts).where(inArray(posts.id, postIds));
 	if (noticeIds.length > 0) await db.delete(dmcaNotices).where(inArray(dmcaNotices.id, noticeIds));
 	for (const key of storedKeys) await storage.delete(key).catch(() => {});

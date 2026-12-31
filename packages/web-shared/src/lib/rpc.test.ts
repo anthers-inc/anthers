@@ -26,12 +26,17 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { join, relative, resolve } from "node:path";
 import { Glob } from "bun";
 import {
+	apiAuthHeaders,
 	apiBaseUrl,
+	apiFetch,
 	apiSendsCookies,
 	devApiPort,
 	isDesktop,
 	isMobile,
 	isNative,
+	type NativeRuntime,
+	type NativeTransportRequest,
+	type NativeTransportResponse,
 	nativeRuntime,
 } from "./rpc.js";
 
@@ -210,5 +215,198 @@ describe("the shell runtime the web app reads", () => {
 		};
 		expect(nativeRuntime()?.platform).toBe("ios");
 		expect(apiBaseUrl()).toBe("https://anthers.org");
+	});
+});
+
+describe("the shell transport a packaged app can supply", () => {
+	const g = globalThis as {
+		__ANTHERS_NATIVE__?: NativeRuntime;
+		__ANTHERS_DESKTOP__?: NativeRuntime;
+	};
+	const realFetch = globalThis.fetch;
+	const text = (value: string) => new TextEncoder().encode(value);
+	const jsonAnswer = (value: unknown, status = 200): NativeTransportResponse => ({
+		status,
+		headers: { "content-type": "application/json" },
+		body: text(JSON.stringify(value)),
+	});
+	const throwingToken = () => {
+		throw new Error("getToken must not be called when a transport is supplied");
+	};
+
+	afterEach(() => {
+		delete g.__ANTHERS_NATIVE__;
+		delete g.__ANTHERS_DESKTOP__;
+		globalThis.fetch = realFetch;
+	});
+
+	it("routes every apiFetch call through the transport without reading the token", async () => {
+		let tokenReads = 0;
+		const requests: NativeTransportRequest[] = [];
+		g.__ANTHERS_NATIVE__ = {
+			platform: "desktop",
+			apiBaseUrl: "https://api.example",
+			getToken: () => {
+				tokenReads += 1;
+				throw new Error("getToken must not be called when a transport is supplied");
+			},
+			fetch: async (request) => {
+				requests.push(request);
+				return {
+					status: 201,
+					headers: { "content-type": "application/json", "x-answer": "yes" },
+					body: text(JSON.stringify({ ok: true })),
+				};
+			},
+		};
+
+		const res = await apiFetch("/api/things?from=test", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ a: 1 }),
+		});
+
+		expect(tokenReads).toBe(0);
+		expect(requests).toHaveLength(1);
+		expect(requests[0].method).toBe("POST");
+		expect(requests[0].url).toBe("https://api.example/api/things?from=test");
+		expect(requests[0].auth).toBe("session");
+		expect(requests[0].headers["content-type"]).toBe("application/json");
+		expect(requests[0].headers.authorization).toBeUndefined();
+		expect(requests[0].body).toEqual({ kind: "text", text: '{"a":1}' });
+		expect(res.status).toBe(201);
+		expect(res.ok).toBe(true);
+		expect(res.headers.get("x-answer")).toBe("yes");
+		expect(await res.json()).toEqual({ ok: true });
+	});
+
+	it("keeps a non-JSON 200 unreadable as JSON, so a mis-targeted call still fails at the call site", async () => {
+		g.__ANTHERS_NATIVE__ = {
+			platform: "desktop",
+			apiBaseUrl: "https://api.example",
+			getToken: throwingToken,
+			fetch: async () => ({
+				status: 200,
+				headers: { "content-type": "text/html; charset=utf-8" },
+				body: text("<!doctype html><html><body>app</body></html>"),
+			}),
+		};
+
+		const res = await apiFetch("/api/does-not-exist");
+		expect(res.ok).toBe(true);
+		expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
+		await expect(res.json()).rejects.toThrow();
+	});
+
+	it("stops handing out bearer headers once a transport is supplied", () => {
+		g.__ANTHERS_NATIVE__ = {
+			platform: "android",
+			apiBaseUrl: "https://api.example",
+			getToken: throwingToken,
+			fetch: async () => jsonAnswer({}),
+		};
+		expect(apiAuthHeaders()).toEqual({});
+	});
+
+	it("keeps the old getToken() path when the shell supplies no transport", async () => {
+		let tokenReads = 0;
+		const seen: Array<{ url: string; init: RequestInit | undefined }> = [];
+		g.__ANTHERS_NATIVE__ = {
+			platform: "android",
+			apiBaseUrl: "https://api.example",
+			getToken: () => {
+				tokenReads += 1;
+				return "EXAMPLE-session-token";
+			},
+		};
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			seen.push({
+				url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+				init,
+			});
+			return new Response("{}", { status: 200 });
+		}) as typeof fetch;
+
+		const res = await apiFetch("/api/whoami", { headers: { "x-test": "1" } });
+
+		expect(tokenReads).toBe(1);
+		expect(seen).toHaveLength(1);
+		expect(seen[0].url).toBe("https://api.example/api/whoami");
+		const headers = new Headers(seen[0].init?.headers);
+		expect(headers.get("Authorization")).toBe("Bearer EXAMPLE-session-token");
+		expect(headers.get("x-test")).toBe("1");
+		expect(seen[0].init?.credentials).toBeUndefined();
+		expect(res.ok).toBe(true);
+	});
+
+	it("leaves a plain browser on the cookie path", async () => {
+		const seen: Array<{ url: string; init: RequestInit | undefined }> = [];
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			seen.push({
+				url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+				init,
+			});
+			return new Response("{}", { status: 200 });
+		}) as typeof fetch;
+
+		await apiFetch("/api/public");
+
+		expect(seen).toHaveLength(1);
+		expect(seen[0].url).toBe("/api/public");
+		expect(seen[0].init?.credentials).toBe("include");
+	});
+
+	it("surfaces a transport failure as the same rejection callers catch today", async () => {
+		const failure = new Error("Couldn't reach the API.");
+		g.__ANTHERS_NATIVE__ = {
+			platform: "desktop",
+			apiBaseUrl: "https://api.example",
+			getToken: throwingToken,
+			fetch: async () => {
+				throw failure;
+			},
+		};
+
+		const caught = await apiFetch("/api/whoami").catch((error: unknown) => error);
+		expect(caught).toBe(failure);
+		expect(caught).toBeInstanceOf(Error);
+		expect((caught as Error).message).toBe("Couldn't reach the API.");
+	});
+
+	it("resolves an HTTP failure as a non-ok Response rather than rejecting", async () => {
+		g.__ANTHERS_NATIVE__ = {
+			platform: "desktop",
+			apiBaseUrl: "https://api.example",
+			getToken: throwingToken,
+			fetch: async () => jsonAnswer({ error: "Gone" }, 410),
+		};
+
+		const res = await apiFetch("/api/whoami");
+		expect(res.ok).toBe(false);
+		expect(res.status).toBe(410);
+		expect(await res.json()).toEqual({ error: "Gone" });
+	});
+
+	it("passes the abort signal through and lets an AbortError rejection travel", async () => {
+		const controller = new AbortController();
+		let seenSignal: AbortSignal | undefined;
+		g.__ANTHERS_NATIVE__ = {
+			platform: "ios",
+			apiBaseUrl: "https://api.example",
+			getToken: throwingToken,
+			fetch: (request) => {
+				seenSignal = request.signal;
+				return new Promise<NativeTransportResponse>((_, reject) => {
+					request.signal?.addEventListener("abort", () => {
+						reject(new DOMException("Aborted", "AbortError"));
+					});
+				});
+			},
+		};
+
+		const pending = apiFetch("/api/slow", { signal: controller.signal });
+		controller.abort();
+		expect(seenSignal).toBe(controller.signal);
+		await expect(pending).rejects.toMatchObject({ name: "AbortError" });
 	});
 });

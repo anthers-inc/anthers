@@ -143,6 +143,7 @@ export type UnpublishableReason =
 	| "not_released"
 	| "taken_down"
 	| "quarantined"
+	| "not_published"
 	| "adult_rung"
 	| "missing_title"
 	| "missing_release_date";
@@ -173,6 +174,12 @@ export function unpublishableReason(work: PublishableWork): UnpublishableReason 
 	// reaching the network has to be the material's own state rather than a side effect of
 	// it, which some later change to how quarantine delists could quietly remove.
 	if (work.quarantineStatus === "quarantined") return "quarantined";
+	// 🚨 A Work removed at the rating standard's not-published line has no public record
+	// either, and the record comes DOWN rather than merely being skipped: it is a public
+	// advertisement of something Anthers may not publish at all. Stated separately from the
+	// visibility check below for the same reason the quarantine is — the listing comes down
+	// because the Work is removed, not as a side effect of anything that removal also did.
+	if (work.notPublishedAt != null) return "not_published";
 	// 🚨 **Adult work is INVISIBLE to anybody who has not opted in and verified — its
 	// existence, not merely its bytes** — so `/works/:id` answers 404 rather than 403. A
 	// record is the furthest-reaching listing Anthers can publish: it carries the title, the

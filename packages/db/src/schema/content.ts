@@ -403,6 +403,29 @@ export const works = pgTable(
 		// one predicate, not seven routes remembering.
 		takedownStatus: text("takedown_status").notNull().default("active"), // active | taken_down
 
+		// ── Not published (the rating standard's own line) ──
+		// Set when an operator removes a Work that reaches the sexual-content row's
+		// not-published line: content made for the purpose of sexual gratification is not
+		// published on Anthers at all (`@anthers/shared/content-rating`'s `notPublishedRow`,
+		// the wiki's *Content Standards* § Beyond Adult, Work Is Not Published). A third
+		// state column beside the takedown and the quarantine, for the same reason the
+		// quarantine is one: it answers a different question and must be able to stand at
+		// the same time as either.
+		//
+		// Null is the ordinary state — nothing has removed this Work at that line. A
+		// timestamp rather than a boolean because when it went is part of the record an
+		// appeal reads, and one column cannot disagree with itself the way a flag beside a
+		// date can.
+		//
+		// 🚨 **`services/content-rating.ts` is its ONLY writer**, because the removal is
+		// the consequence of a rating correction and the rating service owns both the
+		// correction and the appeal that can undo it. A removed Work leaves every listing
+		// and is denied to EVERYONE by `resolveAccessSync` (reason `not_published`) — a
+		// buyer included, exactly as a takedown denies one, because material Anthers may
+		// not publish may not be delivered to anybody. What a purchase keeps is its ROW:
+		// nothing here deletes a purchase, a Library entry or a save.
+		notPublishedAt: timestamp("not_published_at", { withTimezone: true }),
+
 		// ── Quarantine (child safety) ──
 		// Set when reported or detected material is taken out of reach entirely. A third
 		// state column beside the two above rather than a value inside either, because it

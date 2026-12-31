@@ -408,6 +408,49 @@ export const desktopAuthRequests = pgTable(
 );
 
 /**
+ * One live link that delivers an account's data export without a session.
+ *
+ * 🚨 **Suspension deletes every session, so a suspended account has no way to reach
+ * `GET /me/export`.** The data right survives the suspension, and this table is the credential
+ * that carries it: a link mailed to the account's own verified address, which the person
+ * presents to download the same bundle the signed-in route builds.
+ *
+ * The rules are the emailed-code ones, written once in `services/export-links.ts`: short life,
+ * **one live link per account** replaced on re-request, a resend throttle, a single use
+ * (`consumedAt`, spent by the atomic conditional UPDATE that redeems it), and a SHA-256 at
+ * rest — the raw token is a bearer credential, so a dump yields nothing that can be presented.
+ *
+ * ⚠️ **It is not a session and mints none.** Presenting the link returns the export bundle and
+ * nothing else: no cookie, no `user_sessions` row, no change to the account's suspension.
+ */
+// node — a live credential for one account's own data, addressed by the account's identity
+// the same way a session is. Its purpose is the org's data right, but the thing it is is
+// node auth, which is why it sits beside `userSessions` rather than in a mail table.
+export const userExportLinks = pgTable(
+	"user_export_links",
+	{
+		id: serial("id").primaryKey(),
+		/** One row per account; a re-request replaces the token in place. */
+		userId: integer("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		/** SHA-256 of the raw link token, hex. The token is never stored in the clear. */
+		tokenHash: text("token_hash").notNull().unique(),
+		/** When the link was spent. A spent link is refused for good; see `services/export-links.ts`. */
+		consumedAt: timestamp("consumed_at", { withTimezone: true }),
+		expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+		/** When the link was last mailed — the resend throttle's whole state. */
+		sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		uniqueIndex("uq_user_export_links_user").on(table.userId),
+		// The prune sweep deletes expired rows by this column.
+		index("idx_user_export_links_expires").on(table.expiresAt),
+	],
+);
+
+/**
  * One live email-verification code, keyed by the address rather than by a user.
  *
  * 🚨 **This table exists because the code has to come BEFORE the account.** Every other

@@ -31,6 +31,7 @@
 		"./post-preview": "./src/post-preview.ts",
 		"./spoiler": "./src/spoiler.ts",
 		"./creator-preview": "./src/creator-preview.ts",
+		"./project-preview": "./src/project-preview.ts",
 		"./web-build": "./src/web-build.ts",
 		"./work-preview": "./src/work-preview.ts",
 		"./accepted-formats": "./src/accepted-formats.ts",

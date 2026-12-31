@@ -9,8 +9,9 @@
  * value as the user side is what makes the distinction worth pinning: `"creator"` must
  * survive, and `""` must not.
  */
-import { afterAll, beforeEach, describe, expect, it } from "bun:test";
-import { desktopHome, deviceLabel, setDesktopHome } from "./desktop";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { awaitSignIn, completeSignIn, desktopHome, deviceLabel, setDesktopHome } from "./desktop";
+import { apiFetch, type NativeRuntime, type NativeTransportRequest } from "./rpc";
 
 const stored = new Map<string, string>();
 
@@ -85,5 +86,115 @@ describe("the device label the authorize page shows", () => {
 
 	it("does not guess a platform it does not recognize", () => {
 		expect(deviceLabel("Some webview with no platform words")).toBe("Anthers on Desktop");
+	});
+});
+
+describe("the sign-in result a shell hands the web client", () => {
+	const g = globalThis as {
+		__ANTHERS_NATIVE__?: NativeRuntime;
+		__ANTHERS_DESKTOP__?: unknown;
+		__TAURI_INTERNALS__?: {
+			invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+		};
+		window?: unknown;
+	};
+	const realWindow = g.window;
+
+	function stubInvoke(handler: (cmd: string) => unknown): void {
+		g.window = globalThis;
+		g.__TAURI_INTERNALS__ = { invoke: async (cmd) => handler(cmd) };
+	}
+
+	const json = (body: unknown) => new TextEncoder().encode(JSON.stringify(body));
+
+	afterEach(() => {
+		delete g.__ANTHERS_NATIVE__;
+		delete g.__ANTHERS_DESKTOP__;
+		delete g.__TAURI_INTERNALS__;
+		if (realWindow === undefined) delete g.window;
+		else g.window = realWindow;
+	});
+
+	it("completes sign-in without touching setToken when the result carries no token", async () => {
+		const handed: Array<string | null> = [];
+		g.__ANTHERS_NATIVE__ = {
+			platform: "desktop",
+			apiBaseUrl: "https://api.example",
+			fetch: async () => ({ status: 200, headers: {}, body: new Uint8Array(0) }),
+			setToken: (token) => handed.push(token),
+		};
+		let completeCalls = 0;
+		stubInvoke((cmd) => {
+			if (cmd === "await_sign_in") return { persistence: "keychain" };
+			if (cmd === "complete_sign_in") {
+				completeCalls += 1;
+				return completeCalls === 1
+					? { token: null, persistence: "memoryOnly" }
+					: { token: "", persistence: "keychain" };
+			}
+			throw new Error(`unexpected command ${cmd}`);
+		});
+
+		const awaited = await awaitSignIn();
+		const completedNull = await completeSignIn("EXAMPLE-code-null");
+		const completedEmpty = await completeSignIn("EXAMPLE-code-empty");
+
+		expect(awaited).toEqual({ persistence: "keychain" });
+		expect(completedNull).toEqual({ token: null, persistence: "memoryOnly" });
+		expect(completedEmpty).toEqual({ token: "", persistence: "keychain" });
+		expect(handed).toEqual([]);
+	});
+
+	it("hands a sign-in result's token to an older shell through setToken", async () => {
+		const handed: Array<string | null> = [];
+		g.__ANTHERS_NATIVE__ = {
+			platform: "desktop",
+			apiBaseUrl: "https://api.example",
+			getToken: () => null,
+			setToken: (token) => handed.push(token),
+		};
+		stubInvoke((cmd) =>
+			cmd === "await_sign_in"
+				? { token: "EXAMPLE-await-token", persistence: "keychain" }
+				: { token: "EXAMPLE-complete-token", persistence: "memoryOnly" },
+		);
+
+		const awaited = await awaitSignIn();
+		const completed = await completeSignIn("EXAMPLE-code");
+
+		expect(awaited.token).toBe("EXAMPLE-await-token");
+		expect(completed.token).toBe("EXAMPLE-complete-token");
+		expect(handed).toEqual(["EXAMPLE-await-token", "EXAMPLE-complete-token"]);
+	});
+
+	it("never reads getToken after a sign-in on a holding shell", async () => {
+		const requests: NativeTransportRequest[] = [];
+		let tokenReads = 0;
+		g.__ANTHERS_NATIVE__ = {
+			platform: "desktop",
+			apiBaseUrl: "https://api.example",
+			getToken: () => {
+				tokenReads += 1;
+				return "EXAMPLE-unread-token";
+			},
+			fetch: async (request) => {
+				requests.push(request);
+				return {
+					status: 200,
+					headers: { "content-type": "application/json" },
+					body: json({ user: null }),
+				};
+			},
+		};
+		stubInvoke(() => ({ persistence: "keychain" }));
+
+		await awaitSignIn();
+		await completeSignIn("EXAMPLE-code");
+		const res = await apiFetch("/api/auth/me");
+
+		expect(res.ok).toBe(true);
+		expect(requests).toHaveLength(1);
+		expect(requests[0].auth).toBe("session");
+		expect(tokenReads).toBe(0);
 	});
 });

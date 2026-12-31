@@ -8,11 +8,14 @@
  * — is the property, and each phase's failure leaves the creator a sentence rather than a
  * half-finished build they have to guess about.
  */
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
+import type { NativeRuntime, NativeTransportRequest, NativeTransportResponse } from "./rpc";
 import { pickBuildFolder, type WebBuildPick } from "./web-build-files";
 import {
 	type BuildFileRef,
 	createWebBuildUploadStore,
+	directBuildUpload,
+	putToStorage,
 	type WebBuildUploadInput,
 	type WebBuildUploadTransport,
 } from "./web-build-uploads";
@@ -152,5 +155,122 @@ describe("web build uploads", () => {
 		release();
 		await tick();
 		expect(t.calls).toEqual(["create 7 web/index.html true", "put 42 web/index.html"]);
+	});
+});
+
+describe("hosted build uploads through the shell transport", () => {
+	const g = globalThis as { __ANTHERS_NATIVE__?: NativeRuntime };
+	const text = (value: string) => new TextEncoder().encode(value);
+	const jsonAnswer = (value: unknown, status = 200): NativeTransportResponse => ({
+		status,
+		headers: { "content-type": "application/json" },
+		body: text(JSON.stringify(value)),
+	});
+	const throwingToken = () => {
+		throw new Error("getToken must not be called when a transport is supplied");
+	};
+
+	afterEach(() => {
+		delete g.__ANTHERS_NATIVE__;
+	});
+
+	it("puts a build file to storage through the transport with progress and no token read", async () => {
+		const requests: NativeTransportRequest[] = [];
+		const percents: number[] = [];
+		g.__ANTHERS_NATIVE__ = {
+			platform: "desktop",
+			apiBaseUrl: "https://api.example",
+			getToken: throwingToken,
+			fetch: async (request) => {
+				requests.push(request);
+				request.onUploadProgress?.(25, 100);
+				request.onUploadProgress?.(100, 100);
+				return { status: 200, headers: {}, body: new Uint8Array(0) };
+			},
+		};
+
+		await putToStorage(
+			"https://storage.example/build/index.html?sig=EXAMPLE",
+			file("web/index.html", "html"),
+			{ "Content-Type": "text/html" },
+			(p) => percents.push(p),
+		);
+
+		expect(requests).toHaveLength(1);
+		expect(requests[0].method).toBe("PUT");
+		expect(requests[0].url).toBe("https://storage.example/build/index.html?sig=EXAMPLE");
+		expect(requests[0].auth).toBe("none");
+		expect(requests[0].headers["Content-Type"]).toBe("text/html");
+		expect(requests[0].body?.kind).toBe("blob");
+		expect(percents).toEqual([25, 100]);
+	});
+
+	it("posts a direct build upload through the transport with the session and progress", async () => {
+		const requests: NativeTransportRequest[] = [];
+		const percents: number[] = [];
+		g.__ANTHERS_NATIVE__ = {
+			platform: "desktop",
+			apiBaseUrl: "https://api.example",
+			getToken: throwingToken,
+			fetch: async (request) => {
+				requests.push(request);
+				request.onUploadProgress?.(50, 100);
+				request.onUploadProgress?.(100, 100);
+				return jsonAnswer({ key: "build-key" });
+			},
+		};
+
+		const result = await directBuildUpload(
+			"/api/web-builds/works/7/web-build/42/upload",
+			file("web/index.html", "html"),
+			"web/index.html",
+			(p) => percents.push(p),
+		);
+
+		expect(result).toEqual({ key: "build-key" });
+		expect(requests[0].method).toBe("POST");
+		expect(requests[0].url).toBe("https://api.example/api/web-builds/works/7/web-build/42/upload");
+		expect(requests[0].auth).toBe("session");
+		const body = requests[0].body;
+		expect(body?.kind).toBe("form");
+		if (body?.kind === "form") {
+			expect(body.entries).toContainEqual({
+				kind: "field",
+				name: "path",
+				value: "web/index.html",
+			});
+			expect(body.entries.find((entry) => entry.kind === "file")).toMatchObject({
+				kind: "file",
+				name: "file",
+				filename: "index.html",
+			});
+		}
+		expect(percents).toEqual([50, 100]);
+	});
+
+	it("keeps the XHR error shape for a transport refusal or failure", async () => {
+		g.__ANTHERS_NATIVE__ = {
+			platform: "desktop",
+			apiBaseUrl: "https://api.example",
+			getToken: throwingToken,
+			fetch: async (request) => {
+				if (request.method === "PUT") {
+					return { status: 403, headers: {}, body: new Uint8Array(0) };
+				}
+				throw new Error("Upload failed");
+			},
+		};
+
+		await expect(
+			putToStorage("https://storage.example/upload", file("web/index.html"), {}, () => {}),
+		).rejects.toThrow("Upload failed with status 403");
+		await expect(
+			directBuildUpload(
+				"/api/web-builds/works/7/web-build/42/upload",
+				file("web/index.html"),
+				"web/index.html",
+				() => {},
+			),
+		).rejects.toThrow("Upload failed");
 	});
 });

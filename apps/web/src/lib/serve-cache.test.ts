@@ -94,6 +94,62 @@ describe("createDocumentPreview", () => {
 		]);
 	});
 
+	it("reads a Project's card from the content Project family, canonical to its @handle page", async () => {
+		const calls: string[] = [];
+		const fetchImpl = (async (input: string | URL | Request) => {
+			const url = urlOf(input);
+			calls.push(url.pathname);
+			return jsonResponse({ preview: PREVIEW });
+		}) as unknown as typeof fetch;
+		const previewFor = createDocumentPreview({ apiOrigin: "https://api.test", fetch: fetchImpl });
+
+		expect(await previewFor("/@parkerhdavis.com/meadow")).toEqual({
+			preview: PREVIEW,
+			canonicalPath: "/@parkerhdavis.com/meadow",
+		});
+		expect(calls).toEqual(["/api/content/projects/meadow/card"]);
+	});
+
+	it("serves a creator-scoped Work alias from the same card read as the canonical Work", async () => {
+		const calls: string[] = [];
+		const fetchImpl = (async (input: string | URL | Request) => {
+			const url = urlOf(input);
+			calls.push(url.pathname);
+			return jsonResponse({ preview: PREVIEW });
+		}) as unknown as typeof fetch;
+		const previewFor = createDocumentPreview({ apiOrigin: "https://api.test", fetch: fetchImpl });
+
+		const canonical = await previewFor("/works/a-quiet-year-12");
+		const alias = await previewFor("/@parkerhdavis.com/works/a-quiet-year-12");
+
+		expect(alias).toEqual(canonical);
+		expect(alias?.canonicalPath).toBe("/works/a-quiet-year-12");
+		expect(calls).toEqual([
+			"/api/content/works/a-quiet-year-12/card",
+			"/api/content/works/a-quiet-year-12/card",
+		]);
+	});
+
+	it("serves a creator-scoped post alias from the same card read as the canonical post", async () => {
+		const calls: string[] = [];
+		const fetchImpl = (async (input: string | URL | Request) => {
+			const url = urlOf(input);
+			calls.push(url.pathname);
+			return jsonResponse({ preview: PREVIEW });
+		}) as unknown as typeof fetch;
+		const previewFor = createDocumentPreview({ apiOrigin: "https://api.test", fetch: fetchImpl });
+
+		const canonical = await previewFor("/posts/hello-there-534000269");
+		const alias = await previewFor("/@parkerhdavis.com/posts/hello-there-534000269");
+
+		expect(alias).toEqual(canonical);
+		expect(alias?.canonicalPath).toBe("/posts/hello-there-534000269");
+		expect(calls).toEqual([
+			"/api/content/posts/hello-there-534000269/card",
+			"/api/content/posts/hello-there-534000269/card",
+		]);
+	});
+
 	it("remembers a failed lookup for the miss TTL and retries after it", async () => {
 		let calls = 0;
 		let now = 1_000;

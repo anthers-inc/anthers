@@ -76,6 +76,9 @@ async function publishDuePreReleases(now: Date): Promise<number> {
 				eq(works.visibility, "private"),
 				isNull(works.releasedAt),
 				ne(works.quarantineStatus, "quarantined"),
+				// A Work removed at the rating standard's not-published line has no page to
+				// open either; the clock does not re-publish what an operator removed.
+				isNull(works.notPublishedAt),
 				// The record's existence is the success signal. A failed sync is retried on
 				// the throttle rather than on every tick, so a broken vendor cannot turn the
 				// minute sweep into a queue full of duplicates.
@@ -141,6 +144,9 @@ export async function releaseScheduled(now: Date = new Date()): Promise<ReleaseS
 				eq(works.visibility, "private"),
 				// A quarantined Work is under a preservation hold, and nothing about it moves.
 				ne(works.quarantineStatus, "quarantined"),
+				// So is a Work an operator removed at the not-published line: it stays down
+				// until the removal is lifted, which an appeal does and a clock does not.
+				isNull(works.notPublishedAt),
 			),
 		);
 
