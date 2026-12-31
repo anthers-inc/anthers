@@ -2,7 +2,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { awaitSignIn, beginSignIn, deviceLabel, isNative } from "./desktop";
 import { refreshPublishingState } from "./publishing";
-import { client, nativeRuntime } from "./rpc";
+import { clearShellSession, client, nativeRuntime } from "./rpc";
 import { applyTheme, storeTheme, type Theme, themeForValue } from "./theme";
 
 /**
@@ -282,6 +282,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 			const body = (await res.json().catch(() => null)) as { error?: string } | null;
 			throw new Error(body?.error ?? "Couldn't sign out. Try again.");
 		}
+		// Only after the server confirms: the sign-out request itself rides the shell's
+		// session, and a refused or unreachable sign-out keeps the local session as before.
+		// Now end the shell's stored credential too, best-effort, so nothing native outlives
+		// the sign-out.
+		await clearShellSession();
 		setUser(null);
 	}, []);
 
@@ -306,6 +311,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 				throw new Error(await errorText(res, fallback));
 			}
 			const { authorization_url } = (await res.json()) as { authorization_url: string };
+			// Signing in as another account (login or signup) ends any shell-held session
+			// before leaving for the identity server, so the previous account's credential
+			// does not survive the switch. A publishing grant stays on the same account and
+			// keeps its session. Best-effort: a browser has no shell to clear.
+			if (json.intent !== "publish") await clearShellSession();
 			window.location.href = authorization_url;
 		},
 		[],

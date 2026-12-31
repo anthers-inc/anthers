@@ -55,6 +55,11 @@ interface NativeRuntimeBase {
 	platform: NativePlatform;
 	/** Absolute API origin, e.g. "https://anthers.org". No trailing slash. */
 	apiBaseUrl: string;
+	/**
+	 * Clear the shell's stored session natively — keychain/keystore and any in-memory
+	 * copy. Optional: an older shell omits it, and a rejection must not fail the action.
+	 */
+	clearSession?(): Promise<void>;
 }
 
 /** How a shell holds the session: a transport (holding) or a token getter (older shell). */
@@ -77,7 +82,10 @@ type NativeSessionFields =
 	  };
 
 /** The desktop shell's original shape, from before the runtime carried a platform. */
-type LegacyDesktopRuntime = { apiBaseUrl: string } & NativeSessionFields;
+type LegacyDesktopRuntime = {
+	apiBaseUrl: string;
+	clearSession?(): Promise<void>;
+} & NativeSessionFields;
 
 /**
  * Runtime injected by a packaged Anthers shell — the desktop app or the mobile app — on
@@ -155,10 +163,11 @@ type LegacyDesktopRuntime = { apiBaseUrl: string } & NativeSessionFields;
  *
  * ## Sign-in and holding the session
  *
- * A **holding shell** supplies `fetch` and injects only `{ platform, apiBaseUrl, fetch }`
- * — no `getToken` and no `setToken`. Its `await_sign_in` and `complete_sign_in` commands
- * return `{ persistence: "keychain" | "memoryOnly" }` with no `token` (absent, `null` and
- * `""` all mean the shell already holds the session). The web client treats that as a
+ * A **holding shell** supplies `fetch` and `clearSession`, and injects
+ * `{ platform, apiBaseUrl, fetch, clearSession }` — no `getToken` and no `setToken`. Its
+ * `await_sign_in` and `complete_sign_in` commands return
+ * `{ persistence: "keychain" | "memoryOnly" }` with no `token` (absent, `null` and `""`
+ * all mean the shell already holds the session). The web client treats that as a
  * completed sign-in, refreshes `/api/auth/me` through the transport, and calls neither
  * `setToken` nor `getToken`; in particular it never sends `setToken(null)`, which would
  * clear the shell's session. The Android boot pull of `session_token` is skipped whenever
@@ -170,6 +179,15 @@ type LegacyDesktopRuntime = { apiBaseUrl: string } & NativeSessionFields;
  * `getToken()` is still read for requests. The union below encodes exactly that: a runtime
  * with `fetch` requires neither token accessor, while one without it requires
  * `getToken()`.
+ *
+ * ## Ending a shell-held session (`clearSession`)
+ *
+ * `clearSession(): Promise<void>` is the one way the web client ends a session the shell
+ * holds: it must clear the shell's native store (and any in-memory copy) and resolve when
+ * done; it may reject. The client awaits it best-effort — a missing or rejecting method
+ * never fails the action — after the server confirms sign-out, and when a sign-in for
+ * another account begins, so no native credential outlives the sign-out or the account it
+ * belonged to. An older shell omits it.
  */
 export type NativeRuntime = NativeRuntimeBase & NativeSessionFields;
 
@@ -190,6 +208,19 @@ export function nativeRuntime(): NativeRuntime | null {
 	if (g.__ANTHERS_NATIVE__) return g.__ANTHERS_NATIVE__;
 	const legacy = g.__ANTHERS_DESKTOP__;
 	return legacy ? { ...legacy, platform: "desktop" } : null;
+}
+
+/**
+ * End a shell-held session natively, best-effort.
+ *
+ * A holding shell supplies `clearSession`; an older shell omits it, and a rejection from
+ * the shell must never fail the sign-out or sign-in that called this. Awaited so the
+ * credential is gone before the caller resolves.
+ */
+export async function clearShellSession(): Promise<void> {
+	try {
+		await nativeRuntime()?.clearSession?.();
+	} catch {}
 }
 
 /** True in any packaged shell — desktop, Android or iOS — and false in a browser. */
