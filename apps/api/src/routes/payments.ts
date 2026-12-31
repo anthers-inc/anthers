@@ -3272,7 +3272,10 @@ const paymentRoutes = new Hono()
 		return c.json({
 			refunded: true,
 			alreadyRefunded: result.alreadyRefunded,
-			amount: new Decimal(purchase.amount).plus(purchase.salesTax).toFixed(2),
+			amount: new Decimal(purchase.amount)
+				.plus(purchase.shippingAmount ?? 0)
+				.plus(purchase.salesTax)
+				.toFixed(2),
 			refundsRemaining: Math.max(
 				0,
 				REFUND_AUTO_CAP - (await refundsAfterDownloadInWindow(user.id)),

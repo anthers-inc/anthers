@@ -498,6 +498,62 @@ describe("A cart refunds one item at a time", () => {
 		// and there is no reason to move it onto the cart's arithmetic for symmetry.
 		expect(params.amount).toBeUndefined();
 	});
+
+	it("returns a physical item's shipping with its goods and tax", async () => {
+		// A good's shipping sits beside `amount` and is part of what the buyer paid for
+		// that line — and of the creator earnings the clawback reverses. A cart refund that
+		// named only goods + tax returned the mug and kept the postage.
+		const intent = `pi_cart_${uid()}`;
+		const [physical] = await db
+			.insert(purchases)
+			.values({
+				buyerId,
+				workId: await makeWork(`Physical cart item ${uid()}`),
+				creatorId,
+				workTitle: "A mug",
+				workType: "physical",
+				workPublicId: null,
+				type: "physical",
+				amount: "18.00",
+				processingFee: "1.34",
+				salesTax: "2.11",
+				shippingAmount: "6.50",
+				quantity: 1,
+				options: [],
+				creatorEarnings: "23.16",
+				stripePaymentIntentId: intent,
+				stripeTransferId: `tr_${uid()}`,
+				status: "completed",
+			})
+			.returning();
+		await db.insert(purchases).values({
+			buyerId,
+			workId: await makeWork(`Sibling cart item ${uid()}`),
+			creatorId,
+			workTitle: "A sibling",
+			workType: "audio",
+			workPublicId: null,
+			type: "digital",
+			amount: "5.00",
+			processingFee: "0.45",
+			salesTax: "0.31",
+			creatorEarnings: "4.55",
+			stripePaymentIntentId: intent,
+			stripeTransferId: `tr_${uid()}`,
+			status: "completed",
+		});
+
+		const res = await refundAs(buyerCookie, physical.id);
+		expect(res.status).toBe(200);
+		const params = fake.lastCall("refunds.create")?.args[0] as Stripe.RefundCreateParams;
+		// Goods $18.00 + shipping $6.50 + tax $2.11 — everything the buyer paid for the line.
+		expect(params.amount).toBe(2661);
+		const body = (await res.json()) as { amount?: string };
+		expect(body.amount).toBe("26.61");
+		// And the creator's share reversed is their full recorded earnings, shipping included.
+		const reversal = fake.lastCall("transfers.createReversal");
+		expect((reversal?.args[1] as { amount?: number }).amount).toBe(2316);
+	});
 });
 
 describe("The reversal we ask Stripe for", () => {

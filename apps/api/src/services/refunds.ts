@@ -273,6 +273,11 @@ export async function refundPurchase(
 	 * so refunding it in full hands every cent back. The no-amount call is the
 	 * long-tested path for the overwhelmingly common case, and there is no reason to
 	 * move it onto a new one for symmetry's sake.
+	 *
+	 * 🚨 **A physical row's share includes its shipping.** `shippingAmount` is on top of
+	 * the goods price and is part of what the buyer paid for that line (and of what the
+	 * creator's earnings carry — the creator pays the carrier), so leaving it out of a
+	 * cart refund returns the goods and the tax while keeping the shipping.
 	 */
 	// 🚨 **A Badge line is a sibling too.** The test used to count only `purchases`, so a
 	// cart of one Work and one Badge looked like a lone purchase and the refund returned
@@ -292,7 +297,12 @@ export async function refundPurchase(
 	const siblingCount = purchaseSiblings.length + badgeSiblings.length;
 	const itemCents =
 		siblingCount > 1
-			? Math.round(new Decimal(purchase.amount).plus(purchase.salesTax).toNumber() * 100)
+			? new Decimal(purchase.amount)
+					.plus(purchase.shippingAmount ?? 0)
+					.plus(purchase.salesTax)
+					.times(100)
+					.toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+					.toNumber()
 			: undefined;
 
 	let refundId: string;
