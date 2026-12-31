@@ -84,6 +84,29 @@ import { parseNumericId, requireUserOrShareLink } from "./access.js";
 import { grantBody, grantRefusal, saveBlobSchema } from "./schemas.js";
 
 /**
+ * Stamp the buyer's purchase the first time a route hands the Work's content over.
+ *
+ * The column answers "has this been delivered at all", and the refund cap turns on it:
+ * refunds *after* the content reached the buyer are the capped ones (Terms of Service §
+ * Refunds). A buyer who streams a track, plays a video, turns a page, opens a reflow book
+ * or launches a hosted build received the Work just as surely as one who downloaded an
+ * asset — so every full-content route stamps, through `markPurchaseDownloaded`'s
+ * first-write latch. Best-effort and not awaited, for the reason the download route gives:
+ * nothing about bookkeeping may stand between a buyer and what they paid for, and losing a
+ * stamp fails generous to the buyer.
+ *
+ * A caller with no purchase (an owner, a share-link recipient with no account, a free
+ * viewer) is a no-op inside the service — there is nothing of theirs to stamp.
+ */
+async function stampDelivery(
+	c: Parameters<typeof getOptionalUserId>[0],
+	workId: number,
+): Promise<void> {
+	const readerId = await getOptionalUserId(c);
+	if (readerId != null) void markPurchaseDownloaded(readerId, workId);
+}
+
+/**
  * The visibility gate every byte-bearing route inherits.
  *
  * `workAccessFor` answers "does this person's standing open this Work?" and deliberately
@@ -246,16 +269,13 @@ const workMediaRoutes = new Hono()
 			.execute();
 
 		// Stamp the buyer's own purchase the first time they take the bytes. That
-		// column is what the refund cap turns on — refunds *after download* are the
-		// capped ones, because an un-sendable file is the loss the cap bounds — and
-		// `works.download_count` above cannot answer it, being a Work-wide counter
-		// with no idea who pulled. Fire-and-forget for the same reason the counter
-		// is: nothing about bookkeeping may stand between a buyer and their file.
-		// The stamp is a no-op for a downloader who was entitled rather than a buyer,
-		// since there is no purchase of theirs to stamp — and for a share-link recipient,
-		// who has no account and therefore no purchase at all.
-		const downloaderId = await getOptionalUserId(c);
-		if (downloaderId != null) void markPurchaseDownloaded(downloaderId, work.id);
+		// column is what the refund cap turns on — refunds after the Work was delivered
+		// are the capped ones — and `works.download_count` above cannot answer it, being
+		// a Work-wide counter with no idea who pulled. Fire-and-forget for the same
+		// reason the counter is: nothing about bookkeeping may stand between a buyer and
+		// their file. A downloader who was entitled rather than a buyer has no purchase
+		// to stamp, and a share-link recipient has no account at all.
+		await stampDelivery(c, work.id);
 
 		// Assets are stored private; hand back a short-lived signed URL (local mode
 		// ignores signing and serves via /content).
@@ -558,6 +578,7 @@ const workMediaRoutes = new Hono()
 			expiresIn: SIGNED_MEDIA_TTL_SECONDS,
 		});
 		if (!url) return c.json({ error: "Not found" }, 404);
+		await stampDelivery(c, work.id);
 		// no-store so the 302 (which carries a signed URL, and is access-dependent) is
 		// never cached by a proxy and replayed at a user who shouldn't have it.
 		c.header("Cache-Control", "no-store");
@@ -598,6 +619,7 @@ const workMediaRoutes = new Hono()
 			expiresIn: SIGNED_MEDIA_TTL_SECONDS,
 		});
 		if (!url) return c.json({ error: "Not found" }, 404);
+		await stampDelivery(c, work.id);
 		// no-store, for the same reason as the audio redirect: this 302 carries a
 		// signed URL and is access-dependent, so a proxy must never replay it.
 		c.header("Cache-Control", "no-store");
@@ -641,6 +663,7 @@ const workMediaRoutes = new Hono()
 			expiresIn: SIGNED_MEDIA_TTL_SECONDS,
 		});
 		if (!url) return c.json({ error: "Not found" }, 404);
+		await stampDelivery(c, work.id);
 		// no-store, for the same reason as the audio redirect: this 302 carries a signed
 		// URL and is access-dependent, so a proxy must never replay it at somebody else.
 		c.header("Cache-Control", "no-store");
@@ -736,6 +759,7 @@ const workMediaRoutes = new Hono()
 			expiresIn: SIGNED_MEDIA_TTL_SECONDS,
 		});
 		if (!url) return c.json({ error: "Not found" }, 404);
+		await stampDelivery(c, work.id);
 		// no-store: this 302 carries a signed URL and is access-dependent, for the same
 		// reason as every redirect above.
 		c.header("Cache-Control", "no-store");
@@ -772,6 +796,7 @@ const workMediaRoutes = new Hono()
 			expiresIn: SIGNED_MEDIA_TTL_SECONDS,
 		});
 		if (!url) return c.json({ error: "Not found" }, 404);
+		await stampDelivery(c, work.id);
 		c.header("Cache-Control", "no-store");
 		return c.redirect(url, 302);
 	})
@@ -830,6 +855,7 @@ const workMediaRoutes = new Hono()
 			? "https"
 			: (c.req.header("x-forwarded-proto") ?? new URL(c.req.url).protocol.replace(":", ""));
 		const src = `${scheme}://${host}/build/${token}/${build.entryPath}`;
+		await stampDelivery(c, work.id);
 		// no-store: the answer carries an entitlement and is access-dependent — the same
 		// reasoning the audio route's 302 carries.
 		c.header("Cache-Control", "no-store");
@@ -1173,6 +1199,7 @@ const workMediaRoutes = new Hono()
 			workId,
 			work,
 		});
+		await stampDelivery(c, work.id);
 		return c.body(rewritten, 200, {
 			"Content-Type": "application/vnd.apple.mpegurl",
 			"Cache-Control": "no-store",
