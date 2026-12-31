@@ -156,6 +156,35 @@ describe("with every schema published", () => {
 		expect(result).toEqual({ status: "failed", error: "createRecord: node went away" });
 		expect(h.stored).toEqual([]);
 	});
+
+	it("fails so the queue retries when no writer can open because the server did not answer", async () => {
+		for (const reason of ["session_unusable", "node_unreachable"] as const) {
+			const h = harness();
+			const result = await syncOwnedRecord({
+				ownerId: 7,
+				kind: COMMENT_KIND,
+				input: visible,
+				existingUri: null,
+				...h,
+				openWriter: async () => ({ writer: null, reason }),
+			});
+			expect(result.status).toBe("failed");
+			expect(h.stored).toEqual([]);
+		}
+	});
+
+	it("still skips rather than retrying when the account has granted nothing", async () => {
+		const h = harness();
+		const result = await syncOwnedRecord({
+			ownerId: 7,
+			kind: COMMENT_KIND,
+			input: visible,
+			existingUri: null,
+			...h,
+			openWriter: async () => ({ writer: null, reason: "not_granted" }),
+		});
+		expect(result).toEqual({ status: "skipped", reason: "not_granted" });
+	});
 });
 
 describe("a record whose schema is unpublished", () => {

@@ -42,7 +42,7 @@ import {
 } from "./atproto-record-plan.js";
 import { WORK_COLLECTION } from "./atproto-repo.js";
 import { scopeAllowsWriting, scopeCoversCollection } from "./atproto-scope.js";
-import { type PdsHealth, pdsHealth } from "./pds-health.js";
+import { type PdsHealth, type PdsHealthOptions, pdsHealth } from "./pds-health.js";
 
 export interface AtprotoIdentity {
 	did: string;
@@ -264,12 +264,13 @@ async function publishingRouteFor(userId: number): Promise<{
  * The stored scope only changes when something tries to use it, so a creator who took the
  * permission back at their own server would otherwise read as granted until their next release
  * was refused — the frustration the banner exists to head off. See `recheckPublishingGrant`. The
- * same read asks whether an identity's server is answering (`pds-health.ts`), which the banner
- * shows as a delay rather than a problem to fix.
+ * same read reports whether an identity's server is having a durable outage worth announcing
+ * (`pds-health.ts`): brief failures Anthers is retrying through never set `server.reachable` to
+ * false, and the probe itself runs in the background rather than holding up this read.
  */
 export async function publishingStateFor(
 	userId: number,
-	opts: { recheck?: boolean } = {},
+	opts: { recheck?: boolean; pds?: PdsHealthOptions } = {},
 ): Promise<PublishingState> {
 	let found = await publishingRouteFor(userId);
 	if (
@@ -288,7 +289,7 @@ export async function publishingStateFor(
 	const { pdsUrl, ...rest } = found;
 	const server =
 		opts.recheck && found.route !== "hosted" && found.route !== "none" && pdsUrl
-			? await pdsHealth(pdsUrl)
+			? await pdsHealth(pdsUrl, opts.pds)
 			: null;
 	// A database read, never a network call: whether a credential is on file is knowable now, and
 	// whether the node will still honor it is not. Imported for the same cycle reason as

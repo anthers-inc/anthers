@@ -88,6 +88,8 @@ export interface PublicFetchOptions {
 	maxBytes?: number;
 	/** Return a 3xx response instead of refusing it, for a caller that only reads the status. */
 	allowRedirect?: boolean;
+	/** Defaults to `assertPublicUrl`; overridable only so a suite can drive fake hostnames offline. */
+	assertUrl?: (url: URL) => Promise<void>;
 }
 
 /** Fetch a public URL with the address check, no redirects, a timeout and a declared-size cap. */
@@ -97,7 +99,7 @@ export async function fetchPublicUrl(
 	opts: PublicFetchOptions = {},
 ): Promise<Response> {
 	const url = new URL(input);
-	await assertPublicUrl(url);
+	await (opts.assertUrl ?? assertPublicUrl)(url);
 	const doFetch = opts.fetchImpl ?? fetch;
 	const response = await doFetch(url, {
 		...init,

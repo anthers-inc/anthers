@@ -23,7 +23,7 @@
  *
  * 🚨 **Every door that changes a rating asks for the Work's listing to be re-synced.** A rating
  * decides whether a listing may exist at all — an Adult Work is never published to the network
- * — so a correction into Adult that waited for the nightly reconcile would leave the Work's
+ * — so a correction into Adult that waited for the reconcile sweep would leave the Work's
  * title and description public for up to a day after an operator had ruled it Adult. The sync
  * job re-reads the Work and decides, so asking when nothing changed costs one read.
  *
@@ -450,7 +450,7 @@ async function removeAtNotPublishedLine(input: {
 	});
 
 	// The listing comes down with it. Enqueued after the write commits, and the job re-reads
-	// the Work and decides from its state, so a lost enqueue is the nightly reconcile's to find.
+	// the Work and decides from its state, so a lost enqueue is the reconcile sweep's to find.
 	await queueWorkListingSync(input.work.id);
 
 	// 🚨 The creator is told, because a removal they are not told about is one they cannot
