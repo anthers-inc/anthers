@@ -14,13 +14,13 @@
  * through the same listing and must still see both entries. That is the assertion that would
  * catch the filter being written into a shared place.
  */
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import { follows, posts, users } from "@anthers/db/schema";
 import { eq } from "drizzle-orm";
 import app from "../index";
 import { createAccount, type FixtureAccount } from "./account-fixture";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountsCreatedHere, purgeHostedIdentityDids } from "./cleanup";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 import { insertWork } from "./work-fixtures.js";
 
@@ -65,6 +65,10 @@ let other: FixtureAccount;
 let hiddenWork: { id: number; publicId: number; slug: string };
 let keptWork: { id: number; publicId: number; slug: string };
 let postTitle: string;
+
+// The cascade case deletes the author row directly, so its hosted identity needs taking by
+// DID — the account purge cannot reach an erased account.
+afterAll(() => purgeHostedIdentityDids(author ? [author.did] : []));
 
 beforeAll(async () => {
 	author = await createAccount(`hide_a_${run}`, {
