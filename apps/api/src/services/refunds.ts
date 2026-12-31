@@ -60,11 +60,23 @@
 
 import { db } from "@anthers/db/client";
 import { badgeCharges, charitableLedger, purchases } from "@anthers/db/schema";
-import { REFUND_AUTO_CAP, REFUND_CAP_WINDOW_MONTHS } from "@anthers/shared/constants";
+import {
+	cents,
+	DISPUTE_FEE,
+	REFUND_AUTO_CAP,
+	REFUND_CAP_WINDOW_MONTHS,
+} from "@anthers/shared/constants";
 import Decimal from "decimal.js";
-import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
-import { createTransferReversal, issueRefund, paymentsConfigured } from "../lib/processor.js";
+import { and, asc, eq, gte, isNotNull, sql } from "drizzle-orm";
+import type Stripe from "stripe";
+import {
+	createTransferReversal,
+	issueRefund,
+	paymentsConfigured,
+	retrieveCharge,
+} from "../lib/processor.js";
 import { oweAccessReceipt } from "./access-receipts.js";
+import { recordEarlyFraudWarning } from "./disputes.js";
 import { recordNettingForRefund } from "./netting.js";
 import { type SaleCreditRefundState, settleSaleCreditOnRefund } from "./purchase-split.js";
 import { purchaseShares } from "./purchase-splits.js";
@@ -575,6 +587,94 @@ export async function reconcilePartialRefund(
 		if (result.ok && !result.alreadyRefunded) settled.push(result.purchase);
 	}
 	return settled;
+}
+
+/** What one early fraud warning did, for the webhook's log and the tests. */
+export type EarlyFraudWarningOutcome = "refunded" | "flagged" | "ignored";
+
+/** The id half of a Stripe reference, which arrives as either a string or an object. */
+function stripeRefId(ref: string | { id: string } | null | undefined): string | null {
+	if (ref == null) return null;
+	return typeof ref === "string" ? ref : ref.id;
+}
+
+/**
+ * An early fraud warning, handled the way Parker decided on 2026-09-14: Anthers never
+ * contests a chargeback, and a warning on a small charge is refunded without anybody
+ * having to look.
+ *
+ * ⭐ **"Small" is the charge at or below `DISPUTE_FEE`** — Stripe's own dispute fee, and
+ * Stripe's own suggested point, because a refund costs the sunk card processing while a
+ * chargeback costs that fee and counts against the account whether or not anyone contests
+ * it. The refund goes through `refundPurchase`, platform-initiated: the buyer's automatic
+ * allowance is untouched, and each creator's share is reversed by exactly that reversal
+ * and no more.
+ *
+ * 🚨 **A cart refunds as a cart.** The warning is about the CHARGE, and a charge can
+ * carry several purchases (a cart) — every purchase on it is refunded, one
+ * `refundPurchase` call each, which names that item's own share (goods, shipping and
+ * tax) so each row settles and each share reverses exactly. The lookup is the whole
+ * branch's (`stripePaymentIntentId`), not `.limit(1)` on the first row.
+ *
+ * A warning on a charge ABOVE the line is not refunded: `recordEarlyFraudWarning` puts it
+ * on the admin dispute list with the `fraud-warning` flag for a person to decide, beside
+ * the dispute flags already there. The same is true of a charge with no purchase on it
+ * (a support charge, or one we cannot tie to a purchase): the automatic refund applies to
+ * a purchase charge, and anything outside it is a person's call rather than a guess. A
+ * non-actionable warning — Stripe marks one that has already been disputed or fully
+ * refunded — changes nothing.
+ *
+ * Idempotent from both directions: a redelivered warning finds the purchases `refunded`,
+ * so `refundPurchase` no-ops before any Stripe call (and its idempotency key is a second
+ * latch), and finds the attention row already recorded by the warning's own Stripe id.
+ */
+export async function handleEarlyFraudWarning(
+	warning: Stripe.Radar.EarlyFraudWarning,
+	now: Date = new Date(),
+): Promise<EarlyFraudWarningOutcome> {
+	// Non-actionable means Stripe has already seen the charge disputed or fully refunded;
+	// there is nothing left for a refund or a person to do.
+	if (!warning.actionable) return "ignored";
+
+	// The warning event carries the charge id, not the charge — and the amount decision
+	// turns on the charge's own cents, so read it through the processor boundary. The
+	// read is deliberately not caught: a transient failure fails the delivery and Stripe
+	// redelivers rather than deciding on a missing amount.
+	const charge =
+		typeof warning.charge === "object" ? warning.charge : await retrieveCharge(warning.charge, {});
+	if (!charge) throw new Error(`early fraud warning ${warning.id}: the charge could not be read`);
+
+	const intentId = stripeRefId(charge.payment_intent) ?? stripeRefId(warning.payment_intent);
+	const purchaseRows = intentId
+		? await db
+				.select()
+				.from(purchases)
+				.where(eq(purchases.stripePaymentIntentId, intentId))
+				.orderBy(asc(purchases.id))
+		: [];
+
+	if (purchaseRows.length > 0 && charge.amount <= cents(DISPUTE_FEE)) {
+		for (const purchase of purchaseRows) {
+			const result = await refundPurchase(purchase, {
+				initiator: "platform",
+				reason: "Early fraud warning",
+				now,
+			});
+			// A row that cannot refund (already disputed, still pending, Stripe refused)
+			// is logged rather than thrown: the other items on a cart still refund, and
+			// the refusal is a fact for a person to read rather than a delivery Stripe
+			// should retry forever.
+			if (!result.ok) {
+				console.error(
+					`early fraud warning ${warning.id}: purchase #${purchase.id} was not refunded (${result.code}): ${result.message}`,
+				);
+			}
+		}
+		return "refunded";
+	}
+
+	await recordEarlyFraudWarning(warning, charge);
+	return "flagged";
 }
 
 /**

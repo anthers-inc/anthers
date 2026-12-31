@@ -130,6 +130,7 @@ import {
 	sendSupportReceipt,
 } from "../services/receipts.js";
 import {
+	handleEarlyFraudWarning,
 	reconcilePartialRefund,
 	refundPurchase,
 	refundsAfterDownloadInWindow,
@@ -3584,6 +3585,24 @@ const paymentRoutes = new Hono()
 					.limit(1);
 				if (disputeRow) await reverseNettingForWonDispute(disputeRow.id, new Date());
 			}
+		} else if (event.type === "radar.early_fraud_warning.created") {
+			/**
+			 * 📡 **An early fraud warning is the card issuer telling Stripe a charge may be
+			 * fraudulent, before any chargeback lands** — and the one moment the account
+			 * can avoid the dispute and its fee rather than merely record it.
+			 *
+			 * The decision lives in `services/refunds.ts` (and the attention record in
+			 * `services/disputes.ts`): a warning on a purchase charge at or below
+			 * `DISPUTE_FEE` refunds automatically through `refundPurchase`, as
+			 * platform-initiated; a larger one, or one outside the purchase path, lands on
+			 * the admin dispute list with the `fraud-warning` flag for a person to decide.
+			 * The route stays thin, as the dispute branches beside it do.
+			 *
+			 * `radar.early_fraud_warning.updated` is deliberately NOT handled: the two
+			 * meaningful states are the warning landing (once, `created`) and what we do
+			 * about it, and nothing here waits on an update.
+			 */
+			await handleEarlyFraudWarning(event.data.object as Stripe.Radar.EarlyFraudWarning);
 		} else if (event.type === "account.updated") {
 			// The flags come from the shared derivation in `services/payouts.ts`, so this
 			// writer and the reconcile-on-read in the GET route cannot drift apart.

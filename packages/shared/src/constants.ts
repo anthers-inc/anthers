@@ -1103,6 +1103,27 @@ export const PRESERVATION_HOLD_YEARS = 1;
 
 // ── Disputes (chargebacks) ────────────────────────────────────────────────────
 /**
+ * Stripe's dispute fee, in dollars — and the line an early fraud warning refunds on.
+ *
+ * An early fraud warning is the card issuer telling Stripe that a charge may be
+ * fraudulent, before any chargeback lands. Refunding a warned charge costs the sunk card
+ * processing and nothing more, while a chargeback costs this fee and counts against the
+ * account whether or not it is contested, so Stripe's own guidance is to refund a warning
+ * on a charge up to about the size of this fee (Parker, 2026-09-14 and 2026-10-02): **at
+ * or below it the refund is automatic, and above it a person decides**.
+ *
+ * The number is Stripe's rather than Anthers', so it moves only if Stripe's does. It is
+ * the one place the figure lives: the webhook's refund decision and the admin list's
+ * fraud-warning copy both read it from here.
+ *
+ * Compared in whole cents (`cents`), never as a parsed float — the reason `cents`
+ * gives: a charge amount read off the processor and a threshold stored as a literal
+ * are the two sides reached differently, which is exactly where a naive `<=` goes
+ * wrong silently.
+ */
+export const DISPUTE_FEE = 15;
+
+/**
  * The amount, in dollars, past which a single dispute is worth a person's look on its
  * own — the "large" flag on the admin dispute list (Parker, 2026-09-14: among the
  * things the admin app flags are "a single large dispute").

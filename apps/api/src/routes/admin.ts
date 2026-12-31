@@ -1054,7 +1054,8 @@ const adminRoutes = new Hono<AdminEnv>()
 	// The operator's dispute list and the platform's dispute standing — the read half of
 	// the never-contest-by-default posture (Parker, 2026-09-14/15): a person evaluates a
 	// chargeback here and perhaps contests an exceptional one, and nothing on this surface
-	// submits anything. The flags (repeat / large / self-pay) are computed at read time in
+	// submits anything. The flags (repeat / large / self-pay, and fraud-warning for an
+	// early fraud warning above the automatic refund line) are computed at read time in
 	// the service, never stored; `services/disputes.ts` stays the one writer of the rows.
 	.get("/disputes", async (c) => {
 		const now = new Date();
