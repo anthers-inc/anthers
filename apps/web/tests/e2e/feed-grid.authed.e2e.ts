@@ -23,14 +23,12 @@
  * the fixture creator are accounts other specs in this project read.
  */
 
-import { randomUUID } from "node:crypto";
 import { db } from "@anthers/db/client";
 import { users, works } from "@anthers/db/schema";
 import { rowsRatedAs } from "@anthers/shared/content-rating-fixtures";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { eq } from "drizzle-orm";
-import { storage } from "../../../api/src/services/storage/index";
 import { API_URL, signInAsMediaFixture, WEB_ORIGIN } from "./fixtures";
 
 const BODY_TEXT =
@@ -174,8 +172,26 @@ test.beforeAll(async ({ browser }) => {
 		.returning();
 	shirtWorkId = shirt.id;
 
-	const coverKey = `creators/${fixtureCreator.id}/thumbnails/feed-grid-${randomUUID().replace(/-/g, "")}.png`;
-	await storage.upload(coverKey, new Uint8Array(COVER_PNG), "image/png", "public");
+	// Upload through the API over HTTP rather than importing the storage service: the
+	// Playwright worker runs under Node in CI, where `Bun` inside local storage does not exist.
+	const coverUpload = new FormData();
+	coverUpload.append(
+		"file",
+		new Blob([new Uint8Array(COVER_PNG)], { type: "image/png" }),
+		"cover.png",
+	);
+	coverUpload.append("mediaType", "thumbnail");
+	const uploadedCover = await fetch(`${API_URL}/api/content/media-upload/direct`, {
+		method: "POST",
+		headers: { Origin: WEB_ORIGIN, Cookie: `session=${creatorToken}` },
+		body: coverUpload,
+	});
+	expect(
+		uploadedCover.status,
+		`uploading the covered video's cover failed: ${await uploadedCover.clone().text()}`,
+	).toBe(201);
+	const { url: coverUrl } = (await uploadedCover.json()) as { url: string };
+
 	const [coveredVideo] = await db
 		.insert(works)
 		.values({
@@ -184,7 +200,7 @@ test.beforeAll(async ({ browser }) => {
 			slug: `feed-grid-video-${Date.now()}`,
 			type: "video",
 			title: COVERED_VIDEO_TITLE,
-			thumbnail: await storage.getUrl(coverKey),
+			thumbnail: coverUrl,
 			durationSeconds: 222,
 			maturity: "general",
 			maturityRows: rowsRatedAs("general"),
