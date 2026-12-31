@@ -71,6 +71,21 @@ export interface ReleaseNotesEntry {
  */
 export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 	{
+		version: "2026.12.12",
+		date: "2026-12-31",
+		lede: "A Work can now be removed under the content standard's own rules, a suspended account can still get a copy of its data, and several payment paths were corrected where one row had settled a charge that carried more.",
+		entries: [
+			"A Work whose sexual-content answer reaches the not-published line can no longer be released, and an operator can remove a released Work at that line. A removed Work leaves every listing and cannot be reached, its creator is told why and can appeal, and the creator sees the operator's answer.",
+			"A suspended account can request a copy of its data without signing in. The new page at `/export` takes an email address and sends a single-use link to the address on the account, which downloads the same file the Settings export provides.",
+			"An early fraud warning from Stripe on a small charge is now refunded automatically and does not count against the buyer's automatic-refund allowance. A warning on a larger charge is placed on the admin console's Disputes list for a person to decide.",
+			"Several payment paths were corrected. A disputed order that covered several Works now recovers every creator's share, a physical order whose payment failed no longer holds its stock, a refunded physical item returns its shipping, sales tax on an order of several items is divided so no item's share goes below zero, and a paid invoice and its per-creator amounts are now written together.",
+			"The automatic-refund allowance now counts a delivered Work rather than only a downloaded file, so a user who streamed or read a purchased Work is treated as a user who downloaded it.",
+			"Purchase and refund receipts for a physical order now include shipping, so the receipt's total matches what the card was charged.",
+			"Links to Project pages and to a creator's own Work and post addresses now show their own title, description and image when shared, and the editor no longer fails on a Work kind this build does not recognize.",
+			"The web app can now be served by a packaged desktop or phone app that holds the sign-in session itself and answers the app's requests natively, which lets each app keep the session credential out of the page in its next release.",
+		],
+	},
+	{
 		version: "2026.12.11",
 		date: "2026-12-28",
 		lede: "The Creator side moved onto its own address, Work pages and media players received a visual pass, and pricing, Terms and take-home figures now account for Stripe's tax-calculation fee.",
