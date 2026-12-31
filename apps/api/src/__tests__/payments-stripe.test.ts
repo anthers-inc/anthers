@@ -1449,8 +1449,14 @@ describe("Webhook: the per-creator split at completion", () => {
 			const keys = fake
 				.callsTo("transfers.create")
 				.map((c) => (c.args[1] as { idempotencyKey?: string }).idempotencyKey);
-			expect(keys).toContain(`purchase_transfer_${piId}_${firstCreatorId}`);
-			expect(keys).toContain(`purchase_transfer_${piId}_${secondCreatorId}`);
+			const firstRow = rows.find((r) => r.creatorId === firstCreatorId);
+			const secondRow = rows.find((r) => r.creatorId === secondCreatorId);
+			expect(keys).toContain(
+				`purchase_transfer_${piId}_${firstCreatorId}_p${firstRow?.id}_455`,
+			);
+			expect(keys).toContain(
+				`purchase_transfer_${piId}_${secondCreatorId}_p${secondRow?.id}_456`,
+			);
 			for (const c of fake.callsTo("transfers.create")) {
 				expect((c.args[0] as Stripe.TransferCreateParams).source_transaction).toMatch(/^ch_/);
 			}
@@ -1502,8 +1508,12 @@ describe("Webhook: the per-creator split at completion", () => {
 			const keys = fake
 				.callsTo("transfers.create")
 				.map((c) => (c.args[1] as { idempotencyKey?: string }).idempotencyKey);
-			expect(keys).not.toContain(`purchase_transfer_${piId}_${firstCreatorId}`);
-			expect(keys).toContain(`purchase_transfer_${piId}_${secondCreatorId}`);
+			expect(keys.some((k) => k?.startsWith(`purchase_transfer_${piId}_${firstCreatorId}_`))).toBe(
+				false,
+			);
+			expect(keys.some((k) => k?.startsWith(`purchase_transfer_${piId}_${secondCreatorId}_`))).toBe(
+				true,
+			);
 
 			// The refunded row stays unstamped forever — there is nothing left to move.
 			const [refundedRow] = await db
@@ -1516,6 +1526,98 @@ describe("Webhook: the per-creator split at completion", () => {
 		} finally {
 			delete fake.responses["transfers.create"];
 		}
+	});
+
+	it("keys a retry on the surviving row set after a crash plus a refund, never replaying the larger transfer", async () => {
+		// Completion made ONE transfer for creator A's two rows on this charge, and then
+		// the process died before stamping them — rebuilt here by clearing the stamps.
+		// A refund of one row lands before the retry: the surviving group is one row and
+		// a smaller amount. With an (intent, creator) key Stripe would replay the larger
+		// original transfer onto that smaller set; the key must name the rows and amount
+		// so the retry is a transfer of its own.
+		const piId = `pi_${uid()}`;
+		const sessionId = `cs_${uid()}`;
+		const chargeId = `ch_${uid()}`;
+		await db.insert(purchases).values([
+			{
+				buyerId,
+				workId: firstWorkId,
+				creatorId: firstCreatorId,
+				workTitle: "Keyed row A",
+				workType: "game",
+				type: "digital",
+				amount: "4.00",
+				processingFee: "0.15",
+				creatorEarnings: "3.85",
+				stripePaymentIntentId: sessionId,
+				status: "pending",
+			},
+			{
+				buyerId,
+				workId: firstWorkId,
+				creatorId: firstCreatorId,
+				workTitle: "Keyed row B",
+				workType: "game",
+				type: "digital",
+				amount: "2.00",
+				processingFee: "0.10",
+				creatorEarnings: "1.90",
+				stripePaymentIntentId: sessionId,
+				status: "pending",
+			},
+		]);
+		const session = fakeSessionFor(piId);
+		session.id = sessionId;
+		fake.responses["checkout.sessions.list"] = asyncList([session]);
+		const event = stripeEvent("payment_intent.succeeded", {
+			id: piId,
+			object: "payment_intent",
+			latest_charge: chargeId,
+		});
+		expect((await sendWebhook(event)).status).toBe(200);
+
+		const rows = await db
+			.select()
+			.from(purchases)
+			.where(eq(purchases.stripePaymentIntentId, piId))
+			.orderBy(purchases.id);
+		expect(rows).toHaveLength(2);
+		const firstCall = fake
+			.callsTo("transfers.create")
+			.find(
+				(c) => (c.args[0] as Stripe.TransferCreateParams).metadata?.paymentIntentId === piId,
+			);
+		expect((firstCall?.args[0] as Stripe.TransferCreateParams).amount).toBe(575);
+		const originalKey = (firstCall?.args[1] as { idempotencyKey?: string }).idempotencyKey;
+
+		// The crash: Stripe made the transfer, the rows were never stamped.
+		await db
+			.update(purchases)
+			.set({ stripeTransferId: null })
+			.where(eq(purchases.stripePaymentIntentId, piId));
+		// The refund of one row lands before the retry.
+		const [refunded, surviving] = rows;
+		await db
+			.update(purchases)
+			.set({ status: "refunded" })
+			.where(eq(purchases.id, refunded.id));
+
+		fake.reset();
+		await retryFailedTransfers();
+		const retried = fake
+			.callsTo("transfers.create")
+			.filter(
+				(c) =>
+					(c.args[0] as Stripe.TransferCreateParams).metadata?.paymentIntentId === piId,
+			);
+		expect(retried).toHaveLength(1);
+		const params = retried[0].args[0] as Stripe.TransferCreateParams;
+		const retryKey = (retried[0].args[1] as { idempotencyKey?: string }).idempotencyKey;
+		expect(params.amount).toBe(190);
+		expect(retryKey).not.toBe(originalKey);
+		expect(retryKey).toBe(
+			`purchase_transfer_${piId}_${firstCreatorId}_p${surviving.id}_190`,
+		);
 	});
 });
 
