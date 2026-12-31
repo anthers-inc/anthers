@@ -2,6 +2,53 @@
 import { hc } from "hono/client";
 import type { AppType } from "../../../../apps/api/src/index.js";
 
+export type NativePlatform = "desktop" | "android" | "ios";
+
+/** One part of a `multipart/form-data` body a shell encodes for itself. */
+export type NativeTransportFormEntry =
+	| { kind: "field"; name: string; value: string }
+	| { kind: "file"; name: string; filename: string; contentType: string; blob: Blob };
+
+/** A request body handed to a shell transport. */
+export type NativeTransportBody =
+	| { kind: "text"; text: string }
+	| { kind: "bytes"; bytes: ArrayBuffer | Uint8Array }
+	| { kind: "blob"; blob: Blob; filename?: string; contentType?: string }
+	| { kind: "form"; entries: NativeTransportFormEntry[] };
+
+/** Everything a shell transport is told about one request. */
+export interface NativeTransportRequest {
+	/** Uppercase HTTP verb (`"GET"`, `"POST"`, `"PUT"`, `"PATCH"`, `"DELETE"`). */
+	method: string;
+	/** Absolute URL, already rooted on `apiBaseUrl` for API calls, with its query string. */
+	url: string;
+	/** Request headers as plain name→value, without `Authorization`. */
+	headers: Record<string, string>;
+	/** `"session"` asks the shell to attach its bearer; `"none"` forbids it. */
+	auth: "session" | "none";
+	/** The body, absent when there is none. */
+	body?: NativeTransportBody;
+	/** Abort signal: reject with an AbortError when it fires. */
+	signal?: AbortSignal;
+	/** Upload progress in bytes; `total` is null when unknown. */
+	onUploadProgress?: (loaded: number, total: number | null) => void;
+}
+
+/** What a shell transport answers for one HTTP response, whatever its status. */
+export interface NativeTransportResponse {
+	/** Final HTTP status code (200–599), redirects already followed. */
+	status: number;
+	/** Optional reason phrase; defaults to empty. */
+	statusText?: string;
+	/** Response headers as plain name→value; `content-type` and `etag` are read. */
+	headers: Record<string, string>;
+	/** The complete response body; empty for 204/304. */
+	body: Uint8Array<ArrayBuffer> | ArrayBuffer;
+}
+
+/** A shell's replacement HTTP transport; see the `NativeRuntime` docblock. */
+export type NativeTransport = (request: NativeTransportRequest) => Promise<NativeTransportResponse>;
+
 /**
  * Runtime injected by a packaged Anthers shell — the desktop app or the mobile app — on
  * `globalThis.__ANTHERS_NATIVE__`.
@@ -13,12 +60,68 @@ import type { AppType } from "../../../../apps/api/src/index.js";
  * `apps/api/src/middleware/bearer.ts`.
  *
  * `platform` is what stops every shell from being treated as a desktop: a phone must not
- * inherit the desktop's home preference or its own settings section. `fetch` is optional
- * and is where `tauri-plugin-http` goes: routing requests through Rust means CORS never
- * enters the picture and the token need not live in JS.
+ * inherit the desktop's home preference or its own settings section.
+ *
+ * ## The shell transport (`fetch`)
+ *
+ * `fetch` is where a shell supplies its own HTTP transport. **When it is present the web
+ * client sends EVERY API request (`apiFetch`) and EVERY upload (`upload.ts`,
+ * `web-build-uploads.ts`) through it, and never calls `getToken()`**: the shell attaches
+ * the session bearer inside its own code, so the token never enters JavaScript. When it is
+ * absent nothing changes — `apiFetch` reads `getToken()` and sends the bearer header from
+ * JS, and uploads keep their XHR implementations (plus `apiAuthHeaders()`). A shell adds
+ * `fetch` only in a release whose bundled web build reads this contract.
+ *
+ * `fetch` is a function, not the DOM `fetch`:
+ *
+ *   `fetch(request: NativeTransportRequest): Promise<NativeTransportResponse>`
+ *
+ * `request` is a plain object, with:
+ *   - `method` — uppercase HTTP verb.
+ *   - `url` — absolute URL already rooted on `apiBaseUrl` (API calls) or an absolute
+ *     presigned storage URL (the PUT to the bucket); includes the query string.
+ *   - `headers` — plain `Record<string, string>` of request headers; treat names
+ *     case-insensitively. Never contains `Authorization`.
+ *   - `auth` — `"session"` means attach `Authorization: Bearer <the token the shell
+ *     holds>` before sending; `"none"` means an anonymous request (a presigned storage
+ *     PUT) where the bearer must never be attached. The client sets `"session"` only
+ *     when the URL's origin equals `apiBaseUrl`, and the shell should verify that too
+ *     rather than trusting the flag.
+ *   - `body` — absent when there is none, otherwise one of:
+ *       `{ kind: "text", text }` — UTF-8 text, sent with the `content-type` from
+ *         `headers`;
+ *       `{ kind: "bytes", bytes: ArrayBuffer | Uint8Array }` — raw bytes;
+ *       `{ kind: "blob", blob, filename?, contentType? }` — raw bytes held by a Blob or
+ *         File (read with `await blob.arrayBuffer()`);
+ *       `{ kind: "form", entries }` — a `multipart/form-data` body the shell encodes
+ *         itself, choosing the boundary and setting `content-type: multipart/form-data;
+ *         boundary=…`. Each entry is `{ kind: "field", name, value }` or
+ *         `{ kind: "file", name, filename, contentType, blob }`.
+ *   - `signal` — optional `AbortSignal`. When it fires the shell must cancel the native
+ *     request and reject with `DOMException("Aborted", "AbortError")` (or any Error whose
+ *     `name` is `"AbortError"`).
+ *   - `onUploadProgress` — optional `(loaded, total) => void`, called as request body
+ *     bytes leave the client, both in bytes (for a `form` body, both count encoded
+ *     multipart bytes). `total` is null when unknown. Upload UIs draw their bar from it; a shell
+ *     that cannot report progress may not call it and the UI falls back to indeterminate.
+ *
+ * The promise resolves to `NativeTransportResponse` for EVERY HTTP answer, including 4xx
+ * and 5xx:
+ *   - `status` — final status code (200–599); redirects are followed.
+ *   - `statusText` — optional reason phrase.
+ *   - `headers` — plain `Record<string, string>` of response headers; `content-type` and
+ *     `etag` are read by the client.
+ *   - `body` — the complete response body as `Uint8Array` or `ArrayBuffer` (empty for
+ *     204/304).
+ *
+ * It must REJECT — with an `Error` carrying a readable `message` — only when no HTTP
+ * answer was received: connection or TLS failure, timeout, or abort. An HTTP error status
+ * is a resolution, never a rejection. The client wraps the answer in a real `Response`,
+ * so `ok`, `status`, headers and `json()` behave as a network fetch did; in particular a
+ * 200 whose body is HTML (a server answering every path with `index.html`) still makes
+ * `res.json()` throw and remains an error at the call site. No cookies are involved; the
+ * bearer is the whole credential.
  */
-export type NativePlatform = "desktop" | "android" | "ios";
-
 export interface NativeRuntime {
 	/** Which shell this is. */
 	platform: NativePlatform;
@@ -28,8 +131,12 @@ export interface NativeRuntime {
 	getToken(): string | null;
 	/** Replace the token the shell holds, where the shell keeps it outside JS. */
 	setToken?(token: string | null): void;
-	/** Optional replacement transport (tauri-plugin-http). Defaults to global fetch. */
-	fetch?: typeof fetch;
+	/**
+	 * Optional shell transport. When present it carries every API request and upload
+	 * and the web client never calls `getToken()`; see the docblock above for the exact
+	 * request and response contract.
+	 */
+	fetch?: NativeTransport;
 }
 
 /** The desktop shell's original shape, from before the runtime carried a platform. */
@@ -37,7 +144,7 @@ interface LegacyDesktopRuntime {
 	apiBaseUrl: string;
 	getToken(): string | null;
 	setToken?(token: string | null): void;
-	fetch?: typeof fetch;
+	fetch?: NativeTransport;
 }
 
 /**
@@ -76,15 +183,20 @@ export function isMobile(): boolean {
 }
 
 /**
- * Auth headers for transports that CANNOT go through `apiFetch` — specifically the
- * XHR uploads, which exist only because `fetch` has no upload-progress event.
+ * Auth headers for transports that CANNOT go through `apiFetch` — specifically the XHR
+ * uploads a shell with NO transport still uses, which exist only because `fetch` has no
+ * upload-progress event.
  *
- * Anything bypassing `apiFetch` bypasses the bearer header with it, and in a shell there
- * is no cookie to fall back on, so the request simply 401s. Use this together with
- * `apiSendsCookies()` wherever a raw request is unavoidable.
+ * With a shell transport supplied this answers `{}` without reading `getToken()`: the
+ * token belongs to the shell, and the web client must not hold it. Anything bypassing
+ * `apiFetch` bypasses the bearer header with it, and in a shell there is no cookie to
+ * fall back on, so the request simply 401s. Use this together with `apiSendsCookies()`
+ * wherever a raw request is unavoidable.
  */
 export function apiAuthHeaders(): Record<string, string> {
-	const token = nativeRuntime()?.getToken();
+	const native = nativeRuntime();
+	if (!native || native.fetch) return {};
+	const token = native.getToken();
 	return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
@@ -184,13 +296,106 @@ export function devApiPort(
 	return announced && /^\d{2,5}$/.test(announced) ? announced : "8000";
 }
 
+/** Plain name→value header record for a shell transport. */
+function headersToRecord(headers: Headers): Record<string, string> {
+	const out: Record<string, string> = {};
+	headers.forEach((value, name) => {
+		out[name] = value;
+	});
+	return out;
+}
+
+/**
+ * Whether a shell transport should attach the session bearer to a URL.
+ *
+ * 🚨 **Only `apiBaseUrl()`'s own origin gets the credential.** Presigned storage URLs
+ * live on another origin (R2), and sending the session bearer there would hand it to a
+ * host with no business seeing it. The shell is told the same thing through `auth` and
+ * should enforce the same origin check itself.
+ */
+function authForUrl(url: string): NativeTransportRequest["auth"] {
+	const base = apiBaseUrl();
+	if (!base) return url.startsWith("/") ? "session" : "none";
+	try {
+		const api = new URL(base);
+		const target = new URL(url, `${api.origin}/`);
+		return target.origin === api.origin ? "session" : "none";
+	} catch {
+		return "none";
+	}
+}
+
+/** Turn a fetch-style body into the plain shape a shell transport reads. Blobs stay Blobs;
+ * the shell reads their bytes across its own boundary. */
+function nativeTransportBody(body: BodyInit | null | undefined): NativeTransportBody | undefined {
+	if (body == null) return undefined;
+	if (typeof body === "string") return { kind: "text", text: body };
+	if (body instanceof FormData) {
+		const entries: NativeTransportFormEntry[] = [];
+		for (const [name, value] of body.entries()) {
+			if (typeof value === "string") {
+				entries.push({ kind: "field", name, value });
+			} else {
+				const file = value as unknown as Blob & { name?: string };
+				entries.push({
+					kind: "file",
+					name,
+					filename: typeof file.name === "string" && file.name ? file.name : "blob",
+					contentType: file.type || "application/octet-stream",
+					blob: file,
+				});
+			}
+		}
+		return { kind: "form", entries };
+	}
+	if (body instanceof Blob) {
+		return {
+			kind: "blob",
+			blob: body,
+			...(body instanceof File && body.name ? { filename: body.name } : {}),
+			...(body.type ? { contentType: body.type } : {}),
+		};
+	}
+	if (body instanceof ArrayBuffer) return { kind: "bytes", bytes: body };
+	if (ArrayBuffer.isView(body)) {
+		const view = new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+		const copy = new Uint8Array(view.byteLength);
+		copy.set(view);
+		return { kind: "bytes", bytes: copy.buffer };
+	}
+	if (body instanceof URLSearchParams) return { kind: "text", text: body.toString() };
+	throw new Error("This request body cannot be sent through the shell transport.");
+}
+
+/** Wrap a shell transport answer in a real `Response` so every caller keeps its shape. */
+function responseFromTransport(answer: NativeTransportResponse): Response {
+	const headers = new Headers();
+	for (const [name, value] of Object.entries(answer.headers ?? {})) {
+		headers.append(name, value);
+	}
+	// A 204/205/304 Response must not carry a body, or the constructor throws.
+	const nullBody = answer.status === 204 || answer.status === 205 || answer.status === 304;
+	const body = nullBody
+		? null
+		: answer.body instanceof Uint8Array
+			? answer.body.slice().buffer
+			: answer.body;
+	return new Response(body, {
+		status: answer.status,
+		statusText: answer.statusText ?? "",
+		headers,
+	});
+}
+
 /**
  * The transport every API call goes through — pass an API path ("/api/…").
  *
- * In a browser this is plain `fetch` with cookies attached. In a shell it swaps the
- * implicit cookie for an explicit `Authorization: Bearer` header, and (when the shell
- * supplies one) routes through `tauri-plugin-http` so the request leaves from Rust and
- * CORS never applies.
+ * In a browser this is plain `fetch` with cookies attached. In a shell that supplies
+ * `NativeRuntime.fetch` it is that transport: the shell attaches the bearer itself and
+ * the web client never calls `getToken()`. A shell with no transport keeps the older
+ * path — plain `fetch` plus an explicit `Authorization: Bearer` header read from
+ * `getToken()` — and no `credentials: "include"`, since there is no cookie to send and
+ * asking for one only invites a CORS preflight we don't need.
  *
  * The URL is re-rooted on `apiBaseUrl()` per-request rather than at module load. That
  * matters twice: it lets the creator side reach the apex API from a relative path,
@@ -198,7 +403,10 @@ export function devApiPort(
  * evaluated — otherwise a baked-in base would silently win and the app would talk to
  * itself. Only API paths belong here; it is not a general-purpose fetch.
  */
-export function apiFetch(input: string | URL | Request, init: RequestInit = {}): Promise<Response> {
+export async function apiFetch(
+	input: string | URL | Request,
+	init: RequestInit = {},
+): Promise<Response> {
 	const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 	const parsed = new URL(rawUrl, "http://relative.invalid");
 	const url = `${apiBaseUrl()}${parsed.pathname}${parsed.search}`;
@@ -208,15 +416,64 @@ export function apiFetch(input: string | URL | Request, init: RequestInit = {}):
 		return fetch(url, { credentials: "include", ...init });
 	}
 
-	const token = native.getToken();
 	const headers = new Headers(
 		init.headers ?? (input instanceof Request ? input.headers : undefined),
 	);
-	if (token) headers.set("Authorization", `Bearer ${token}`);
+	if (native.fetch) {
+		// The shell owns the credential: build the request without an Authorization
+		// header and never read `getToken()`.
+		headers.delete("Authorization");
+		const answer = await native.fetch({
+			method: (init.method ?? "GET").toUpperCase(),
+			url,
+			headers: headersToRecord(headers),
+			auth: authForUrl(url),
+			body: nativeTransportBody(init.body),
+			signal: init.signal ?? undefined,
+		});
+		return responseFromTransport(answer);
+	}
 
-	// No `credentials: "include"` — there is no cookie to send, and asking for one
-	// only invites a CORS preflight we don't need.
-	return (native.fetch ?? fetch)(url, { ...init, headers });
+	const token = native.getToken();
+	if (token) headers.set("Authorization", `Bearer ${token}`);
+	return fetch(url, { ...init, headers });
+}
+
+/** Options for one upload sent through a shell transport. */
+export interface NativeUploadOptions {
+	method: string;
+	/** An API path ("/api/…") or an absolute presigned storage URL. */
+	url: string;
+	headers?: Record<string, string>;
+	body: Blob | FormData;
+	signal?: AbortSignal;
+	/** Upload progress in bytes, passed straight to the shell transport. */
+	onProgress?: (loaded: number, total: number | null) => void;
+}
+
+/**
+ * Send one upload through the shell's transport, or answer null when the shell supplied
+ * none — the caller then keeps its XHR implementation. Shared by `upload.ts` and
+ * `web-build-uploads.ts` so both resolve the origin, decide where the bearer may go and
+ * wrap the answer the way `apiFetch` does.
+ */
+export async function nativeUpload(options: NativeUploadOptions): Promise<Response | null> {
+	const transport = nativeRuntime()?.fetch;
+	if (!transport) return null;
+	const parsed = new URL(options.url, "http://relative.invalid");
+	const url = options.url.startsWith("/")
+		? `${apiBaseUrl()}${parsed.pathname}${parsed.search}`
+		: options.url;
+	const answer = await transport({
+		method: options.method,
+		url,
+		headers: options.headers ?? {},
+		auth: authForUrl(url),
+		body: nativeTransportBody(options.body),
+		signal: options.signal,
+		onUploadProgress: options.onProgress,
+	});
+	return responseFromTransport(answer);
 }
 
 export const client = hc<AppType>(apiBaseUrl(), {
