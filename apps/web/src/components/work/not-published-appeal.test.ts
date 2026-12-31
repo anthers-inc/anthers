@@ -3,9 +3,10 @@
  * The notice and appeal a creator meets when an operator removes their Work at the rating
  * standard's not-published line.
  *
- * 🚨 **The grant case is the one with a consequence.** Granting an appeal restores the Work,
- * so the notice must leave the screen with it; a notice that outlived the removal would tell
- * a creator their Work is gone while it is back in reach.
+ * 🚨 **The Work's own `notPublishedAt` is what shows the notice, never the appeal history.**
+ * A Work removed a second time still carries the older grant in its history until a new
+ * appeal is filed, so reading the newest appeal would hide the notice and the form from a
+ * creator whose Work is removed.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import NotPublishedAppeal from "@anthers/web-shared/content/NotPublishedAppeal";
@@ -123,19 +124,30 @@ afterEach(() => {
 });
 
 describe("NotPublishedAppeal", () => {
-	test("the notice appears only when the Work is removed", async () => {
+	test("a Work with no notPublishedAt shows nothing whatever its history says", async () => {
+		appeals = [
+			appeal({
+				status: "granted",
+				resolutionNote: "Accepted: the work is a romance and does not reach the line.",
+			}),
+		];
 		mount(null);
 		await settle();
 		expect(pageText()).toBe("");
 		expect(requests).toHaveLength(0);
+		expect(document.querySelector("textarea")).toBeNull();
+	});
 
-		mounted?.unmount();
-		mounted = null;
+	test("a removed Work shows the notice and the form's help", async () => {
 		mount(REMOVED_AT);
 		await settle();
 		expect(pageText()).toContain("removed this Work for reaching the not-published line");
 		expect(pageText()).toContain("can't be released while the removal stands");
 		expect(pageText()).toContain("an appeal is the way back");
+		expect(pageText()).toContain(
+			"Tell us why this Work doesn't reach the not-published line. An operator reads every appeal.",
+		);
+		expect(pageText()).not.toContain("answers it here");
 		expect(pageText()).toContain("Send Appeal");
 	});
 
@@ -190,7 +202,7 @@ describe("NotPublishedAppeal", () => {
 		expect(buttonNamed("Send Appeal")).toBeDefined();
 	});
 
-	test("a granted appeal clears the notice", async () => {
+	test("a removed Work whose newest appeal was granted still shows the notice and the form", async () => {
 		appeals = [
 			appeal({
 				status: "granted",
@@ -200,8 +212,32 @@ describe("NotPublishedAppeal", () => {
 		mount(REMOVED_AT);
 		await settle();
 
-		expect(requests).toHaveLength(1);
-		expect(pageText()).toBe("");
-		expect(document.querySelector("textarea")).toBeNull();
+		expect(pageText()).toContain("removed this Work for reaching the not-published line");
+		expect(pageText()).toContain("Granted");
+		expect(pageText()).toContain("An operator restored this Work.");
+		expect(pageText()).toContain("Accepted: the work is a romance and does not reach the line.");
+		expect(document.querySelector("textarea")).not.toBeNull();
+		expect(buttonNamed("Send Appeal")).toBeDefined();
+	});
+
+	test("a not-removed refusal shows the server's sentence and keeps the notice", async () => {
+		refusal = {
+			status: 409,
+			body: {
+				error: "This Work hasn't been removed, so there is nothing to appeal.",
+				code: "not_removed",
+			},
+		};
+		mount(REMOVED_AT);
+		await settle();
+		typeStatement("This Work is a romance and doesn't reach the not-published line.");
+		await act(async () => {
+			buttonNamed("Send Appeal")?.click();
+		});
+		await settle();
+
+		expect(pageText()).toContain("This Work hasn't been removed, so there is nothing to appeal.");
+		expect(pageText()).toContain("removed this Work for reaching the not-published line");
+		expect(buttonNamed("Send Appeal")).toBeDefined();
 	});
 });

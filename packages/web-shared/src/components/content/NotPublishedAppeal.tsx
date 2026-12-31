@@ -10,7 +10,13 @@
  *
  * ⭐ **It shows the answer, not just the outcome.** An appeal kept on the record with no
  * reply teaches creators not to file one, so the operator's resolution note is rendered
- * beside the verdict. A granted appeal restores the Work, and the notice clears with it.
+ * beside the verdict, and an earlier grant stays visible as its own outcome line.
+ *
+ * ⚠️ **The Work's own `notPublishedAt` is what shows the notice, never the appeal history.**
+ * A Work removed a second time still carries the older grant in its history until a new
+ * appeal is filed, so reading the newest appeal would hide the notice and the form from a
+ * creator whose Work is removed. The server clears `notPublishedAt` on a grant, so the
+ * notice clears with the column on the next read.
  */
 
 import { RATING_APPEAL_STATEMENT_MAX } from "@anthers/shared/content-rating";
@@ -37,7 +43,6 @@ export default function NotPublishedAppeal({ workId, notPublishedAt }: NotPublis
 	const [statement, setStatement] = useState("");
 	const [sending, setSending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const [restored, setRestored] = useState(false);
 
 	useEffect(() => {
 		if (!notPublishedAt) return;
@@ -54,11 +59,9 @@ export default function NotPublishedAppeal({ workId, notPublishedAt }: NotPublis
 		};
 	}, [workId, notPublishedAt]);
 
-	// A granted appeal puts the Work back, so the notice goes with it. The history is newest
-	// first, and a later removal starts a fresh appeal on the same list.
-	if (!notPublishedAt || restored) return null;
-	const newest = appeals?.[0];
-	if (newest?.status === "granted") return null;
+	// The Work's own state shows the notice: the server clears `notPublishedAt` when an appeal
+	// is granted, and a later removal sets it again, so the appeal history never decides this.
+	if (!notPublishedAt) return null;
 
 	const open = appeals?.find((a) => a.status === "open");
 	const settled = (appeals ?? []).filter((a) => a.status !== "open");
@@ -73,15 +76,7 @@ export default function NotPublishedAppeal({ workId, notPublishedAt }: NotPublis
 				body: JSON.stringify({ statement: statement.trim() }),
 			});
 			if (!res.ok) {
-				const body = (await res.json().catch(() => null)) as {
-					error?: string;
-					code?: string;
-				} | null;
-				// The Work was restored while this page was open, so there is nothing left to appeal.
-				if (body?.code === "not_removed") {
-					setRestored(true);
-					return;
-				}
+				const body = (await res.json().catch(() => null)) as { error?: string } | null;
 				setError(body?.error || "That appeal couldn't be sent. Please try again.");
 				return;
 			}
@@ -140,7 +135,7 @@ export default function NotPublishedAppeal({ workId, notPublishedAt }: NotPublis
 					<>
 						<p className="mt-1 text-sm text-base-content/70">
 							Tell us why this Work doesn't reach the not-published line. An operator reads every
-							appeal and answers it here.
+							appeal.
 						</p>
 						<label className="label mt-2" htmlFor={`not-published-appeal-${workId}`}>
 							Your Statement
