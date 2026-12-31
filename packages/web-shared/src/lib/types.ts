@@ -254,6 +254,7 @@ export interface AccessResult {
 		| "login_required"
 		| "takedown"
 		| "quarantined"
+		| "not_published"
 		| "adult_gated"
 		| "pre_release"
 		| "blocked_creator"
@@ -607,6 +608,12 @@ export interface Work {
 	 * self-declared one. What it tells the creator is that lowering it takes an appeal.
 	 */
 	maturityLocked?: boolean;
+	/**
+	 * When an operator removed this Work at the rating standard's not-published line, or null
+	 * while nothing has. **Creator-facing only** — the state and the appeal that lifts it are
+	 * the creator's to see; a removed Work is absent from every user-facing serialization.
+	 */
+	notPublishedAt?: string | null;
 	/** When the work first came out ANYWHERE, creator-asserted; null means "here first". */
 	originallyReleased?: string | null;
 	/**

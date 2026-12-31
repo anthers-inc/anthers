@@ -25,7 +25,7 @@ import {
 	stripeConnectAccounts,
 	users,
 } from "@anthers/db/schema";
-import { eq, inArray } from "drizzle-orm";
+import { desc, eq, gt, inArray } from "drizzle-orm";
 import type Stripe from "stripe";
 import app from "../index";
 import { HOLD_DAYS, transferHeldCredits } from "../jobs/transfer-held-credits";
@@ -36,6 +36,19 @@ import { enablePayoutsFor } from "./payouts-fixture";
 
 // Every account this suite creates is taken back afterward, on success or failure.
 purgeAccountsCreatedHere();
+
+/**
+ * A transfer some cases create without reading back through `transfersFor` is still this
+ * suite's; the high-water mark catches it after the account purge has nulled its creator.
+ */
+const transferMark = (async () => {
+	const [row] = await db
+		.select({ id: creatorTransfers.id })
+		.from(creatorTransfers)
+		.orderBy(desc(creatorTransfers.id))
+		.limit(1);
+	return row?.id ?? 0;
+})();
 
 /** Far enough out that it cannot collide with fixture or dev data. */
 const SETTLED_AT = new Date("2031-05-15T02:00:00Z");
@@ -62,6 +75,19 @@ afterAll(async () => {
 			.where(inArray(creatorTransferCredits.transferId, madeTransferIds));
 		await db.delete(creatorTransfers).where(inArray(creatorTransfers.id, madeTransferIds));
 	}
+	const mark = await transferMark;
+	await db
+		.delete(creatorTransferCredits)
+		.where(
+			inArray(
+				creatorTransferCredits.transferId,
+				db
+					.select({ id: creatorTransfers.id })
+					.from(creatorTransfers)
+					.where(gt(creatorTransfers.id, mark)),
+			),
+		);
+	await db.delete(creatorTransfers).where(gt(creatorTransfers.id, mark));
 	// The credits are taken by the account purge (both their creator and subscriber are
 	// fixture accounts), which is why the transfers are cleaned above rather than relying
 	// on the same cascade: the credits' coverage rows are gone by now, and a second run

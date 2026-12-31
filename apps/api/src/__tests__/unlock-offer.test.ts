@@ -57,6 +57,7 @@ function gatedAt(threshold: number, price = "0"): AccessibleWork {
 		maturity: "general",
 		takedownStatus: "active",
 		quarantineStatus: "none",
+		notPublishedAt: null,
 		type: "text",
 	};
 }
@@ -176,6 +177,7 @@ describe("unlock offer — routes that would not actually open the Work", () => 
 			],
 			takedownStatus: "active",
 			quarantineStatus: "none",
+			notPublishedAt: null,
 			type: "text",
 		};
 		expect(resolveAccessSync(ladder, ctx(0)).unlock?.creator?.threshold).toBe(2);
@@ -193,6 +195,7 @@ describe("unlock offer — when it is absent", () => {
 			access: [{ threshold: 0, allow: true, price: "0" }],
 			takedownStatus: "active",
 			quarantineStatus: "none",
+			notPublishedAt: null,
 			type: "text",
 		};
 		const got = resolveAccessSync(free, ctx(0));
@@ -225,6 +228,7 @@ describe("unlock offer — when it is absent", () => {
 			access: [{ threshold: 0, allow: true, price: "9.99" }],
 			takedownStatus: "active",
 			quarantineStatus: "none",
+			notPublishedAt: null,
 			type: "text",
 		};
 		const got = resolveAccessSync(buyable, ctx(0));

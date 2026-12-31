@@ -40,6 +40,7 @@ function goodsWork(access = SHIRT_ROWS): AccessibleWork {
 		maturity: "general",
 		takedownStatus: "active",
 		quarantineStatus: "none",
+		notPublishedAt: null,
 		type: "physical",
 	};
 }

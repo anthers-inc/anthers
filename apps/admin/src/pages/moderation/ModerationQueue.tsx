@@ -30,9 +30,17 @@
  */
 
 import {
-	type DeclarableMaturity,
-	MATURITY_CHOICES,
+	type ContentNote,
+	GRID_ANSWER_LABELS,
+	gridFor,
 	maturityLabel,
+	RATING_CELL_VALUES,
+	RATING_NOTE_MAX,
+	RATING_ROWS,
+	type RatingCell,
+	type RatingGrid,
+	type RatingRowDef,
+	rowReachesCell,
 } from "@anthers/shared/content-rating";
 import {
 	MODERATION_NOTE_MAX,
@@ -82,6 +90,12 @@ interface QueueItem {
 	moderatable: boolean;
 	/** The Work's content rating, on a reported Work and nowhere else. */
 	maturity?: string | null;
+	/**
+	 * The Work's kind, on a reported Work and nowhere else. It decides which grid of the
+	 * rating standard the correction reads the Work's rows on (`gridFor`), and so what each
+	 * cell is called and which cells a row reaches.
+	 */
+	workType?: string | null;
 	openReports: number;
 	totalReports: number;
 	reasons: string[];
@@ -170,14 +184,34 @@ function rowSubject(item: QueueItem): string {
 			// `accountName` already says "account" when no handle resolved.
 			return item.author?.handle ? `the account ${accountName(item)}` : `the ${accountName(item)}`;
 		case "work":
-			return `the Work “${
-				item.context?.kind === "work" && item.context.title ? item.context.title : rowExcerpt(item)
-			}”`;
+			return `the Work “${workTitleOf(item)}”`;
 		case "content":
 			return `the ${item.subjectType} by ${
 				item.author?.handle ? `@${item.author.handle}` : "an unknown author"
 			}: “${rowExcerpt(item)}”`;
 	}
+}
+
+/**
+ * A Work's own title, as the correction and its outcome name it. Falls back to the row's
+ * excerpt for a Work with none, which is the title followed by its blurb.
+ */
+function workTitleOf(item: QueueItem): string {
+	return item.context?.kind === "work" && item.context.title
+		? item.context.title
+		: rowExcerpt(item);
+}
+
+/**
+ * The cells the chosen row reaches on the grid a Work is rated on, in the standard's printed
+ * order.
+ *
+ * 🚨 **Read from the table itself rather than listed here.** A row that never reaches Adult,
+ * or a row with no not-published line, has no such cell to offer — the same rule the creator's
+ * matrix follows, and the reason the correction refuses a cell the row never reaches.
+ */
+function reachableCells(row: RatingRowDef | undefined, grid: RatingGrid): RatingCell[] {
+	return row ? RATING_CELL_VALUES.filter((cell) => rowReachesCell(row, grid, cell)) : [];
 }
 
 type Filter = (typeof FILTERS)[number]["value"];
@@ -381,6 +415,20 @@ export default function ModerationQueue() {
 	 * own failure belongs to the read-state banners and is never kept here.
 	 */
 	const [actionError, setActionError] = useState<string | null>(null);
+	/**
+	 * The Work a rating correction is being composed for, and the row and cell the operator
+	 * has named — the two things the correction records beside its note.
+	 */
+	const [correcting, setCorrecting] = useState<QueueItem | null>(null);
+	const [correctRow, setCorrectRow] = useState<ContentNote | "">("");
+	const [correctCell, setCorrectCell] = useState<RatingCell | "">("");
+	const [correctNote, setCorrectNote] = useState("");
+	/**
+	 * The last completed correction, stated after the row it was about may have left the queue.
+	 * A removal answers the open reports that put its Work here, so its outcome is a fact that
+	 * has to outlive the row.
+	 */
+	const [status, setStatus] = useState<string | null>(null);
 	/** Where focus returns when the row that opened a dialog has been replaced. */
 	const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -403,9 +451,11 @@ export default function ModerationQueue() {
 	}, [data, settleFocus]);
 
 	// A refresh is how an operator asks for a clean look, so it also retires a row action's
-	// failure; an error about a row the next answer replaces would outlive its subject.
+	// failure and the outcome of the last correction; an error or a status about a row the
+	// next answer replaces would outlive its subject.
 	const refresh = useCallback(() => {
 		setActionError(null);
+		setStatus(null);
 		reload();
 	}, [reload]);
 
@@ -483,39 +533,60 @@ export default function ModerationQueue() {
 	};
 
 	/**
-	 * Correct a reported Work's rating.
+	 * Open the rating correction for a Work.
 	 *
-	 * The one thing an operator can do to a Work from this queue. Hiding is a takedown or a
-	 * quarantine, each with its own service, its own record and its own reasons — which is
-	 * why `moderatable` is false here and the row offers this instead of a disabled button.
+	 * 🚨 **The correction names the row of the standard's table and the cell it landed in**
+	 * (the wiki's *Content Standards* § A Correction Must Name the Row and the Cell That Drove
+	 * It), so the dialog is where the operator picks both. The cell decides what happens: a
+	 * rung sets the Work's rating, and the not-published cell removes the Work, which is the
+	 * standard's own removal path and carries an appeal its creator can file.
 	 *
 	 * ⚠️ **Two standing principles bound this call and neither is the operator's to
 	 * overturn**: a queer person existing in a story does not make it Mature, and subject
-	 * matter is not the same as treatment. The wiki's *The Rating Standard*. The creator can appeal, and the
-	 * appeal queue on this page is where that lands.
+	 * matter is not the same as treatment. The wiki's *The Rating Standard*. The creator can
+	 * appeal either outcome, and the appeal queues beside this one are where that lands.
 	 */
-	const correctRating = async (item: QueueItem, maturity: DeclarableMaturity) => {
-		if (stale) return;
+	function openCorrection(item: QueueItem) {
+		setDialogError(null);
+		setStatus(null);
+		setCorrecting(item);
+		setCorrectRow("");
+		setCorrectCell("");
+		setCorrectNote("");
+	}
+
+	const confirmCorrection = async () => {
+		if (stale || !correcting || !correctRow || !correctCell) return;
 		setActing(true);
-		setActionError(null);
-		try {
-			const res = await apiFetch("/api/admin/works/rating", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ workId: item.subjectId, maturity }),
-			});
-			if (!res.ok) {
-				// The server's own sentence, when it has one. A correction can be refused
-				// for a reason the operator needs to act on, and "that couldn't be set"
-				// would send them looking for a bug instead.
-				const body = (await res.json().catch(() => null)) as { error?: string } | null;
-				setActionError(body?.error || "That rating couldn't be set.");
-				return;
-			}
-			reloadAfterAction();
-		} finally {
-			setActing(false);
+		setDialogError(null);
+		const result = await adminPost<{ workId: number; maturity: string; removed: boolean }>(
+			"/api/admin/works/rating",
+			{
+				workId: correcting.subjectId,
+				row: correctRow,
+				cell: correctCell,
+				...(correctNote.trim() ? { note: correctNote.trim() } : {}),
+			},
+		);
+		setActing(false);
+		if (!result.ok) {
+			// The server's own sentence when it has one. A correction can be refused for a
+			// reason the operator needs to act on, and "that couldn't be set" would send them
+			// looking for a bug instead.
+			setDialogError(result.error);
+			return;
 		}
+		const title = workTitleOf(correcting);
+		setCorrecting(null);
+		// ⭐ The removal is read from the answer rather than inferred from the rating columns,
+		// which a removal does not touch. A removal also answers the open reports that put the
+		// Work in this view, so the row can leave the queue as this lands.
+		setStatus(
+			result.data.removed
+				? `“${title}” is removed at the not-published line. It is no longer listed and nobody can reach it, and its creator can appeal the removal.`
+				: `The correction is recorded. The creator is told and can appeal it.`,
+		);
+		reloadAfterAction();
 	};
 
 	const act = async (item: QueueItem, action: "restore" | "dismiss" | "copyright") => {
@@ -555,6 +626,12 @@ export default function ModerationQueue() {
 		}
 	};
 
+	// The rating standard's table, read on the grid the Work being corrected is rated on: its
+	// kind decides which cells are called what, and which of them each row reaches.
+	const correctingGrid = gridFor(correcting?.workType);
+	const correctingRow = RATING_ROWS.find((row) => row.note === correctRow);
+	const correctingCells = reachableCells(correctingRow, correctingGrid);
+
 	return (
 		<section>
 			<div className="mb-3 flex items-center justify-between gap-4">
@@ -590,6 +667,15 @@ export default function ModerationQueue() {
 			{actionError && (
 				<div role="alert" className="alert alert-error mb-4">
 					<span>{actionError}</span>
+				</div>
+			)}
+
+			{/* The last completed correction, read from its own answer: a removal answers the
+			    open reports that put its Work in this view, so the outcome has to outlive the
+			    row it was about. */}
+			{status && (
+				<div role="status" className="alert alert-success mb-4">
+					<span>{status}</span>
 				</div>
 			)}
 
@@ -731,7 +817,7 @@ export default function ModerationQueue() {
 											) : rowFamily(item) === "work" ? (
 												<span
 													className="badge badge-sm badge-ghost"
-													title="A Work is removed by a takedown or a quarantine, each with its own record. This row corrects its rating."
+													title="A Work is removed by a takedown, a quarantine, or a rating correction at the not-published line. This row corrects its rating."
 												>
 													work
 												</span>
@@ -752,42 +838,30 @@ export default function ModerationQueue() {
 												<span className="badge badge-sm badge-ghost">visible</span>
 											)}
 											{/* The rating correction. It sits under the state badge rather than
-											    beside Hide because it is not a removal — a Work rated too low is
-											    rated wrongly, not against the rules, and offering the two beside
-											    each other invites the harsher one. `maturity` is present on a
-											    reported Work and nowhere else, which is what scopes this. */}
+											    beside Hide because it is a correction first: the dialog is where
+											    the row and cell of the rating standard are named, and only the
+											    one not-published cell in it removes the Work. `maturity` is
+											    present on a reported Work and nowhere else, which is what
+											    scopes this. */}
 											{rowFamily(item) === "work" && item.maturity != null && (
 												<div className="mt-2">
 													<div className="text-xs text-base-content/50">
 														rated {maturityLabel(item.maturity)}
 													</div>
-													<div className="mt-1 flex flex-wrap gap-1">
-														{MATURITY_CHOICES.map((choice) => (
-															<button
-																key={choice.value}
-																type="button"
-																className={`btn btn-xs ${
-																	item.maturity === choice.value ? "btn-primary" : "btn-ghost"
-																}`}
-																disabled={acting || stale || item.maturity === choice.value}
-																aria-label={`Rate ${rowSubject(item)} as ${choice.label}`}
-																// ⚠️ Adult says what it DOES, not just what it means:
-																// the correction changes who may reach the Work and
-																// nothing about its price or earnings, and an operator
-																// should know that before pressing it.
-																title={
-																	stale
-																		? "The queue is stale. Refresh before correcting a Work's rating."
-																		: choice.value === "adult"
-																			? "Rate this Adult. Only verified adults who opted in can reach it; its price and earnings are unchanged. The creator is notified and can appeal."
-																			: `Correct this Work's rating to ${choice.label}`
-																}
-																onClick={() => correctRating(item, choice.value)}
-															>
-																{choice.label}
-															</button>
-														))}
-													</div>
+													<button
+														type="button"
+														className="btn btn-xs mt-1"
+														disabled={acting || stale}
+														aria-label={`Correct the rating of ${rowSubject(item)}`}
+														title={
+															stale
+																? "The queue is stale. Refresh before correcting a Work's rating."
+																: "Name the row of the rating standard and the cell it reached. The creator is told and can appeal."
+														}
+														onClick={() => openCorrection(item)}
+													>
+														Correct Rating
+													</button>
 												</div>
 											)}
 										</td>
@@ -797,7 +871,8 @@ export default function ModerationQueue() {
 											    recorded-action log. Dismiss stays offered beside them: it is the
 											    one outcome that leaves the account alone. A Work gets neither
 											    control: its removal belongs to the DMCA and quarantine
-											    services, and its rating correction sits in the state cell. */}
+											    services (and, at the rating standard's line, to the
+											    correction dialog in the state cell). */}
 											{rowFamily(item) === "account" ? (
 												<>
 													<button
@@ -1098,6 +1173,134 @@ export default function ModerationQueue() {
 							disabled={acting || stale || !suspendReason}
 						>
 							{acting ? "Suspending…" : "Suspend"}
+						</button>
+					</div>
+				</ActionDialog>
+			)}
+
+			{/* Correcting a Work's rating, or removing it at the rating standard's not-published
+			    line. The row of the standard's table and the cell it landed in are both named
+			    here (the wiki's *Content Standards* § A Correction Must Name the Row and the
+			    Cell That Drove It), and the cell is what decides the outcome. */}
+			{correcting && (
+				<ActionDialog
+					title="Correct Rating"
+					descriptionId="correct-rating-description"
+					busy={acting}
+					onClose={() => setCorrecting(null)}
+					fallbackFocus={headingRef}
+				>
+					<div id="correct-rating-description">
+						<p className="py-2 text-sm text-base-content/70">
+							A correction records the row of the rating standard you name and the cell it reached.
+							The creator is told and can appeal either outcome.
+						</p>
+						<blockquote className="my-2 border-l-2 border-base-300 pl-3 text-sm text-base-content/60">
+							{correcting.excerpt}
+						</blockquote>
+						<p className="pb-2 text-sm text-base-content/70">
+							Rated {maturityLabel(correcting.maturity ?? "unrated")} today.
+						</p>
+					</div>
+
+					{dialogError && (
+						<div role="alert" className="alert alert-error my-2">
+							<span>{dialogError}</span>
+						</div>
+					)}
+
+					<label htmlFor="correct-row" className="block text-sm font-medium">
+						Row
+					</label>
+					<p id="correct-row-hint" className="mb-1 text-xs text-base-content/60">
+						The row of the standard's table this Work reached. Only the cells that row reaches on
+						this Work's kind are offered below.
+					</p>
+					<select
+						id="correct-row"
+						className="select select-sm w-full"
+						value={correctRow}
+						aria-describedby="correct-row-hint"
+						onChange={(e) => {
+							setCorrectRow(e.target.value as ContentNote | "");
+							// A cell belongs to a row, so the previous row's choice cannot stand.
+							setCorrectCell("");
+						}}
+						required
+					>
+						<option value="">Choose a row…</option>
+						{RATING_ROWS.map((row) => (
+							<option key={row.note} value={row.note}>
+								{row.label}
+							</option>
+						))}
+					</select>
+
+					<label htmlFor="correct-cell" className="mt-3 block text-sm font-medium">
+						Cell
+					</label>
+					<p id="correct-cell-hint" className="mb-1 text-xs text-base-content/60">
+						{correctingCells.includes("not-published")
+							? "Not Published removes the Work: it leaves every listing and nobody can reach it, and its creator can appeal the removal."
+							: "A cell the row never reaches on this Work's kind is not offered."}
+					</p>
+					<select
+						id="correct-cell"
+						className="select select-sm w-full"
+						value={correctCell}
+						disabled={correctingCells.length === 0}
+						aria-describedby="correct-cell-hint"
+						onChange={(e) => setCorrectCell(e.target.value as RatingCell | "")}
+						required
+					>
+						<option value="">
+							{correctingCells.length === 0 ? "Choose a row first" : "Choose a cell…"}
+						</option>
+						{correctingCells.map((cell) => (
+							<option key={cell} value={cell}>
+								{GRID_ANSWER_LABELS[correctingGrid][cell]}
+							</option>
+						))}
+					</select>
+
+					<label htmlFor="correct-note" className="mt-3 block text-sm font-medium">
+						Note for the record (optional)
+					</label>
+					<textarea
+						id="correct-note"
+						className="textarea textarea-sm mt-1 w-full"
+						rows={2}
+						maxLength={RATING_NOTE_MAX}
+						value={correctNote}
+						onChange={(e) => setCorrectNote(e.target.value)}
+					/>
+
+					{stale && (
+						<p className="mt-2 text-sm text-warning">
+							The queue is stale, so this cannot be submitted until a refresh succeeds.
+						</p>
+					)}
+
+					<div className="modal-action">
+						<button
+							type="button"
+							className="btn btn-ghost"
+							onClick={() => setCorrecting(null)}
+							disabled={acting}
+						>
+							Cancel
+						</button>
+						<button
+							type="button"
+							className={correctCell === "not-published" ? "btn btn-error" : "btn btn-primary"}
+							onClick={() => void confirmCorrection()}
+							disabled={acting || stale || !correctRow || !correctCell}
+						>
+							{acting
+								? "Saving…"
+								: correctCell === "not-published"
+									? "Remove Work"
+									: "Save Correction"}
 						</button>
 					</div>
 				</ActionDialog>

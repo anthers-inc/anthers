@@ -50,6 +50,7 @@ import {
 	purgeAccountIds,
 	purgeAdminAccountIds,
 	purgeFixtureAccounts,
+	purgeHostedIdentityDids,
 	purgeReportsAbout,
 	purgeWorkIds,
 } from "./purge.js";
@@ -58,6 +59,7 @@ export {
 	purgeAccountIds,
 	purgeAdminAccountIds,
 	purgeFixtureAccounts,
+	purgeHostedIdentityDids,
 	purgeReportsAbout,
 	purgeWorkIds,
 };
@@ -166,7 +168,7 @@ async function purgeContentByIds(
 			.delete(moderationActions)
 			.where(
 				and(
-					eq(moderationActions.subjectType, "rating"),
+					eq(moderationActions.subjectType, "review"),
 					inArray(moderationActions.subjectId, reviewIds),
 				),
 			);

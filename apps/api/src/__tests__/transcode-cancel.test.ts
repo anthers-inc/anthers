@@ -13,7 +13,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
-import { users, works, workTranscodingJobs } from "@anthers/db/schema";
+import { works, workTranscodingJobs } from "@anthers/db/schema";
 import { eq, inArray } from "drizzle-orm";
 import app from "../index";
 import { ingestEbook } from "../jobs/ingest-ebook";
@@ -22,7 +22,7 @@ import { renderPaged } from "../jobs/render-paged";
 import { isTranscodeSettled, transcodeVideo } from "../jobs/transcode-video";
 import { releaseRefusal } from "../services/work-release";
 import { createAccount } from "./account-fixture";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountIds, purgeAccountsCreatedHere } from "./cleanup";
 import { enablePayoutsFor } from "./payouts-fixture.js";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 import { insertWork } from "./work-fixtures.js";
@@ -81,7 +81,7 @@ describe("canceling processing", () => {
 				.where(inArray(workTranscodingJobs.workId, createdWorkIds));
 			await db.delete(works).where(inArray(works.id, createdWorkIds));
 		}
-		await db.delete(users).where(eq(users.id, creatorId));
+		await purgeAccountIds([creatorId]);
 	});
 
 	it("marks a pending job canceled, and the row stays canceled", async () => {
@@ -134,7 +134,7 @@ describe("canceling processing", () => {
 			headers: { Cookie: stranger.cookie, Origin: ORIGIN },
 		});
 		expect(cross.status).toBe(404);
-		await db.delete(users).where(eq(users.id, stranger.userId));
+		await purgeAccountIds([stranger.userId]);
 	});
 
 	it(

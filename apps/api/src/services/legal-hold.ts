@@ -174,6 +174,56 @@ export async function isUnderHold(
 }
 
 /**
+ * An active hold on one subject: the facts a refusal has to name it by.
+ *
+ * `isUnderHold` answers the sweep's yes/no question and stops there; a refusal owes the
+ * person *which* hold stopped it, and `activeHoldsOn` is the one place that is read.
+ */
+export interface ActiveHold {
+	id: number;
+	subjectType: HoldSubjectType;
+	subjectId: number;
+	reason: string;
+	note: string;
+	placedAt: Date;
+	expiresAt: Date | null;
+}
+
+/**
+ * Every active hold on one subject, newest first.
+ *
+ * Shares `activeAt` with `isUnderHold`, so the boolean and the list cannot disagree about
+ * what is live. A subject may carry more than one hold (`placeHold` allows it, and both must
+ * lift), which is why this returns all of them rather than the first.
+ */
+export async function activeHoldsOn(
+	subjectType: HoldSubjectType,
+	subjectId: number,
+	now: Date = new Date(),
+): Promise<ActiveHold[]> {
+	const rows = await db
+		.select({
+			id: legalHolds.id,
+			subjectType: legalHolds.subjectType,
+			subjectId: legalHolds.subjectId,
+			reason: legalHolds.reason,
+			note: legalHolds.note,
+			placedAt: legalHolds.placedAt,
+			expiresAt: legalHolds.expiresAt,
+		})
+		.from(legalHolds)
+		.where(
+			and(
+				eq(legalHolds.subjectType, subjectType),
+				eq(legalHolds.subjectId, subjectId),
+				activeAt(now),
+			),
+		)
+		.orderBy(desc(legalHolds.placedAt));
+	return rows.map((row) => ({ ...row, subjectType: row.subjectType as HoldSubjectType }));
+}
+
+/**
  * Which of these subjects are held — one query for a sweep that processes many.
  *
  * A per-row `isUnderHold` inside a sweep is a query per row, and the sweeps this

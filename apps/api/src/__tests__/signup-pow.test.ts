@@ -22,7 +22,7 @@ import { afterAll, afterEach, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db";
 import { pendingSignups, signupChallenges } from "@anthers/db/schema";
 import { solve } from "@anthers/shared/signup-pow";
-import { eq, lt } from "drizzle-orm";
+import { desc, eq, gt, inArray, lt } from "drizzle-orm";
 import app from "../index.js";
 import {
 	issueSignupChallenge,
@@ -34,6 +34,24 @@ import {
 import { purgeAccountsCreatedHere } from "./cleanup";
 
 purgeAccountsCreatedHere();
+
+/**
+ * What pre-existed this file: any challenge or pending signup created while it runs is
+ * its own. The pending table is keyed on a token rather than an id, so the snapshot is the
+ * set of tokens already there rather than a high-water mark.
+ */
+const existingChallenges = (async () => {
+	const [row] = await db
+		.select({ id: signupChallenges.id })
+		.from(signupChallenges)
+		.orderBy(desc(signupChallenges.id))
+		.limit(1);
+	return row?.id ?? 0;
+})();
+const existingPending = (async () => {
+	const rows = await db.select({ token: pendingSignups.token }).from(pendingSignups);
+	return new Set(rows.map((r) => r.token));
+})();
 
 const JSON_HEADERS = { "Content-Type": "application/json", Origin: "http://localhost:3000" };
 
@@ -50,9 +68,17 @@ afterEach(() => {
 });
 
 afterAll(async () => {
-	// Everything this suite writes is garbage by construction (expired or spent rows);
-	// the sweep test's leftovers go too.
+	// Everything this suite writes is garbage by construction (expired or spent rows),
+	// and the cases that pass the gate leave an unexpired challenge and a pending signup
+	// behind. Both go by what was not here when the file loaded.
 	await db.delete(signupChallenges).where(lt(signupChallenges.expiresAt, new Date()));
+	await db.delete(signupChallenges).where(gt(signupChallenges.id, await existingChallenges));
+	const before = await existingPending;
+	const now = await db.select({ token: pendingSignups.token }).from(pendingSignups);
+	const ours = now.map((r) => r.token).filter((token) => !before.has(token));
+	if (ours.length > 0) {
+		await db.delete(pendingSignups).where(inArray(pendingSignups.token, ours));
+	}
 });
 
 /** Issue a challenge through the route, and return it with a solved nonce. */
