@@ -44,7 +44,6 @@
 // every consumer is in this app; if a different package wants this shape, move
 // it to @anthers/web-shared then, not now.
 
-import { isListened } from "@anthers/shared/content";
 import { contentNoteLabel } from "@anthers/shared/content-rating";
 import { isDiscoveryReason } from "@anthers/shared/discovery";
 import { useAuth } from "@anthers/web-shared/auth";
@@ -78,7 +77,6 @@ import { hasSeveralOwners, ownerNames } from "@anthers/web-shared/work-owners";
 import {
 	DocumentTextIcon,
 	LinkIcon,
-	PlayIcon,
 	RectangleStackIcon,
 	UserIcon,
 } from "@heroicons/react/24/solid";
@@ -193,7 +191,7 @@ function TypographicBand({ label, title }: { label: string; title: string | null
 	);
 }
 
-/** A thumbnail as the band, with a video platform's duration chip and hover play. */
+/** A thumbnail as the band, with a video platform's duration chip. */
 function CoverBand({
 	work,
 	src,
@@ -208,12 +206,8 @@ function CoverBand({
 	onDone: () => void;
 }) {
 	const duration = work.type === "video" ? durationLabel(work.durationSeconds) : "";
-	// The play affordance belongs to what actually plays: a covered video or a
-	// listened (audio-family) Work. Everything else a thumbnail can stand for — a
-	// shirt, a book, a comic — gets NO hover overlay of its own: the purchase gates
-	// receiving, never seeing, and the tile's own highlight is the whole hover story
-	// (Parker, the feed's quiet hover).
-	const playable = work.type === "video" || isListened(work.type);
+	// No hover overlay or play icon on any kind: the tile's own ring and tint are the
+	// whole hover highlight, so the band and its contents never shift or zoom.
 	return (
 		<div className="relative aspect-video bg-base-300">
 			<img
@@ -221,7 +215,7 @@ function CoverBand({
 				decoding="async"
 				src={src}
 				alt=""
-				className="w-full h-full object-cover motion-safe:transition-transform motion-safe:duration-slow motion-safe:ease-settle motion-safe:group-hover:scale-[1.03]"
+				className="w-full h-full object-cover"
 			/>
 			{previewing && (
 				<TileHoverPreview
@@ -229,20 +223,10 @@ function CoverBand({
 					onDone={onDone}
 				/>
 			)}
-			{playable && (
-				<div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors" />
-			)}
 			{duration && (
 				<span className="absolute bottom-2 right-2 rounded bg-black/70 px-1.5 py-0.5 text-xs font-medium text-white">
 					{duration}
 				</span>
-			)}
-			{playable && !previewing && (
-				<div className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100">
-					<div className="h-10 w-14 rounded-lg bg-white/90 flex items-center justify-center shadow-lg transition-transform duration-base ease-settle motion-safe:group-hover:scale-105">
-						<PlayIcon className="w-5 h-5 text-black ml-0.5" />
-					</div>
-				</div>
 			)}
 		</div>
 	);
@@ -382,7 +366,7 @@ function PostBand({ post }: { post: FeedPost }) {
 					decoding="async"
 					src={post.thumbnail}
 					alt=""
-					className="w-full h-full object-cover motion-safe:transition-transform motion-safe:duration-slow motion-safe:ease-settle motion-safe:group-hover:scale-[1.03]"
+					className="w-full h-full object-cover"
 				/>
 			</div>
 		);
@@ -405,7 +389,7 @@ function ProjectBand({ project }: { project: FeedProject }) {
 					decoding="async"
 					src={project.thumbnail}
 					alt=""
-					className="w-full h-full object-cover motion-safe:transition-transform motion-safe:duration-slow motion-safe:ease-settle motion-safe:group-hover:scale-[1.03]"
+					className="w-full h-full object-cover"
 				/>
 			</div>
 		);
@@ -514,6 +498,15 @@ function MetaRow({
 			{trailing}
 		</div>
 	);
+}
+
+/**
+ * The tile root's classes, shared by every kind so one hover treatment covers them all:
+ * a ring, a soft tint and a shadow change, and nothing else. No lift, no transform and no
+ * padding change — the card and everything inside it hold their exact geometry on hover.
+ */
+function tileRootClass(extraClassName?: string): string {
+	return `card group relative isolate flex flex-col text-left h-full rounded-2xl p-2 bg-base-200 ring-1 ring-transparent hover:ring-2 hover:ring-primary/60 hover:bg-[color-mix(in_oklch,var(--color-primary)_12%,var(--color-base-300))] hover:shadow-lg transition-[box-shadow,background-color] duration-base ease-settle${extraClassName ? ` ${extraClassName}` : ""}`;
 }
 
 function TileBody({ children }: { children: ReactNode }) {
@@ -651,7 +644,7 @@ function ReleaseTile({ entry, extras }: { entry: FeedEntry; extras: FeedTileExtr
 	// No `overflow-hidden` on the root: the three-dot menu's panel has to escape the
 	// card, and the cover wrapper already clips its own rounded corners. `isolate`
 	// keeps a locked tile's wash behind its own content rather than the page's.
-	const tileClass = `card group relative isolate flex flex-col text-left h-full rounded-2xl p-2 bg-base-200 ring-1 ring-transparent hover:ring-base-300/80 hover:bg-base-300/30 hover:shadow-md transition-[transform,box-shadow,background-color] duration-base ease-settle motion-safe:hover:-translate-y-0.5${extras.className ? ` ${extras.className}` : ""}`;
+	const tileClass = tileRootClass(extras.className);
 	return (
 		<div
 			className={tileClass}
@@ -746,12 +739,10 @@ function PostTile({ entry, extras }: { entry: FeedEntry; extras: FeedTileExtras 
 	// post's ContentBand — the card adds nothing; when the band is a thumbnail, the
 	// card's excerpt is the tile's only text.
 	const bandCarriesContent = Boolean(post.thumbnail) === false && Boolean(post.excerpt);
-	// The hover highlight (Parker, against YouTube's own row): the tile gains a soft
-	// background tint and a hairline outline — nothing more; no type plays a hover
-	// overlay that its content cannot answer. The band sits inset from the tile's
-	// rounded edge by the tile's own padding, so the tint reads AROUND the preview
-	// the way YouTube's tinted frame reads around a thumbnail.
-	const tileClass = `card group relative isolate flex flex-col text-left h-full rounded-2xl p-2 bg-base-200 ring-1 ring-transparent hover:ring-base-300/80 hover:bg-base-300/30 hover:shadow-md transition-[transform,box-shadow,background-color] duration-base ease-settle motion-safe:hover:-translate-y-0.5${extras.className ? ` ${extras.className}` : ""}`;
+	// The hover highlight is a ring, a background tint and a shadow on the tile itself
+	// (tileRootClass): the card's position, size and padding never change, and the
+	// artwork neither scales nor gains a play overlay.
+	const tileClass = tileRootClass(extras.className);
 	return (
 		<div className={tileClass} data-testid="feed-tile">
 			<div className="rounded-lg overflow-hidden">
@@ -816,7 +807,7 @@ function ProjectTile({ entry, extras }: { entry: FeedEntry; extras: FeedTileExtr
 	const project = entry as unknown as FeedProject;
 	const creator = projectCreator(project);
 	const trackCount = project.trackCount ?? 0;
-	const tileClass = `card group relative isolate flex flex-col text-left h-full rounded-2xl p-2 bg-base-200 ring-1 ring-transparent hover:ring-base-300/80 hover:bg-base-300/30 hover:shadow-md transition-[transform,box-shadow,background-color] duration-base ease-settle motion-safe:hover:-translate-y-0.5${extras.className ? ` ${extras.className}` : ""}`;
+	const tileClass = tileRootClass(extras.className);
 	return (
 		<div className={tileClass} data-testid="feed-tile">
 			<div className="rounded-lg overflow-hidden">

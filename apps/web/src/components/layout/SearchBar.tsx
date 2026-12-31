@@ -276,6 +276,7 @@ export default function SearchBar({
 	return (
 		<div
 			ref={containerRef}
+			data-testid="search-bar"
 			className={`relative max-w-full ${fullWidth ? "w-full" : "w-[min(46vw,680px)]"}`}
 		>
 			<div

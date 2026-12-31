@@ -160,6 +160,10 @@ test("the creator side has its own chrome, and keeps it where neither mode owns 
 	await expect(creatorSidebar).toBeVisible();
 	await expect(userSidebar).toHaveCount(0);
 	await expect(header.getByPlaceholder("Search...")).toHaveCount(0);
+	// Cart and notifications ride the header in both modes, so switching sides never
+	// adds or drops the right-hand icons.
+	await expect(header.getByRole("link", { name: /^Cart/ })).toBeVisible();
+	await expect(header.getByRole("link", { name: /^Notifications/ })).toBeVisible();
 
 	// A profile belongs to neither mode, so arriving on one from the creator side stays there.
 	// The profile row leads the creator-side nav, and it is the creator's door to that page now that
@@ -191,6 +195,8 @@ test("the creator side has its own chrome, and keeps it where neither mode owns 
 	await expect(userSidebar).toBeVisible();
 	await expect(creatorSidebar).toHaveCount(0);
 	await expect(header.getByPlaceholder("Search...")).toBeVisible();
+	await expect(header.getByRole("link", { name: /^Cart/ })).toBeVisible();
+	await expect(header.getByRole("link", { name: /^Notifications/ })).toBeVisible();
 
 	// A full load rather than a click, because the user sidebar carries no profile row: the
 	// stored mode survives one, so this reads the stickiness rather than a transition.

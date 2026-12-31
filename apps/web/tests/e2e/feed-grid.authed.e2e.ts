@@ -7,10 +7,9 @@
  * and post type; a portrait mockup cropped INTO that band is this spec's strongest
  * witness, because a band that ever sizes itself to its artwork goes unmissably tall.
  * Posts read their excerpt in the preview area and nowhere else; a hovered tile tints
- * with a soft background; the creator's name inside a tile links to the creator's
- * page rather than the tile's target; only what plays carries a play affordance (a
- * video keeps
- * one on hover, a shirt never shows one); a preview answers the viewer's stop and every
+ * with a soft background without moving, resizing or zooming anything in it; the
+ * creator's name inside a tile links to the creator's page rather than the tile's
+ * target; no tile shows a play button on hover, a video with cover art included; a preview answers the viewer's stop and every
  * preview — video or audio — carries its speaker button, whose click is the persistent
  * hover-audio answer; and the grid fills the content area, flexing to fewer, larger
  * tiles as the window narrows.
@@ -24,12 +23,14 @@
  * the fixture creator are accounts other specs in this project read.
  */
 
+import { randomUUID } from "node:crypto";
 import { db } from "@anthers/db/client";
 import { users, works } from "@anthers/db/schema";
 import { rowsRatedAs } from "@anthers/shared/content-rating-fixtures";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { eq } from "drizzle-orm";
+import { storage } from "../../../api/src/services/storage/index";
 import { API_URL, signInAsMediaFixture, WEB_ORIGIN } from "./fixtures";
 
 const BODY_TEXT =
@@ -85,6 +86,16 @@ const PORTRAIT_MOCKUP = `data:image/svg+xml,${encodeURIComponent(
 )}`;
 
 /**
+ * A real 16:9 PNG stored in session storage on a video Work, so the tile takes `CoverBand`
+ * (the cover-art band) and paints an actual decoded picture, not a broken `<img>` box.
+ */
+const COVER_PNG = Buffer.from(
+	"iVBORw0KGgoAAAANSUhEUgAAAEAAAAAkCAIAAAC2bqvFAAAASUlEQVR4nO3PQQ3AIADAQEAOFnCCfyETweOypKegnfue8WdLB7xqQGtAa0BrQGtAa0BrQGtAa0BrQGtAa0BrQGtA+wAr6QEHDiOvaAAAAABJRU5ErkJggg==",
+	"base64",
+);
+const COVERED_VIDEO_TITLE = "Feed grid covered video";
+
+/**
  * Discovery under My Network, named in the URL rather than inherited.
  *
  * 🚨 **A bare `/discovery` opens on the account's last-chosen recipe**, and the walker is one
@@ -99,6 +110,7 @@ let creatorToken: string | null = null;
 let creatorHandle = "";
 let slug: string | null = null;
 let shirtWorkId = 0;
+let coveredVideoId = 0;
 
 test.describe.configure({ mode: "serial" });
 
@@ -161,6 +173,30 @@ test.beforeAll(async ({ browser }) => {
 		})
 		.returning();
 	shirtWorkId = shirt.id;
+
+	const coverKey = `creators/${fixtureCreator.id}/thumbnails/feed-grid-${randomUUID().replace(/-/g, "")}.png`;
+	await storage.upload(coverKey, new Uint8Array(COVER_PNG), "image/png", "public");
+	const [coveredVideo] = await db
+		.insert(works)
+		.values({
+			creatorId: fixtureCreator.id,
+			publicId: 900_000_000 + Math.floor(Math.random() * 10_000_000),
+			slug: `feed-grid-video-${Date.now()}`,
+			type: "video",
+			title: COVERED_VIDEO_TITLE,
+			thumbnail: await storage.getUrl(coverKey),
+			durationSeconds: 222,
+			maturity: "general",
+			maturityRows: rowsRatedAs("general"),
+			maturitySource: "creator",
+			maturitySetAt: new Date(),
+			visibility: "released",
+			releasedAt: new Date(),
+			access: [{ threshold: 0, allow: true, price: "0" }],
+			credits: [{ role: "Made by", contributor: "Media Fixture", types: ["created"] }],
+		})
+		.returning();
+	coveredVideoId = coveredVideo.id;
 	await context.close();
 });
 
@@ -170,6 +206,9 @@ test.afterAll(async ({ browser }) => {
 	// next run's backstop.
 	if (shirtWorkId) {
 		await db.delete(works).where(eq(works.id, shirtWorkId));
+	}
+	if (coveredVideoId) {
+		await db.delete(works).where(eq(works.id, coveredVideoId));
 	}
 	const context = await browser.newContext();
 	if (slug && creatorToken) {
@@ -302,19 +341,91 @@ test("the goods and video tiles keep their band shapes and their hover truths", 
 	await page.waitForTimeout(300);
 	const afterHover = await postCard.evaluate((el) => getComputedStyle(el).backgroundColor);
 	expect(afterHover, "the hovered tile gains a tinted background").not.toBe(beforeHover);
+});
 
-	// The video keeps its play affordance on hover — it is the one thing that plays.
-	const videoTile = page.getByRole("link", { name: /A short film that really plays/ });
-	await videoTile.hover();
-	await page.waitForTimeout(250);
-	expect(
-		await tileRoot(videoTile).evaluate(
-			(el) =>
-				((el as HTMLElement).querySelector(":scope > div") as HTMLElement)?.querySelectorAll("svg")
-					.length ?? -1,
-		),
-		"the video's play affordance shows on hover",
-	).toBeGreaterThan(0);
+test("hovering a covered video changes only the highlight: no play button, no shift, no zoom", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	// Previews off for this walk so a long hold isolates hover chrome alone rather than
+	// also mounting the in-band player (whose playback the next tests cover).
+	await page.addInitScript(() => {
+		localStorage.setItem("anthers_tile_previews", "0");
+	});
+	await page.setViewportSize({ width: 1600, height: 1000 });
+	await page.goto(DISCOVERY);
+
+	const follow = await page.request.post(`${API_URL}/api/accounts/users/${creatorHandle}/follow`, {
+		headers: { Origin: WEB_ORIGIN },
+	});
+	expect([200, 201, 409]).toContain(follow.status());
+	await page.reload();
+
+	const videoLink = page.getByRole("link", { name: new RegExp(COVERED_VIDEO_TITLE) });
+	await expect(videoLink).toBeVisible();
+	const card = tileRoot(videoLink);
+	const coverImg = card.locator("img").first();
+	await expect(coverImg).toBeVisible();
+	await expect
+		.poll(() => coverImg.evaluate((el) => (el as HTMLImageElement).naturalWidth), {
+			message: "the cover image decodes real pixels rather than a broken image box",
+		})
+		.toBeGreaterThan(0);
+
+	const measure = () =>
+		card.evaluate((el) => {
+			const box = (n: Element) => {
+				const r = n.getBoundingClientRect();
+				return { x: r.x, y: r.y, width: r.width, height: r.height };
+			};
+			const bandWrap = el.querySelector(":scope > div") as HTMLElement;
+			const band = bandWrap.firstElementChild as HTMLElement;
+			const img = band.querySelector("img") as HTMLImageElement;
+			const playBoxes = [...band.querySelectorAll("div")].filter((d) =>
+				d.className.includes("bg-white/90"),
+			).length;
+			return {
+				card: box(el),
+				band: box(band),
+				img: box(img),
+				imgTransform: getComputedStyle(img).transform,
+				background: getComputedStyle(el).backgroundColor,
+				svgCount: band.querySelectorAll("svg").length,
+				playBoxes,
+				text: (el as HTMLElement).textContent ?? "",
+			};
+		});
+
+	// Pointer parked away from every tile, transitions settled.
+	await page.mouse.move(2, 2);
+	await page.waitForTimeout(300);
+	const before = await measure();
+
+	await videoLink.hover();
+	// Longer than both the hover transition and the preview debounce: any lift, scale or
+	// delayed overlay has had time to land.
+	await page.waitForTimeout(800);
+	const after = await measure();
+
+	for (const key of ["x", "y", "width", "height"] as const) {
+		expect(
+			Math.abs(after.card[key] - before.card[key]),
+			`card ${key} unchanged on hover`,
+		).toBeLessThan(0.5);
+		expect(
+			Math.abs(after.band[key] - before.band[key]),
+			`band ${key} unchanged on hover`,
+		).toBeLessThan(0.5);
+		expect(
+			Math.abs(after.img[key] - before.img[key]),
+			`image ${key} unchanged on hover`,
+		).toBeLessThan(0.5);
+	}
+	expect(after.imgTransform, "the cover image does not zoom on hover").toBe("none");
+	expect(after.svgCount, "no icon appears in a covered video's band on hover").toBe(0);
+	expect(after.playBoxes, "no white play button box renders on hover").toBe(0);
+	expect(after.background, "the tile still gains its hover tint").not.toBe(before.background);
+	expect(after.text, "the duration chip stays on the cover").toContain("3:42");
 });
 
 test("the preview stop keeps a held hover a poster, and the default still plays", async ({
