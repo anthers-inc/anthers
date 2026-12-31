@@ -50,7 +50,7 @@ const CREATOR_EMAIL_COPY: Record<CreatorEmailKind, { label: string; hint: string
 	},
 	refund: {
 		label: "Refunds",
-		hint: "An email each time a sale on your work is refunded.",
+		hint: "An email each time a sale on your work is refunded, whether you issued the refund or Anthers did.",
 	},
 	payout: {
 		label: "Balance Transfers",

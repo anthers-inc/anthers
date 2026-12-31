@@ -231,8 +231,8 @@ function Refund({ order, onRefunded }: { order: SellerOrder; onRefunded: () => v
 	return (
 		<div className="rounded-box border border-warning/40 bg-warning/10 p-3">
 			<p className="text-sm">
-				The buyer gets their money back, and your share of this sale is reversed. This can't be
-				undone.
+				The buyer gets their money back, your share of this sale is reversed, and the buyer's
+				automatic refund allowance is untouched. This can't be undone.
 			</p>
 			<div className="mt-3 flex flex-wrap gap-2">
 				<button
