@@ -908,6 +908,16 @@ export interface QueueItem {
 	 * which have no rating to carry.
 	 */
 	maturity?: string | null;
+	/**
+	 * The Work's kind, on a reported Work and nowhere else.
+	 *
+	 * ⭐ **The kind decides which grid of the rating standard the Work is rated on**
+	 * (`gridFor` in `@anthers/shared/content-rating`), and the grid decides both what a
+	 * cell is called ("Mature" on one, "Explicit" on the other) and which cells a row
+	 * reaches at all. A correction names a row and a cell of that grid, so the console
+	 * cannot offer the standard's table without it.
+	 */
+	workType?: string | null;
 	openReports: number;
 	totalReports: number;
 	reasons: string[];
@@ -1288,6 +1298,7 @@ export async function loadQueue(filter: QueueFilter): Promise<QueuePage> {
 				title: works.title,
 				description: works.description,
 				maturity: works.maturity,
+				kind: works.type,
 				createdAt: works.createdAt,
 			})
 			.from(works)
@@ -1309,12 +1320,13 @@ export async function loadQueue(filter: QueueFilter): Promise<QueuePage> {
 					{ kind: "work", slug: r.slug, title: r.title ?? "" },
 				),
 				// Title and blurb: what the operator can judge without opening it, and the
-				// rating they may be being asked to correct.
+				// rating and kind the correction is made against.
 				excerpt: r.description
 					? `${r.title ?? "Untitled"} — ${r.description.slice(0, 400)}`
 					: (r.title ?? "Untitled"),
 				verdict: null,
 				maturity: r.maturity,
+				workType: r.kind,
 			});
 		}
 	}

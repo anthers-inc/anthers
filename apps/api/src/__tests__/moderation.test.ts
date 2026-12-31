@@ -65,6 +65,8 @@ interface QueueItem {
 	details: string[];
 	author: { handle: string } | null;
 	context: { kind: "post" | "work"; slug: string } | null;
+	/** The Work's kind, on a Work and nowhere else — the grid its rating is read on. */
+	workType?: string | null;
 	lastAction: { action: string; reason: string; actor: string | null } | null;
 }
 
@@ -374,6 +376,23 @@ describe("The operator queue", () => {
 		expect(entry).toBeDefined();
 		expect(entry?.excerpt).toBe("Not Recommended — did not work for me at all");
 		expect(entry?.openReports).toBe(0);
+	});
+
+	it("names the kind of a reported Work, which decides the grid its correction is read on", async () => {
+		// ⭐ A correction names a row of the rating standard and a cell of the grid the Work's
+		// kind is rated on: the cells' names and which of them a row reaches differ by grid, so
+		// the console cannot offer the standard's table without the kind beside the rating.
+		const filed = await post("/api/moderation/reports", userB, {
+			subjectType: "work",
+			subjectId: workId,
+			reason: "unrated-mature",
+		});
+		expect(filed.status).toBe(201);
+
+		const { items } = await queue(admin, "reported");
+		const entry = items.find((i) => i.subjectType === "work" && i.subjectId === workId);
+		expect(entry).toBeDefined();
+		expect(entry?.workType).toBe("game");
 	});
 });
 
