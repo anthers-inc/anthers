@@ -86,11 +86,18 @@ let refundList: Stripe.ApiList<Stripe.Refund>;
 function refundObjects(
 	refundId?: string,
 	transferReversal?: string,
+	amountCents?: number,
 ): Stripe.ApiList<Stripe.Refund> {
 	return {
 		object: "list",
 		data: refundId
-			? [{ id: refundId, source_transfer_reversal: transferReversal ?? null } as Stripe.Refund]
+			? [
+					{
+						id: refundId,
+						source_transfer_reversal: transferReversal ?? null,
+						...(amountCents === undefined ? {} : { amount: amountCents }),
+					} as Stripe.Refund,
+				]
 			: [],
 		has_more: false,
 		url: "/v1/refunds",
@@ -958,6 +965,81 @@ describe("charge.refunded — the refund that didn't come through our route", ()
 
 		expect((await reload(purchase.id)).status).toBe("completed");
 		expect(await ledgerFor(purchase.id)).toHaveLength(0);
+	});
+
+	it("settles the one item a partial dashboard refund covers, on a cart", async () => {
+		// A dashboard operator refunds ONE item's full amount on a cart charge: the event
+		// arrives with `refunded: false`, and the whole branch used to skip it — money back
+		// for that item, its row still `completed`, the buyer keeping access to it. The
+		// refund's own amount names the item when it equals exactly one row's buyer total.
+		const intent = `pi_cart_${uid()}`;
+		const firstTransfer = `tr_${uid()}`;
+		const secondTransfer = `tr_${uid()}`;
+		const [first] = await db
+			.insert(purchases)
+			.values({
+				buyerId,
+				workId: await makeWork(`Partial A ${uid()}`),
+				creatorId,
+				workTitle: "Partial item A",
+				workType: "audio",
+				workPublicId: null,
+				type: "digital",
+				amount: "5.00",
+				processingFee: "0.45",
+				salesTax: "0.31",
+				creatorEarnings: "4.55",
+				stripePaymentIntentId: intent,
+				stripeTransferId: firstTransfer,
+				status: "completed",
+			})
+			.returning();
+		const [second] = await db
+			.insert(purchases)
+			.values({
+				buyerId,
+				workId: await makeWork(`Partial B ${uid()}`),
+				creatorId,
+				workTitle: "Partial item B",
+				workType: "audio",
+				workPublicId: null,
+				type: "digital",
+				amount: "7.00",
+				processingFee: "0.50",
+				salesTax: "0.43",
+				creatorEarnings: "6.50",
+				stripePaymentIntentId: intent,
+				stripeTransferId: secondTransfer,
+				status: "completed",
+			})
+			.returning();
+
+		const refundId = `re_${uid()}`;
+		// 5.00 goods + 0.31 tax = 5.31, exactly the first row's buyer total.
+		fake.setRefundList(refundObjects(refundId, undefined, 531));
+		const event = stripeEvent(
+			"charge.refunded",
+			charge({ intent, refunded: false, noRefundsList: true }),
+		);
+		expect((await sendWebhook(event)).status).toBe(200);
+
+		const refunded = await reload(first.id);
+		expect(refunded.status).toBe("refunded");
+		expect(refunded.stripeRefundId).toBe(refundId);
+		expect(refunded.refundInitiator).toBe("platform");
+		// The sibling keeps its access and its money.
+		expect((await reload(second.id)).status).toBe("completed");
+		expect(await ledgerFor(second.id)).toHaveLength(0);
+		// The refunded item's creator share was clawed back and its shortfall booked.
+		const reversal = fake.lastCall("transfers.createReversal");
+		expect(reversal?.args[0]).toBe(firstTransfer);
+		expect((reversal?.args[1] as { amount?: number }).amount).toBe(455);
+		expect(await ledgerFor(first.id)).toHaveLength(1);
+
+		// A redelivered event is a no-op — the row's refund id latches.
+		await sendWebhook(event);
+		expect(await ledgerFor(first.id)).toHaveLength(1);
+		expect(fake.callsTo("transfers.createReversal")).toHaveLength(1);
 	});
 
 	it("is a no-op for the refund our own route just made", async () => {

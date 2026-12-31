@@ -486,6 +486,93 @@ export async function settleRefundedPurchase(
 	});
 }
 
+/** One refund object as the webhook reads it off Stripe: its id and, when present, its amount in cents. */
+export interface ChargeRefundRef {
+	id: string;
+	amount?: number | null;
+}
+
+/**
+ * Reconcile a PARTIAL refund on a charge against the purchases it paid.
+ *
+ * `charge.refunded` fires for a partial refund with `refunded: false`. The webhook's whole
+ * branch handles the whole-charge case; this handles the reachable partial case: an
+ * operator refunds **one item's full amount** from the Stripe dashboard on a cart charge,
+ * so the money goes back for that item and its row must go `refunded` (revoking access,
+ * reversing that creator's share, booking the shortfall) while its siblings stay
+ * `completed`. Nothing in a charge names which item was meant, so the refund's own
+ * `amount` is the only evidence there is: a refund whose cents equal exactly one completed
+ * row's buyer total (goods + shipping + tax) settles that row, through the same
+ * `reverseCreatorShares` and `settleRefundedPurchase` the whole-charge branch and the
+ * route use. A refund that already names a row (`stripeRefundId`) is skipped — this is
+ * what keeps our own route's per-item refund event from matching an identical sibling.
+ *
+ * ⚠️ **A partial refund of PART of one item is not handled, and cannot be.** The refund
+ * model forbids it ("full refunds only" means full refunds of an item); settling it here
+ * would reverse the creator's whole share for a refund that returned only part of it —
+ * billing the creator for money the buyer never got back. An amount matching no row, or
+ * matching several (identical items), is logged as an operator action to settle by hand
+ * and left alone, so the money and the record never disagree silently.
+ *
+ * Returns the rows this call settled, for the caller's receipts. Idempotent: a redelivered
+ * event finds `stripeRefundId` on the row and settles nothing twice.
+ */
+export async function reconcilePartialRefund(
+	intentId: string,
+	refunds: readonly ChargeRefundRef[],
+	now: Date = new Date(),
+): Promise<Purchase[]> {
+	if (refunds.length === 0) return [];
+	const rows = await db
+		.select()
+		.from(purchases)
+		.where(eq(purchases.stripePaymentIntentId, intentId));
+	if (rows.length === 0) return [];
+
+	const settled: Purchase[] = [];
+	for (const refund of refunds) {
+		if (typeof refund.amount !== "number" || !Number.isInteger(refund.amount) || refund.amount <= 0) {
+			continue;
+		}
+		// Already accounted for by whichever door settled it.
+		if (rows.some((row) => row.stripeRefundId === refund.id)) continue;
+		const amountCents = new Decimal(refund.amount);
+		const matches = rows.filter(
+			(row) =>
+				row.status === "completed" &&
+				new Decimal(row.amount)
+					.plus(row.shippingAmount ?? 0)
+					.plus(row.salesTax)
+					.times(100)
+					.toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+					.equals(amountCents),
+		);
+		if (matches.length !== 1) {
+			console.error(
+				`partial refund ${refund.id} of ${refund.amount}¢ on charge ${intentId} matched ${matches.length} completed purchases — ${
+					matches.length === 0
+						? "a partial refund of part of an item is forbidden by the refund model; settle it by hand"
+						: "the amount is ambiguous between items; settle it by hand"
+				}`,
+			);
+			continue;
+		}
+		const [purchase] = matches;
+		if (!purchase) continue;
+		const saleCredits = await settleSaleCreditOnRefund(purchase.id);
+		const clawbacks = await reverseCreatorShares(purchase, { saleCredits });
+		const result = await settleRefundedPurchase(purchase, {
+			initiator: "platform",
+			reason: "Refunded at Stripe",
+			stripeRefundId: refund.id,
+			clawbacks,
+			now,
+		});
+		if (result.ok && !result.alreadyRefunded) settled.push(result.purchase);
+	}
+	return settled;
+}
+
 /**
  * Stamp the first time this buyer received the Work's content, if they reached it
  * through a purchase of their own — a download, a stream, a page read or a gallery.

@@ -130,6 +130,7 @@ import {
 	sendSupportReceipt,
 } from "../services/receipts.js";
 import {
+	reconcilePartialRefund,
 	refundPurchase,
 	refundsAfterDownloadInWindow,
 	reverseCreatorShares,
@@ -3393,16 +3394,15 @@ const paymentRoutes = new Hono()
 				.where(and(eq(purchases.stripePaymentIntentId, pi.id), eq(purchases.status, "pending")));
 		} else if (event.type === "charge.refunded") {
 			const charge = event.data.object as Stripe.Charge;
-			// Only a FULL refund unwinds the purchase. `charge.refunded` also fires for
-			// partials, where `refunded` stays false — and a partial refund must not
-			// revoke access, because the buyer still paid for part of what they hold.
-			// Partial refunds aren't a thing this model issues; ignoring them here is
-			// deliberate rather than an omission.
-			if (charge.refunded && charge.payment_intent) {
-				const intentId =
-					typeof charge.payment_intent === "string"
-						? charge.payment_intent
-						: charge.payment_intent.id;
+			const intentId = charge.payment_intent
+				? typeof charge.payment_intent === "string"
+					? charge.payment_intent
+					: charge.payment_intent.id
+				: null;
+			// A FULL refund unwinds every purchase on the charge. `charge.refunded` also
+			// fires for partials, where `refunded` stays false — `reconcilePartialRefund`
+			// below is that half.
+			if (charge.refunded && intentId) {
 				// A support charge refunded in full is never credited, or is netted if it already was.
 				await markInvoiceMoneyReturned(intentId, "refunded");
 				// The Badge lines on the same charge: mark them refunded and remove the
@@ -3415,14 +3415,7 @@ const paymentRoutes = new Hono()
 				// This branch runs only when the charge is **wholly** refunded, so on a
 				// cart it means every item is gone and every row must be settled. Our own
 				// per-item refunds arrive here as *partial* refunds (`refunded: false`) and
-				// are skipped by the guard above, having already settled their own row.
-				//
-				// ⚠️ **A partial refund issued from the Stripe DASHBOARD is still not
-				// handled**, and carts make that reachable where it wasn't before: the
-				// money goes back and the row stays `completed`, so the buyer keeps access.
-				// Nothing in a charge says *which* item an operator meant, so this cannot be
-				// inferred — operator refunds have to go through the app. Worth a real fix
-				// once there is a takedown path that issues them.
+				// are handled by the branch below, having already settled their own row.
 				const refundedRows = await db
 					.select()
 					.from(purchases)
@@ -3487,6 +3480,31 @@ const paymentRoutes = new Hono()
 						and(eq(purchases.stripePaymentIntentId, intentId), eq(purchases.status, "refunded")),
 					);
 				await sendRefundReceipts(settledRows);
+			} else if (intentId) {
+				/**
+				 * A PARTIAL refund on the charge. The reachable case is a dashboard refund
+				 * of one item's full amount on a cart charge: the money went back for that
+				 * item, so its row must end (revoking access and clawing the creator's
+				 * share) while its siblings stay `completed`. `reconcilePartialRefund` reads
+				 * the refund's own amount against each completed row's buyer total, settles
+				 * the one exact match, and logs anything it cannot attribute — a partial
+				 * refund of PART of an item is forbidden by the refund model and cannot be
+				 * settled without billing the creator for money the buyer never got back.
+				 *
+				 * The refund objects are read the same way the full branch reads them: the
+				 * live event snapshot may omit the list, so Stripe's own charge refund list
+				 * is the truth when the event carries none (or carries entries without
+				 * amounts, which cannot be matched).
+				 */
+				let partialRefunds = charge.refunds?.data ?? [];
+				if (
+					partialRefunds.every((r) => typeof r.amount !== "number") &&
+					typeof charge.id === "string"
+				) {
+					partialRefunds = (await listRefundsForCharge(charge.id))?.data ?? [];
+				}
+				const settledByPartial = await reconcilePartialRefund(intentId, partialRefunds);
+				if (settledByPartial.length > 0) await sendRefundReceipts(settledByPartial);
 			}
 		} else if (event.type === "charge.dispute.created") {
 			/**
