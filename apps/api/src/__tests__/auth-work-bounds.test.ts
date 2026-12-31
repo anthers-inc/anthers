@@ -10,7 +10,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { db } from "@anthers/db/client";
 import { adminSignInCodes, signupCodes } from "@anthers/db/schema";
-import { eq, sql } from "drizzle-orm";
+import { eq, like, sql } from "drizzle-orm";
 import app from "../index.js";
 import { createAdminAccount, issueAdminSignInCode } from "../services/admin-accounts.js";
 import {
@@ -34,6 +34,10 @@ beforeAll(() => {
 afterAll(async () => {
 	if (savedAdminUrl === undefined) delete process.env.ADMIN_URL;
 	else process.env.ADMIN_URL = savedAdminUrl;
+	// Codes are keyed on the address and outlive nothing: no account row owns them, and the
+	// admin accounts the codes were issued against are taken by the shared admin sweep.
+	await db.delete(signupCodes).where(like(signupCodes.email, `${RUN}-%`));
+	await db.delete(adminSignInCodes).where(like(adminSignInCodes.email, `${RUN}-%`));
 });
 
 purgeAdminAccountsCreatedHere();

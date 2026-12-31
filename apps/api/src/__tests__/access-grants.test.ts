@@ -21,7 +21,7 @@ import {
 import { accessSigningKey, signAccessPayload } from "../services/access-signing";
 import { downloadAsset, grantForAsset } from "./access-fixture";
 import { createAccount } from "./account-fixture";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountIds, purgeAccountsCreatedHere } from "./cleanup";
 import { insertWork } from "./work-fixtures";
 
 purgeAccountsCreatedHere();
@@ -223,12 +223,17 @@ describe("the download route and its grant", () => {
 	});
 
 	afterAll(async () => {
-		await db.execute(
-			sql`DELETE FROM users WHERE email IN (${sql.join(
-				[creatorName, buyerName, strangerName].map((name) => sql`${`${name}@example.com`}`),
-				sql`, `,
-			)})`,
-		);
+		// The shared purge takes the hosted identities and Works a raw user delete would strand.
+		const accounts = await db
+			.select({ id: users.id })
+			.from(users)
+			.where(
+				inArray(
+					users.email,
+					[creatorName, buyerName, strangerName].map((name) => `${name}@example.com`),
+				),
+			);
+		await purgeAccountIds(accounts.map((a) => a.id));
 	});
 
 	it("mints a grant for a purchaser and lets the file through", async () => {

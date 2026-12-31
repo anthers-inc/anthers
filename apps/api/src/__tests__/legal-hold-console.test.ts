@@ -27,7 +27,11 @@ import { and, eq, sql } from "drizzle-orm";
 import app from "../index";
 import { createAccount } from "./account-fixture";
 import { type AdminFixture, createAdminFixture } from "./admin-fixture";
-import { purgeAccountsCreatedHere, purgeAdminAccountsCreatedHere } from "./cleanup";
+import {
+	purgeAccountIds,
+	purgeAccountsCreatedHere,
+	purgeAdminAccountsCreatedHere,
+} from "./cleanup";
 import { handleOf } from "./handles.js";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 import { insertWork } from "./work-fixtures.js";
@@ -122,9 +126,14 @@ describe("the legal hold console", () => {
 		await db
 			.delete(legalHolds)
 			.where(and(eq(legalHolds.subjectType, "work"), eq(legalHolds.subjectId, workId)));
-		await db.execute(
-			sql`DELETE FROM users WHERE email IN (${sql.join([sql`${`${plainName}@example.com`}`, sql`${`${subjectName}@example.com`}`], sql`, `)})`,
-		);
+		// The shared purge takes the hosted identities and the Work a raw user delete would strand.
+		const accounts = await db
+			.select({ id: users.id })
+			.from(users)
+			.where(
+				sql`email IN (${sql.join([sql`${`${plainName}@example.com`}`, sql`${`${subjectName}@example.com`}`], sql`, `)})`,
+			);
+		await purgeAccountIds(accounts.map((a) => a.id));
 	});
 
 	it("admits no one who is not an operator, and is not advertised to a bearer credential", async () => {

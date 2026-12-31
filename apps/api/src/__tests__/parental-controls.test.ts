@@ -15,13 +15,19 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
-import { attentionEvents, stripeConnectAccounts, userPreferences, works } from "@anthers/db/schema";
+import {
+	attentionEvents,
+	stripeConnectAccounts,
+	userPreferences,
+	users,
+	works,
+} from "@anthers/db/schema";
 import { reverseParentalListDirection } from "@anthers/shared/parental-controls";
 import { eq, sql } from "drizzle-orm";
 import app from "../index";
 import { createAccount } from "./account-fixture";
 import { insertAttentionRange } from "./attention-fixture.js";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountIds, purgeAccountsCreatedHere } from "./cleanup";
 import { handleOf, userIdByName } from "./handles";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 import { insertWork } from "./work-fixtures.js";
@@ -163,9 +169,14 @@ describe("Parental controls", () => {
 	}, DB_SETUP_TIMEOUT);
 
 	afterAll(async () => {
-		await db.execute(
-			sql`DELETE FROM users WHERE email IN (${sql.join([sql`${`${childName}@example.com`}`, sql`${`${creatorName}@example.com`}`, sql`${`${otherCreatorName}@example.com`}`], sql`, `)})`,
-		);
+		// The shared purge takes the hosted identities and Works a raw user delete would strand.
+		const accounts = await db
+			.select({ id: users.id })
+			.from(users)
+			.where(
+				sql`email IN (${sql.join([sql`${`${childName}@example.com`}`, sql`${`${creatorName}@example.com`}`, sql`${`${otherCreatorName}@example.com`}`], sql`, `)})`,
+			);
+		await purgeAccountIds(accounts.map((a) => a.id));
 		// Every pin write this suite made sat in one rate-limit window (they arrive from
 		// no address at all, so the shared "unknown" key is the suite's own row); taken
 		// back like every other fixture row, on success or failure.
@@ -815,7 +826,11 @@ describe("the pin's pacing", () => {
 	}, DB_SETUP_TIMEOUT);
 
 	afterAll(async () => {
-		await db.execute(sql`DELETE FROM users WHERE email = ${`${pacedName}@example.com`}`);
+		const accounts = await db
+			.select({ id: users.id })
+			.from(users)
+			.where(eq(users.email, `${pacedName}@example.com`));
+		await purgeAccountIds(accounts.map((a) => a.id));
 		await db.execute(sql`DELETE FROM rate_limits WHERE door LIKE 'parental-pin%'`);
 	});
 

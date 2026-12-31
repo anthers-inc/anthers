@@ -23,7 +23,7 @@ import { rowsRatedAs } from "@anthers/shared/content-rating-fixtures";
 import { like } from "drizzle-orm";
 import app from "../index";
 import { createAccount } from "./account-fixture";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountIds, purgeAccountsCreatedHere } from "./cleanup";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 
 // Every account this suite creates is taken back afterward, on success or failure.
@@ -85,8 +85,13 @@ describe("Stripe's minimum charge floors what a creator can set", () => {
 	}, DB_SETUP_TIMEOUT);
 
 	afterAll(async () => {
-		// The Work and the gates cascade from the account; nothing here outlives it.
-		await db.delete(users).where(like(users.email, `cf_${RUN}%`));
+		// The Work and the gates cascade from the account; the shared purge takes those and
+		// the hosted identity a raw user delete would strand.
+		const accounts = await db
+			.select({ id: users.id })
+			.from(users)
+			.where(like(users.email, `cf_${RUN}%`));
+		await purgeAccountIds(accounts.map((a) => a.id));
 	});
 
 	// ── Work prices ───────────────────────────────────────────────────────────

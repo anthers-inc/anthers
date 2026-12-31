@@ -20,8 +20,14 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
-import { mediaQuarantine, mediaScans, moderationActions, users } from "@anthers/db/schema";
-import { and, eq, sql } from "drizzle-orm";
+import {
+	legalHolds,
+	mediaQuarantine,
+	mediaScans,
+	moderationActions,
+	users,
+} from "@anthers/db/schema";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import app from "../index";
 import { MIN_PDQ_QUALITY } from "../lib/pdq.js";
 import { isUnderHold } from "../services/legal-hold.js";
@@ -41,7 +47,11 @@ import { QUARANTINE_PREFIX, scannedObjectKind } from "../services/storage/acl.js
 import { storage } from "../services/storage/index.js";
 import { createAccount } from "./account-fixture";
 import { createAdminFixture } from "./admin-fixture";
-import { purgeAccountsCreatedHere, purgeAdminAccountsCreatedHere } from "./cleanup";
+import {
+	purgeAccountIds,
+	purgeAccountsCreatedHere,
+	purgeAdminAccountsCreatedHere,
+} from "./cleanup";
 import { artworkBytes, stubShield } from "./scan-fixtures.js";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 import { insertWork } from "./work-fixtures.js";
@@ -56,6 +66,8 @@ const creatorName = `qo_creator_${RUN}`;
 
 let creatorCookie: string;
 let creatorId = 0;
+/** The Work one case quarantines — its hold names the Work rather than any key. */
+const quarantinedWorkIds: number[] = [];
 /** The admin account that clears findings, which is who a cleared finding records. */
 let operatorId = 0;
 
@@ -486,6 +498,7 @@ describe("Clearing a Work-less finding", () => {
 		// this path cannot do that. Half-clearing it would leave the Work delisted forever
 		// with no open finding left to say why.
 		const work = await insertWork({ creatorId, type: "image", title: `Owned by a Work ${RUN}` });
+		quarantinedWorkIds.push(work.id);
 		const key = `creators/${creatorId}/thumbnails/${work.publicId}/${RUN}-work.png`;
 		await storage.upload(key, await artworkBytes(61), "image/png", "public");
 		await db.execute(sql`UPDATE works SET thumbnail = ${key} WHERE id = ${work.id}`);
@@ -603,5 +616,17 @@ afterAll(async () => {
 	await db.execute(
 		sql`DELETE FROM legal_holds WHERE subject_type = 'user' AND subject_id = ${creatorId}`,
 	);
-	await db.execute(sql`DELETE FROM users WHERE email = ${`${creatorName}@example.com`}`);
+	// A Work the suite quarantined carries a hold whose reason names the Work rather than
+	// the key, so it is found by the id recorded when the finding was placed — the shared
+	// account purge has already run and deleted the Work row.
+	if (quarantinedWorkIds.length > 0) {
+		await db
+			.delete(legalHolds)
+			.where(
+				and(eq(legalHolds.subjectType, "work"), inArray(legalHolds.subjectId, quarantinedWorkIds)),
+			);
+	}
+	// The shared purge takes the account's hosted identity too, which a raw user delete
+	// would strand.
+	await purgeAccountIds([creatorId]);
 });

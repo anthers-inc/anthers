@@ -9,10 +9,10 @@
  * would catch, and the fixture rows carry their own test marker, so nothing here can be
  * mistaken for a real operator queue item.
  */
-import { beforeEach, describe, expect, it } from "bun:test";
+import { afterAll, beforeEach, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import { errorEvents } from "@anthers/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import {
 	alertDue,
 	captureError,
@@ -27,6 +27,12 @@ const MARK = "error-tracker-test";
 /** Each case gets its own distinct message so suites sharing one database stay isolated. */
 let caseNum = 0;
 const unique = () => `${MARK} case ${++caseNum} ${crypto.randomUUID().slice(0, 8)}`;
+
+// The capture cases write real rows into the shared table; every one carries the test
+// marker, and the fingerprint is unique per row, so leftovers are taken back by marker.
+afterAll(async () => {
+	await db.delete(errorEvents).where(like(errorEvents.message, `${MARK}%`));
+});
 
 // ── Normalize & redact ──────────────────────────────────────────────────────
 
