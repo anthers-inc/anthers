@@ -1086,8 +1086,8 @@ describe("Webhook: payment_intent.succeeded", () => {
 
 	it("apportions a cart session's tax across its rows by value", async () => {
 		// Three rows on one session, odd prices so the pro-rata split cannot divide
-		// evenly: the last row absorbs the rounding remainder, and the rows must sum to
-		// exactly what Stripe collected.
+		// evenly: the rows must sum to exactly what Stripe collected, with no share
+		// driven negative by rounding.
 		const piId = `pi_${uid()}`;
 		const sessionId = `cs_${uid()}`;
 		const amounts = ["3.33", "3.33", "3.34"];
@@ -1117,6 +1117,39 @@ describe("Webhook: payment_intent.succeeded", () => {
 		expect(sum.toFixed(2)).toBe("0.73");
 		// And the address is stamped on every row — each row is a remittance record.
 		expect(rows.every((r) => r.buyerState === "CO")).toBe(true);
+	});
+
+	it("never lets a row's tax share go negative when rounding would overshoot the charge", async () => {
+		// Four equal rows and 2¢ of tax: each exact share is half a cent, and the old
+		// half-up rule rounded three non-last rows UP to 1¢ each (3¢), leaving the last row
+		// absorbing −1¢. Largest-remainder allocation keeps every share non-negative and
+		// the four summing to exactly the 2¢ Stripe collected.
+		const piId = `pi_${uid()}`;
+		const sessionId = `cs_${uid()}`;
+		await db.insert(purchases).values(
+			Array.from({ length: 4 }, () => ({
+				buyerId,
+				workId: webhookWorkId,
+				type: "digital",
+				amount: "1.00",
+				processingFee: "0.33",
+				creatorEarnings: "1.00",
+				stripePaymentIntentId: sessionId,
+				status: "pending",
+			})),
+		);
+
+		const session = fakeSessionFor(piId, { taxCents: 2 });
+		session.id = sessionId;
+		fake.responses["checkout.sessions.list"] = asyncList([session]);
+		const event = stripeEvent("payment_intent.succeeded", { id: piId, object: "payment_intent" });
+		expect((await sendWebhook(event)).status).toBe(200);
+
+		const rows = await db.select().from(purchases).where(eq(purchases.stripePaymentIntentId, piId));
+		expect(rows).toHaveLength(4);
+		const taxes = rows.map((r) => new Decimal(r.salesTax));
+		expect(taxes.every((t) => t.greaterThanOrEqualTo(0))).toBe(true);
+		expect(taxes.reduce((acc, t) => acc.plus(t), new Decimal(0)).toFixed(2)).toBe("0.02");
 	});
 
 	it("links the Customer a checkout created to the buyer's billing row", async () => {

@@ -932,6 +932,44 @@ async function hasActiveSupportSubscription(userId: number): Promise<boolean> {
 }
 
 /**
+ * Split a whole number of cents across weighted entries by largest remainder.
+ *
+ * 🚨 **Rounding every non-last share independently and letting the last absorb the
+ * remainder can drive that share negative.** Half-up rounding overshoots on repeated
+ * small shares (four equal $1 rows with 2¢ of tax gave the last row −1¢), so the row that
+ * is supposed to be a remittance record carried a tax figure no state ever charged.
+ * Largest-remainder allocation floors every share, then gives the leftover cents to the
+ * entries with the largest fractional remainders (ties by index), so every share is
+ * non-negative and the parts sum to the whole. The sum is asserted because a silent
+ * disagreement here is a mis-booked charge.
+ */
+function allocateCents(weights: readonly Decimal[], totalCents: number): number[] {
+	if (weights.length === 0) return [];
+	if (totalCents <= 0) return weights.map(() => 0);
+	const total = weights.reduce((sum, w) => sum.plus(w), new Decimal(0));
+	// All-zero weights leave nothing to weigh by; the whole figure goes to the last entry
+	// so the sum still holds and no share goes negative.
+	if (!total.greaterThan(0)) {
+		return weights.map((_, index) => (index === weights.length - 1 ? totalCents : 0));
+	}
+	const exact = weights.map((w) => new Decimal(totalCents).times(w).dividedBy(total));
+	const shares = exact.map((e) => e.floor().toNumber());
+	const leftover = totalCents - shares.reduce((sum, s) => sum + s, 0);
+	const order = exact
+		.map((e, index) => ({ index, remainder: e.minus(new Decimal(shares[index])) }))
+		.sort((a, b) => b.remainder.comparedTo(a.remainder) || a.index - b.index);
+	for (let i = 0; i < leftover; i++) {
+		const target = order[i % order.length];
+		if (target) shares[target.index] += 1;
+	}
+	const sum = shares.reduce((acc, s) => acc + s, 0);
+	if (sum !== totalCents || shares.some((s) => s < 0)) {
+		throw new Error(`cents allocation ${sum} does not equal ${totalCents}`);
+	}
+	return shares;
+}
+
+/**
  * Complete the purchases a Checkout Session was created for: re-key the rows from the
  * session id to the PaymentIntent it produced, and stamp the tax Stripe Tax collected plus
  * the buyer's resolved billing address.
@@ -1043,36 +1081,38 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 	];
 	const subtotal = union.reduce((acc, e) => acc.plus(new Decimal(e.amount)), new Decimal(0));
 	const taxTotal = new Decimal(tax);
-	let allocated = new Decimal(0);
-	const stampedUnion = union.map((entry, idx) => {
-		const isLast = idx === union.length - 1;
-		const share = isLast
-			? taxTotal.minus(allocated)
-			: taxTotal.times(new Decimal(entry.amount)).dividedBy(subtotal).toDecimalPlaces(2);
-		if (!isLast) allocated = allocated.plus(share);
-		return { ...entry, share };
-	});
+	// Largest-remainder allocation across the union by value (see `allocateCents`): every
+	// row's share is non-negative and the rows sum to exactly what Stripe collected.
+	const taxShares = allocateCents(
+		union.map((entry) => new Decimal(entry.amount)),
+		Math.max(0, Math.round(taxCents)),
+	);
+	const stampedUnion = union.map((entry, idx) => ({
+		...entry,
+		share: new Decimal(taxShares[idx] ?? 0).dividedBy(100),
+	}));
 	// The Stripe tax-service fee (0.5% of the charge, tax included) applies only where
 	// Stripe Tax calculated tax on the charge. Allocate it across the completed rows by
-	// their taxed value (row amount + its allocated tax) — the same last-row-remainder
-	// rule the tax itself uses — and deduct each share from the creator side: a purchase
-	// row's creatorEarnings and processingFee both move, and a Badge row's pinned
-	// processingFee gains its share for settlement to credit net of it.
+	// their taxed value (row amount + its allocated tax) with the same largest-remainder
+	// helper, and deduct each share from the creator side: a purchase row's creatorEarnings
+	// and processingFee both move, and a Badge row's pinned processingFee gains its share
+	// for settlement to credit net of it.
 	const taxedUnion = (() => {
 		if (taxCents <= 0)
 			return stampedUnion.map((entry) => ({ ...entry, taxFeeShare: new Decimal(0) }));
 		const taxServiceTotal = stripeTaxFee(subtotal.plus(taxTotal));
-		const weightTotal = subtotal.plus(taxTotal);
-		let allocatedTaxService = new Decimal(0);
-		return stampedUnion.map((entry, idx) => {
-			const isLast = idx === stampedUnion.length - 1;
-			const weight = new Decimal(entry.amount).plus(entry.share);
-			const taxFeeShare = isLast
-				? taxServiceTotal.minus(allocatedTaxService)
-				: taxServiceTotal.times(weight).dividedBy(weightTotal).toDecimalPlaces(2);
-			if (!isLast) allocatedTaxService = allocatedTaxService.plus(taxFeeShare);
-			return { ...entry, taxFeeShare };
-		});
+		const feeCents = taxServiceTotal
+			.times(100)
+			.toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+			.toNumber();
+		const feeShares = allocateCents(
+			stampedUnion.map((entry) => new Decimal(entry.amount).plus(entry.share)),
+			feeCents,
+		);
+		return stampedUnion.map((entry, idx) => ({
+			...entry,
+			taxFeeShare: new Decimal(feeShares[idx] ?? 0).dividedBy(100),
+		}));
 	})();
 	const stamped = taxedUnion
 		.filter(
