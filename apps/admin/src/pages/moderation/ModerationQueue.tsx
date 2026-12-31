@@ -1292,7 +1292,7 @@ export default function ModerationQueue() {
 						</button>
 						<button
 							type="button"
-							className={`btn ${correctCell === "not-published" ? "btn-error" : "btn-primary"}`}
+							className={correctCell === "not-published" ? "btn btn-error" : "btn btn-primary"}
 							onClick={() => void confirmCorrection()}
 							disabled={acting || stale || !correctRow || !correctCell}
 						>

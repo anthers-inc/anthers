@@ -263,6 +263,12 @@ describe("NotPublishedAppeals", () => {
 			expect(pageText()).toContain(
 				"The queue is stale, so Grant and Uphold are disabled until a refresh succeeds.",
 			);
+
+			// Closing the review while stale leaves both decisions closed on the row itself.
+			click("Keep Reviewing");
+			expect(button("Confirm Grant")).toBeUndefined();
+			expect(button("Grant: Restore the Work")?.disabled).toBe(true);
+			expect(button("Uphold the Removal")?.disabled).toBe(true);
 		} finally {
 			mounted.unmount();
 		}

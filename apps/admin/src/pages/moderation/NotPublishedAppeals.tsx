@@ -236,7 +236,7 @@ export default function NotPublishedAppeals() {
 			<div className="mb-3 flex items-center justify-between">
 				<h1 className="text-2xl font-bold">Not-Published Appeals</h1>
 				<button type="button" className="btn btn-ghost btn-sm" onClick={reload} disabled={loading}>
-					<ArrowPathIcon className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+					<ArrowPathIcon className={loading ? "w-4 h-4 animate-spin" : "w-4 h-4"} />
 					Refresh
 				</button>
 			</div>
@@ -363,6 +363,7 @@ export default function NotPublishedAppeals() {
 										className="textarea textarea-sm w-full"
 										rows={2}
 										maxLength={RATING_NOTE_MAX}
+										aria-label="Your Answer to the Creator"
 										aria-describedby={noteHintId}
 										placeholder="Say what decided it."
 										value={note}
