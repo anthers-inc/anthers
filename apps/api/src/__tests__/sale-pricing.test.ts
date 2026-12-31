@@ -54,6 +54,7 @@ function pricedWork(overrides: Partial<AccessibleWork> = {}): AccessibleWork {
 		sales: [sale(25, NOW - HOUR, NOW + HOUR)],
 		takedownStatus: "active",
 		quarantineStatus: "none",
+		notPublishedAt: null,
 		maturity: "general",
 		type: "game",
 		...overrides,

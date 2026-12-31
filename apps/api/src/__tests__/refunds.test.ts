@@ -34,6 +34,7 @@ import {
 	charitableLedger,
 	creatorCredits,
 	creatorNettings,
+	errorEvents,
 	outboundEmails,
 	purchaseReceipts,
 	purchases,
@@ -44,7 +45,7 @@ import { currentCycleKey } from "@anthers/shared/billing-cycle";
 import { REFUND_AUTO_CAP, REFUND_CAP_WINDOW_MONTHS } from "@anthers/shared/constants";
 import { calculateFees } from "@anthers/shared/fees";
 import Decimal from "decimal.js";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, like, or, sql } from "drizzle-orm";
 import Stripe from "stripe";
 import app from "../index";
 import { getStripe, setStripeClient } from "../lib/stripe";
@@ -386,6 +387,9 @@ afterAll(async () => {
 	await db.execute(
 		sql`DELETE FROM users WHERE email IN (${sql.join([sql`${`${creatorName}@example.com`}`, sql`${`${buyerName}@example.com`}`, sql`${`${otherName}@example.com`}`], sql`, `)})`,
 	);
+	// The deliberate ledger failure is answered with a 500, which the app's onError
+	// captures as an `error_events` row keyed by a unique fingerprint.
+	await db.delete(errorEvents).where(like(errorEvents.message, "%Refund shortfall%"));
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

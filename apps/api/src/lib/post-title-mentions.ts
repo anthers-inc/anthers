@@ -24,7 +24,7 @@ import {
 	resolvedPostTitle,
 	workMentionMarkdown,
 } from "@anthers/shared/post-title";
-import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { notSuspendedAccount, notTestAccount } from "../services/account-visibility.js";
 import { notBlockedBy } from "../services/blocks.js";
 import { adultVisibility } from "../services/content-preferences.js";
@@ -81,6 +81,10 @@ export async function mentionableWorks(
 			and(
 				inArray(works.publicId, ids),
 				eq(works.visibility, "released"),
+				// A Work removed at the rating standard's not-published line is out of public
+				// reach entirely, and a title in a public post is public reach: the mention
+				// falls back to what the author typed rather than resolving its current name.
+				isNull(works.notPublishedAt),
 				notBlockedBy(viewerId, works.creatorId),
 				notSuspendedAccount(works.creatorId),
 				notTestAccount(works.creatorId),

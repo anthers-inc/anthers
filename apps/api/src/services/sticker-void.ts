@@ -173,7 +173,8 @@ export async function voidStickersOnSubject(
 /**
  * Which of these Stickers sit on something Anthers still has removed, by any path.
  *
- * A Work is removed while it is taken down or quarantined; a comment while it is hidden, while
+ * A Work is removed while it is taken down, quarantined or removed at the rating standard's
+ * not-published line; a comment while it is hidden, while
  * the Work its thread hangs off is removed, or while the creator its money pays has a comment
  * hidden above it; a review while it is hidden or the Work it reviews is removed. A post has no
  * removal state of its own.
@@ -270,7 +271,11 @@ async function stillRemoved(
 			.where(
 				and(
 					inArray(works.id, workIds),
-					or(eq(works.takedownStatus, "taken_down"), eq(works.quarantineStatus, "quarantined")),
+					or(
+						eq(works.takedownStatus, "taken_down"),
+						eq(works.quarantineStatus, "quarantined"),
+						isNotNull(works.notPublishedAt),
+					),
 				),
 			);
 		for (const row of removed) removedWorks.add(row.id);

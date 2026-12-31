@@ -64,7 +64,7 @@ import {
 	type VoteDirection,
 	type VoteTally,
 } from "@anthers/shared/votes";
-import { and, desc, eq, inArray, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { JOB_OPTIONS, QUEUE_BY_MEDIA_TYPE, QUEUES, queue } from "../jobs/queue.js";
 import { refreshQueuePositions } from "../jobs/queue-position.js";
@@ -538,6 +538,13 @@ export async function resolveProjectThumbnails(
 				? (or(eq(works.visibility, "released"), workOwnedBy(options.userId)) as SQL)
 				: eq(works.visibility, "released"),
 		);
+		// A Work removed at the rating standard's not-published line dresses no Project's
+		// card: its thumbnail is what the listing shows, and the listing is gone.
+		conditions.push(
+			options.userId != null
+				? (or(isNull(works.notPublishedAt), workOwnedBy(options.userId)) as SQL)
+				: isNull(works.notPublishedAt),
+		);
 		conditions.push(
 			and(
 				maturityHiddenFrom(
@@ -612,6 +619,10 @@ async function publicWorkRow(param: string): Promise<typeof works.$inferSelect |
 	const work = await findWorkRow(param);
 	if (!work) return null;
 	if (work.visibility !== "released") return null;
+	// 🚨 A Work removed at the rating standard's not-published line is not published at all,
+	// so it is absent from the card and the reader body too — an unfurl describes a Work to a
+	// stranger and a crawler, which is the public reach the removal takes away.
+	if (work.notPublishedAt != null) return null;
 	if (requiresAdultVerification(work.maturity)) return null;
 	if (work.creatorId != null && (await isSuspendedAccount(work.creatorId))) return null;
 	return work;
@@ -737,6 +748,12 @@ export async function serializeWork(
 		maturityRows: item.maturityRows ?? {},
 		/** Whether an operator set the rating — what tells the creator an appeal is the route. */
 		maturityLocked: item.maturitySource === "operator",
+		/**
+		 * When an operator removed this Work at the rating standard's not-published line, or
+		 * null while nothing has. Owner-facing: the state itself and the appeal that lifts it
+		 * are the creator's to see, and a user never needs to be told which removal it was.
+		 */
+		notPublishedAt: item.notPublishedAt,
 		originallyReleased: item.originallyReleased,
 		streamEnabled: item.streamEnabled,
 		downloadEnabled: item.downloadEnabled,

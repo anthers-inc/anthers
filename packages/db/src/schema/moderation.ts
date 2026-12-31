@@ -151,6 +151,25 @@ export const moderationActions = pgTable(
 		actorRole: text("actor_role").notNull().default("operator"),
 		reason: text("reason").notNull().default(""), // MODERATION_REASONS value, or "" on a restore
 		note: text("note").notNull().default(""),
+		/**
+		 * The row of the rating standard's table a rating decision turned on, and the cell it
+		 * landed in — `RATING_ROWS`' own vocabulary (`@anthers/shared/content-rating`), never
+		 * written freehand.
+		 *
+		 * 🚨 **The wiki's *Content Standards* § A Correction Must Name the Row and the Cell That
+		 * Drove It makes this a requirement rather than a nicety**: *"a correction that cannot
+		 * name its cell is a correction that has not been justified."* It is what an appeal
+		 * argues against and what makes a pattern of corrections auditable over time, and it
+		 * is the enforcement mechanism for *What Is Never a Factor* — somebody who feels a work
+		 * is Adult because of who is in it has no cell to point at.
+		 *
+		 * Both are null on every other kind of action, and on a `reclassify` row written before
+		 * they existed. `ratingRow` is a `ContentNote` (e.g. `sexual-themes`); `ratingCell` is
+		 * a `RatingCell` (a rung, or `not-published` — the cell whose consequence is the Work's
+		 * removal, recorded by a `hide` row with `reason: "not-published"`).
+		 */
+		ratingRow: text("rating_row"),
+		ratingCell: text("rating_cell"),
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 	},
 	(table) => [
@@ -609,6 +628,69 @@ export const workRatingAppealsRelations = relations(workRatingAppeals, ({ one })
 	creator: one(users, { fields: [workRatingAppeals.creatorId], references: [users.id] }),
 	resolver: one(adminAccounts, {
 		fields: [workRatingAppeals.resolvedBy],
+		references: [adminAccounts.id],
+	}),
+}));
+
+/**
+ * A creator's appeal against an operator's removal of their Work at the not-published line.
+ *
+ * 🚨 **A removal at the line is the largest consequence the rating standard can impose, so the
+ * appeal is not the optional half of it.** A Work removed for reaching that line is not listed
+ * and not reachable by anybody, which makes an over-cautious call total rather than partial —
+ * and a removal nobody can contest would put the whole of that judgment on one operator with
+ * no way to argue it. The wiki's *Content Standards* § Corrections and Appeals is explicit
+ * that the appeal is what makes the decision legitimate.
+ *
+ * ⚠️ **Its own table rather than a `work_rating_appeals` row, and the subject is the
+ * difference.** A rating appeal contests the RUNG a Work landed at and asks for a different
+ * rung — it carries `requested_maturity` and a granted appeal applies it. A removal appeal
+ * contests the removal itself and asks for the Work back: there is no rung to name, and
+ * granting it clears `works.not_published_at` and nothing else. Folding the second into a
+ * table whose two central columns are ratings would mean answering "which rung is it asking
+ * for?" with a value that does not exist.
+ *
+ * The shape is otherwise the rating appeal's, column for column: the creator's statement, the
+ * three statuses (`open` | `granted` | `upheld`), the operator who answered it, and the answer
+ * the creator reads. `work_id` cascades on the same reasoning as `work_rating_appeals` (an
+ * appeal is about one Work and means nothing once that Work is gone) and the creator and
+ * resolver references are `set null` (the decision outlives whoever made it).
+ */
+// org — an appeal is addressed to whoever made the decision, and the removal is the org's.
+// The subject is one creator's Work, but a creator holding the record of their own appeal
+// against the org would be holding both sides of it.
+export const workNotPublishedAppeals = pgTable(
+	"work_not_published_appeals",
+	{
+		id: serial("id").primaryKey(),
+		workId: integer("work_id")
+			.notNull()
+			.references(() => works.id, { onDelete: "cascade" }),
+		creatorId: integer("creator_id").references(() => users.id, { onDelete: "set null" }),
+		/** The creator's own words. Required — an appeal with no argument is not one. */
+		statement: text("statement").notNull(),
+		/** `open` | `granted` | `upheld` — `NotPublishedAppealStatus` in `@anthers/shared`. */
+		status: text("status").notNull().default("open"),
+		/** The admin account that heard the appeal. */
+		resolvedBy: integer("resolved_by").references(() => adminAccounts.id, { onDelete: "set null" }),
+		resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+		/** The operator's answer, shown to the creator. Their appeal deserves a reply. */
+		resolutionNote: text("resolution_note").notNull().default(""),
+		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		// The operator queue reads open appeals oldest-first; the per-Work lookup is what
+		// refuses a second open appeal on the same Work.
+		index("idx_not_published_appeals_status").on(table.status, table.createdAt),
+		index("idx_not_published_appeals_work").on(table.workId, table.status),
+	],
+);
+
+export const workNotPublishedAppealsRelations = relations(workNotPublishedAppeals, ({ one }) => ({
+	work: one(works, { fields: [workNotPublishedAppeals.workId], references: [works.id] }),
+	creator: one(users, { fields: [workNotPublishedAppeals.creatorId], references: [users.id] }),
+	resolver: one(adminAccounts, {
+		fields: [workNotPublishedAppeals.resolvedBy],
 		references: [adminAccounts.id],
 	}),
 }));

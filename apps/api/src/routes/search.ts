@@ -246,6 +246,7 @@ async function searchWorks(
 				eq(works.visibility, "released"),
 				eq(works.takedownStatus, "active"),
 				eq(works.quarantineStatus, "none"),
+				isNull(works.notPublishedAt),
 				matchesFields(terms, fields),
 				notBlockedBy(viewerId, works.creatorId),
 				notSuspendedAccount(works.creatorId),

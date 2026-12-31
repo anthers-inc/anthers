@@ -8,7 +8,7 @@
  * body, answered 400/204 rather than thrown. A failed capture becoming an error is the
  * exact inversion the golden rule exists to stop.
  */
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import { errorEvents } from "@anthers/db/schema";
 import { like } from "drizzle-orm";
@@ -44,6 +44,11 @@ afterEach(() => {
 	// Sessions set the knob; leaving it unset would strip the opt-in from every later
 	// case in this process. Restore in the state `beforeAll` found.
 	if (SAVED_KNOB !== undefined) process.env.RATE_LIMITS_DISABLED = SAVED_KNOB;
+});
+
+// `beforeEach` clears what earlier cases wrote; this takes the last case's rows back too.
+afterAll(async () => {
+	await db.delete(errorEvents).where(like(errorEvents.message, "beacon-test%"));
 });
 
 describe("POST /api/errors/browser", () => {

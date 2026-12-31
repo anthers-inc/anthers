@@ -6,7 +6,7 @@
  * refusal shapes. The recordHeartbeat/readHeartbeatState pair walks the real table, in
  * the same session database every suite gets.
  */
-import { beforeEach, describe, expect, it } from "bun:test";
+import { afterAll, beforeEach, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import { errorEvents } from "@anthers/db/schema";
 import { eq } from "drizzle-orm";
@@ -38,6 +38,12 @@ function ingest(body: unknown, token: string | null = "right", origin?: string) 
 
 beforeEach(async () => {
 	// Start every case from no report at all, whatever an earlier case left.
+	await db.delete(errorEvents).where(eq(errorEvents.fingerprint, KEY));
+});
+
+afterAll(async () => {
+	// The last report the suite records is taken back too, as every case's start takes the
+	// previous one — a leftover heartbeat row is a real row in a table keyed on itself.
 	await db.delete(errorEvents).where(eq(errorEvents.fingerprint, KEY));
 });
 
