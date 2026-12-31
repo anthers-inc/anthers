@@ -10,6 +10,7 @@
 import { db } from "@anthers/db/client";
 import { posts, projectItems, projectPosts, projects, users, works } from "@anthers/db/schema";
 import type { WorkType } from "@anthers/shared/content";
+import { projectPreviewFor } from "@anthers/shared/project-preview";
 import {
 	asProjectSortDirection,
 	asProjectSortMode,
@@ -153,6 +154,45 @@ async function parentChainMeets(projectId: number, candidateParent: number): Pro
 	// A chain that already loops cannot be extended safely, so treat it as a refusal even
 	// when it never meets this Project.
 	return current != null;
+}
+
+/**
+ * The card a shared Project is unfurled with, for a visitor holding no session.
+ *
+ * The gate is the public Project page's own: the Project must be published, and its
+ * creator must be neither suspended nor the automated test account (`GET /projects/:slug`
+ * applies the same `WHERE`). The cover follows the page's thumbnail rule through
+ * `resolveProjectThumbnails`: an uploaded cover stands, and a chosen Work's cover replaces
+ * it only when that Work is in the Project, released, and visible under the anonymous
+ * viewer's maturity and parental conditions. The Project page counts no view, and neither
+ * does this read.
+ */
+export async function publicProjectCard(param: string) {
+	const [row] = await db
+		.select({
+			id: projects.id,
+			title: projects.title,
+			description: projects.description,
+			thumbnail: projects.thumbnail,
+			thumbnailWorkId: projects.thumbnailWorkId,
+			isPublished: projects.isPublished,
+		})
+		.from(projects)
+		.where(
+			and(
+				eq(projects.slug, param),
+				notSuspendedAccount(projects.creatorId),
+				notTestAccount(projects.creatorId),
+			),
+		)
+		.limit(1);
+	if (row?.isPublished !== true) return null;
+	const thumbnails = await resolveProjectThumbnails([row], { userId: null, seeAll: false });
+	return {
+		title: row.title,
+		description: row.description,
+		image: thumbnails.get(row.id) ?? null,
+	};
 }
 
 const projectsRoutes = new Hono()
@@ -591,6 +631,20 @@ const projectsRoutes = new Hono()
 		void queueRecordSync("project", project.id);
 
 		return c.json({ project }, 201);
+	})
+
+	/**
+	 * The card a shared Project link is unfurled with, for a user who holds no session.
+	 *
+	 * Separate from `GET /projects/:slug` for the reason the Work and post cards are
+	 * separate from their pages: a crawler wants a heading, a line and an image, not the
+	 * whole Project payload, and the card must apply the same public gate without
+	 * depending on the page's serialization.
+	 */
+	.get("/projects/:slug/card", async (c) => {
+		const card = await publicProjectCard(c.req.param("slug"));
+		if (!card) return c.json({ error: "Project not found" }, 404);
+		return c.json({ preview: projectPreviewFor(card) });
 	})
 
 	.get("/projects/:slug", async (c) => {
