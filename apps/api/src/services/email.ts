@@ -423,6 +423,33 @@ export async function sendSignInCodeEmail(to: string, code: string): Promise<voi
 }
 
 /**
+ * The signed-out export link — the one way an account with no live session gets a copy of its
+ * data. The link is single-use and short-lived; `services/export-links.ts` owns those rules and
+ * builds the URL, and this owns only the words around it.
+ */
+export function renderExportLinkEmail(link: string, expiresMinutes: number): RenderedEmail {
+	return {
+		subject: "Your Anthers export link",
+		html: shell(
+			"Your Anthers export link",
+			`<p style="margin:0 0 18px;">You asked for a copy of your Anthers data. This link downloads it as a JSON file:</p>
+			<p style="margin:0 0 22px;"><a href="${escapeHtml(link)}" style="color:${BRAND};font-weight:600;">Download your data</a></p>
+			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">The link works once and expires in ${expiresMinutes} minutes. If you didn't ask for this, you can ignore this email; nothing has changed.</p>`,
+		),
+	};
+}
+
+export async function sendExportLinkEmail(
+	to: string,
+	link: string,
+	expiresMinutes: number,
+): Promise<void> {
+	const { subject, html } = renderExportLinkEmail(link, expiresMinutes);
+	const { sent } = await sendEmail({ to, subject, html });
+	if (!sent) console.warn(`[email] export link for ${redactAddress(to)} was not sent`);
+}
+
+/**
  * A sign-in code for the admin app, to an admin account's own address.
  *
  * Says *admin* in the subject and the body, so a code for the console is never mistaken for an

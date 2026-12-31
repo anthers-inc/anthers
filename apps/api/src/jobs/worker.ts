@@ -28,6 +28,7 @@ import {
 	restoreWork,
 	retryUnsentCounterNotices,
 } from "../services/dmca.js";
+import { sweepExpiredExportLinks } from "../services/export-links.js";
 import {
 	liftExpiredSuspensions,
 	notifySupportersOfSuspensions,
@@ -415,6 +416,7 @@ async function start() {
 				adminCodesGone,
 				challengesGone,
 				limitsGone,
+				exportLinksGone,
 			] = await Promise.all([
 				deleteExpiredSessions(),
 				deleteExpiredSignupCodes(),
@@ -422,6 +424,7 @@ async function start() {
 				deleteExpiredAdminSignInCodes(),
 				sweepSignupChallenges(),
 				sweepRateLimits(),
+				sweepExpiredExportLinks(),
 			]);
 			if (
 				sessionsGone +
@@ -429,11 +432,12 @@ async function start() {
 					adminSessionsGone +
 					adminCodesGone +
 					challengesGone +
-					limitsGone >
+					limitsGone +
+					exportLinksGone >
 				0
 			) {
 				console.log(
-					`[prune-credentials] job ${job.id}: removed ${sessionsGone} expired session(s), ${codesGone} expired signup code(s), ${adminSessionsGone} expired admin session(s), ${adminCodesGone} expired admin sign-in code(s), ${challengesGone} spent or expired signup challenge(s), ${limitsGone} spent rate-limit window(s)`,
+					`[prune-credentials] job ${job.id}: removed ${sessionsGone} expired session(s), ${codesGone} expired signup code(s), ${adminSessionsGone} expired admin session(s), ${adminCodesGone} expired admin sign-in code(s), ${challengesGone} spent or expired signup challenge(s), ${limitsGone} spent rate-limit window(s), ${exportLinksGone} expired export link(s)`,
 				);
 			}
 		}
