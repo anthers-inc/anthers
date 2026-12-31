@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * When `pds-health.ts` calls an external identity server down to the person using Anthers:
- * only on a durable outage, and on Bluesky's own servers only one Bluesky's status page shows.
+ * only after an unbroken failure streak long enough that our queue and retries cannot bridge
+ * it in a moment.
  *
- * Each case uses its own server origin and its own status-page fetch function, because probe
- * answers are remembered per origin and `summary.json` answers per fetch function for the life
- * of the process. Nothing here reaches the network: `assertUrl` is a no-op under fake hostnames
- * and both `fetchImpl` and `statusFetchImpl` are scripted.
+ * Each case uses its own server origin because probe answers and failure streaks are
+ * remembered per origin for the life of the process. Nothing here reaches the network:
+ * `assertUrl` is a no-op under fake hostnames and `fetchImpl` is scripted.
  */
 import { describe, expect, it } from "bun:test";
 import {
@@ -47,67 +47,6 @@ function fakePds(initial: Outcome = "up", accountPage = 200) {
 	return h;
 }
 
-function fakeStatusPage(initialBody: unknown = {}, opts: { status?: number; fail?: boolean } = {}) {
-	const h = {
-		body: initialBody,
-		status: opts.status ?? 200,
-		fail: opts.fail ?? false,
-		calls: 0,
-		statusFetchImpl: undefined as unknown as typeof fetch,
-	};
-	h.statusFetchImpl = (async () => {
-		h.calls += 1;
-		if (h.fail) throw new Error("status page unreachable");
-		return new Response(JSON.stringify(h.body), { status: h.status });
-	}) as unknown as typeof fetch;
-	return h;
-}
-
-const UP_SUMMARY = {
-	page: { name: "Bluesky", url: BLUESKY_STATUS_URL, status: "UP" },
-	activeIncidents: [],
-	activeMaintenances: [],
-};
-
-function summaryWithIncident(status: string, url = "https://status.bsky.app/notice-1") {
-	return {
-		page: { name: "Bluesky", url: BLUESKY_STATUS_URL, status: "HASISSUES" },
-		activeIncidents: [{ id: "notice-1", name: "PDS Issues", status, impact: "MAJOROUTAGE", url }],
-		activeMaintenances: [],
-	};
-}
-
-function summaryWithMaintenance(status: string) {
-	return {
-		page: { name: "Bluesky", url: BLUESKY_STATUS_URL, status: "UNDERMAINTENANCE" },
-		activeIncidents: [],
-		activeMaintenances: [
-			{ id: "m-1", name: "SHIMEJI PDS", status, duration: 60, url: "https://status.bsky.app/m-1" },
-		],
-	};
-}
-
-/** Advance simulated time in steps that each force a background-false probe. */
-async function stepFailure(
-	url: string,
-	pds: ReturnType<typeof fakePds>,
-	status: ReturnType<typeof fakeStatusPage>,
-	from: number,
-	to: number,
-) {
-	let last = null;
-	for (let t = from; t <= to; t += PDS_HEALTH_RETRY_MS) {
-		last = await pdsHealth(url, {
-			now: t,
-			fetchImpl: pds.fetchImpl,
-			statusFetchImpl: status.statusFetchImpl,
-			assertUrl: noGuard,
-			background: false,
-		});
-	}
-	return last;
-}
-
 describe("the status page for a server", () => {
 	it("is Bluesky's for the servers Bluesky runs, and nobody's otherwise", () => {
 		expect(statusPageFor("https://morel.us-east.host.bsky.network")).toBe(BLUESKY_STATUS_URL);
@@ -139,7 +78,7 @@ describe("asking whether a server is up", () => {
 		expect(pds.inits.every((init) => init?.redirect === "manual")).toBe(true);
 	});
 
-	it("counts a 4xx answer as up, because the server answered", async () => {
+	it("counts a 4xx answer as up, including a rate limit, because the server answered", async () => {
 		const pds = fakePds("refuse");
 		expect(
 			(
@@ -182,7 +121,7 @@ describe("asking whether a server is up", () => {
 		}) as unknown as typeof fetch;
 		for (const origin of ["https://10.0.0.1", "http://169.254.169.254"]) {
 			const health = await pdsHealth(origin, { now: 1, fetchImpl, background: false });
-			expect(health?.reachable).toBe(true); // a failed guard read is just one failed probe, never down
+			expect(health?.reachable).toBe(true); // a refused guard read is one failed probe, never down
 		}
 		expect(calls).toEqual([]);
 	});
@@ -283,14 +222,12 @@ describe("asking whether a server is up", () => {
 	});
 });
 
-describe("brief failures are handled by Anthers rather than announced", () => {
+describe("brief failures are bridged by Anthers rather than announced", () => {
 	it("never shows a banner for a failure that resolves within a minute", async () => {
 		const url = server();
 		const pds = fakePds("error");
-		const status = fakeStatusPage(UP_SUMMARY);
 		const baseOpts = {
 			fetchImpl: pds.fetchImpl,
-			statusFetchImpl: status.statusFetchImpl,
 			assertUrl: noGuard,
 			background: false,
 		};
@@ -302,35 +239,97 @@ describe("brief failures are handled by Anthers rather than announced", () => {
 		const recovered = await pdsHealth(url, { ...baseOpts, now: PDS_HEALTH_RETRY_MS });
 		expect(recovered?.reachable).toBe(true);
 		expect(recovered?.downSince).toBeNull();
-		expect(status.calls).toBe(0); // non-Bluesky server: never reads Bluesky's status page
 	});
 
 	it("stays reachable through every minute of a failure streak shorter than five minutes", async () => {
 		const url = server();
 		const pds = fakePds("down");
-		const beforeEnd = await stepFailure(
-			url,
-			pds,
-			fakeStatusPage(),
-			0,
-			PDS_OUTAGE_NOTICE_AFTER_MS - PDS_HEALTH_RETRY_MS,
-		);
-		expect(beforeEnd?.reachable).toBe(true);
-		expect(beforeEnd?.downSince).toBeNull();
+		let last = null;
+		for (let t = 0; t < PDS_OUTAGE_NOTICE_AFTER_MS; t += PDS_HEALTH_RETRY_MS) {
+			last = await pdsHealth(url, {
+				now: t,
+				fetchImpl: pds.fetchImpl,
+				assertUrl: noGuard,
+				background: false,
+			});
+			expect(last?.reachable).toBe(true);
+			expect(last?.downSince).toBeNull();
+		}
 		// Probes really ran across the window rather than one cached attempt sitting still.
 		expect(pds.calls.filter((call) => call.includes("describeServer")).length).toBeGreaterThan(10);
 	});
 
-	it("reports a sustained non-Bluesky outage once and clears it on recovery, still never refusing", async () => {
+	it("never announces intermittent drops that keep recovering, even over half an hour", async () => {
+		// The shape of the 2026-12-31 production episode: a couple of failed probes, then an answer,
+		// a few quiet minutes, then another failed round. Our retries bridge all of it.
+		const url = blueskyServer();
+		const pds = fakePds("up");
+		let now = 0;
+		for (let cycle = 0; cycle < 6; cycle++) {
+			pds.outcome = "error";
+			for (let i = 0; i < 6; i++) {
+				// 3 minutes of failing probes per cycle, well inside the notice window.
+				now += PDS_HEALTH_RETRY_MS;
+				const health = await pdsHealth(url, {
+					now,
+					fetchImpl: pds.fetchImpl,
+					assertUrl: noGuard,
+					background: false,
+				});
+				expect(health?.reachable).toBe(true);
+				expect(health?.downSince).toBeNull();
+			}
+			pds.outcome = "up";
+			now += PDS_HEALTH_RETRY_MS;
+			const ok = await pdsHealth(url, {
+				now,
+				fetchImpl: pds.fetchImpl,
+				assertUrl: noGuard,
+				background: false,
+			});
+			expect(ok?.reachable).toBe(true);
+		}
+		expect(now).toBeGreaterThan(20 * 60 * 1000);
+	});
+
+	it("does not call a server down on a stale failure without a fresh check", async () => {
 		const url = server();
 		const pds = fakePds("error");
-		const atThreshold = await stepFailure(
-			url,
-			pds,
-			fakeStatusPage(),
-			0,
-			PDS_OUTAGE_NOTICE_AFTER_MS,
-		);
+		let down = null;
+		for (let t = 0; t <= PDS_OUTAGE_NOTICE_AFTER_MS; t += PDS_HEALTH_RETRY_MS) {
+			down = await pdsHealth(url, {
+				now: t,
+				fetchImpl: pds.fetchImpl,
+				assertUrl: noGuard,
+				background: false,
+			});
+		}
+		expect(down?.reachable).toBe(false);
+
+		// Hours pass with no reads: a background read must not re-announce an old failure before
+		// the probe it starts has confirmed the server is still down.
+		const staleRead = await pdsHealth(url, {
+			now: 6 * 60 * 60 * 1000,
+			fetchImpl: pds.fetchImpl,
+			background: true,
+		});
+		expect(staleRead?.reachable).toBe(true);
+	});
+});
+
+describe("an outage our backend cannot bridge still reaches the person", () => {
+	it("reports a sustained non-Bluesky outage at five unbroken minutes, clears on recovery, and links nowhere", async () => {
+		const url = server();
+		const pds = fakePds("error");
+		let atThreshold = null;
+		for (let t = 0; t <= PDS_OUTAGE_NOTICE_AFTER_MS; t += PDS_HEALTH_RETRY_MS) {
+			atThreshold = await pdsHealth(url, {
+				now: t,
+				fetchImpl: pds.fetchImpl,
+				assertUrl: noGuard,
+				background: false,
+			});
+		}
 		expect(atThreshold).toMatchObject({
 			reachable: false,
 			downSince: new Date(0).toISOString(),
@@ -347,134 +346,51 @@ describe("brief failures are handled by Anthers rather than announced", () => {
 		expect(recovered).toMatchObject({ reachable: true, downSince: null });
 	});
 
-	it("does not call a server down on a stale failure without a fresh check", async () => {
-		const url = server();
-		const pds = fakePds("error");
-		const down = await stepFailure(url, pds, fakeStatusPage(), 0, PDS_OUTAGE_NOTICE_AFTER_MS);
-		expect(down?.reachable).toBe(false);
-
-		// Hours pass with no reads: a background read must not re-announce an old failure before
-		// the probe it starts has confirmed the server is still down.
-		const staleRead = await pdsHealth(url, {
-			now: 6 * 60 * 60 * 1000,
-			fetchImpl: pds.fetchImpl,
-			background: true,
-		});
-		expect(staleRead?.reachable).toBe(true);
-	});
-});
-
-describe("Bluesky-hosted origins need Bluesky's status page to corroborate", () => {
-	it("keeps quiet on a sustained probe failure when Bluesky's status page is all green", async () => {
-		// This is the production failure of 2026-12-31: repeated 5s timeouts to a Bluesky shard
-		// while status.bsky.app reported nothing, which must not produce a banner.
-		const url = blueskyServer();
-		const pds = fakePds("error");
-		const status = fakeStatusPage(UP_SUMMARY);
-		const afterSixMinutes = await stepFailure(url, pds, status, 0, 6 * 60 * 1000);
-		expect(afterSixMinutes?.reachable).toBe(true);
-		expect(afterSixMinutes?.downSince).toBeNull();
-		expect(status.calls).toBeGreaterThan(0);
-	});
-
-	it("shows the banner after a durable failure when status.bsky.app has an active incident, linking it", async () => {
+	it("still reports a durable outage of a Bluesky shard Bluesky never posts on its status page", async () => {
+		// A single shard out for hours that Bluesky leaves off status.bsky.app is still an outage
+		// the person experiences — unbroken five-minute failure is what decides it, not the feed.
 		const url = blueskyServer();
 		const pds = fakePds("down");
-		const status = fakeStatusPage(
-			summaryWithIncident("INVESTIGATING", "https://status.bsky.app/inc-42"),
-		);
-		const before = await stepFailure(
-			url,
-			pds,
-			status,
-			0,
-			PDS_OUTAGE_NOTICE_AFTER_MS - PDS_HEALTH_RETRY_MS,
-		);
-		expect(before?.reachable).toBe(true);
-
-		const atThreshold = await pdsHealth(url, {
-			now: PDS_OUTAGE_NOTICE_AFTER_MS,
-			fetchImpl: pds.fetchImpl,
-			statusFetchImpl: status.statusFetchImpl,
-			assertUrl: noGuard,
-			background: false,
-		});
-		expect(atThreshold).toMatchObject({
-			reachable: false,
-			statusUrl: "https://status.bsky.app/inc-42",
-			downSince: new Date(0).toISOString(),
-		});
-	});
-
-	it("clears the banner once Bluesky marks the incident resolved, even while probes still fail", async () => {
-		const url = blueskyServer();
-		const pds = fakePds("error");
-		const status = fakeStatusPage(summaryWithIncident("MONITORING"));
-		const down = await stepFailure(url, pds, status, 0, PDS_OUTAGE_NOTICE_AFTER_MS + 120_000);
-		expect(down?.reachable).toBe(false);
-
-		status.body = UP_SUMMARY;
-		// Past both the 30s retry cadence and the 60s status-summary cache TTL.
-		const cleared = await pdsHealth(url, {
-			now: PDS_OUTAGE_NOTICE_AFTER_MS + 120_000 + 61_000,
-			fetchImpl: pds.fetchImpl,
-			statusFetchImpl: status.statusFetchImpl,
-			assertUrl: noGuard,
-			background: false,
-		});
-		expect(cleared?.reachable).toBe(true);
-		expect(cleared?.downSince).toBeNull();
-	});
-
-	it("treats an in-progress maintenance as corroborating, but never a maintenance that has not started", async () => {
-		const inProgress = await stepFailure(
-			blueskyServer(),
-			fakePds("error"),
-			fakeStatusPage(summaryWithMaintenance("INPROGRESS")),
-			0,
-			PDS_OUTAGE_NOTICE_AFTER_MS,
-		);
-		expect(inProgress?.reachable).toBe(false);
-		expect(inProgress?.statusUrl).toBe("https://status.bsky.app/m-1");
-
-		// Even if page.status says UNDERMAINTENANCE, a NOTSTARTEDYET window has not begun and is
-		// not what somebody clicking the link is looking at live.
-		const notStarted = await stepFailure(
-			blueskyServer(),
-			fakePds("error"),
-			fakeStatusPage(summaryWithMaintenance("NOTSTARTEDYET")),
-			0,
-			PDS_OUTAGE_NOTICE_AFTER_MS,
-		);
-		expect(notStarted?.reachable).toBe(true);
-	});
-
-	it("never shows a banner when Bluesky's status page cannot be read or answers an error", async () => {
-		for (const status of [
-			fakeStatusPage({}, { fail: true }),
-			fakeStatusPage("bad gateway", { status: 503 }),
-			fakeStatusPage({ nonsense: true }),
-		]) {
-			const health = await stepFailure(
-				blueskyServer(),
-				fakePds("error"),
-				status,
-				0,
-				PDS_OUTAGE_NOTICE_AFTER_MS,
-			);
-			expect(health?.reachable).toBe(true);
+		let down = null;
+		for (let t = 0; t <= 2 * PDS_OUTAGE_NOTICE_AFTER_MS; t += PDS_HEALTH_RETRY_MS) {
+			down = await pdsHealth(url, {
+				now: t,
+				fetchImpl: pds.fetchImpl,
+				assertUrl: noGuard,
+				background: false,
+			});
 		}
+		expect(down).toEqual({
+			reachable: false,
+			downSince: new Date(0).toISOString(),
+			statusUrl: BLUESKY_STATUS_URL,
+			accountPage: true,
+		});
 	});
 
-	it("only links a status notice URL that stays on Bluesky's status page", async () => {
-		const health = await stepFailure(
-			blueskyServer(),
-			fakePds("error"),
-			fakeStatusPage(summaryWithIncident("IDENTIFIED", "https://attacker.example/phish")),
-			0,
-			PDS_OUTAGE_NOTICE_AFTER_MS,
-		);
-		expect(health?.reachable).toBe(false);
-		expect(health?.statusUrl).toBe(BLUESKY_STATUS_URL);
+	it("remembers when a reported outage began and keeps reporting down until a probe succeeds", async () => {
+		const url = server();
+		const pds = fakePds("error");
+		const atFiveMin = await (async () => {
+			let r = null;
+			for (let t = 0; t <= PDS_OUTAGE_NOTICE_AFTER_MS; t += PDS_HEALTH_RETRY_MS) {
+				r = await pdsHealth(url, {
+					now: t,
+					fetchImpl: pds.fetchImpl,
+					assertUrl: noGuard,
+					background: false,
+				});
+			}
+			return r;
+		})();
+		const later = await pdsHealth(url, {
+			now: PDS_OUTAGE_NOTICE_AFTER_MS + PDS_HEALTH_RETRY_MS,
+			fetchImpl: pds.fetchImpl,
+			assertUrl: noGuard,
+			background: false,
+		});
+		expect(atFiveMin?.downSince).toBe(new Date(0).toISOString());
+		expect(later?.downSince).toBe(new Date(0).toISOString());
+		expect(later?.reachable).toBe(false);
 	});
 });

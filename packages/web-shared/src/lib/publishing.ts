@@ -44,9 +44,9 @@ export interface PublishingState {
 	}[];
 	/**
 	 * Whether the server holding an identity Anthers does not host is answering well enough that no
-	 * notice is owed, or null when that was not asked. `reachable: false` only on a durable outage
-	 * (and on Bluesky's servers one its status page reports); brief hiccups Anthers retries through
-	 * stay `true`, and even a `false` blocks nothing on Anthers.
+	 * notice is owed, or null when that was not asked. `reachable: false` only after five unbroken
+	 * minutes of failure; brief hiccups Anthers retries through stay `true`, and even a `false`
+	 * blocks nothing on Anthers.
 	 */
 	server: {
 		reachable: boolean;

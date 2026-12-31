@@ -3,35 +3,32 @@
  * Whether to tell somebody that the server holding their identity is down, when Anthers does
  * not run that server.
  *
- * ⭐ **Anthers made a third party's server load-bearing for its users, so noticing a durable
- * outage is Anthers' job — and weathering a brief one quietly is the other half of that job.**
- * Records are written by queued jobs rather than inside a release or comment request precisely
- * so Anthers absorbs a server having a bad moment. A banner that fires on a one-minute blip
- * teaches a creator that the connection is broken and sends them to a status page that says it
- * is fine.
+ * ⭐ **The backend's job is to bridge a bad moment; the banner is only for an outage it cannot
+ * bridge.** Records are written by queued jobs with retries and backoff, not inside a release
+ * or comment request, so a short timeout or a brief network drop to a PDS costs a person
+ * nothing — their records wait and then go out on their own. Telling them their server is down
+ * over one of those blips teaches them the connection is fragile when it isn't.
  *
  * 🚨 **This informs and never blocks.** `reachable` is false only when an outage is durable
  * enough to tell a person about, and nothing in a refusal may read it.
  *
- * **Three conditions decide `reachable: false`:**
+ * **`reachable: false` requires all three of these:**
  *
- * 1. **The server has failed every probe for at least {@link PDS_OUTAGE_NOTICE_AFTER_MS}**, with
- *    background probes every {@link PDS_HEALTH_RETRY_MS} across that window — never two timeouts
- *    inside one request, and never a cached failure from a stale check.
- * 2. **Where the server is Bluesky's own (`bsky.social` or `*.bsky.network`), Bluesky's status page
- *    is reporting an active incident or an in-progress maintenance right now**
- *    (`https://status.bsky.app/summary.json`). The banner links there, so the person who clicks
- *    it must find the problem on it. When `summary.json` cannot be read, nothing is confirmed
- *    and no banner is shown. A future maintenance (`NOTSTARTEDYET`) is not happening yet.
- * 3. **A failed probe has completed recently**, so a server that has not been asked since an old
- *    blip is never called down on that memory alone.
+ * 1. **Continuous failure across at least {@link PDS_OUTAGE_NOTICE_AFTER_MS}** (5 minutes), with
+ *    background probes every {@link PDS_HEALTH_RETRY_MS} (30 seconds) across that window. One
+ *    successful probe ends the streak: a server that keeps coming back is being bridged by our
+ *    retries, not an outage. Never two timeouts inside a single request.
+ * 2. **A failed probe that completed recently**, so an old failure remembered from before a long
+ *    stretch with no readers is never announced without checking the server now.
  *
  * **Reads answer from memory and never wait on a network probe.** A due probe runs in the
  * background, deduplicated per origin, which keeps `GET /api/atproto/publishing` off the PDS's
- * latency. `accountPage` rides the same background probe for Settings' account-page link.
+ * latency. Bluesky-run servers (`bsky.social`, `*.bsky.network`) carry `statusUrl` pointing at
+ * Bluesky's status page for `Check Its Status`; other servers carry null. `accountPage` rides
+ * the same background probe for Settings' account-page link.
  */
 
-import { fetchPublicUrl, readLimited } from "../lib/atproto-fetch.js";
+import { fetchPublicUrl } from "../lib/atproto-fetch.js";
 
 /** How long an up answer stands before the next read refreshes it in the background. */
 export const PDS_HEALTH_TTL_MS = 5 * 60 * 1000;
@@ -40,30 +37,22 @@ export const PDS_HEALTH_TTL_MS = 5 * 60 * 1000;
 export const PDS_HEALTH_RETRY_MS = 30 * 1000;
 
 /**
- * How long a server must fail every probe before anybody is told it is down.
+ * How long a server must fail every probe without a break before anybody is told it is down.
  *
- * ⚠️ **Well past a minute on purpose.** Something that resolves on its own in a minute or two is
- * ours to ride out, not news for the person using the site. Five minutes of continuous failure is
- * a durable problem.
+ * ⚠️ **Well past a minute on purpose.** Something our queue and retries ride out in a minute or
+ * a few minutes is our job to handle, not news for the person using the site. Five unbroken
+ * minutes of failure is an outage we cannot bridge in a moment.
  */
 export const PDS_OUTAGE_NOTICE_AFTER_MS = 5 * 60 * 1000;
 
 /** How recent the last failed probe must be to call a server down now. */
 const RECENT_PROBE_MS = 90 * 1000;
 
-/** How often Bluesky's `summary.json` is read, and how fresh a corroboration must be. */
-const STATUS_SUMMARY_TTL_MS = 60 * 1000;
-const STATUS_FAILURE_TTL_MS = 30 * 1000;
-const STATUS_RECENCY_MS = 2 * 60 * 1000;
-
 /** How long one probe attempt waits before it is abandoned. */
 const PING_TIMEOUT_MS = 5000;
 
-/** A pause between the two attempts inside one probe, so one micro-blip fails neither pair. */
+/** A pause between the two attempts inside one probe, so one micro-blip fails neither. */
 const PROBE_RETRY_PAUSE_MS = 1000;
-
-/** Cap on a `summary.json` body we are willing to read. */
-const MAX_SUMMARY_BYTES = 256 * 1024;
 
 /**
  * The unauthenticated XRPC door the probe asks: required of every PDS by its own Lexicon and
@@ -71,24 +60,22 @@ const MAX_SUMMARY_BYTES = 256 * 1024;
  */
 const PROBE_PATH = "/xrpc/com.atproto.server.describeServer";
 
-/** Bluesky's own status page, and the summary JSON it serves from Instatus. */
+/** Bluesky's own status page, linked for the servers Bluesky runs. */
 export const BLUESKY_STATUS_URL = "https://status.bsky.app";
-export const BLUESKY_SUMMARY_URL = `${BLUESKY_STATUS_URL}/summary.json`;
 
 export interface PdsHealth {
 	/**
-	 * False only when the server has been failing continuously long enough to be a durable outage
-	 * and, for a Bluesky-run server, Bluesky's status page confirms it. True while a brief failure
-	 * is being retried through. Informational only — never a refusal.
+	 * False only after a durable outage — continuous probe failure past the notice window — so a
+	 * brief failure being retried through never draws a banner. Informational only.
 	 */
 	reachable: boolean;
 	/** When a reported outage began, or null whenever `reachable` is true. */
 	downSince: string | null;
-	/** Where to see what is known about an outage, or null when we know of nowhere. */
+	/** Bluesky's status page for Bluesky-run servers, or null where we know no status page. */
 	statusUrl: string | null;
 	/**
-	 * Whether the server answered `/account` on its last probe, so Settings only links to an
-	 * account page that exists. Starts false until a background probe has answered.
+	 * Whether the server answered `/account`, so Settings only links to an account page that
+	 * exists. Starts false until a background probe has answered; kept through failed probes.
 	 */
 	accountPage: boolean;
 }
@@ -96,7 +83,6 @@ export interface PdsHealth {
 export interface PdsHealthOptions {
 	now?: number;
 	fetchImpl?: typeof fetch;
-	statusFetchImpl?: typeof fetch;
 	/**
 	 * By default a due probe runs in the background and this function answers from memory at once.
 	 * Pass `false` in a test to await the probe and read its answer in the returned value.
@@ -115,10 +101,7 @@ interface Remembered {
 	failingSince: number | null;
 	accountPage: boolean;
 	detail: string;
-	statusCheckedAt: number | null;
-	statusCorroborates: boolean;
-	statusNoticeUrl: string | null;
-	lastSuppressedLogAt: number | null;
+	/** Whether `reachable: false` has been emitted for this streak (for the transition log). */
 	downReported: boolean;
 }
 
@@ -126,20 +109,6 @@ const byOrigin = new Map<string, Remembered>();
 
 /** A probe already in progress, shared by every read of the same origin. */
 const inFlight = new Map<string, Promise<Remembered>>();
-
-interface StatusSummaryAnswer {
-	checkedAt: number;
-	corroborates: boolean;
-	noticeUrl: string | null;
-	failed: boolean;
-}
-
-/**
- * Bluesky's `summary.json` is about one page, not one PDS origin, so every Bluesky origin shares
- * one read per TTL. Keyed by fetch function so two suites never share a scripted answer.
- */
-const statusSummaryCache = new WeakMap<typeof fetch, StatusSummaryAnswer>();
-const statusSummaryInFlight = new WeakMap<typeof fetch, Promise<StatusSummaryAnswer>>();
 
 /**
  * The status page for a server, when we know one.
@@ -157,8 +126,8 @@ export function statusPageFor(pdsUrl: string): string | null {
 }
 
 /**
- * Ask whether an identity's server is down in a way worth telling the person about, refreshing
- * in the background and answering from memory.
+ * Ask whether an identity's server is having a durable outage worth telling the person about,
+ * refreshing in the background and answering from memory.
  *
  * ⚠️ **Per origin, not per person.** Thousands of creators share one Bluesky PDS host, and an
  * outage is a fact about the host, so its failure streak is remembered by origin. The memory is
@@ -175,9 +144,8 @@ export async function pdsHealth(
 		return null;
 	}
 	const now = opts.now ?? Date.now();
-	const baseStatusUrl = statusPageFor(pdsUrl);
+	const statusUrl = statusPageFor(pdsUrl);
 	const doFetch = opts.fetchImpl ?? fetch;
-	const statusFetch = opts.statusFetchImpl ?? fetch;
 	const retryPauseMs = opts.retryPauseMs ?? (opts.fetchImpl ? 0 : PROBE_RETRY_PAUSE_MS);
 
 	let remembered = byOrigin.get(origin);
@@ -190,16 +158,7 @@ export async function pdsHealth(
 	if (due) {
 		let pending = inFlight.get(origin);
 		if (!pending) {
-			const needsStatusPage = baseStatusUrl !== null;
-			pending = runProbe(
-				origin,
-				needsStatusPage,
-				doFetch,
-				statusFetch,
-				now,
-				retryPauseMs,
-				opts.assertUrl,
-			).finally(() => {
+			pending = runProbe(origin, doFetch, now, retryPauseMs, opts.assertUrl).finally(() => {
 				if (inFlight.get(origin) === pending) inFlight.delete(origin);
 			});
 			inFlight.set(origin, pending);
@@ -214,106 +173,78 @@ export async function pdsHealth(
 
 	if (!remembered) {
 		// A cold cache never calls a server down: a background probe is finding out now.
-		return { reachable: true, downSince: null, statusUrl: baseStatusUrl, accountPage: false };
+		return { reachable: true, downSince: null, statusUrl, accountPage: false };
 	}
-	return assess(origin, remembered, baseStatusUrl, now);
-}
 
-/** Turn one origin's remembered probe state into what the banner may show. */
-function assess(
-	origin: string,
-	m: Remembered,
-	baseStatusUrl: string | null,
-	now: number,
-): PdsHealth {
-	const probeRecent = now - m.lastProbeAt >= 0 && now - m.lastProbeAt <= RECENT_PROBE_MS;
+	const probeRecent =
+		now - remembered.lastProbeAt >= 0 && now - remembered.lastProbeAt <= RECENT_PROBE_MS;
 	const failingLongEnough =
-		m.failingSince !== null && now - m.failingSince >= PDS_OUTAGE_NOTICE_AFTER_MS;
-	let reportDown = !m.lastProbeOk && failingLongEnough && probeRecent;
-
-	if (reportDown && baseStatusUrl !== null) {
-		// The banner links to Bluesky's status page, so Bluesky's status page must show a problem
-		// for that banner to be honest — and the corroboration must be fresh.
-		const statusFresh =
-			m.statusCheckedAt !== null &&
-			now - m.statusCheckedAt >= 0 &&
-			now - m.statusCheckedAt <= STATUS_RECENCY_MS;
-		if (!statusFresh || !m.statusCorroborates) {
-			reportDown = false;
-			if (
-				m.lastSuppressedLogAt === null ||
-				now - m.lastSuppressedLogAt >= PDS_OUTAGE_NOTICE_AFTER_MS
-			) {
-				m.lastSuppressedLogAt = now;
-				const minutes = Math.round((now - (m.failingSince ?? now)) / 60_000);
-				console.warn(
-					`[pds-health] ${origin} has failed probes for ${minutes} minutes (${m.detail}), ` +
-						`but Bluesky's status page is not reporting an active problem — ` +
-						`delaying records without showing a banner`,
-				);
-			}
-		}
-	}
+		remembered.failingSince !== null && now - remembered.failingSince >= PDS_OUTAGE_NOTICE_AFTER_MS;
+	const reportDown = !remembered.lastProbeOk && failingLongEnough && probeRecent;
 
 	if (!reportDown) {
+		remembered.downReported = false;
 		return {
 			reachable: true,
 			downSince: null,
-			statusUrl: baseStatusUrl,
-			accountPage: m.accountPage,
+			statusUrl,
+			accountPage: remembered.accountPage,
 		};
 	}
 
-	m.downReported = true;
+	if (!remembered.downReported) {
+		console.warn(
+			`[pds-health] ${origin} has failed every probe for ${Math.round(
+				(now - (remembered.failingSince ?? now)) / 60_000,
+			)} minutes (${remembered.detail}) — reporting the delay`,
+		);
+	}
+	remembered.downReported = true;
 	return {
 		reachable: false,
-		downSince: new Date(m.failingSince ?? now).toISOString(),
-		statusUrl: m.statusNoticeUrl ?? baseStatusUrl,
-		accountPage: m.accountPage,
+		downSince: new Date(remembered.failingSince ?? now).toISOString(),
+		statusUrl,
+		accountPage: remembered.accountPage,
 	};
 }
 
 async function runProbe(
 	origin: string,
-	needsStatusPage: boolean,
 	doFetch: typeof fetch,
-	statusFetch: typeof fetch,
 	now: number,
 	retryPauseMs: number,
 	assertUrl?: (url: URL) => Promise<void>,
 ): Promise<Remembered> {
 	const previous = byOrigin.get(origin);
-	const [health, accountPage, status] = await Promise.all([
+	const [health, accountPage] = await Promise.all([
 		answeringProbe(origin, doFetch, retryPauseMs, assertUrl),
 		answersAccountPage(origin, doFetch, assertUrl),
-		needsStatusPage ? readBlueskyStatus(statusFetch, now) : Promise.resolve(null),
 	]);
 
 	let next: Remembered;
 	if (health.ok) {
-		if (previous?.downReported || (previous && !previous.lastProbeOk)) {
-			console.log(`[pds-health] ${origin} is answering again after ${health.detail}`);
+		if (previous && !previous.lastProbeOk) {
+			console.log(
+				`[pds-health] ${origin} answered again (${health.detail})` +
+					`${previous.downReported ? " — clearing the notice" : " — blip bridged, no notice was shown"}`,
+			);
 		}
 		next = {
 			lastProbeAt: now,
 			lastProbeOk: true,
 			failingSince: null,
-			accountPage,
+			accountPage: previous?.accountPage || accountPage,
 			detail: health.detail,
-			statusCheckedAt: status?.checkedAt ?? null,
-			statusCorroborates: status?.corroborates ?? false,
-			statusNoticeUrl: status?.noticeUrl ?? null,
-			lastSuppressedLogAt: previous?.lastSuppressedLogAt ?? null,
 			downReported: false,
 		};
 	} else {
 		const continuing =
 			previous !== undefined && !previous.lastProbeOk && previous.failingSince !== null;
 		if (!continuing) {
-			// A streak is logged once when it starts; what it turns into is decided later by time.
+			// Log once when a failure streak starts, not on every 30-second recheck.
 			console.warn(
-				`[pds-health] ${origin} is not answering ${PROBE_PATH} (${health.detail}) — ` +
-					`holding the notice and rechecking in the background`,
+				`[pds-health] ${origin} failed ${PROBE_PATH} (${health.detail}) — ` +
+					`bridging quietly and rechecking in the background`,
 			);
 		}
 		next = {
@@ -324,10 +255,6 @@ async function runProbe(
 			// the server does serve over one bad connection.
 			accountPage: previous?.accountPage || accountPage,
 			detail: health.detail,
-			statusCheckedAt: status?.checkedAt ?? previous?.statusCheckedAt ?? null,
-			statusCorroborates: status?.corroborates ?? previous?.statusCorroborates ?? false,
-			statusNoticeUrl: status?.noticeUrl ?? previous?.statusNoticeUrl ?? null,
-			lastSuppressedLogAt: previous?.lastSuppressedLogAt ?? null,
 			downReported: previous?.downReported ?? false,
 		};
 	}
@@ -346,9 +273,10 @@ interface Probe {
  * Ask the probe door, once.
  *
  * ⚠️ **Any answer below 500 means the server is answering.** A 4xx is a live server refusing
- * this particular ask, and a 3xx is a live server pointing somewhere else (`redirect: "manual"`
- * through `fetchPublicUrl`, so no redirect is ever followed). A 5xx is a server that answered
- * and could not serve. `fetchPublicUrl` also refuses a private or link-local PDS address.
+ * this particular ask (a 429 rate limit is not an outage), and a 3xx is a live server pointing
+ * somewhere else (`redirect: "manual"` through `fetchPublicUrl`, so no redirect is followed).
+ * A 5xx is a server that answered and could not serve. `fetchPublicUrl` also refuses a private
+ * or link-local PDS address before connecting.
  */
 async function probe(
 	origin: string,
@@ -384,115 +312,6 @@ async function answeringProbe(
 		await new Promise((resolve) => setTimeout(resolve, retryPauseMs));
 	}
 	return probe(origin, doFetch, assertUrl);
-}
-
-/**
- * Whether Bluesky's status page is currently showing an active incident or an in-progress
- * maintenance, and a URL on `status.bsky.app` for it.
- *
- * Only `INPROGRESS` maintenances count: `activeMaintenances` in Instatus also lists
- * `NOTSTARTEDYET` windows that have not begun, and nobody clicking the status link should meet
- * a banner about maintenance that starts next week. When `summary.json` cannot be read or
- * answered nonsense, the answer is false — silence is the safe failure direction.
- */
-async function readBlueskyStatus(doFetch: typeof fetch, now: number): Promise<StatusSummaryAnswer> {
-	const cached = statusSummaryCache.get(doFetch);
-	if (
-		cached &&
-		now >= cached.checkedAt &&
-		now - cached.checkedAt < (cached.failed ? STATUS_FAILURE_TTL_MS : STATUS_SUMMARY_TTL_MS)
-	) {
-		return cached;
-	}
-	const running = statusSummaryInFlight.get(doFetch);
-	if (running) return running;
-
-	const pending = (async () => {
-		try {
-			const res = await doFetch(BLUESKY_SUMMARY_URL, {
-				signal: AbortSignal.timeout(PING_TIMEOUT_MS),
-				keepalive: false,
-				redirect: "manual",
-			});
-			if (res.status !== 200) {
-				await res.body?.cancel();
-				throw new Error(`status page answered ${res.status}`);
-			}
-			const bytes = await readLimited(res, MAX_SUMMARY_BYTES);
-			const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
-			const { corroborates, noticeUrl } = corroborationFromSummary(parsed);
-			const answer: StatusSummaryAnswer = {
-				checkedAt: now,
-				corroborates,
-				noticeUrl,
-				failed: false,
-			};
-			statusSummaryCache.set(doFetch, answer);
-			return answer;
-		} catch (err) {
-			const answer: StatusSummaryAnswer = {
-				checkedAt: now,
-				corroborates: false,
-				noticeUrl: null,
-				failed: true,
-			};
-			statusSummaryCache.set(doFetch, answer);
-			console.warn(
-				`[pds-health] could not read Bluesky's status summary (${err instanceof Error ? err.message : String(err)}); ` +
-					`not corroborating a banner`,
-			);
-			return answer;
-		}
-	})();
-	statusSummaryInFlight.set(doFetch, pending);
-	try {
-		return await pending;
-	} finally {
-		if (statusSummaryInFlight.get(doFetch) === pending) {
-			statusSummaryInFlight.delete(doFetch);
-		}
-	}
-}
-
-function corroborationFromSummary(body: unknown): {
-	corroborates: boolean;
-	noticeUrl: string | null;
-} {
-	if (!body || typeof body !== "object") return { corroborates: false, noticeUrl: null };
-	const summary = body as Record<string, unknown>;
-	const incidents = Array.isArray(summary.activeIncidents) ? summary.activeIncidents : [];
-	const activeIncident = incidents.find(
-		(entry): entry is Record<string, unknown> =>
-			!!entry &&
-			typeof entry === "object" &&
-			typeof (entry as Record<string, unknown>).status === "string" &&
-			["INVESTIGATING", "IDENTIFIED", "MONITORING"].includes(
-				(entry as Record<string, unknown>).status as string,
-			),
-	);
-	const maintenances = Array.isArray(summary.activeMaintenances) ? summary.activeMaintenances : [];
-	const activeMaintenance = maintenances.find(
-		(entry): entry is Record<string, unknown> =>
-			!!entry &&
-			typeof entry === "object" &&
-			(entry as Record<string, unknown>).status === "INPROGRESS",
-	);
-
-	const notice = activeIncident ?? activeMaintenance;
-	if (!notice) return { corroborates: false, noticeUrl: null };
-	const rawUrl = typeof notice.url === "string" ? notice.url : null;
-	const safeUrl = rawUrl !== null && isOnBlueskyStatusOrigin(rawUrl) ? rawUrl : BLUESKY_STATUS_URL;
-	return { corroborates: true, noticeUrl: safeUrl };
-}
-
-/** A notice link is only used when it stays on Bluesky's own status page. */
-function isOnBlueskyStatusOrigin(raw: string): boolean {
-	try {
-		const url = new URL(raw);
-		return url.protocol === "https:" && url.origin === BLUESKY_STATUS_URL;
-	} catch {
-		return false;
-	}
 }
 
 /**
