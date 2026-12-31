@@ -36,7 +36,7 @@ import { eq, sql } from "drizzle-orm";
 import app from "../index";
 import { downloadAsset } from "./access-fixture";
 import { createAccount } from "./account-fixture";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountIds, purgeAccountsCreatedHere } from "./cleanup";
 import { handleOf } from "./handles";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 import { insertWork } from "./work-fixtures.js";
@@ -185,15 +185,16 @@ describe("Delivery-layer access", () => {
 	// The usernames carry a per-run suffix, so without this each run's rows stay in the
 	// shared dev database forever — including the simulated work_transcoding_jobs above, which
 	// the worker's boot-time resume sweep used to re-send as real jobs on every `make dev`.
-	// Works and posts must go first and by creator_id: both are ON DELETE SET NULL (a Work
-	// outlives its creator's account), so deleting the users alone orphans them instead.
+	// The shared purge takes the Works, posts, purchases and hosted identities a raw user
+	// delete would strand with a null owner — its dependency order is the whole point.
 	afterAll(async () => {
-		const owners = sql`SELECT id FROM users WHERE email IN (${sql.join([sql`${`${creatorName}@example.com`}`, sql`${`${userName}@example.com`}`], sql`, `)})`;
-		await db.execute(sql`DELETE FROM works WHERE creator_id IN (${owners})`);
-		await db.execute(sql`DELETE FROM posts WHERE creator_id IN (${owners})`);
-		await db.execute(
-			sql`DELETE FROM users WHERE email IN (${sql.join([sql`${`${creatorName}@example.com`}`, sql`${`${userName}@example.com`}`], sql`, `)})`,
-		);
+		const accounts = await db
+			.select({ id: users.id })
+			.from(users)
+			.where(
+				sql`email IN (${sql.join([sql`${`${creatorName}@example.com`}`, sql`${`${userName}@example.com`}`], sql`, `)})`,
+			);
+		await purgeAccountIds(accounts.map((a) => a.id));
 	});
 
 	it("publishes a locked post and a free post over the same two items", async () => {});

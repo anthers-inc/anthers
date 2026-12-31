@@ -35,7 +35,7 @@ import { salesProblem } from "@anthers/shared/sale";
 import { normalizeTag } from "@anthers/shared/tags";
 import { workPreviewFor } from "@anthers/shared/work-preview";
 import { zValidator } from "@hono/zod-validator";
-import { and, asc, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { queueScansForWork } from "../../jobs/scan-media.js";
@@ -1034,6 +1034,7 @@ const worksRoutes = new Hono()
 				access: works.access,
 				takedownStatus: works.takedownStatus,
 				quarantineStatus: works.quarantineStatus,
+				notPublishedAt: works.notPublishedAt,
 				creatorId: works.creatorId,
 				sharerName: users.displayName,
 				sharerHandle: users.atprotoHandle,
@@ -1102,6 +1103,9 @@ const worksRoutes = new Hono()
 			.where(
 				and(
 					eq(works.visibility, "released"),
+					// A Work removed at the rating standard's not-published line is out of every
+					// listing, this commons included.
+					isNull(works.notPublishedAt),
 					eq(works.streamEnabled, true),
 					openToEveryone(works.access),
 					notBlockedBy(userId, works.creatorId),
@@ -1185,6 +1189,11 @@ const worksRoutes = new Hono()
 		// drafts of a Work they share; nobody else does.
 		if (userId == null) conditions.push(eq(works.visibility, "released"));
 		else conditions.push(or(eq(works.visibility, "released"), workOwnedBy(userId)) as SQL);
+		// 🚨 A Work removed at the rating standard's not-published line is out of every
+		// listing. Its owner still meets it here — the Work is theirs, and the appeal and its
+		// record are theirs to see — and nobody else does.
+		if (userId == null) conditions.push(isNull(works.notPublishedAt));
+		else conditions.push(or(isNull(works.notPublishedAt), workOwnedBy(userId)) as SQL);
 		if (type) conditions.push(eq(works.type, type));
 		// 🚨 A creator profile is one of the non-feed surfaces the wiki's *Content Standards* left open, and it is
 		// settled: a user who has not opted in meets nothing at all rather than an
@@ -1307,6 +1316,7 @@ const worksRoutes = new Hono()
 					eq(works.visibility, "released"),
 					eq(works.takedownStatus, "active"),
 					eq(works.quarantineStatus, "none"),
+					isNull(works.notPublishedAt),
 					sql`EXISTS (
 						SELECT 1 FROM jsonb_array_elements(COALESCE(${works.credits}, '[]'::jsonb)) AS credit
 						WHERE credit->>'contributor' = ${account.atprotoDid}

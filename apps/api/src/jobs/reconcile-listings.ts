@@ -84,6 +84,7 @@ export async function reconcileListings(sinks: SweepSinks = {}): Promise<void> {
 					${works.visibility} <> 'released'
 					OR ${works.takedownStatus} <> 'active'
 					OR ${works.quarantineStatus} = 'quarantined'
+					OR ${works.notPublishedAt} IS NOT NULL
 					OR ${works.maturity} NOT IN ('general', 'mature')
 					OR ${works.releasedAt} IS NULL
 					OR ${works.creatorId} IS NULL
@@ -113,6 +114,7 @@ export async function reconcileListings(sinks: SweepSinks = {}): Promise<void> {
 							eq(works.visibility, "released"),
 							eq(works.takedownStatus, "active"),
 							eq(works.quarantineStatus, "none"),
+							isNull(works.notPublishedAt),
 							isNotNull(works.releasedAt),
 							sql`${works.maturity} IN ('general', 'mature')`,
 						),

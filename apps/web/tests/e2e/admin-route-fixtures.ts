@@ -122,6 +122,13 @@ export const ADMIN_ROUTES: AdminRoute[] = [
 		content: "No open appeals.",
 	},
 	{
+		path: "/moderation/not-published-appeals",
+		nav: "Not-Published Appeals",
+		title: "Not-Published Appeals — Anthers Admin",
+		heading: "Not-Published Appeals",
+		content: "No open appeals.",
+	},
+	{
 		path: "/moderation/people",
 		nav: "People",
 		title: "People — Anthers Admin",
@@ -354,6 +361,8 @@ const MODERATION_QUEUE = {
 };
 
 const RATING_APPEALS = { appeals: [], total: 0, hasMore: false, limit: 100 };
+
+const NOT_PUBLISHED_APPEALS = { appeals: [], total: 0, hasMore: false, limit: 100 };
 
 const PEOPLE = { people: [], total: 0, hasMore: false };
 
@@ -696,6 +705,7 @@ export type AdminReadKey =
 	| "moderationQueue"
 	| "blocklist"
 	| "ratingAppeals"
+	| "notPublishedAppeals"
 	| "people"
 	| "person"
 	| "jobs"
@@ -746,6 +756,7 @@ function keyFor(url: URL): AdminReadKey | null {
 	if (path === "/api/admin/moderation") return "moderationQueue";
 	if (path === "/api/admin/noun-blocklist") return "blocklist";
 	if (path === "/api/admin/rating-appeals") return "ratingAppeals";
+	if (path === "/api/admin/not-published-appeals") return "notPublishedAppeals";
 	if (path === "/api/admin/people") return "people";
 	if (/^\/api\/admin\/people\/\d+$/.test(path)) return "person";
 	if (path === "/api/admin/jobs") return "jobs";
@@ -807,6 +818,8 @@ function defaultFor(key: AdminReadKey, url: URL): AdminReadValue {
 			return BLOCKLIST;
 		case "ratingAppeals":
 			return RATING_APPEALS;
+		case "notPublishedAppeals":
+			return NOT_PUBLISHED_APPEALS;
 		case "people":
 			return PEOPLE;
 		case "person":

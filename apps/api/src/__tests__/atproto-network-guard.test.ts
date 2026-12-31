@@ -17,7 +17,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db";
-import { atprotoSessions, hostedAccounts, users } from "@anthers/db/schema";
+import { atprotoSessions, hostedAccounts, hostedIdentities, users } from "@anthers/db/schema";
 import { eq, inArray } from "drizzle-orm";
 import {
 	atprotoWriteRefusal,
@@ -203,7 +203,12 @@ describe("the identity server Anthers hosts", () => {
 		const dids: string[] = [];
 
 		afterAll(async () => {
-			if (dids.length) await db.delete(hostedAccounts).where(inArray(hostedAccounts.did, dids));
+			// Both halves of the identity: removing the credential row first leaves the watch
+			// row with no `user_id` route for the account purge to find it by.
+			if (dids.length) {
+				await db.delete(hostedAccounts).where(inArray(hostedAccounts.did, dids));
+				await db.delete(hostedIdentities).where(inArray(hostedIdentities.did, dids));
+			}
 		});
 
 		/** The DID of the account a case just made, for the row it has to seed. */

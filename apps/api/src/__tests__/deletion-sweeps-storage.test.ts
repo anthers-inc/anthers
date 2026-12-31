@@ -43,7 +43,7 @@ import { deleteExpiredSessions } from "../services/auth.js";
 import { saveOnPurchase } from "../services/library.js";
 import { storage } from "../services/storage/index.js";
 import { createAccount } from "./account-fixture";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountsCreatedHere, purgeHostedIdentityDids } from "./cleanup";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 import { insertWork } from "./work-fixtures.js";
 
@@ -52,18 +52,21 @@ purgeAccountsCreatedHere();
 
 const SUFFIX = `del${Date.now().toString(36)}`;
 const created: number[] = [];
+/** The DIDs those accounts held — the erased ones' identities outlive them by design. */
+const dids: string[] = [];
 // Per-call, because two fixtures in one suite otherwise collide on users_username_unique.
 let userSeq = 0;
 
 async function makeUser(name: string, extra: Record<string, unknown> = {}): Promise<number> {
 	userSeq += 1;
 	const tag = `${name}${userSeq}_${SUFFIX}`;
-	const { userId } = await createAccount(tag, {
+	const { userId, did } = await createAccount(tag, {
 		email: `${tag}@example.test`,
 		emailVerified: true,
 		fields: { creatorMode: true, ...extra },
 	});
 	created.push(userId);
+	dids.push(did);
 	return userId;
 }
 
@@ -76,6 +79,9 @@ afterAll(async () => {
 		await db.delete(works).where(inArray(works.creatorId, created));
 		await db.delete(users).where(inArray(users.id, created));
 	}
+	// The accounts this suite erased are already gone from `users`, so the hosted rows
+	// their erasure kept go by the DIDs recorded when the accounts were made.
+	await purgeHostedIdentityDids(dids);
 });
 
 describe("account deletion sweeps object storage", () => {

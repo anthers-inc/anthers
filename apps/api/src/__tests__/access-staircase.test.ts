@@ -50,6 +50,7 @@ function accessible(key: string): AccessibleWork {
 		maturity: "general",
 		takedownStatus: "active",
 		quarantineStatus: "none",
+		notPublishedAt: null,
 		type: "text",
 	};
 }

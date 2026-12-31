@@ -102,6 +102,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	await db.execute(sql`DELETE FROM hosted_accounts WHERE did IN (${deferDid}, ${strandDid})`);
+	// The stranded identity's erasure kept its watch row on purpose, and the account that
+	// held it is gone — take both halves of the identity by the DIDs this suite made.
+	await db.execute(sql`DELETE FROM hosted_identities WHERE did IN (${deferDid}, ${strandDid})`);
 });
 
 describe("an account holding a handle Anthers issued", () => {

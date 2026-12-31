@@ -112,6 +112,7 @@ describe("GET /email-library — the catalog", () => {
 				"sign-in-code",
 				"admin-sign-in-code",
 				"admin-invitation",
+				"export-link",
 				"dmca-acknowledgment",
 				"dmca-rejection",
 				"dmca-counter-notice",

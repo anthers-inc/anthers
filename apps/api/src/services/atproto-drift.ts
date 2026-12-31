@@ -290,6 +290,7 @@ export async function driftReport(
 			visibility: works.visibility,
 			takedownStatus: works.takedownStatus,
 			quarantineStatus: works.quarantineStatus,
+			notPublishedAt: works.notPublishedAt,
 			maturity: works.maturity,
 			streamEnabled: works.streamEnabled,
 			downloadEnabled: works.downloadEnabled,

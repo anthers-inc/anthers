@@ -169,14 +169,16 @@ export const purchases = pgTable(
 		// a won dispute flips it back because the money came back.
 		status: text("status").notNull().default("pending"), // pending | completed | failed | refunded | disputed
 		// ── Delivery & refunds (`0018`) ──────────────────────────────────────────
-		// When this buyer first pulled the actual payload down. Null = never
-		// downloaded, and that distinction is what the refund policy turns on: the
-		// cap applies only to refunds *after* download, because the un-sendable
-		// bytes are the loss it exists to bound (Terms of Service § Refunds).
+		// When this buyer first received the Work's content. Null = never
+		// delivered, and that distinction is what the refund policy turns on: the
+		// cap applies only to refunds after delivery, because the content the
+		// buyer has already received is the loss it exists to bound.
 		//
-		// Stamped by the asset-download route only — not by streaming. `works.
-		// download_count` is a Work-wide counter and cannot answer "did *this*
-		// buyer download it", which is the question the cap needs.
+		// Stamped by every route that hands over the full content: an asset
+		// download, a stream, a page or section read, or a text or image Work's
+		// detail. `works.download_count` is a Work-wide counter and cannot
+		// answer "did *this* buyer receive it", which is the question the cap
+		// needs.
 		downloadedAt: timestamp("downloaded_at", { withTimezone: true }),
 		refundedAt: timestamp("refunded_at", { withTimezone: true }), // Who caused the refund, and it is NOT decoration: a platform-initiated
 		// refund (a takedown, a defect, a charge the buyer never made) refunds

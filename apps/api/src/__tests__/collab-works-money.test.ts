@@ -32,7 +32,7 @@ import {
 import { PUBLIC_ACCESS_PRICE, timePoolFor } from "@anthers/shared/constants";
 import { calculateFees } from "@anthers/shared/fees";
 import Decimal from "decimal.js";
-import { eq, inArray } from "drizzle-orm";
+import { desc, eq, gt, inArray } from "drizzle-orm";
 import type Stripe from "stripe";
 import app from "../index";
 import { computeMonth } from "../jobs/distribute-pool";
@@ -48,6 +48,23 @@ import { insertWork } from "./work-fixtures";
 
 await ensureAnthersLadder();
 purgeAccountsCreatedHere();
+
+/**
+ * High-water marks for the rows that outlive the account purge only by id: the purge runs
+ * first and nulls `purchase_id`, `creator_id`, `dispute_id` and `user_id` before this
+ * file's teardown can select on them.
+ */
+const water = (async () => {
+	const [n, d] = await Promise.all([
+		db
+			.select({ id: creatorNettings.id })
+			.from(creatorNettings)
+			.orderBy(desc(creatorNettings.id))
+			.limit(1),
+		db.select({ id: disputes.id }).from(disputes).orderBy(desc(disputes.id)).limit(1),
+	]);
+	return { nettings: n[0]?.id ?? 0, disputes: d[0]?.id ?? 0 };
+})();
 
 const ORIGIN = "http://localhost:3000";
 const RUN = crypto.randomUUID().slice(0, 8);
@@ -230,8 +247,12 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	setStripeClient(realClient);
+	const mark = await water;
+	// The nettings and the dispute outlive their accounts by design and the purge has
+	// already nulled the columns that name them, so they go by the id marks.
+	await db.delete(creatorNettings).where(gt(creatorNettings.id, mark.nettings));
+	await db.delete(disputes).where(gt(disputes.id, mark.disputes));
 	if (purchaseIds.length > 0) {
-		await db.delete(creatorNettings).where(inArray(creatorNettings.purchaseId, purchaseIds));
 		await db.delete(creatorCredits).where(inArray(creatorCredits.purchaseId, purchaseIds));
 		await db.delete(purchases).where(inArray(purchases.id, purchaseIds));
 	}

@@ -59,6 +59,38 @@ describe("previewRoute", () => {
 		});
 	});
 
+	it("names the Project a creator's Project page is about, at its @handle address", () => {
+		expect(previewRoute("/@parkerhdavis.com/meadow")).toEqual({
+			kind: "project",
+			param: "meadow",
+			canonicalPath: "/@parkerhdavis.com/meadow",
+		});
+	});
+
+	it("tolerates a trailing slash on a Project page", () => {
+		expect(previewRoute("/@parkerhdavis.com/meadow/")).toEqual({
+			kind: "project",
+			param: "meadow",
+			canonicalPath: "/@parkerhdavis.com/meadow",
+		});
+	});
+
+	it("reads a creator-scoped Work address as the Work card, canonical to /works", () => {
+		expect(previewRoute("/@parkerhdavis.com/works/a-quiet-year-12")).toEqual({
+			kind: "work",
+			param: "a-quiet-year-12",
+			canonicalPath: "/works/a-quiet-year-12",
+		});
+	});
+
+	it("reads a creator-scoped post address as the post card, canonical to /posts", () => {
+		expect(previewRoute("/@parkerhdavis.com/posts/hello-there-534000269")).toEqual({
+			kind: "post",
+			param: "hello-there-534000269",
+			canonicalPath: "/posts/hello-there-534000269",
+		});
+	});
+
 	it("reads a share link's token, because that is the address a sharer pastes", () => {
 		expect(previewRoute("/s/8367cc846696bd9cd5abef363e3b6fd1")).toEqual({
 			kind: "share",
@@ -93,8 +125,10 @@ describe("previewRoute", () => {
 			"/posts/a/b",
 			"/@",
 			"/@/",
-			"/@a/b",
-			"/@handle/extra",
+			"/@a/b/c",
+			"/@a/works/b/c",
+			"/@a/posts/b/c",
+			"/@handle/extra/more",
 			"/s",
 			"/s/",
 			"/s/tok/extra",

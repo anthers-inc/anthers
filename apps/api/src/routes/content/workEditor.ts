@@ -19,7 +19,13 @@ import {
 	workTranscodingJobs,
 } from "@anthers/db/schema";
 import { hasSourceSet, isGoodsType, isOwnThumbnail } from "@anthers/shared/content";
-import { gridFor, maturityLabel, releaseRatingRefusal } from "@anthers/shared/content-rating";
+import {
+	contentNoteLabel,
+	gridFor,
+	maturityLabel,
+	notPublishedRow,
+	releaseRatingRefusal,
+} from "@anthers/shared/content-rating";
 import { salesProblem } from "@anthers/shared/sale";
 import { zValidator } from "@hono/zod-validator";
 import { and, countDistinct, desc, eq, inArray } from "drizzle-orm";
@@ -34,7 +40,9 @@ import {
 	appealsForWork,
 	declaredRating,
 	declareRating,
+	fileNotPublishedAppeal,
 	fileRatingAppeal,
+	notPublishedAppealsForWork,
 	previewDeclaredRating,
 	ratingOf,
 	resetRatingForTypeChange,
@@ -87,6 +95,7 @@ import {
 	createAssetSchema,
 	deleteWorkQuerySchema,
 	IMAGE_THUMBNAIL_REFUSAL,
+	notPublishedAppealSchema,
 	physicalListingSchema,
 	ratingAppealSchema,
 	sourceFilesSchema,
@@ -278,6 +287,27 @@ const workEditorRoutes = new Hono()
 					error: `Anthers isn't accepting ${rung} work at the moment, so a released Work can't be rated ${rung}. Make this Work private and the rating will save — it will keep it until ${rung} reopens.`,
 					code: "maturity_rung_closed",
 					rung: declaring,
+				},
+				409,
+			);
+		}
+
+		// 🚨 **A live Work may not be answered at the not-published line in place either, and
+		// for a sharper reason than the closed rung.** The line sits above every rung and its
+		// consequence is the removal itself, which is an operator's act with a record and an
+		// appeal in `services/content-rating.ts` — not something a save can perform. Storing
+		// the answer on a Work that stays released would leave it listed and reachable while
+		// its own matrix says it is not published here, which is the one state the standard
+		// forbids. Refused before anything is written, and the message says what to do: make
+		// the Work private and the answer will stick, and release will then refuse it naming
+		// the row.
+		const declaredLine = notPublishedRow(data.maturityRows, gridFor(work.type));
+		if (work.visibility !== "private" && data.visibility !== "private" && declaredLine) {
+			return c.json(
+				{
+					error: `This Work can't be answered at the not-published line while it is out. Its ${contentNoteLabel(declaredLine)} row is at the line where work isn't published on Anthers. Make the Work private and the answer will save.`,
+					code: "maturity_not_published",
+					row: declaredLine,
 				},
 				409,
 			);
@@ -965,6 +995,78 @@ const workEditorRoutes = new Hono()
 			}
 			if (result === "not-a-change") {
 				return c.json({ error: "That is the rating it already has.", code: "not_a_change" }, 400);
+			}
+			if (result === "already-open") {
+				return c.json(
+					{ error: "You already have an appeal open on this Work.", code: "already_open" },
+					409,
+				);
+			}
+			return c.json({ appeal: result }, 201);
+		},
+	)
+
+	/**
+	 * A Work's appeals against a removal at the not-published line — the creator's own record
+	 * of what they contested and how it was answered.
+	 *
+	 * Owner-only, and it returns the operator's resolution note rather than only the outcome,
+	 * on the same reasoning the rating appeals read gives: an appeal refused with no answer is
+	 * the version of this feature that teaches creators not to bother filing one.
+	 */
+	.get("/works/:id/not-published-appeals", requireAuth, async (c) => {
+		const user = c.get("user");
+		const id = Number(c.req.param("id"));
+		const [item] = await db
+			.select({ id: works.id })
+			.from(works)
+			.where(and(eq(works.id, id), workOwnedBy(user.id)))
+			.limit(1);
+		if (!item) return c.json({ error: "Work not found" }, 404);
+		return c.json({ appeals: await notPublishedAppealsForWork(id) });
+	})
+
+	/**
+	 * Appealing an operator's removal of this Work at the not-published line.
+	 *
+	 * 🚨 **The removal is the largest consequence the rating standard can impose, and this is
+	 * the way back from it.** A removed Work is not listed and nobody can reach it, so an
+	 * over-cautious call is total rather than partial; a removal with no contest would leave
+	 * that judgment on one operator with no way to argue it. The operator's queue is
+	 * `/api/admin/not-published-appeals`, and the answer is read back from the get route
+	 * beside this one.
+	 */
+	.post(
+		"/works/:id/not-published-appeals",
+		requireAuth,
+		zValidator("json", notPublishedAppealSchema),
+		async (c) => {
+			const user = c.get("user");
+			const id = Number(c.req.param("id"));
+			const [work] = await db
+				.select()
+				.from(works)
+				.where(and(eq(works.id, id), workOwnedBy(user.id)))
+				.limit(1);
+			if (!work) return c.json({ error: "Work not found" }, 404);
+
+			const { statement } = c.req.valid("json");
+			const result = await fileNotPublishedAppeal({
+				work,
+				creatorId: user.id,
+				statement,
+			});
+
+			// Each refusal is something the creator can act on, so each gets its own sentence
+			// rather than one generic 400.
+			if (result === "not-removed") {
+				return c.json(
+					{
+						error: "This Work hasn't been removed, so there is nothing to appeal.",
+						code: "not_removed",
+					},
+					409,
+				);
 			}
 			if (result === "already-open") {
 				return c.json(

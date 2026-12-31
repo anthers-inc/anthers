@@ -311,9 +311,10 @@ async function stickersDirectedIn(userId: number, billingCycle: string): Promise
  * The creator of a Work or post a user can see, or null when there is nothing public there.
  *
  * ⚠️ **Only something already in front of people can carry a Sticker.** A private Work, a
- * draft post, a Work taken down or quarantined — none of them was put there by somebody set
- * up to be paid, and a Sticker on one would direct money at a subject no user could have
- * found. Answered as absent rather than refused, so a guessed id learns nothing.
+ * draft post, a Work taken down, quarantined or removed at the rating standard's not-published
+ * line — none of them was put there by somebody set up to be paid, and a Sticker on one would
+ * direct money at a subject no user could have found. Answered as absent rather than refused,
+ * so a guessed id learns nothing.
  */
 async function publicCreatorOf(kind: "work" | "post", id: number): Promise<number | null> {
 	if (kind === "work") {
@@ -326,6 +327,7 @@ async function publicCreatorOf(kind: "work" | "post", id: number): Promise<numbe
 					eq(works.visibility, "released"),
 					eq(works.takedownStatus, "active"),
 					ne(works.quarantineStatus, "quarantined"),
+					isNull(works.notPublishedAt),
 				),
 			)
 			.limit(1);

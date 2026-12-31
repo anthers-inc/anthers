@@ -6,8 +6,14 @@
  * what the suite proves is that the slices arrive in order and nothing is skipped
  * or doubled at the 8 MiB boundary the user uses.
  */
-import { describe, expect, it } from "bun:test";
-import { type SessionPartPutter, uploadSessionPlan, wholeFileSha256Hex } from "./upload";
+import { afterEach, describe, expect, it } from "bun:test";
+import type { NativeRuntime, NativeTransportRequest, NativeTransportResponse } from "./rpc";
+import {
+	type SessionPartPutter,
+	uploadMediaFile,
+	uploadSessionPlan,
+	wholeFileSha256Hex,
+} from "./upload";
 
 function patternBytes(size: number): Uint8Array<ArrayBuffer> {
 	const bytes = new Uint8Array(new ArrayBuffer(size));
@@ -174,5 +180,106 @@ describe("uploadSessionPlan", () => {
 		expect(putted).toEqual([36]);
 		expect(reported[0]).toBe(64);
 		expect(reported.at(-1)).toBe(100); // the runner's own final announcement
+	});
+});
+
+describe("uploads through the shell transport", () => {
+	const g = globalThis as {
+		__ANTHERS_NATIVE__?: NativeRuntime;
+		__ANTHERS_DESKTOP__?: NativeRuntime;
+	};
+	const realFetch = globalThis.fetch;
+	const text = (value: string) => new TextEncoder().encode(value);
+	const jsonAnswer = (value: unknown, status = 200): NativeTransportResponse => ({
+		status,
+		headers: { "content-type": "application/json" },
+		body: text(JSON.stringify(value)),
+	});
+	const throwingToken = () => {
+		throw new Error("getToken must not be called when a transport is supplied");
+	};
+
+	afterEach(() => {
+		delete g.__ANTHERS_NATIVE__;
+		delete g.__ANTHERS_DESKTOP__;
+		globalThis.fetch = realFetch;
+	});
+
+	it("sends a session plan's part and completion through the transport, with progress and no token read", async () => {
+		const requests: NativeTransportRequest[] = [];
+		const reported: number[] = [];
+		g.__ANTHERS_NATIVE__ = {
+			platform: "desktop",
+			apiBaseUrl: "https://api.example",
+			getToken: throwingToken,
+			fetch: async (request) => {
+				requests.push(request);
+				if (request.method === "PUT") {
+					request.onUploadProgress?.(50, 100);
+					request.onUploadProgress?.(100, 100);
+					return { status: 200, headers: { ETag: "etag-1" }, body: new Uint8Array(0) };
+				}
+				return jsonAnswer({ key: "session-key" });
+			},
+		};
+
+		const key = await uploadSessionPlan(
+			new File([new Uint8Array(100)], "clip.mp4"),
+			{
+				sessionId: "s-shell",
+				partSize: 100,
+				parts: [{ number: 1, url: "https://storage.example/part1?sig=EXAMPLE" }],
+				held: [],
+				digest: "sha-example",
+			},
+			(p) => {
+				if (p != null) reported.push(p);
+			},
+		);
+
+		expect(key).toBe("session-key");
+		expect(requests.map((r) => [r.method, r.url, r.auth])).toEqual([
+			["PUT", "https://storage.example/part1?sig=EXAMPLE", "none"],
+			["POST", "https://api.example/api/content/media-upload/session/complete", "session"],
+		]);
+		expect(requests[0].body?.kind).toBe("blob");
+		expect(reported).toEqual([50, 100]);
+	});
+
+	it("sends a direct media upload through the transport and reports percent progress", async () => {
+		const requests: NativeTransportRequest[] = [];
+		const progress: Array<number | null> = [];
+		g.__ANTHERS_NATIVE__ = {
+			platform: "android",
+			apiBaseUrl: "https://api.example",
+			getToken: throwingToken,
+			fetch: async (request) => {
+				requests.push(request);
+				if (request.url.endsWith("/api/content/media-upload/session/start")) {
+					return jsonAnswer({ method: "direct", sessionId: null });
+				}
+				if (request.url.endsWith("/api/content/media-upload/direct")) {
+					request.onUploadProgress?.(40, 100);
+					request.onUploadProgress?.(100, 100);
+					return jsonAnswer({ key: "direct-key" });
+				}
+				throw new Error(`unexpected request ${request.method} ${request.url}`);
+			},
+		};
+
+		const key = await uploadMediaFile(
+			new File([new Uint8Array(32)], "clip.mp4", { type: "video/mp4" }),
+			"video",
+			9,
+			(p) => progress.push(p),
+		);
+
+		expect(key).toBe("direct-key");
+		expect(requests.map((r) => [r.method, r.url, r.auth])).toEqual([
+			["POST", "https://api.example/api/content/media-upload/session/start", "session"],
+			["POST", "https://api.example/api/content/media-upload/direct", "session"],
+		]);
+		expect(requests[1].body?.kind).toBe("form");
+		expect(progress).toEqual([null, 40, 100]);
 	});
 });
