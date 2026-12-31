@@ -13,7 +13,7 @@
  * exercised without mailing anything. The catalog itself is read from the real API, which is
  * the production template catalog; only the destination is mocked at the send boundary.
  *
- * Both pages are also measured at 390px, because a row of badges and a 18-frame catalog are
+ * Both pages are also measured at 390px, because a row of badges and an 18-frame catalog are
  * exactly the shapes that widen a phone screen if nobody checks.
  */
 import { fileURLToPath } from "node:url";
