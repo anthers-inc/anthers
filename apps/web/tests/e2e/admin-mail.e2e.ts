@@ -13,7 +13,7 @@
  * exercised without mailing anything. The catalog itself is read from the real API, which is
  * the production template catalog; only the destination is mocked at the send boundary.
  *
- * Both pages are also measured at 390px, because a row of badges and a 17-frame catalog are
+ * Both pages are also measured at 390px, because a row of badges and a 18-frame catalog are
  * exactly the shapes that widen a phone screen if nobody checks.
  */
 import { fileURLToPath } from "node:url";
@@ -194,19 +194,19 @@ test.describe
 			await page.getByRole("link", { name: "Email Library", exact: true }).click();
 			await expect(page.getByRole("heading", { name: "Email Library", level: 1 })).toBeVisible();
 
-			// The 17-template catalog is reachable by group and by template.
+			// The 18-template catalog is reachable by group and by template.
 			const index = page.getByRole("navigation", { name: "Jump to a Template" });
 			await expect(index).toBeVisible();
 			await expect(index.getByRole("link", { name: "Receipts (6)" })).toBeVisible();
 			await expect(
 				index.locator('a[href^="#library-"]:not([href^="#library-group-"])'),
-			).toHaveCount(17);
+			).toHaveCount(18);
 
 			const titles = await page
 				.locator("iframe")
 				.evaluateAll((frames) => frames.map((frame) => frame.getAttribute("title")));
-			expect(titles).toHaveLength(17);
-			expect(new Set(titles).size, "each preview needs its own accessible name").toBe(17);
+			expect(titles).toHaveLength(18);
+			expect(new Set(titles).size, "each preview needs its own accessible name").toBe(18);
 			expect(titles).toContain("Preview of the Purchase receipt email");
 			await expect(page.getByText("local mail catcher (Mailpit)")).toBeVisible();
 			await expect(page.getByText("admin@anthers.org")).toBeVisible();
@@ -273,7 +273,7 @@ test.describe
 				.click();
 			await expect(page.getByRole("heading", { name: "Email Library", level: 1 })).toBeVisible();
 			await expect(page.getByRole("navigation", { name: "Jump to a Template" })).toBeVisible();
-			await expect(page.locator("iframe")).toHaveCount(17);
+			await expect(page.locator("iframe")).toHaveCount(18);
 
 			const receipt = page.locator("#library-purchase-receipt");
 			await receipt.getByRole("button", { name: "Expand Preview" }).click();
