@@ -12,7 +12,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import { invoiceLines, invoices, stripeCustomers, users } from "@anthers/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import { getStripe, setStripeClient } from "../lib/stripe";
 import { markInvoiceMoneyReturned, recordPaidInvoice } from "../services/invoices";
@@ -294,6 +294,66 @@ describe("recording a paid invoice", () => {
 		expect(Number(row.processingFee)).toBeCloseTo(0.59, 2);
 		// And the payment intent a refund or a dispute will name, since neither names the invoice.
 		expect(row.stripePaymentIntentId).toBe(PAYMENT_INTENT);
+	});
+
+	it("🚨 writes the invoice and its lines in one transaction, so a crash leaves nothing half-written", async () => {
+		// The row used to be inserted outside the line write: a failure between them left a
+		// paid invoice with no per-creator amounts, which settlement credits from nobody.
+		// A failing insert on `invoice_lines` must roll the invoice row back so the
+		// redelivery writes the whole record.
+		const invoice = paidInvoice({});
+		const fn = `invoice_fail_lines_${uid()}`;
+		await db.execute(
+			sql.raw(
+				`CREATE FUNCTION ${fn}() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'simulated line failure'; END; $$ LANGUAGE plpgsql`,
+			),
+		);
+		await db.execute(
+			sql.raw(
+				`CREATE TRIGGER ${fn} BEFORE INSERT ON invoice_lines FOR EACH ROW EXECUTE FUNCTION ${fn}()`,
+			),
+		);
+		try {
+			await expect(recordPaidInvoice(invoice)).rejects.toThrow();
+		} finally {
+			await db.execute(sql.raw(`DROP TRIGGER IF EXISTS ${fn} ON invoice_lines`));
+			await db.execute(sql.raw(`DROP FUNCTION IF EXISTS ${fn}()`));
+		}
+
+		// No half-written invoice survives the failure.
+		expect(await rowFor(invoice.id)).toBeUndefined();
+
+		// Stripe's redelivery writes the invoice and its per-creator lines together.
+		const id = await recordPaidInvoice(invoice);
+		expect(id).not.toBeNull();
+		const lines = await db.select().from(invoiceLines).where(eq(invoiceLines.invoiceId, id ?? 0));
+		expect(lines).toHaveLength(2);
+	});
+
+	it("repairs a paid invoice whose lines never landed when the webhook is redelivered", async () => {
+		// A row written by the old two-statement path with no lines is a paid invoice
+		// settlement can credit nobody for. The redelivery returns null (it is still
+		// idempotent) but fills the missing split in beside the existing row.
+		const invoice = paidInvoice({});
+		await db.insert(invoices).values({
+			userId: supporterId,
+			stripeInvoiceId: invoice.id,
+			billingCycle: "2026-10-01",
+			status: "paid",
+			subtotal: "10.00",
+			total: "10.00",
+		});
+		expect(await recordPaidInvoice(invoice)).toBeNull();
+
+		const row = await rowFor(invoice.id);
+		const lines = await db
+			.select()
+			.from(invoiceLines)
+			.where(eq(invoiceLines.invoiceId, row.id));
+		const byCreator = Object.fromEntries(
+			lines.map((l) => [l.creatorId === null ? "anthers" : String(l.creatorId), Number(l.amount)]),
+		);
+		expect(byCreator).toEqual({ anthers: 6, [String(creatorId)]: 4 });
 	});
 
 	it("is idempotent, because Stripe retries a webhook", async () => {
