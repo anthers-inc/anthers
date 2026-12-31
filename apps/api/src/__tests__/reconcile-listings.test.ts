@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * What the nightly reconciling sweep asks to have synced.
+ * What the reconciling sweep asks to have synced.
  *
  * 🚨 **Its user half is raw SQL, which nothing else checks.** A misspelled column or a subject
  * type left out of the `EXISTS` clauses typechecks, lints and passes every other suite, and then
- * finds nothing every night — which reads exactly like a network where every record is already
+ * finds nothing on its runs — which reads exactly like a network where every record is already
  * in place. So this runs the real queries against the real database and asserts on what they
  * selected, one seeded row per rule.
  *
@@ -14,6 +14,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db";
 import {
+	atprotoSessions,
 	comments,
 	follows,
 	hostedAccounts,
@@ -53,6 +54,9 @@ const made = {
 
 /** The rows each rule is about, by name, so a failure says which rule broke. */
 const ids: Record<string, number> = {};
+
+/** DIDs of brought accounts given a stored OAuth grant, for teardown by DID. */
+const grantedDids: string[] = [];
 
 async function user(
 	tag: string,
@@ -151,6 +155,55 @@ beforeAll(async () => {
 	await post("retractedPost", {});
 	await post("tombstonedPost", { creatorId: null });
 
+	// Brought identities (not hosted here): one holding a stored OAuth grant, which Anthers CAN
+	// write for, and `plain` above which has granted nothing.
+	const grantedCreator = await user("grantedCreator", { identity: "brought", creatorMode: true });
+	const grantedReader = await user("grantedReader", { identity: "brought" });
+	const GRANT_SCOPE =
+		"atproto repo:org.anthers.work repo:org.anthers.post repo:org.anthers.comment";
+	for (const row of [grantedCreator, grantedReader]) {
+		grantedDids.push(row.atprotoDid);
+		await db.insert(atprotoSessions).values({
+			did: row.atprotoDid,
+			userId: row.id,
+			session: {},
+			scope: GRANT_SCOPE,
+		});
+	}
+
+	const grantedWork = await insertWork({
+		creatorId: grantedCreator.id,
+		type: "game",
+		visibility: "released",
+	});
+	await db
+		.update(works)
+		.set({ releasedAt: new Date() })
+		.where(inArray(works.id, [grantedWork.id]));
+	made.works.push(grantedWork.id);
+	ids.missingGrantedBroughtWork = grantedWork.id;
+
+	const [grantedPost] = await db
+		.insert(posts)
+		.values({
+			creatorId: grantedCreator.id,
+			publicId: testPublicId(),
+			slug: `${RUN}-granted-post`,
+			isPublished: true,
+			publishedAt: new Date(),
+			atprotoUri: null,
+		})
+		.returning();
+	made.posts.push(grantedPost.id);
+	ids.missingGrantedBroughtPost = grantedPost.id;
+
+	await comment("grantedBroughtComment", { userId: grantedReader.id });
+	await comment("grantedUnlistedSubjectComment", {
+		userId: grantedReader.id,
+		subjectId: unlisted.id,
+	});
+	await comment("plainUngrantedComment", { userId: plain.id });
+
 	const [draftProject] = await db
 		.insert(projects)
 		.values({
@@ -179,6 +232,9 @@ afterAll(async () => {
 	// By DID rather than by owner: the account purge can run first and null `user_id`, which would
 	// leave this credential matching nothing.
 	await db.delete(hostedAccounts).where(inArray(hostedAccounts.did, [USER_DID, DID]));
+	if (grantedDids.length > 0) {
+		await db.delete(atprotoSessions).where(inArray(atprotoSessions.did, grantedDids));
+	}
 	if (made.users.length) await db.delete(users).where(inArray(users.id, made.users));
 });
 
@@ -186,7 +242,9 @@ afterAll(async () => {
 async function sweep(): Promise<Set<string>> {
 	const asked = new Set<string>();
 	await reconcileListings({
-		enqueueWork: async () => {},
+		enqueueWork: async (workId: number) => {
+			asked.add(`work:${workId}`);
+		},
 		enqueueRecord: async (kind: RecordSyncKind, id: number) => {
 			asked.add(`${kind}:${id}`);
 		},
@@ -226,8 +284,18 @@ describe("with every schema published", () => {
 		expect(asked).not.toContain(`vote:${ids.subjectUnlistedVote}`);
 		// Already written: not missing.
 		expect(asked).not.toContain(`comment:${ids.alreadyWrittenComment}`);
-		// Not hosted here: the stated gap, asserted so that closing it is a deliberate change.
+		// No grant on file on a brought identity: nothing to write with, so sweeping it would only
+		// skip it on every run for ever.
 		expect(asked).not.toContain(`comment:${ids.unhostedComment}`);
+		expect(asked).not.toContain(`comment:${ids.plainUngrantedComment}`);
+	});
+
+	it("also sweeps brought identities Anthers holds a grant for, whose retries can run out", () => {
+		expect(asked).toContain(`work:${ids.missingGrantedBroughtWork}`);
+		expect(asked).toContain(`post:${ids.missingGrantedBroughtPost}`);
+		expect(asked).toContain(`comment:${ids.grantedBroughtComment}`);
+		// Subject not listed yet: still nothing to name, granted or not.
+		expect(asked).not.toContain(`comment:${ids.grantedUnlistedSubjectComment}`);
 	});
 
 	it("finds a retracted post and a draft project that still have records", () => {

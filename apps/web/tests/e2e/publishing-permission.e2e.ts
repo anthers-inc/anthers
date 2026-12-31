@@ -224,24 +224,34 @@ test("a packaged shell completes the grant and redeems the code it is handed", a
 	expect(state.interactions).toBe("granted");
 });
 
-// 🚨 A delay, never a problem to fix: the banner says what waits and that nothing else does.
-test("somebody whose identity's server is down is told their records are late, and nothing more", async ({
+// 🚨 A blip is Anthers' to ride out, never a banner. Only a durable outage draws the notice, and
+// the durability and status-page rules are pinned in `pds-health.test.ts` without real minutes.
+test("a briefly unreachable identity server draws no banner on load or refresh", async ({
 	page,
 }) => {
 	const { did } = await signUpWithBluesky(page, "pd");
-	// A port nothing listens on, which a ping finds refused at once.
+	// A port nothing listens on, refused at once, and a non-Bluesky host with no status page.
 	await db
 		.update(users)
 		.set({ atprotoPdsUrl: "http://127.0.0.1:9" })
 		.where(eq(users.atprotoDid, did));
 
-	await page.goto(`${ORIGIN}/discovery`);
 	const notice = page.getByRole("status").filter({ hasText: "isn't answering right now" });
-	await expect(notice).toBeVisible();
-	await expect(notice).toContainText("reach the network late");
-	await expect(notice).toContainText("Everything on Anthers keeps working");
-	// Not Bluesky's server, so there is no status page to offer, and nothing to press.
-	await expect(notice.getByRole("link")).toHaveCount(0);
-	await expect(notice.getByRole("button")).toHaveCount(0);
+	const [firstRead] = await Promise.all([
+		page.waitForResponse((res) => res.url().includes("/api/atproto/publishing")),
+		page.goto(`${ORIGIN}/discovery`),
+	]);
+	expect(firstRead.ok()).toBe(true);
+	const firstState = (await firstRead.json()) as { server: { reachable: boolean } | null };
+	expect(firstState.server?.reachable).toBe(true);
+	await expect(notice).toHaveCount(0);
 	await expect(page.getByText(BANNER_TEXT)).toHaveCount(0);
+
+	const [secondRead] = await Promise.all([
+		page.waitForResponse((res) => res.url().includes("/api/atproto/publishing")),
+		page.reload(),
+	]);
+	expect(secondRead.ok()).toBe(true);
+	expect(((await secondRead.json()) as typeof firstState).server?.reachable).toBe(true);
+	await expect(notice).toHaveCount(0);
 });

@@ -43,8 +43,10 @@ export interface PublishingState {
 		count: number;
 	}[];
 	/**
-	 * Whether the server holding an identity Anthers does not host is answering, or null when that
-	 * was not asked. A server that is down delays records reaching the network and blocks nothing.
+	 * Whether the server holding an identity Anthers does not host is answering well enough that no
+	 * notice is owed, or null when that was not asked. `reachable: false` only after five unbroken
+	 * minutes of failure; brief hiccups Anthers retries through stay `true`, and even a `false`
+	 * blocks nothing on Anthers.
 	 */
 	server: {
 		reachable: boolean;
