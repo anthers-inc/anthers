@@ -183,6 +183,7 @@ describe("what an Adult rating costs", () => {
 			access: [{ threshold: 0, allow: true, price: "0" }],
 			takedownStatus: "active",
 			quarantineStatus: "none",
+			notPublishedAt: null,
 			type: "text",
 			maturity: "adult",
 		};
@@ -315,6 +316,7 @@ describe("what an Adult rating costs", () => {
 				access: OPEN_TO_EVERYONE,
 				takedownStatus: "active",
 				quarantineStatus: "none",
+				notPublishedAt: null,
 				type: "text",
 				maturity: "adult",
 			};
@@ -641,6 +643,7 @@ describe("what an Adult rating costs", () => {
 				access: table,
 				takedownStatus: "active",
 				quarantineStatus: "none",
+				notPublishedAt: null,
 				type: "text",
 			};
 			const ctx = {
@@ -668,6 +671,7 @@ describe("what an Adult rating costs", () => {
 				access: OPEN_TO_EVERYONE,
 				takedownStatus: "active",
 				quarantineStatus: "none",
+				notPublishedAt: null,
 				type: "text",
 			};
 			const ctx = {
@@ -695,6 +699,7 @@ describe("what an Adult rating costs", () => {
 				access: OPEN_TO_EVERYONE,
 				takedownStatus: "active",
 				quarantineStatus: "none",
+				notPublishedAt: null,
 				type: "text",
 				maturity: "a-rung-from-the-future",
 			};

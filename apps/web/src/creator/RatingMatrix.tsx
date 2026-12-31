@@ -75,7 +75,16 @@ function RowCells({
 	return (
 		<>
 			{COLUMNS.map((level) => {
-				const line = level === "none" ? null : row.rungs[grid][level];
+				// `not-published` is a cell of the table rather than a rung, so it is read from
+				// the row's own line rather than from `rungs`. No column offers it yet — the
+				// matrix's `COLUMNS` is the four answers a creator picks from — so this only
+				// keeps the cell lookup total.
+				const line =
+					level === "none"
+						? null
+						: level === "not-published"
+							? (row.notPublished ?? null)
+							: row.rungs[grid][level];
 				if (level !== "none" && line === null) {
 					return (
 						<td key={level} className="px-1">

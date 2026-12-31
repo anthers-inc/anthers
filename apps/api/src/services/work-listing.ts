@@ -99,6 +99,9 @@ export async function syncWorkListing(
 			visibility: works.visibility,
 			takedownStatus: works.takedownStatus,
 			quarantineStatus: works.quarantineStatus,
+			// The rating standard's removal state: `unpublishableReason` reads it through
+			// `AccessibleWork`, so a Work removed at that line has its record taken down.
+			notPublishedAt: works.notPublishedAt,
 			// Needed by `unpublishableReason` through `AccessibleWork`. Selected rather than cast
 			// past: the compiler checking this shape is what stops a missing column from becoming
 			// a record that silently lies about the Work.

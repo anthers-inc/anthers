@@ -119,9 +119,14 @@ async function stampDelivery(
 const requireReachableWork = createMiddleware(async (c, next) => {
 	const work = await findWorkRow(c.req.param("id") ?? "");
 	if (!work) return c.json({ error: "Work not found" }, 404);
-	// A quarantine or a takedown is a stronger state with its own 403 and reason; the
-	// resolver below answers it, and this gate must not turn it into a 404.
-	if (work.quarantineStatus === "quarantined" || work.takedownStatus === "taken_down") {
+	// A quarantine, a takedown or a removal at the rating standard's not-published line is a
+	// stronger state with its own 403 and reason; the resolver below answers it, and this gate
+	// must not turn it into a 404.
+	if (
+		work.quarantineStatus === "quarantined" ||
+		work.takedownStatus === "taken_down" ||
+		work.notPublishedAt != null
+	) {
 		await next();
 		return;
 	}

@@ -706,6 +706,10 @@ const projectsRoutes = new Hono()
 					eq(projectItems.projectId, row.project.id),
 					// An owner browsing their own project sees drafts; nobody else does.
 					isOwner ? undefined : eq(works.visibility, "released"),
+					// A Work removed at the rating standard's not-published line is absent from
+					// every listing it was in, a project's members included. Its owner still
+					// meets it here, as they meet drafts.
+					isOwner ? undefined : isNull(works.notPublishedAt),
 					// A project is a listing like any other, so an Adult member is absent
 					// from it rather than present and locked.
 					(await adultVisibility(userId)).hidden,

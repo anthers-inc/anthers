@@ -60,6 +60,7 @@ function work(access: AccessRow[], streamEnabled = true): AccessibleWork {
 		maturity: "general",
 		takedownStatus: "active",
 		quarantineStatus: "none",
+		notPublishedAt: null,
 		type: "text",
 	};
 }
