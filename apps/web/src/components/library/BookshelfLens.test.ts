@@ -3,17 +3,19 @@
 // The Bookshelf's one preset — the alphabetical-by-title sort — pinned in pure form:
 // case-insensitive base sensitivity, an Untitled fallback that still sorts, and a
 // deterministic tie-break so a wrapped shelf never reshuffles itself between visits.
-// The continue-reading rail's membership rule is pinned beside it: strictly past zero
-// and strictly short of the end, server row first, device keys as the fallback.
+// The currently-reading bookmark's rule is pinned beside it: strictly past zero and
+// strictly short of the end of the further-along fraction from the server row and this
+// device's keys.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Work } from "@anthers/web-shared/types";
 import { type ServerPosition, writePage } from "../../lib/reading-positions";
 import {
 	compareByTitle,
-	continueReading,
+	isCurrentlyReading,
 	positionLine,
 	shelfLabel,
 	shelvesOf,
+	spineFraction,
 	spineWidth,
 } from "./BookshelfLens";
 import type { LensItem } from "./MusicLens";
@@ -68,9 +70,9 @@ describe("compareByTitle", () => {
 	});
 });
 
-// The continue-reading rail, in the pure form the component renders from. A Work is
-// one LensItem in these tests — the shape carries `kind: "work"` and a stub work; only
-// the fields the rail reads are real.
+// Bookmark membership and its position source, in the pure form the spine renders
+// from. A Work is one LensItem in these tests — the shape carries `kind: "work"` and
+// a stub work; only the fields `spineFraction` reads are real.
 function bookItem(id: number, title: string | null, pageCount?: number): LensItem {
 	return {
 		id,
@@ -92,51 +94,54 @@ function row(workId: number, progress: number, updatedAt: string): [number, Serv
 	return [workId, { workId, progress, position: {}, updatedAt }];
 }
 
-describe("continueReading", () => {
-	const books = [
-		bookItem(1, "A Comic", 100),
-		bookItem(2, "A Novel"),
-		bookItem(3, "Another Book", 40),
-	];
-
-	test("unfinished server rows ride; finished and never-opened do not", () => {
-		const rail = continueReading(books, new Map([row(1, 0.5, "2026-10-15T10:00:00Z")]));
-		expect(rail.map((r) => r.item.id)).toEqual([1]);
+describe("isCurrentlyReading", () => {
+	test("only fractions strictly between zero and one wear a bookmark", () => {
+		expect(isCurrentlyReading(null)).toBe(false);
+		expect(isCurrentlyReading(0)).toBe(false);
+		expect(isCurrentlyReading(1)).toBe(false);
+		expect(isCurrentlyReading(0.01)).toBe(true);
+		expect(isCurrentlyReading(0.5)).toBe(true);
+		expect(isCurrentlyReading(0.99)).toBe(true);
 	});
 
-	test("a finished Work stays on the shelf below, however recent", () => {
-		const rail = continueReading(books, new Map([row(2, 1, "2026-10-15T11:00:00Z")]));
-		expect(rail).toEqual([]);
-	});
-
-	test("order follows last touch, newest first", () => {
-		const rail = continueReading(
-			books,
-			new Map([row(1, 0.5, "2026-10-15T10:00:00Z"), row(3, 0.9, "2026-10-15T12:00:00Z")]),
+	test("an unfinished server row marks a book this device never opened", () => {
+		const item = bookItem(2, "A Novel");
+		const fraction = spineFraction(
+			item.work!,
+			new Map([row(2, 0.5, "2026-10-15T10:00:00Z")]).get(2) ?? null,
 		);
-		expect(rail.map((r) => r.item.id)).toEqual([3, 1]);
+		expect(isCurrentlyReading(fraction)).toBe(true);
 	});
 
-	test("a device-only position rides when the server row is silent", () => {
-		// Local keys are the fallback store; written through the module's own writer,
-		// page 40 of 100 is 40% through.
+	test("a finished server row wears no bookmark", () => {
+		const item = bookItem(2, "A Novel");
+		const fraction = spineFraction(
+			item.work!,
+			new Map([row(2, 1, "2026-10-15T11:00:00Z")]).get(2) ?? null,
+		);
+		expect(isCurrentlyReading(fraction)).toBe(false);
+	});
+
+	test("a device-only position marks the book when the server row is silent", () => {
 		writePage(1, 40, 100);
-		const rail = continueReading(books, new Map());
-		expect(rail.map((r) => r.item.id)).toEqual([1]);
-		expect(rail[0].position).toBe(null);
+		const fraction = spineFraction(bookItem(1, "A Comic", 100).work!, null);
+		expect(fraction).toBeCloseTo(0.4);
+		expect(isCurrentlyReading(fraction)).toBe(true);
 	});
 
-	test("the spine shows the further-along of the two stores, never a backwards step", () => {
-		// This device got to 40% once, another device pushed 20% later from the row's
-		// newest-write-wins: the ribbon holds at 40%.
+	test("the fraction is the further-along of both stores, never a backwards step", () => {
+		// This device got to 40% once, another device pushed 20% later: the bookmark's
+		// fraction holds at 40%.
 		writePage(1, 40, 100);
-		const rail = continueReading(books, new Map([row(1, 0.2, "2026-10-15T10:00:00Z")]));
-		expect(rail[0].fraction).toBe(0.4);
-	});
+		const server = new Map([row(1, 0.2, "2026-10-15T10:00:00Z")]).get(1) ?? null;
+		const fraction = spineFraction(bookItem(1, "A Comic", 100).work!, server);
+		expect(fraction).toBeCloseTo(0.4);
 
-	test("a Work with no position anywhere never rides, whatever its shelf order", () => {
-		const rail = continueReading(books, new Map([row(3, 0.9, "2026-10-15T12:00:00Z")]));
-		expect(rail.map((r) => r.item.id)).toEqual([3]);
+		// Finished on this device, behind on the row: finished wins, so no bookmark.
+		writePage(1, 100, 100);
+		const finished = spineFraction(bookItem(1, "A Comic", 100).work!, server);
+		expect(finished).toBe(1);
+		expect(isCurrentlyReading(finished)).toBe(false);
 	});
 });
 

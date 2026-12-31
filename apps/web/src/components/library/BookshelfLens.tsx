@@ -14,26 +14,23 @@
  *
  * **A spine is read by its title, not by a face-out cover.** A shelf shows bindings, and
  * a cover squeezed into a spine's width loses the one thing the shelf is for; so every
- * book stands as a titled spine, the continue-reading rail included. Its thickness,
+ * book stands as a titled spine wide enough to set its title legibly. Its thickness,
  * height and shade come from a stable hash of the Work, so a shelf keeps its shape
  * between visits. Rows are explicit shelves rather than a CSS wrap, because each one
  * carries a board and a label; the label names the books actually standing there — their
  * letter range under the alphabetical sort, and whatever range the active draw produced
  * anywhere else, never an assumed alphabetical order.
  *
- * The **continue-reading rail** stands above the shelf rows: a spine for each Work with
- * an *unfinished* position, ordered by when it was last touched. Its rule is Parker's
- * call of 2026-10-15 (answered on the rail task): strictly past zero and strictly short
- * of the end — a finished Work is not something you continue, and a never-opened one has
- * nothing to continue to; the rail is what you continue, the shelf is everything you
- * kept. Positions there are the **user's**, one row per Work in `user_reading_positions`,
- * pushed behind every local write — so the rail is the same on every device, which is
- * the whole thing the spine markers alone could never be. Signed-out users keep
- * whatever this device knows, which `lib/reading-positions.ts` answers for.
- *
- * A `text` Work's position is depth-scrolled (settled the same day): the article records
- * a scroll fraction in the same 0–1 currency, so the rail's promise holds across all
- * three kinds of reading — pages, reflow, scroll — from one number.
+ * **A currently-reading book wears a bookmark on its spine rather than a second row.**
+ * Every Work stands once, in its alphabetical place on the shelf, and one with an
+ * unfinished position carries a notched bookmark ribbon at the top of its binding. The
+ * rule is strictly past zero and strictly short of the end: a finished Work is no longer
+ * under way, and a never-opened one has not been started. Positions are the user's,
+ * one row per Work in `user_reading_positions`, pushed behind every local write, so the
+ * bookmarks are the same on every device; signed-out users keep whatever this device
+ * knows, which `lib/reading-positions.ts` answers for. A `text` Work's position is
+ * depth-scrolled: the article records a scroll fraction in the same 0–1 currency, so
+ * pages, reflow and scroll all mark the same way from one number.
  *
  * Opening a spine routes to the Work's own user, wherever the Work page resolves it —
  * a comic into panel mode, an ebook into page turns, `text` into the article surface —
@@ -80,41 +77,20 @@ export function localFraction(work: Work): number | null {
 }
 
 /**
- * The continue-reading rail's membership and order — the lens's rail in one testable
- * function. An item rides the rail exactly while its position is strictly past zero and
- * strictly short of the end, reading the server store beside this device's keys; order
- * is last-touched first on the row's own timestamps, with device-only positions keeping
- * their shelf order behind the server's, which is the only stable fact either store
- * holds.
+ * Whether a spine wears the currently-reading bookmark: its fraction (from
+ * {@link spineFraction}, so it already holds the further-along of both stores) is
+ * strictly past zero and strictly short of the end.
  */
-export function continueReading(
-	books: LensItem[],
-	positions: Map<number, ServerPosition>,
-): Array<{ item: LensItem; position: ServerPosition | null; fraction: number }> {
-	const entries: Array<{
-		item: LensItem;
-		position: ServerPosition | null;
-		fraction: number;
-		key: string;
-	}> = [];
-	for (const item of books) {
-		const work = item.work!;
-		const position = positions.get(work.id) ?? null;
-		const fraction = spineFraction(work, position);
-		if (fraction == null || !(fraction > 0 && fraction < 1)) continue;
-		entries.push({ item, position, fraction, key: position?.updatedAt ?? "" });
-	}
-	return entries
-		.sort((a, b) => b.key.localeCompare(a.key) || a.item.id - b.item.id)
-		.map(({ item, position, fraction }) => ({ item, position, fraction }));
+export function isCurrentlyReading(fraction: number | null): boolean {
+	return fraction != null && fraction > 0 && fraction < 1;
 }
 
 /**
- * A spine's ribbon fraction: the **further-along of this device's position and the
- * user's row**. The shelf marker has never gone backwards on this device (the
- * panel-over-page reconciliation), so it does not go backwards across the two stores
- * either: a device that read further than the row shows its own, and a device that has
- * never read the Work shows the row. Zero means never opened, and renders no ribbon.
+ * A spine's position fraction: the **further-along of this device's position and the
+ * user's row**. A reading position never goes backwards across the two stores: a device
+ * that read further than the row shows its own, and a device that has never read the
+ * Work shows the row. Zero means never opened and answers null, which renders no
+ * bookmark and adds no position line to the tooltip.
  */
 export function spineFraction(work: Work, position: ServerPosition | null = null): number | null {
 	const local = localFraction(work);
@@ -161,20 +137,20 @@ function spineSeed(work: Work): number {
 	return hash >>> 0;
 }
 
-/** A book's thickness in pixels, 30–38, so a row reads as bindings rather than equal strips. */
+/** A book's thickness in pixels, 50–58, so a row reads as bindings with room for a legible title. */
 export function spineWidth(work: Work): number {
-	return 30 + (spineSeed(work) % 5) * 2;
+	return 50 + (spineSeed(work) % 5) * 2;
 }
 
-/** A book's height in pixels, 158–182, so the row's top edge is uneven the way a shelf's is. */
+/** A book's height in pixels, 224–248, so the row's top edge is uneven the way a shelf's is. */
 export function spineHeight(work: Work): number {
-	return 158 + ((spineSeed(work) >>> 4) % 4) * 8;
+	return 224 + ((spineSeed(work) >>> 4) % 4) * 8;
 }
 
-/** The shade a spine wears, mixed from the active theme's own palette. */
+/** The shade a spine wears, mixed from the active theme's own palette, kept close enough to `base-300` for its title text to clear AA contrast in light and dark alike. */
 export function spineBackground(work: Work): string {
 	const tone = SPINE_TONES[(spineSeed(work) >>> 8) % SPINE_TONES.length];
-	return `color-mix(in oklch, var(--color-${tone}) 42%, var(--color-base-300))`;
+	return `color-mix(in oklch, var(--color-${tone}) 34%, var(--color-base-300))`;
 }
 
 /**
@@ -249,8 +225,8 @@ function useShelfBudget(): [(node: HTMLDivElement | null) => void, number] {
 
 /**
  * One book, standing: its title down the spine, its thickness, height and shade fixed by
- * its own identity, with the reading ribbon, the lock and the purchased mark as overlays.
- * The rail and the shelf share it, so both read the same way.
+ * its own identity, with the currently-reading bookmark, the lock and the purchased
+ * mark as overlays.
  */
 function Spine({
 	work,
@@ -263,6 +239,7 @@ function Spine({
 	purchased: boolean;
 	locked: boolean;
 }) {
+	const bookmarked = isCurrentlyReading(fraction);
 	return (
 		<span
 			className="relative block overflow-hidden rounded-[2px] shadow-[1px_2px_4px_rgb(0_0_0_/_0.3)]"
@@ -286,25 +263,39 @@ function Spine({
 				aria-hidden="true"
 				className="pointer-events-none absolute inset-x-1 bottom-2 border-t border-base-content/20"
 			/>
-			<span className="absolute inset-x-0 bottom-4 top-4 flex items-center justify-center overflow-hidden px-0.5">
-				<span className="truncate whitespace-nowrap font-serif text-[11px] leading-none tracking-wide [writing-mode:vertical-rl]">
+			{/* Vertical text aligns its start to the top so an over-long title clips only at
+			    its end, never losing its first letters (`items-center` on a horizontal flex
+			    row centers the column vertically and cuts both ends). `truncate` is avoided
+			    too: its ellipsis lands at the wrong edge in `vertical-rl`. The full title and
+			    the page position ride the stand's `title`. */}
+			<span
+				className={`absolute inset-x-0 flex items-start justify-center overflow-hidden px-1 ${
+					bookmarked ? "bottom-5 top-9" : "bottom-4 top-4"
+				}`}
+			>
+				<span className="whitespace-nowrap font-serif text-sm font-semibold leading-none text-base-content [writing-mode:vertical-rl]">
 					{work.title || "Untitled"}
 				</span>
 			</span>
-			{fraction != null && (
-				// The progress marker the shelf metaphor promises: a ribbon hanging from
-				// the top of the spine, however deep into the book the user got. The
-				// page position itself rides the spine's own `title` — a ribbon is a
-				// mark, not a control.
+			{bookmarked && (
+				// A notched bookmark ribbon marks a book under way on the shelf itself;
+				// the page position stays in the tooltip rather than resizing the ribbon.
 				<span
-					data-testid="spine-marker"
-					className="absolute right-0 top-0 w-1 bg-primary"
-					style={{ height: `${Math.round(fraction * 100)}%` }}
-				/>
+					data-testid="spine-bookmark"
+					role="img"
+					aria-label="Currently reading"
+					className="pointer-events-none absolute left-1/2 top-0 z-10 -translate-x-1/2 drop-shadow-[0_1px_2px_rgb(0_0_0_/_0.45)]"
+				>
+					<span
+						aria-hidden="true"
+						className="block h-8 w-3.5 bg-secondary"
+						style={{ clipPath: "polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%)" }}
+					/>
+				</span>
 			)}
 			{locked && (
-				<span className="absolute left-1 top-1 rounded-full bg-black/60 p-1 text-white">
-					<LockClosedIcon className="size-2.5" />
+				<span className="absolute left-1 top-1 rounded-full bg-black/60 p-0.5 text-white">
+					<LockClosedIcon className="size-3" />
 					<span className="sr-only">Gated</span>
 				</span>
 			)}
@@ -323,8 +314,8 @@ function Spine({
 }
 
 /**
- * One entry on the rail or a shelf: the spine, linked to its reader when the Work has an
- * address, with the tooltip the lens's own words carry.
+ * One book on a shelf: the spine, linked to its reader when the Work has an address,
+ * with the tooltip the lens's own words carry.
  */
 function BookStand({
 	item,
@@ -436,41 +427,12 @@ export default function BookshelfLens({
 		);
 	}
 
-	// Reading the hook's store keeps the rail live across the refreshes a user's
+	// Reading the hook's store keeps the bookmarks live across the refreshes a user's
 	// pushes trigger elsewhere.
-	const rail = continueReading(books, positions);
 	const shelves = budget > 0 ? shelvesOf(books, budget) : [books];
 
 	return (
 		<section aria-label="Bookshelf">
-			{rail.length > 0 && (
-				<>
-					<h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-base-content/50">
-						Continue reading
-					</h2>
-					<ol
-						data-testid="continue-reading"
-						aria-label="Continue reading"
-						className="mb-10 flex flex-nowrap items-end gap-x-1 overflow-x-auto px-2 pb-2"
-					>
-						{rail.map(({ item, fraction }) => {
-							const work = item.work!;
-							const locked = isAccessResult(work.access) && work.access.canAccess === false;
-							return (
-								<BookStand
-									key={item.id}
-									item={item}
-									fraction={fraction}
-									locked={locked}
-									title={[work.title || "Untitled", "Continue", positionLine(work, fraction)]
-										.filter(Boolean)
-										.join(" — ")}
-								/>
-							);
-						})}
-					</ol>
-				</>
-			)}
 			<h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-base-content/50">
 				Bookshelf
 			</h2>

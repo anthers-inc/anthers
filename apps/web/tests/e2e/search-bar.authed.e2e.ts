@@ -14,6 +14,7 @@
  * sidebar's toggle, rather than in the spec that owns the surface the chord moves.
  */
 import { expect, type Page, test } from "@playwright/test";
+import { signInAsCreator } from "./fixtures";
 
 // The rebind test changes account state, and `fullyParallel` would let it race the three
 // tests that still expect the default chord. Serial keeps the file honest about sharing
@@ -22,7 +23,66 @@ test.describe.configure({ mode: "serial" });
 
 const header = (page: Page) => page.getByRole("banner");
 const input = (page: Page) => header(page).getByRole("combobox");
+/** The whole bordered search bar in the desktop center slot (not just its text input). */
+const desktopSearchBar = (page: Page) =>
+	header(page).locator(".navbar-center").getByTestId("search-bar");
 const listbox = (page: Page) => header(page).getByRole("listbox", { name: "Search results" });
+
+test("the search bar centers on the top bar, with and without the mode switch beside the logo", async ({
+	page,
+	context,
+}) => {
+	for (const width of [1280, 1600, 1920]) {
+		await page.setViewportSize({ width, height: 900 });
+		await page.goto("/discovery");
+		const search = input(page);
+		await expect(search).toBeVisible();
+		const barBox = await header(page).locator(".navbar").first().boundingBox();
+		const fieldBox = await desktopSearchBar(page).boundingBox();
+		const slots = await header(page)
+			.locator(".navbar")
+			.first()
+			.evaluate((nav) =>
+				[...nav.children].map((el) => {
+					const cs = getComputedStyle(el);
+					const r = el.getBoundingClientRect();
+					return {
+						cls: el.className,
+						x: Math.round(r.x * 10) / 10,
+						width: Math.round(r.width * 10) / 10,
+						grow: cs.flexGrow,
+						shrink: cs.flexShrink,
+						basis: cs.flexBasis,
+						minWidth: cs.minWidth,
+					};
+				}),
+			);
+		expect(barBox).not.toBeNull();
+		expect(fieldBox).not.toBeNull();
+		const barCenter = barBox!.x + barBox!.width / 2;
+		const fieldCenter = fieldBox!.x + fieldBox!.width / 2;
+		expect(
+			Math.abs(fieldCenter - barCenter),
+			`search center (${fieldCenter}) sits on the bar center (${barCenter}) at ${width}px; slots=${JSON.stringify(slots)}`,
+		).toBeLessThanOrEqual(2);
+	}
+
+	// A creator in user mode has the User|Creator pair on the left — wider chrome there
+	// must not push the search bar right of center.
+	await signInAsCreator(context);
+	await page.setViewportSize({ width: 1600, height: 900 });
+	await page.goto("/discovery");
+	await expect(header(page).getByRole("navigation", { name: "User or Creator" })).toBeVisible();
+	await expect(input(page)).toBeVisible();
+	const barBox = await header(page).locator(".navbar").first().boundingBox();
+	const fieldBox = await desktopSearchBar(page).boundingBox();
+	const barCenter = barBox!.x + barBox!.width / 2;
+	const fieldCenter = fieldBox!.x + fieldBox!.width / 2;
+	expect(
+		Math.abs(fieldCenter - barCenter),
+		`search center (${fieldCenter}) stays on the bar center (${barCenter}) with the mode switch`,
+	).toBeLessThanOrEqual(2);
+});
 
 test("Ctrl+K opens global search and finds a creator", async ({ page }) => {
 	await page.goto("/discovery");

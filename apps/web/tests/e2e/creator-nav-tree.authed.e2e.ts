@@ -77,6 +77,97 @@ test("the creator sidebar lists its top-level pages, in the requested order", as
 	await expect(nav.getByRole("link", { name: "Analytics", exact: true })).toHaveCount(0);
 });
 
+test("a divider sits below the profile row, and top-level tabs match user-view row styling", async ({
+	page,
+	context,
+}) => {
+	await page.setViewportSize(DESKTOP);
+	await signInAsCreator(context);
+
+	// Read the user view's own nav row styles first: an inactive tab (Library on
+	// /discovery) and the active tab (Discovery).
+	await page.goto("/discovery");
+	const userNav = page.getByRole("navigation", { name: "Anthers", exact: true });
+	await expect(userNav).toBeVisible();
+	const rowStyles = (locator: Locator) =>
+		locator.evaluate((el) => {
+			const cs = getComputedStyle(el);
+			const r = el.getBoundingClientRect();
+			return {
+				color: cs.color,
+				backgroundColor: cs.backgroundColor,
+				fontSize: cs.fontSize,
+				fontWeight: cs.fontWeight,
+				lineHeight: cs.lineHeight,
+				paddingTop: cs.paddingTop,
+				paddingLeft: cs.paddingLeft,
+				height: Math.round(r.height * 10) / 10,
+			};
+		});
+	const userInactive = await rowStyles(userNav.getByRole("link", { name: "Library", exact: true }));
+	const userActive = await rowStyles(userNav.getByRole("link", { name: "Discovery", exact: true }));
+
+	await page.goto("/creator/works");
+	const nav = creatorNav(page);
+	await expect(nav).toBeVisible();
+
+	// The profile divider sits strictly between the profile link and the first place.
+	const profileBox = await boxOf(nav.getByRole("link").first());
+	const dividerBox = await boxOf(page.getByTestId("profile-nav-divider"));
+	const projectsBox = await boxOf(nav.getByRole("link", { name: "Projects", exact: true }));
+	expect(dividerBox.y, "the profile divider sits below the profile row").toBeGreaterThanOrEqual(
+		profileBox.y + profileBox.height,
+	);
+	expect(dividerBox.height, "the profile divider is a drawn line").toBeGreaterThan(0);
+	expect(projectsBox.y, "Projects sits below the profile divider").toBeGreaterThanOrEqual(
+		dividerBox.y + dividerBox.height,
+	);
+
+	// Computed styles, not class strings: the complaint this pins was darker text in one
+	// mode than the other, which only a browser's cascade resolves. A probe element
+	// carrying only `text-base-content` / `text-primary` is the independent oracle:
+	// comparing creator to user alone would pass if a shared helper dimmed BOTH.
+	const probeColor = (cls: string) =>
+		nav.evaluate((el, className) => {
+			const probe = document.createElement("div");
+			probe.className = className;
+			el.appendChild(probe);
+			const color = getComputedStyle(probe).color;
+			probe.remove();
+			return color;
+		}, cls);
+	const fullTextColor = await probeColor("text-base-content");
+	const primaryColor = await probeColor("text-primary");
+
+	const creatorInactive = await rowStyles(nav.getByRole("link", { name: "Projects", exact: true }));
+	const creatorActive = await rowStyles(nav.getByRole("link", { name: "Works", exact: true }));
+	expect(creatorInactive.color, "inactive creator row text is full-strength base-content").toBe(
+		fullTextColor,
+	);
+	expect(creatorActive.color, "active creator row text is full-strength primary").toBe(
+		primaryColor,
+	);
+	expect(userInactive.color, "inactive user row text is full-strength base-content").toBe(
+		fullTextColor,
+	);
+	for (const key of [
+		"color",
+		"fontSize",
+		"fontWeight",
+		"lineHeight",
+		"paddingTop",
+		"paddingLeft",
+		"height",
+	] as const) {
+		expect(creatorInactive[key], `inactive creator row ${key} matches user view`).toBe(
+			userInactive[key],
+		);
+	}
+	for (const key of ["color", "backgroundColor", "fontSize", "fontWeight", "height"] as const) {
+		expect(creatorActive[key], `active creator row ${key} matches user view`).toBe(userActive[key]);
+	}
+});
+
 test("Admin is a top-level page whose subpages sit below the divider while it is open", async ({
 	page,
 	context,
