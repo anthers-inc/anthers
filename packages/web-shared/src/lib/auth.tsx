@@ -112,7 +112,7 @@ export interface User {
 	createdAt: string;
 }
 
-interface AuthContextValue {
+export interface AuthContextValue {
 	user: User | null;
 	isLoading: boolean;
 	isAuthenticated: boolean;
@@ -191,7 +191,7 @@ interface AuthContextValue {
 	refreshUser: () => Promise<void>;
 }
 
-const AuthContext = createContext<AuthContextValue | null>(null);
+export const AuthContext = createContext<AuthContextValue | null>(null);
 
 /**
  * Pull a human-readable message out of an error response body. Business errors

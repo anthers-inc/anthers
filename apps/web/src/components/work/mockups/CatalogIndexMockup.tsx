@@ -12,7 +12,9 @@
  * Intermediate widths place media beside identity with the record directly beneath
  * identity; mobile stacks media, identity, record, description, reviews in DOM order,
  * so reading and tab order match what is on screen. Nothing here calls an API and no
- * rail ever locks itself to the viewport or scrolls inside its own box.
+ * rail ever locks itself to the viewport or scrolls inside its own box. Theater mode
+ * grows the media stage to the measured main-content box and stacks the running strip,
+ * identity, record, description, and reviews below it in normal document flow.
  */
 
 import {
@@ -32,7 +34,6 @@ import {
 	ExclamationTriangleIcon,
 	ForwardIcon,
 	GlobeAltIcon,
-	LanguageIcon,
 	PauseIcon,
 	PlayIcon,
 	PuzzlePieceIcon,
@@ -56,6 +57,8 @@ import abattoirArtwork from "../../../../public/images/work-mockups/abattoir-cov
 import minimumArtwork from "../../../../public/images/work-mockups/minimum-cover.svg";
 // @ts-expect-error — *.svg is not in assets.d.ts (outside this mockup's edit scope); Bun bundles the asset.
 import primingArtwork from "../../../../public/images/work-mockups/priming-cover.svg";
+import { useWorkTheater } from "../../../lib/work-theater";
+import { CatalogTheaterButton, CatalogTheaterFrame } from "./CatalogRound2Shared";
 import type { MockReview, MockWork, MockWorkType } from "./workMockupData";
 
 /** Fixture public paths mapped to bundled asset URLs; unknown URLs pass through unchanged. */
@@ -204,11 +207,6 @@ function initialsOf(name: string): string {
 		.join("");
 }
 
-function firstSentence(text: string): string {
-	const stop = text.indexOf(".");
-	return stop > 0 ? text.slice(0, stop + 1) : text;
-}
-
 export default function CatalogIndexMockup({ work }: { work: MockWork }) {
 	return <CatalogIndexSpread key={work.type} work={work} />;
 }
@@ -217,10 +215,24 @@ function CatalogIndexSpread({ work }: { work: MockWork }) {
 	const uid = useId();
 	const descriptionId = `${uid}-description`;
 	const reviewsId = `${uid}-reviews`;
+	const theater = useWorkTheater();
+	const theaterActive = theater?.theater ?? false;
 
 	return (
-		<div className="mx-auto w-full max-w-[1600px] px-4 py-6 text-left sm:px-6 lg:px-8 xl:py-10">
-			<div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-y border-base-300 py-2.5 text-xs text-base-content/70">
+		<div
+			className={
+				theaterActive
+					? "flex w-full flex-col gap-y-8 pb-8 text-left"
+					: "mx-auto w-full max-w-[1600px] px-4 py-6 text-left sm:px-6 lg:px-8 xl:py-10"
+			}
+		>
+			<div
+				className={
+					theaterActive
+						? "order-2 mx-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-y border-base-300 py-2.5 text-xs text-base-content/70 sm:mx-6 lg:mx-8"
+						: "mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-y border-base-300 py-2.5 text-xs text-base-content/70"
+				}
+			>
 				<p className="font-mono">
 					Anthers catalog{" "}
 					<span aria-hidden="true" className="mx-1.5 text-base-content/40">
@@ -237,55 +249,87 @@ function CatalogIndexSpread({ work }: { work: MockWork }) {
 				</p>
 			</div>
 
-			<div className="grid grid-cols-1 items-start gap-y-10 md:grid-cols-[minmax(0,1fr)_17.5rem] md:gap-x-8 xl:grid-cols-[17rem_minmax(0,1fr)_20rem]">
+			<div
+				className={
+					theaterActive
+						? "contents"
+						: "grid grid-cols-1 items-start gap-y-10 md:grid-cols-[minmax(0,1fr)_17.5rem] md:gap-x-8 xl:grid-cols-[17rem_minmax(0,1fr)_20rem]"
+				}
+			>
 				<section
 					aria-label={`${work.kindLabel} deliverable`}
-					className="min-w-0 md:col-start-1 md:row-start-1 xl:col-start-2 xl:row-start-1"
+					className={
+						theaterActive
+							? "order-1 min-w-0 w-full"
+							: "min-w-0 md:col-start-1 md:row-start-1 xl:col-start-2 xl:row-start-1"
+					}
 				>
-					{work.type === "video" && <VideoStage work={work} />}
-					{work.type === "music" && <MusicStage work={work} />}
-					{work.type === "game" && <GameStage work={work} />}
-					{work.type === "comic" && <ComicStage work={work} />}
+					<CatalogMediaStage work={work} />
 				</section>
 
-				<div className="min-w-0 border-t border-base-300 pt-6 md:border-t-0 md:pt-0 md:col-start-2 md:row-start-1 xl:col-start-1 xl:row-start-1">
-					<IdentityRail work={work} />
+				<div
+					className={
+						theaterActive
+							? "order-3 min-w-0 px-4 sm:px-6 lg:px-8"
+							: "min-w-0 border-t border-base-300 pt-6 md:border-t-0 md:pt-0 md:col-start-2 md:row-start-1 xl:col-start-1 xl:row-start-1"
+					}
+				>
+					<CatalogIdentityRail work={work} />
 				</div>
 
-				<div className="min-w-0 border-t border-base-300 pt-6 md:col-start-2 md:row-start-2 md:row-span-2 md:border-t-0 md:pt-0 xl:col-start-3 xl:row-start-1 xl:row-span-3">
+				<div
+					className={
+						theaterActive
+							? "order-4 min-w-0 px-4 sm:px-6 lg:px-8"
+							: "min-w-0 border-t border-base-300 pt-6 md:col-start-2 md:row-start-2 md:row-span-2 md:border-t-0 md:pt-0 xl:col-start-3 xl:row-start-1 xl:row-span-3"
+					}
+				>
 					<RecordRail work={work} />
 				</div>
 
-				<section
-					aria-labelledby={descriptionId}
-					className="min-w-0 md:col-start-1 md:row-start-2 xl:col-start-2 xl:row-start-2"
+				<div
+					className={
+						theaterActive
+							? "order-5 min-w-0 px-4 sm:px-6 lg:px-8"
+							: "min-w-0 md:col-start-1 md:row-start-2 xl:col-start-2 xl:row-start-2"
+					}
 				>
-					<div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-base-300 pb-3">
-						<h2 id={descriptionId} className="font-serif text-xl font-semibold text-base-content">
-							Description
-						</h2>
-						<span className="font-mono text-xs tabular-nums text-base-content/70">
-							{work.description.length} {work.description.length === 1 ? "paragraph" : "paragraphs"}
-						</span>
-					</div>
-					<div className="mt-5 space-y-4 text-base leading-relaxed text-base-content sm:text-lg">
-						{work.description.map((paragraph) => (
-							<p key={`${paragraph.length}-${paragraph.slice(0, 24)}`} className="text-left">
-								{paragraph}
-							</p>
-						))}
-					</div>
-				</section>
+					<CatalogDescription work={work} headingId={descriptionId} />
+				</div>
 
-				<div className="min-w-0 md:col-start-1 md:row-start-3 xl:col-start-2 xl:row-start-3">
-					<ReviewsSection work={work} headingId={reviewsId} />
+				<div
+					className={
+						theaterActive
+							? "order-6 min-w-0 px-4 sm:px-6 lg:px-8"
+							: "min-w-0 md:col-start-1 md:row-start-3 xl:col-start-2 xl:row-start-3"
+					}
+				>
+					<CatalogReviewsSection work={work} headingId={reviewsId} />
 				</div>
 			</div>
 		</div>
 	);
 }
 
-function IdentityRail({ work }: { work: MockWork }) {
+/** The medium's stage inside the shared theater frame, ready for any Catalog surface. */
+export function CatalogMediaStage({ work }: { work: MockWork }) {
+	return (
+		<CatalogTheaterFrame>
+			{work.type === "video" && <VideoStage work={work} />}
+			{work.type === "music" && <MusicStage work={work} />}
+			{work.type === "game" && <GameStage work={work} />}
+			{work.type === "comic" && <ComicStage work={work} />}
+		</CatalogTheaterFrame>
+	);
+}
+
+export function CatalogIdentityRail({
+	work,
+	showTitle = true,
+}: {
+	work: MockWork;
+	showTitle?: boolean;
+}) {
 	const uid = useId();
 	const sharePanelId = `${uid}-share-panel`;
 	const shareInputId = `${uid}-share-url`;
@@ -335,9 +379,11 @@ function IdentityRail({ work }: { work: MockWork }) {
 				</span>
 			</div>
 
-			<h1 className="mt-3.5 break-words text-balance font-serif text-2xl font-semibold leading-tight text-base-content xl:text-3xl">
-				{work.title}
-			</h1>
+			{showTitle && (
+				<h1 className="mt-3.5 break-words text-balance font-serif text-2xl font-semibold leading-tight text-base-content xl:text-3xl">
+					{work.title}
+				</h1>
+			)}
 
 			<div className="mt-4 flex min-w-0 items-center gap-3">
 				{work.avatar ? (
@@ -456,11 +502,10 @@ function VideoStage({ work }: { work: MockWork }) {
 	const [playing, setPlaying] = useState(false);
 	const [position, setPosition] = useState(0);
 	const [muted, setMuted] = useState(false);
-	const [captionsOn, setCaptionsOn] = useState(() =>
-		work.captionSummary.toLowerCase().includes("caption"),
-	);
 	const [speed, setSpeed] = useState("1");
 	const speedSelectId = useId();
+	const theater = useWorkTheater();
+	const theaterActive = theater?.theater ?? false;
 
 	useEffect(() => {
 		if (!playing) return;
@@ -484,15 +529,29 @@ function VideoStage({ work }: { work: MockWork }) {
 	}
 
 	return (
-		<div className="overflow-hidden rounded-lg border border-base-300 bg-base-200">
-			<div className="relative aspect-video w-full bg-neutral">
+		<div
+			className={
+				theaterActive
+					? "flex h-full min-h-0 w-full flex-col overflow-hidden bg-base-200"
+					: "overflow-hidden rounded-lg border border-base-300 bg-base-200"
+			}
+		>
+			<div
+				className={
+					theaterActive
+						? "relative min-h-0 w-full flex-1 bg-neutral"
+						: "relative aspect-video w-full bg-neutral"
+				}
+			>
 				<img
 					src={imageSrc(work.image)}
 					loading="eager"
 					width={1920}
 					height={1080}
 					alt={work.title}
-					className="aspect-video w-full object-cover"
+					className={
+						theaterActive ? "h-full w-full object-contain" : "aspect-video w-full object-cover"
+					}
 				/>
 				{!playing && (
 					<div className="absolute inset-0 flex items-center justify-center bg-neutral/20">
@@ -506,16 +565,15 @@ function VideoStage({ work }: { work: MockWork }) {
 						</button>
 					</div>
 				)}
-				{captionsOn && (
-					<div className="pointer-events-none absolute inset-x-3 bottom-3 flex justify-center sm:inset-x-6">
-						<span className="rounded bg-neutral/85 px-3 py-1 text-center text-xs leading-snug text-neutral-content sm:text-sm">
-							{firstSentence(work.description[0] ?? work.captionSummary)}
-						</span>
-					</div>
-				)}
 			</div>
 
-			<div className="space-y-3 p-3 sm:p-4">
+			<div
+				className={
+					theaterActive
+						? "shrink-0 space-y-3 border-t border-base-300 bg-base-200 p-3 sm:p-4"
+						: "space-y-3 p-3 sm:p-4"
+				}
+			>
 				<div className="flex items-center gap-3">
 					<input
 						aria-label="Seek video"
@@ -557,15 +615,6 @@ function VideoStage({ work }: { work: MockWork }) {
 								<SpeakerWaveIcon aria-hidden="true" className="size-4" />
 							)}
 						</button>
-						<button
-							type="button"
-							className={captionsOn ? "btn btn-sm btn-active gap-1" : "btn btn-sm btn-ghost gap-1"}
-							aria-pressed={captionsOn}
-							onClick={() => setCaptionsOn((current) => !current)}
-						>
-							<LanguageIcon aria-hidden="true" className="size-4" />
-							CC
-						</button>
 						<label
 							htmlFor={speedSelectId}
 							className="flex items-center gap-1.5 text-xs text-base-content/70"
@@ -583,6 +632,7 @@ function VideoStage({ work }: { work: MockWork }) {
 								<option value="2">2×</option>
 							</select>
 						</label>
+						<CatalogTheaterButton />
 					</div>
 				</div>
 			</div>
@@ -598,6 +648,8 @@ function MusicStage({ work }: { work: MockWork }) {
 	const [muted, setMuted] = useState(false);
 	const [lyricsOpen, setLyricsOpen] = useState(false);
 	const lyricsId = useId();
+	const theater = useWorkTheater();
+	const theaterActive = theater?.theater ?? false;
 
 	useEffect(() => {
 		if (!playing) return;
@@ -622,17 +674,37 @@ function MusicStage({ work }: { work: MockWork }) {
 	const progressRatio = position / duration;
 
 	return (
-		<div className="space-y-5 rounded-lg border border-base-300 bg-base-200 p-4 sm:p-6">
-			<div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+		<div
+			className={
+				theaterActive
+					? "flex h-full min-h-0 w-full flex-col justify-center gap-5 bg-base-200 p-4 sm:p-6 lg:p-8"
+					: "space-y-5 rounded-lg border border-base-300 bg-base-200 p-4 sm:p-6"
+			}
+		>
+			<div
+				className={
+					theaterActive
+						? "mx-auto flex w-full max-w-4xl flex-col items-center justify-center gap-5 sm:flex-row sm:gap-8"
+						: "flex flex-col gap-5 sm:flex-row sm:items-center"
+				}
+			>
 				<img
 					src={imageSrc(work.image)}
 					loading="eager"
 					width={1200}
 					height={1200}
 					alt={`${work.title} cover`}
-					className="aspect-square w-full max-w-48 shrink-0 rounded-md object-cover lg:w-52"
+					className={
+						theaterActive
+							? "aspect-square size-36 shrink-0 rounded-md object-cover sm:size-48"
+							: "aspect-square w-full max-w-48 shrink-0 rounded-md object-cover lg:w-52"
+					}
 				/>
-				<div className="min-w-0 flex-1 space-y-3">
+				<div
+					className={
+						theaterActive ? "w-full min-w-0 flex-1 space-y-3 sm:w-auto" : "min-w-0 flex-1 space-y-3"
+					}
+				>
 					<p className="text-xs text-base-content/70">{work.mediaDetail}</p>
 					<div className="flex h-16 items-center gap-0.5" aria-hidden="true">
 						{WAVEFORM_BARS.map((bar, index) => (
@@ -659,7 +731,13 @@ function MusicStage({ work }: { work: MockWork }) {
 				</div>
 			</div>
 
-			<div className="flex flex-wrap items-center justify-between gap-3">
+			<div
+				className={
+					theaterActive
+						? "mx-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-3"
+						: "flex flex-wrap items-center justify-between gap-3"
+				}
+			>
 				<div className="flex flex-wrap items-center gap-2">
 					<button
 						type="button"
@@ -716,22 +794,29 @@ function MusicStage({ work }: { work: MockWork }) {
 						/>
 					</div>
 				</div>
-				<button
-					type="button"
-					className={lyricsOpen ? "btn btn-sm btn-active gap-1.5" : "btn btn-sm gap-1.5"}
-					aria-expanded={lyricsOpen}
-					aria-controls={lyricsId}
-					onClick={() => setLyricsOpen((current) => !current)}
-				>
-					<DocumentTextIcon aria-hidden="true" className="size-4" />
-					Lyrics
-				</button>
+				<div className="flex flex-wrap items-center gap-2">
+					<button
+						type="button"
+						className={lyricsOpen ? "btn btn-sm btn-active gap-1.5" : "btn btn-sm gap-1.5"}
+						aria-expanded={lyricsOpen}
+						aria-controls={lyricsId}
+						onClick={() => setLyricsOpen((current) => !current)}
+					>
+						<DocumentTextIcon aria-hidden="true" className="size-4" />
+						Lyrics
+					</button>
+					<CatalogTheaterButton />
+				</div>
 			</div>
 
 			{lyricsOpen && (
 				<div
 					id={lyricsId}
-					className="space-y-2 rounded-md border border-base-300 bg-base-100 p-4 text-sm"
+					className={
+						theaterActive
+							? "mx-auto w-full max-w-4xl space-y-2 rounded-md border border-base-300 bg-base-100 p-4 text-sm"
+							: "space-y-2 rounded-md border border-base-300 bg-base-100 p-4 text-sm"
+					}
 				>
 					<p className="font-medium text-base-content">{work.captionSummary}</p>
 					<p className="leading-relaxed text-base-content/70">{work.description[0]}</p>
@@ -747,6 +832,8 @@ function GameStage({ work }: { work: MockWork }) {
 	const [status, setStatus] = useState<DownloadStatus>("idle");
 	const [progress, setProgress] = useState(0);
 	const progressLabelId = useId();
+	const theater = useWorkTheater();
+	const theaterActive = theater?.theater ?? false;
 
 	useEffect(() => {
 		if (status !== "downloading") return;
@@ -769,16 +856,32 @@ function GameStage({ work }: { work: MockWork }) {
 	}
 
 	return (
-		<div>
+		<div
+			className={
+				theaterActive
+					? "flex h-full min-h-0 w-full flex-col gap-4 bg-base-100 p-3 sm:p-4"
+					: undefined
+			}
+		>
 			<img
 				src={imageSrc(work.image)}
 				loading="eager"
 				width={1600}
 				height={900}
 				alt={`${work.title} artwork`}
-				className="aspect-video w-full rounded-lg border border-base-300 object-cover"
+				className={
+					theaterActive
+						? "min-h-0 w-full flex-1 rounded-lg object-contain"
+						: "aspect-video w-full rounded-lg border border-base-300 object-cover"
+				}
 			/>
-			<div className="mt-4 rounded-lg border border-base-300 bg-base-200 p-4 sm:p-5">
+			<div
+				className={
+					theaterActive
+						? "shrink-0 rounded-lg border border-base-300 bg-base-200 p-4"
+						: "mt-4 rounded-lg border border-base-300 bg-base-200 p-4 sm:p-5"
+				}
+			>
 				<div className="flex flex-wrap items-center justify-between gap-2">
 					<div className="flex flex-wrap items-center gap-2">
 						<span className="badge badge-sm badge-outline gap-1">
@@ -788,6 +891,7 @@ function GameStage({ work }: { work: MockWork }) {
 						<span className="text-sm font-medium text-base-content">{work.version}</span>
 					</div>
 					<span className="text-xs text-base-content/70">{work.mediaDetail}</span>
+					<CatalogTheaterButton />
 				</div>
 
 				<dl className="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
@@ -879,46 +983,89 @@ function ComicStage({ work }: { work: MockWork }) {
 	const [fit, setFit] = useState<"width" | "page">(() =>
 		work.mediaDetail.toLowerCase().includes("fit to page") ? "page" : "width",
 	);
+	const theater = useWorkTheater();
+	const theaterActive = theater?.theater ?? false;
 
 	return (
-		<div className="rounded-lg border border-base-300 bg-base-200">
-			<div className="flex flex-wrap items-center justify-between gap-2 border-b border-base-300 px-3 py-2.5 sm:px-4">
+		<div
+			className={
+				theaterActive
+					? "flex h-full min-h-0 w-full flex-col overflow-hidden bg-base-200"
+					: "rounded-lg border border-base-300 bg-base-200"
+			}
+		>
+			<div
+				className={
+					theaterActive
+						? "flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-base-300 px-3 py-2.5 sm:px-4"
+						: "flex flex-wrap items-center justify-between gap-2 border-b border-base-300 px-3 py-2.5 sm:px-4"
+				}
+			>
 				<span className="badge badge-sm badge-outline">{work.mediaLabel}</span>
-				<fieldset className="m-0 flex min-w-0 flex-wrap items-center gap-1.5 border-0 p-0">
-					<legend className="sr-only">Page fit</legend>
-					<button
-						type="button"
-						className={fit === "width" ? "btn btn-sm btn-active" : "btn btn-sm btn-ghost"}
-						aria-pressed={fit === "width"}
-						onClick={() => setFit("width")}
-					>
-						Fit to Width
-					</button>
-					<button
-						type="button"
-						className={fit === "page" ? "btn btn-sm btn-active" : "btn btn-sm btn-ghost"}
-						aria-pressed={fit === "page"}
-						onClick={() => setFit("page")}
-					>
-						Fit to Page
-					</button>
-				</fieldset>
+				<div className="flex flex-wrap items-center gap-2">
+					<fieldset className="m-0 flex min-w-0 flex-wrap items-center gap-1.5 border-0 p-0">
+						<legend className="sr-only">Page fit</legend>
+						<button
+							type="button"
+							className={fit === "width" ? "btn btn-sm btn-active" : "btn btn-sm btn-ghost"}
+							aria-pressed={fit === "width"}
+							onClick={() => setFit("width")}
+						>
+							Fit to Width
+						</button>
+						<button
+							type="button"
+							className={fit === "page" ? "btn btn-sm btn-active" : "btn btn-sm btn-ghost"}
+							aria-pressed={fit === "page"}
+							onClick={() => setFit("page")}
+						>
+							Fit to Page
+						</button>
+					</fieldset>
+					<CatalogTheaterButton />
+				</div>
 			</div>
 
-			<div className="flex items-center justify-center px-3 py-6 sm:px-6 sm:py-8">
-				<div className={fit === "width" ? "w-full max-w-md" : "w-full max-w-72 sm:max-w-xs"}>
+			<div
+				className={
+					theaterActive
+						? "flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden px-3 py-4 sm:px-6"
+						: "flex items-center justify-center px-3 py-6 sm:px-6 sm:py-8"
+				}
+			>
+				<div
+					className={
+						theaterActive
+							? "flex h-full w-full items-center justify-center"
+							: fit === "width"
+								? "w-full max-w-md"
+								: "w-full max-w-72 sm:max-w-xs"
+					}
+				>
 					<img
 						src={imageSrc(work.image)}
 						loading="eager"
 						width={900}
 						height={1350}
 						alt={`${work.title}, page ${page} of ${total}`}
-						className="h-auto w-full rounded-sm bg-base-100 object-contain shadow-sm"
+						className={
+							theaterActive
+								? fit === "width"
+									? "max-h-full w-full rounded-sm bg-base-100 object-contain shadow-sm"
+									: "h-full max-w-full rounded-sm bg-base-100 object-contain shadow-sm"
+								: "h-auto w-full rounded-sm bg-base-100 object-contain shadow-sm"
+						}
 					/>
 				</div>
 			</div>
 
-			<div className="space-y-3 border-t border-base-300 p-3 sm:p-4">
+			<div
+				className={
+					theaterActive
+						? "shrink-0 space-y-3 border-t border-base-300 p-3 sm:p-4"
+						: "space-y-3 border-t border-base-300 p-3 sm:p-4"
+				}
+			>
 				<div className="flex flex-wrap items-center justify-between gap-2">
 					<button
 						type="button"
@@ -959,7 +1106,29 @@ function ComicStage({ work }: { work: MockWork }) {
 	);
 }
 
-interface RecordEntry {
+export function CatalogDescription({ work, headingId }: { work: MockWork; headingId: string }) {
+	return (
+		<section aria-labelledby={headingId} className="min-w-0 text-left">
+			<div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-base-300 pb-3">
+				<h2 id={headingId} className="font-serif text-xl font-semibold text-base-content">
+					Description
+				</h2>
+				<span className="font-mono text-xs tabular-nums text-base-content/70">
+					{work.description.length} {work.description.length === 1 ? "paragraph" : "paragraphs"}
+				</span>
+			</div>
+			<div className="mt-5 space-y-4 text-base leading-relaxed text-base-content sm:text-lg">
+				{work.description.map((paragraph) => (
+					<p key={`${paragraph.length}-${paragraph.slice(0, 24)}`} className="text-left">
+						{paragraph}
+					</p>
+				))}
+			</div>
+		</section>
+	);
+}
+
+export interface CatalogRecordEntry {
 	key: string;
 	index: string;
 	title: string;
@@ -968,8 +1137,9 @@ interface RecordEntry {
 	content: ReactNode;
 }
 
-function RecordRail({ work }: { work: MockWork }) {
-	const entries: RecordEntry[] = [
+/** The five record sections in catalog order, shared by the rail and alternative Record layouts. */
+export function catalogRecordEntries(work: MockWork): CatalogRecordEntry[] {
+	return [
 		{
 			key: "details",
 			index: "01",
@@ -1123,6 +1293,10 @@ function RecordRail({ work }: { work: MockWork }) {
 			),
 		},
 	];
+}
+
+function RecordRail({ work }: { work: MockWork }) {
+	const entries = catalogRecordEntries(work);
 
 	return (
 		<div className="text-left">
@@ -1162,7 +1336,7 @@ interface LocalReview extends MockReview {
 	id: string;
 }
 
-function ReviewsSection({ work, headingId }: { work: MockWork; headingId: string }) {
+export function CatalogReviewsSection({ work, headingId }: { work: MockWork; headingId: string }) {
 	const uid = useId();
 	const formId = `${uid}-review-form`;
 	const scoreId = `${uid}-score`;

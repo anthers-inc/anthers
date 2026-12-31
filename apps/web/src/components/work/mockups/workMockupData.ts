@@ -36,6 +36,7 @@ export interface MockWork {
 	version: string;
 	fileName?: string;
 	fileSize?: string;
+	container?: { title: string; slug: string };
 }
 
 export const MOCK_WORKS: Record<MockWorkType, MockWork> = {
@@ -145,6 +146,7 @@ export const MOCK_WORKS: Record<MockWorkType, MockWork> = {
 		version: "Version 1.1 · November 10, 2026",
 		fileName: "Abattoir of You and I.zip",
 		fileSize: "286.2 MB",
+		container: { title: "Toasty Time Game Jam 2", slug: "toasty-time-game-jam-2" },
 	},
 	comic: {
 		type: "comic",
@@ -179,6 +181,7 @@ export const MOCK_WORKS: Record<MockWorkType, MockWork> = {
 		rating: "General",
 		captionSummary: "Page text can be selected. Keyboard navigation available.",
 		version: "Released October 19, 2026",
+		container: { title: "Priming the Charge", slug: "priming-the-charge" },
 	},
 };
 
