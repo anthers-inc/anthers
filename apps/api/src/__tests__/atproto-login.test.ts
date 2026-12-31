@@ -14,7 +14,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db";
-import { atprotoSessions, users } from "@anthers/db/schema";
+import { atprotoSessions, handleHistory, users } from "@anthers/db/schema";
 import { eq, like } from "drizzle-orm";
 import app from "../index.js";
 import { hasReachableEmail } from "../services/atproto.js";
@@ -87,6 +87,9 @@ afterAll(async () => {
 	setAtprotoClient(undefined);
 	globalThis.fetch = realFetch;
 	await db.delete(atprotoSessions).where(like(atprotoSessions.did, `did:plc:${RUN}%`));
+	// The sign-in reconcile records the account's old handle, and the row is keyed on the
+	// DID with no foreign key to the user it came from.
+	await db.delete(handleHistory).where(like(handleHistory.did, `did:plc:${RUN}%`));
 	await db.delete(users).where(like(users.email, `${RUN}%`));
 });
 

@@ -19,13 +19,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import {
+	legalHolds,
 	purchases,
 	userLibraryItems,
 	workAssets,
 	workMediaVersions,
 	works,
 } from "@anthers/db/schema";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { runWithdrawnSweep } from "../jobs/withdrawn-sweep.js";
 import { placeHold } from "../services/legal-hold.js";
 import { removeItem, saveOnPurchase, saveWork } from "../services/library.js";
@@ -121,7 +122,14 @@ beforeAll(async () => {
 }, DB_SETUP_TIMEOUT);
 
 afterAll(async () => {
-	if (workIds.length > 0) await db.delete(works).where(inArray(works.id, workIds));
+	// `legal_holds` has no foreign key to its subject, so the hold the preservation case
+	// placed would outlive the Work it names and stay active for a future id.
+	if (workIds.length > 0) {
+		await db
+			.delete(legalHolds)
+			.where(and(eq(legalHolds.subjectType, "work"), inArray(legalHolds.subjectId, workIds)));
+		await db.delete(works).where(inArray(works.id, workIds));
+	}
 	for (const key of storedKeys) await storage.delete(key).catch(() => {});
 });
 

@@ -20,7 +20,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
-import { badges, mediaQuarantine, users } from "@anthers/db/schema";
+import { badges, mediaQuarantine, mediaScans, users } from "@anthers/db/schema";
 import { BADGE_ART_PX } from "@anthers/shared/constants";
 import { eq, sql } from "drizzle-orm";
 import sharp from "sharp";
@@ -28,7 +28,7 @@ import app from "../index";
 import { QUARANTINE_PREFIX } from "../services/storage/acl.js";
 import { storage } from "../services/storage/index.js";
 import { createAccount } from "./account-fixture";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountIds, purgeAccountsCreatedHere } from "./cleanup";
 import { artwork, stubShield } from "./scan-fixtures.js";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 
@@ -100,9 +100,19 @@ describe("Creator Badge art", () => {
 		await db.execute(
 			sql`DELETE FROM legal_holds WHERE subject_type = 'user' AND subject_id = ${creatorId}`,
 		);
-		await db.execute(
-			sql`DELETE FROM users WHERE email IN (${sql.join([sql`${`${creatorName}@example.com`}`, sql`${`${otherName}@example.com`}`], sql`, `)})`,
-		);
+		// The uploads' scan rows are keyed on the badge's storage key and outlive its
+		// uploader (set null), so they go by the badge they were for.
+		await db
+			.delete(mediaScans)
+			.where(sql`${mediaScans.storageKey} LIKE ${`%/badges/${badgeId}/%`}`);
+		const accounts = await db
+			.select({ id: users.id })
+			.from(users)
+			.where(
+				sql`email IN (${sql.join([sql`${`${creatorName}@example.com`}`, sql`${`${otherName}@example.com`}`], sql`, `)})`,
+			);
+		// The shared purge takes their hosted identities too, which a raw user delete would strand.
+		await purgeAccountIds(accounts.map((a) => a.id));
 	});
 
 	it("🚨 never puts the storage key in a response, only whether art exists", async () => {

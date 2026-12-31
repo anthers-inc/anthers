@@ -25,8 +25,8 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { db } from "@anthers/db/client";
-import { badgeArtProvenance, badges } from "@anthers/db/schema";
-import { eq } from "drizzle-orm";
+import { badgeArtProvenance, badges, legalHolds, mediaScans } from "@anthers/db/schema";
+import { eq, sql } from "drizzle-orm";
 import sharp from "sharp";
 import app from "../index";
 import { DAILY_ICON_BUDGET, recordSpend, spendToday } from "../services/noun-budget.js";
@@ -38,6 +38,9 @@ import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 
 // Every account this suite creates is taken back afterward, on success or failure.
 purgeAccountsCreatedHere();
+
+/** The badges this suite composes art for — the key prefix their scan rows and holds share. */
+const madeBadgeIds: number[] = [];
 
 const ORIGIN = "http://localhost:3000";
 const RUN = crypto.randomUUID().slice(0, 8);
@@ -117,11 +120,17 @@ beforeAll(() => {
 	}) as typeof storage.upload;
 });
 
-afterAll(() => {
+afterAll(async () => {
 	globalThis.fetch = originalFetch;
 	(storage as { upload: unknown }).upload = realUpload;
 	delete process.env.NOUN_PROJECT_KEY;
 	delete process.env.NOUN_PROJECT_SECRET;
+	// The scan rows are keyed on the badge's storage key and outlive their uploader (set
+	// null), and a refused upload's preservation hold names no subject a purge could find.
+	for (const id of madeBadgeIds) {
+		await db.delete(mediaScans).where(sql`${mediaScans.storageKey} LIKE ${`%/badges/${id}/%`}`);
+		await db.delete(legalHolds).where(sql`${legalHolds.reason} LIKE ${`%badges/${id}/%`}`);
+	}
 });
 
 function req(path: string, options?: RequestInit) {
@@ -198,6 +207,7 @@ describe("badge composition", () => {
 		const badge = (await res.json()) as { badge?: { id?: number } };
 		badgeId = badge.badge?.id ?? 0;
 		expect(badgeId).toBeGreaterThan(0);
+		madeBadgeIds.push(badgeId);
 	}, DB_SETUP_TIMEOUT);
 
 	it("composes a Badge and stores the composed PNG — and no SVG", async () => {
@@ -477,6 +487,7 @@ describe("the compose budget", () => {
 		const badge = (await res.json()) as { badge?: { id?: number } };
 		budgetBadgeId = badge.badge?.id ?? 0;
 		expect(budgetBadgeId).toBeGreaterThan(0);
+		madeBadgeIds.push(budgetBadgeId);
 		const composed = await req(`/api/subscriptions/badges/${budgetBadgeId}/compose`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: budgetCookie },
