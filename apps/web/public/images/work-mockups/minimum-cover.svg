@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200" role="img" aria-labelledby="title description">
+	<title id="title">Minimum album cover</title>
+	<desc id="description">Fine cream lines form a restrained geometric waveform on a deep green field.</desc>
+	<rect width="1200" height="1200" fill="#18382c"/>
+	<g fill="none" stroke="#e9e6d5" stroke-width="3" opacity=".8">
+		<path d="M80 610H180L220 400L260 810L300 470L340 730L380 520L420 680L460 560L500 650L540 590L580 630L620 600L660 620L700 570L740 660L780 520L820 730L860 450L900 790L940 390L980 810L1020 470L1060 730L1120 610"/>
+		<path d="M80 620H180L220 520L260 700L300 550L340 680L380 580L420 650L460 600L500 640L540 610L580 625L620 612L660 622L700 595L740 645L780 575L820 665L860 535L900 705L940 515L960 695L1020 550L1060 680L1120 620" opacity=".45"/>
+	</g>
+	<text x="82" y="180" fill="#e9e6d5" font-family="sans-serif" font-size="88" font-weight="700" textLength="960" lengthAdjust="spacingAndGlyphs">MINIMUM</text>
+	<text x="86" y="1050" fill="#e9e6d5" font-family="sans-serif" font-size="26" textLength="620" lengthAdjust="spacingAndGlyphs">PARKER DAVIS</text>
+</svg>
