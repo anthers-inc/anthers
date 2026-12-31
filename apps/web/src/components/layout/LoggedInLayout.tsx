@@ -9,7 +9,7 @@ import CreatorChecklist from "@anthers/web-shared/onboarding/CreatorChecklist";
 import { displayHandle, profileUrl } from "@anthers/web-shared/profile";
 import { Link, NavLink, Outlet, useLocation } from "@anthers/web-shared/router";
 import { useSidebar, useSidebarBeside } from "@anthers/web-shared/sidebar";
-import { activeMenuRowClass, menuRowFocusClass } from "@anthers/web-shared/sidebar-row-class";
+import { activeRowRing, menuRowFocusClass } from "@anthers/web-shared/sidebar-row-class";
 import Logo from "@anthers/web-shared/ui/Logo";
 import ThemeSelect from "@anthers/web-shared/ui/ThemeSelect";
 import {
@@ -42,25 +42,24 @@ import SkipLink, { MAIN_CONTENT_ID } from "./SkipLink";
 import { ViewFilterProvider } from "./search/filter-context";
 
 /**
- * The one selection treatment every nav row shares, so a row's tone cannot drift from the row
- * beside it. The active state is `primary` and never `secondary`: light `--color-secondary` is
- * a soft yellow that as *text* on the cream base is nearly invisible (`sidebar-row-class`
- * carries the same rule for the selectable lists).
+ * The selection treatment every top-level nav row shares across both modes, matching the
+ * user sidebar's menu rows: full-strength `base-content` text when inactive and `primary`
+ * with a soft primary ground and the left accent bar when active. The active state is
+ * `primary` and never `secondary`: light `--color-secondary` is a soft yellow that as
+ * *text* on the cream base is nearly invisible (`sidebar-row-class` carries the same rule).
  */
-const navRowTone = (active: boolean) =>
+const topNavRowTone = (active: boolean) =>
 	active
-		? "bg-primary/10 text-primary font-medium"
-		: "text-base-content/70 hover:bg-base-300/50 hover:text-base-content";
+		? `bg-primary/10 text-primary font-medium ${activeRowRing}`
+		: "text-base-content hover:bg-base-content/10";
 
 /**
- * A sidebar row. `dense` is for the one row that carries two lines — the creator's profile,
- * whose name and handle share a single tab's height — so its padding is the two-line one
- * rather than a class appended over `py-2`, which Tailwind's cascade would decide arbitrarily.
+ * A top-level sidebar row, shared by the user nav and the creator nav so neither mode's
+ * labels sit dimmer or taller than the other's. The creator's profile row is the two-line
+ * case and takes the same vertical padding.
  */
-const navItemClass = (active: boolean, rail: boolean, dense = false) =>
-	`flex items-center ${rail ? "justify-center px-2" : "gap-3 px-3"} ${
-		dense && !rail ? "py-1.5" : "py-2"
-	} rounded-lg text-sm transition-colors ${navRowTone(active)}`;
+const topNavItemClass = (active: boolean, rail: boolean) =>
+	`flex w-full items-center ${rail ? "justify-center px-2" : "gap-2 px-3"} py-1.5 rounded-lg text-sm transition-colors ${menuRowFocusClass} ${topNavRowTone(active)}`;
 
 /**
  * The switch between the two modes, in the header beside the logo on a wide window and at
@@ -152,17 +151,17 @@ function ProfileRow({ rail, active }: { rail: boolean; active: boolean }) {
 			to={profileUrl(user.handle)}
 			aria-current={active ? "page" : undefined}
 			title={rail ? name : undefined}
-			className={navItemClass(active, rail, true)}
+			className={topNavItemClass(active, rail)}
 		>
 			{user.avatar ? (
 				<div className="avatar shrink-0">
-					<div className="w-6 rounded-full">
+					<div className="w-8 rounded-full">
 						<img src={user.avatar} alt="" />
 					</div>
 				</div>
 			) : (
 				<div className="avatar avatar-placeholder shrink-0">
-					<div className="w-6 rounded-full bg-base-300 text-base-content text-[11px] font-semibold">
+					<div className="w-8 rounded-full bg-base-300 text-base-content text-xs font-semibold">
 						<span>{name.charAt(0).toUpperCase()}</span>
 					</div>
 				</div>
@@ -204,7 +203,7 @@ function CreatorPlaceRow({
 			to={place.to}
 			aria-current={active ? "page" : undefined}
 			title={rail ? place.label : undefined}
-			className={navItemClass(active, rail)}
+			className={topNavItemClass(active, rail)}
 		>
 			<Icon className="w-5 h-5 shrink-0" />
 			{rail ? <span className="sr-only">{place.label}</span> : place.label}
@@ -362,13 +361,8 @@ export default function LoggedInLayout({ children }: { children?: ReactNode }) {
 	 */
 	const rail = !sidebarOpen;
 
-	/**
-	 * A menu row's complete class string per state, so no daisyUI class is assembled at
-	 * render time: a selected row wears the growth ring, and everything else is the
-	 * menu's own row. The rail's hover label rides `title` on the link itself.
-	 */
-	const menuRowClass = ({ isActive }: { isActive: boolean }) =>
-		isActive ? activeMenuRowClass : menuRowFocusClass;
+	/** A user nav row's class per state: the same shared row class the creator nav wears. */
+	const menuRowClass = ({ isActive }: { isActive: boolean }) => topNavItemClass(isActive, rail);
 
 	/**
 	 * The sidebar's own key, bound from the same account map the Settings card edits
@@ -425,11 +419,10 @@ export default function LoggedInLayout({ children }: { children?: ReactNode }) {
 				<AlphaNotice />
 
 				{/* Top bar: brand and the mode switch on the left, search in the middle, the
-		    user's own controls on the right. It is the one header in both modes; creator-side
-		    mode leaves out search, the notifications and the cart, which belong to user mode,
-		    and keeps the theme picker, which belongs to the whole app. The account menu left
-		    on 2026-10-26 — the sidebar is the door to Settings and Badges and Purchases live
-		    in the account pages' sidebar rows.
+		    account's controls on the right. It is the one header in both modes; creator-side
+		    mode leaves out search, which belongs to user mode, and keeps theme, notifications,
+		    cart, Help and the account menu in the right end so the icons hold the same order
+		    and places in both modes.
 
 		    ⚠️ **The phone is a different shape, not the desktop bar narrowed.** Below `md` the
 		    drawer's toggle is a menu button at the start of this bar rather than a circle
@@ -444,11 +437,16 @@ export default function LoggedInLayout({ children }: { children?: ReactNode }) {
 		    the header would leave the notice under the status bar. */}
 				<header className="nav-edge bg-base-200/50 backdrop-blur-md sticky top-0 z-40">
 					<div className="navbar px-2 sm:px-4 h-14 min-h-0 gap-1 sm:gap-3">
-						{/* daisyUI gives both ends `width: 50%`; a phone header needs the start to
-						    take what its controls ask for and the end to keep its icons' width, so
-						    the two widths are set inline where they always beat the sheet. */}
+						{/* Symmetric flex ends center the middle slot on the bar itself rather than in
+						    whatever gap the left and right content leave. Both ends share `flex-1`
+						    from a zero basis with a `min-content` floor: whenever the bar has room they
+						    take equal widths and the center's midpoint IS the bar's midpoint, and on a
+						    narrow bar either end stops at its content's intrinsic width and the center
+						    absorbs the squeeze (`grow-0 shrink basis-auto min-w-0`), with SearchBar's
+						    `max-w-full` shrinking the field rather than letting controls overlap.
+						    `width: "auto"` stays inline to beat daisyUI's 50% end widths. */}
 						<div
-							className="navbar-start w-auto flex-1 min-w-0 gap-1 sm:gap-3"
+							className="navbar-start w-auto flex-1 min-w-min gap-1 sm:gap-3"
 							style={{ width: "auto" }}
 						>
 							{!beside && (
@@ -493,7 +491,7 @@ export default function LoggedInLayout({ children }: { children?: ReactNode }) {
 							)}
 						</div>
 
-						<div className="navbar-center hidden sm:flex min-w-0 flex-1 justify-center px-4">
+						<div className="navbar-center hidden sm:flex min-w-0 grow-0 shrink basis-auto justify-center px-4">
 							{/* The page's own header content — today the owner's View As control —
 							    takes the search bar's place, so the same control lands in the same
 							    spot on every subject page that registers one. Creator-side mode has no
@@ -501,18 +499,20 @@ export default function LoggedInLayout({ children }: { children?: ReactNode }) {
 							{topBarContent ?? (!creatorSide ? <SearchBar /> : null)}
 						</div>
 
-						<div className="navbar-end w-auto flex-none gap-0.5 sm:gap-1" style={{ width: "auto" }}>
+						<div
+							className="navbar-end w-auto flex-1 min-w-min gap-0.5 sm:gap-1"
+							style={{ width: "auto" }}
+						>
 							{/* Theme, notifications, cart and Help — in that order, left to right
-					    (Parker, 2026-11-13; Help added 2026-12-04). All four hold their place;
-					    only a count badge is conditional, because a permanent "0" is noise and
-					    a control that comes and goes is worse. The theme picker is the marketing
-					    shell's own dropdown, because the choice is about the page in front of
-					    the user in either mode. The bell's count rides the shared store so one
-					    poll serves every surface. The cart is the one surface where money
-					    changes hands, so it should not depend on being non-empty to exist.
-					    Creator mode leaves out the bell and the cart: creator chrome, not
-					    reader chrome. Help stays in both modes, because the wiki is the
-					    creator's documentation as much as the user's. */}
+					    (Parker, 2026-11-13; Help added 2026-12-04). Every one holds its place in
+					    both User and Creator modes, so switching modes never shuffles or drops
+					    the right-hand icons; only a count badge is conditional, because a
+					    permanent "0" is noise and a control that comes and goes is worse.
+					    The theme picker is the marketing shell's own dropdown, because the
+					    choice is about the page in front of the user in either mode. The bell's
+					    count rides the shared store so one poll serves every surface. The cart
+					    is the one surface where money changes hands, so it should not depend on
+					    being non-empty to exist. */}
 							{compactHeader && !creatorSide && (
 								<button
 									type="button"
@@ -529,28 +529,26 @@ export default function LoggedInLayout({ children }: { children?: ReactNode }) {
 								</button>
 							)}
 							<ThemeSelect />
-							{!creatorSide && <NotificationBell />}
-							{!creatorSide && (
-								<Link
-									to="/cart"
-									className="btn btn-ghost btn-sm btn-circle"
-									aria-label={
-										cartCount > 0 ? `Cart ${cartCount} item${cartCount > 1 ? "s" : ""}` : "Cart"
-									}
-								>
-									<span className="indicator">
-										{cartCount > 0 && (
-											<span
-												key={cartPulse.key}
-												className={`indicator-item badge badge-primary badge-xs ${cartPulse.pulsing ? "animate-pop" : ""}`}
-											>
-												{cartCount}
-											</span>
-										)}
-										<ShoppingCartIcon className="w-5 h-5" />
-									</span>
-								</Link>
-							)}
+							<NotificationBell />
+							<Link
+								to="/cart"
+								className="btn btn-ghost btn-sm btn-circle"
+								aria-label={
+									cartCount > 0 ? `Cart ${cartCount} item${cartCount > 1 ? "s" : ""}` : "Cart"
+								}
+							>
+								<span className="indicator">
+									{cartCount > 0 && (
+										<span
+											key={cartPulse.key}
+											className={`indicator-item badge badge-primary badge-xs ${cartPulse.pulsing ? "animate-pop" : ""}`}
+										>
+											{cartCount}
+										</span>
+									)}
+									<ShoppingCartIcon className="w-5 h-5" />
+								</span>
+							</Link>
 							<HelpMenu />
 							{/* The account menu, in the one header both modes share. It replaced the
 							    cards inside the settings pages, so ending a session is one click from
@@ -665,6 +663,16 @@ export default function LoggedInLayout({ children }: { children?: ReactNode }) {
 									    because it is the creator's home, and it carries their face rather than an
 									    icon — the one row here that names a person instead of a place in the app. */}
 									<ProfileRow rail={rail} active={pathname === profileUrl(user?.handle ?? "")} />
+									{/* The profile leads apart from the places: a hairline under it separates
+									    who the creator is from where in the creator side they can go. Not
+									    `divider` — that class belongs to the persistent divider below the nav. */}
+									{!rail && (
+										<div
+											data-testid="profile-nav-divider"
+											aria-hidden="true"
+											className="mx-0 my-1.5 h-0.5 bg-base-content/10"
+										/>
+									)}
 									{CREATOR_NAV.map((place) => (
 										<CreatorPlaceRow
 											key={place.to}
@@ -680,11 +688,12 @@ export default function LoggedInLayout({ children }: { children?: ReactNode }) {
 									    tab is a setting rather than a consequence of this list's arrangement.
 									    Nothing here is draggable; see `lib/user-tabs.ts`.
 
-									    The rows are daisyUI's own `menu`. ⚠️ The collapsed rail keeps the
-									    native `title` rather than a daisyUI tooltip: the aside clips what
+									    The rows share `topNavItemClass` with the creator nav, so top-level tabs
+									    carry one styling definition across both modes. ⚠️ The collapsed rail keeps
+									    the native `title` rather than a daisyUI tooltip: the aside clips what
 									    overflows it, and a tooltip hung to the right of the rail is outside
 									    the box, so the platform's own label is the one that survives. */}
-									<ul className="menu w-full gap-0.5 p-0 [--menu-active-bg:color-mix(in_oklch,var(--color-primary)_10%,transparent)] [--menu-active-fg:var(--color-primary)]">
+									<ul className="flex w-full flex-col gap-0.5">
 										{USER_TABS.map((link) => (
 											<li key={link.id}>
 												<NavLink

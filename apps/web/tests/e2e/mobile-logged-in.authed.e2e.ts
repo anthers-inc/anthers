@@ -126,7 +126,7 @@ test.describe("the signed-in phone shell", () => {
 
 		await signInAsCreator(context);
 
-		// Creator-side mode: the header carries menu, brand and three controls.
+		// Creator-side mode: the header carries menu, brand and the same five controls.
 		await page.goto("/creator/works");
 		await expect(page.getByRole("heading", { name: "Works", exact: true })).toBeVisible();
 		expectHeaderFits(await headerAudit(page), "creator mode");
