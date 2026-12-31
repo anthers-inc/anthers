@@ -24,7 +24,7 @@
  * reason a thing is gone lives in `moderation_status`, and the two are asserted to
  * stay separate.
  */
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { db } from "@anthers/db/client";
@@ -34,10 +34,11 @@ import {
 	purchases,
 	reviews,
 	users,
+	votes,
 	workCollaborators,
 	works,
 } from "@anthers/db/schema";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import app from "../index";
 import {
 	cancelDeletion,
@@ -49,7 +50,7 @@ import {
 import { createSession } from "../services/auth.js";
 import { saveOnPurchase, saveWork } from "../services/library.js";
 import { createAccount } from "./account-fixture";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountsCreatedHere, purgeHostedIdentityDids } from "./cleanup";
 import { handleOf } from "./handles.js";
 import { enablePayouts } from "./payouts-fixture.js";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
@@ -57,6 +58,21 @@ import { insertWork } from "./work-fixtures.js";
 
 // Every account this suite creates is taken back afterward, on success or failure.
 purgeAccountsCreatedHere();
+
+/**
+ * The identities of every account this suite made, including the ones its own erasures
+ * removed. `eraseAccount` keeps `hosted_accounts` and `hosted_identities` on purpose, so
+ * the erased ones have nothing left pointing at them and go by the DID captured here.
+ */
+const madeDids: string[] = [];
+afterAll(async () => {
+	await purgeHostedIdentityDids(madeDids);
+	// The post's author auto-upvote outlives the erased account: the post is tombstoned
+	// rather than deleted, and `votes.user_id` is `set null`, so nothing cascades it.
+	if (postId) {
+		await db.delete(votes).where(and(eq(votes.subjectType, "post"), eq(votes.subjectId, postId)));
+	}
+});
 
 const testFetch = app.fetch;
 const ORIGIN = "http://localhost:3000";
@@ -74,7 +90,9 @@ function post(path: string, cookie: string, body?: unknown) {
 }
 
 async function signUp(username: string): Promise<string> {
-	return (await createAccount(username)).cookie;
+	const account = await createAccount(username);
+	madeDids.push(account.did);
+	return account.cookie;
 }
 
 async function idOf(username: string): Promise<number | null> {

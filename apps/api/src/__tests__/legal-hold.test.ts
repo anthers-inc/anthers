@@ -15,7 +15,7 @@
  * when there is no hold, place a hold, and prove the same sweep leaves it. Without
  * the first step a passing test proves only that the sweep is inert.
  */
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import {
 	attentionDaily,
@@ -40,7 +40,11 @@ import {
 import { redactClosedModerationReports } from "../services/retention.js";
 import { createAccount } from "./account-fixture";
 import { createAdminFixture } from "./admin-fixture";
-import { purgeAccountsCreatedHere, purgeAdminAccountsCreatedHere } from "./cleanup";
+import {
+	purgeAccountsCreatedHere,
+	purgeAdminAccountsCreatedHere,
+	purgeHostedIdentityDids,
+} from "./cleanup";
 import { markEscalated } from "./escalation-fixture.js";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 
@@ -48,8 +52,18 @@ import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 purgeAccountsCreatedHere();
 purgeAdminAccountsCreatedHere();
 
+/**
+ * The account-erasure cases remove an account by erasure, and the cleanup test removes the
+ * rest by raw SQL before the shared purge runs — so either way the hosted identity rows are
+ * left with no `user_id`. The DIDs recorded at signup are what finds them.
+ */
+const madeDids: string[] = [];
+afterAll(() => purgeHostedIdentityDids(madeDids));
+
 async function signUp(username: string): Promise<number> {
-	return (await createAccount(username)).userId;
+	const account = await createAccount(username);
+	madeDids.push(account.did);
+	return account.userId;
 }
 
 const id = crypto.randomUUID().slice(0, 8);
