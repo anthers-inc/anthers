@@ -51,7 +51,7 @@ import type { WorkType } from "@anthers/shared/tax-codes";
 import { purchaseTaxCode, SHIPPING_TAX_CODE } from "@anthers/shared/tax-codes";
 import { zValidator } from "@hono/zod-validator";
 import Decimal from "decimal.js";
-import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type Stripe from "stripe";
 import { z } from "zod";
@@ -3473,22 +3473,25 @@ const paymentRoutes = new Hono()
 			if (intentId) await markInvoiceMoneyReturned(intentId, "disputed");
 			await recordDisputeCreated(dispute);
 
-			// The netting row, on the purchase path only. The dispute row was just written,
-			// so it is read back by Stripe id — the purchase it names was already flipped to
-			// `disputed`, and the netting amount is read off the row the receipt kept.
+			// The netting rows, on the purchase path only. The dispute row was just written,
+			// so it is read back by Stripe id — and **every** purchase on its intent is read,
+			// not only the one the dispute row links: a basket's other purchases were
+			// transferred at completion too, so their creators' shares are unrecovered the
+			// same way. `recordNettingForDispute` sums each creator's shares across them.
 			if (dispute.id) {
 				const [disputeRow] = await db
 					.select()
 					.from(disputes)
 					.where(eq(disputes.stripeDisputeId, dispute.id))
 					.limit(1);
-				if (disputeRow?.purchaseId != null) {
-					const [purchaseRow] = await db
+				const nettingIntentId = disputeRow?.stripePaymentIntentId ?? intentId;
+				if (disputeRow && nettingIntentId) {
+					const purchaseRows = await db
 						.select()
 						.from(purchases)
-						.where(eq(purchases.id, disputeRow.purchaseId))
-						.limit(1);
-					await recordNettingForDispute(disputeRow, purchaseRow ?? null, new Date());
+						.where(eq(purchases.stripePaymentIntentId, nettingIntentId))
+						.orderBy(asc(purchases.id));
+					await recordNettingForDispute(disputeRow, purchaseRows, new Date());
 				}
 			}
 		} else if (event.type === "charge.dispute.closed") {

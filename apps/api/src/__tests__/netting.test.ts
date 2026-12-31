@@ -378,6 +378,65 @@ describe("writing netting rows", () => {
 		expect(reversed.reversedAt).not.toBeNull();
 	});
 
+	it("🚨 a basket dispute nets EVERY purchase on the charge, one row per creator", async () => {
+		// A cart puts several purchases on one PaymentIntent, and the chargeback takes the
+		// whole charge — every creator's share moved out at completion, so every creator's
+		// share is unrecovered. The dispute row links one purchase (its single column); the
+		// netting must cover all of them, with a creator's two purchases summed into the
+		// one (dispute, creator) row the ledger allows.
+		const { userId: firstCreatorId } = await makeCreator();
+		const { userId: secondCreatorId } = await makeCreator();
+		const buyer = await createAccount(`${tag}_buyer_basket`);
+		madeUserIds.push(buyer.userId);
+		const firstWork = await insertWork({
+			creatorId: firstCreatorId,
+			type: "game",
+			title: `Basket work A ${uid()}`,
+		});
+		const secondWork = await insertWork({
+			creatorId: secondCreatorId,
+			type: "game",
+			title: `Basket work B ${uid()}`,
+		});
+		const intentId = `pi_${uid()}`;
+		const first = await completedPurchase(firstCreatorId, buyer.userId, firstWork.id, "4.55");
+		const second = await completedPurchase(secondCreatorId, buyer.userId, secondWork.id, "3.00");
+		const third = await completedPurchase(firstCreatorId, buyer.userId, firstWork.id, "2.00");
+		for (const row of [first, second, third]) {
+			await db
+				.update(purchases)
+				.set({ stripePaymentIntentId: intentId })
+				.where(eq(purchases.id, row.id));
+		}
+
+		const dispute = {
+			id: `dp_${uid()}`,
+			object: "dispute",
+			amount: 1000,
+			charge: `ch_${uid()}`,
+			created: Math.floor(Date.now() / 1000),
+			currency: "usd",
+			payment_intent: intentId,
+			reason: "fraudulent",
+			status: "needs_response",
+			evidence_details: { due_by: 1_800_000_000 },
+		};
+		expect((await sendWebhook(stripeEvent("charge.dispute.created", dispute))).status).toBe(200);
+
+		const [disputeRow] = await db
+			.select()
+			.from(disputes)
+			.where(eq(disputes.stripeDisputeId, dispute.id));
+		const rows = await db
+			.select()
+			.from(creatorNettings)
+			.where(eq(creatorNettings.disputeId, disputeRow.id));
+		expect(rows).toHaveLength(2);
+		const byCreator = new Map(rows.map((r) => [r.creatorId, r.amount] as const));
+		expect(byCreator.get(firstCreatorId)).toBe("6.55");
+		expect(byCreator.get(secondCreatorId)).toBe("3.00");
+	});
+
 	it("🚨 a dispute on a purchase nets the row's EARNINGS, not the buyer's charge", async () => {
 		const { userId: creatorId } = await makeCreator();
 		const buyer = await createAccount(`${tag}_buyer_d`);
