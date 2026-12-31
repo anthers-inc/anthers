@@ -56,7 +56,7 @@
 import { db } from "@anthers/db/client";
 import { disputes, invoices, purchases } from "@anthers/db/schema";
 import Decimal from "decimal.js";
-import { and, eq, gte, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import { retrieveDispute, updateDisputeEvidence } from "../lib/processor.js";
 
@@ -89,9 +89,19 @@ export async function recordDisputeCreated(dispute: Stripe.Dispute): Promise<voi
 	 * several purchases on one charge, and a chargeback takes the whole charge, so every
 	 * item's access goes. The `completed` predicate is the idempotency latch: a refunded
 	 * sibling is left alone, and a redelivered event finds nothing to flip.
+	 *
+	 * `purchase` below is only the row's ONE link (`disputes.purchase_id`, for the admin
+	 * read), and the lowest id makes that link deterministic. The money half is not this
+	 * link's to carry: the webhook nets every purchase on the intent by creator
+	 * (`recordNettingForDispute` takes them all), so a basket's other creators are
+	 * recovered too.
 	 */
 	const purchaseRows = intentId
-		? await db.select().from(purchases).where(eq(purchases.stripePaymentIntentId, intentId))
+		? await db
+				.select()
+				.from(purchases)
+				.where(eq(purchases.stripePaymentIntentId, intentId))
+				.orderBy(asc(purchases.id))
 		: [];
 	const purchase = purchaseRows[0] ?? null;
 

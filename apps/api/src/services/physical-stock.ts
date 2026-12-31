@@ -24,12 +24,16 @@
  * ⚠️ **A reservation is not a sale, so it has to expire.** A buyer who opens the checkout
  * and walks away would otherwise hold the last one forever; `releaseAbandonedStock` puts a
  * `pending` order's count back once its session has had time to be paid, and stamps the
- * row so a second pass is a no-op.
+ * row so a second pass is a no-op. A `failed` order's reservation goes back on the same
+ * sweep: its payment never cleared, so nothing is owed it, and the status flip that
+ * settles the checkout (the failed webhook branch, an expired session) may have run
+ * before the release did — a row left `failed` with stock still off the shelf is a
+ * reservation that would otherwise be held forever.
  */
 import { db } from "@anthers/db/client";
 import { type PhysicalOption, purchases, workPhysicalListings } from "@anthers/db/schema";
 import { MAX_GOODS_PER_ORDER } from "@anthers/shared/constants";
-import { and, eq, isNull, lt } from "drizzle-orm";
+import { and, eq, isNull, lt, or } from "drizzle-orm";
 
 /** One choice the buyer made: the listing's name, and the value under it they picked. */
 export interface PhysicalPick {
@@ -291,7 +295,10 @@ export const ABANDONED_ORDER_HOURS = 24;
  * Release the stock of orders that were opened and never paid.
  *
  * A Checkout Session lives about a day; an order still `pending` at that horizon is a
- * buyer who walked away. Each row is settled in its own transaction with the purchase row
+ * buyer who walked away. A `failed` order is already dead — its payment may have failed
+ * outright, and the row may have been flipped by the failed webhook branch or by an
+ * expired-session settle whose release never ran — so it is swept on the same pass
+ * whatever its age. Each row is settled in its own transaction with the purchase row
  * locked and the `stock_released_at` stamp written beside the release, so the sweep is
  * idempotent and a crash cannot return the same count twice or lose a return it started.
  *
@@ -311,9 +318,13 @@ export async function releaseAbandonedStock(
 		.where(
 			and(
 				eq(purchases.type, "physical"),
-				eq(purchases.status, "pending"),
+				// `failed` rows are dead the moment they fail, so they sweep regardless of
+				// age; `pending` waits out the session window first.
+				or(
+					eq(purchases.status, "failed"),
+					and(eq(purchases.status, "pending"), lt(purchases.createdAt, cutoff)),
+				),
 				isNull(purchases.stockReleasedAt),
-				lt(purchases.createdAt, cutoff),
 			),
 		)
 		.limit(200);
@@ -329,7 +340,8 @@ export async function releaseAbandonedStock(
 				.for("update");
 			// Re-read under the lock: a checkout that completed between the sweep's select
 			// and this transaction flipped the status, and a paid order's stock stays sold.
-			if (row?.status !== "pending" || row.stockReleasedAt) return false;
+			if (row == null || (row.status !== "pending" && row.status !== "failed")) return false;
+			if (row.stockReleasedAt) return false;
 			if (row.workId == null) return false;
 			await releaseStockIn(
 				tx,
