@@ -52,7 +52,12 @@ function sslBossOptions(dsn: string) {
 
 export interface SendOptions {
 	retryLimit?: number;
-	retryDelay?: number; // seconds, flat
+	/** Base delay in seconds between retries (fixed unless `retryBackoff` is set). */
+	retryDelay?: number;
+	/** Exponential backoff with jitter on `retryDelay` instead of a fixed delay. */
+	retryBackoff?: boolean;
+	/** Ceiling in seconds on any single backoff delay. */
+	retryDelayMax?: number;
 	expireInMinutes?: number;
 	/** Expected heartbeat interval in seconds. When set, pg-boss's worker refreshes
 	 * the job's heartbeat while its handler runs, and pg-boss's maintenance fails a
@@ -78,6 +83,8 @@ export function toBossSendOptions(options?: SendOptions): Record<string, unknown
 	const out: Record<string, unknown> = {};
 	if (options?.retryLimit !== undefined) out.retryLimit = options.retryLimit;
 	if (options?.retryDelay !== undefined) out.retryDelay = options.retryDelay;
+	if (options?.retryBackoff !== undefined) out.retryBackoff = options.retryBackoff;
+	if (options?.retryDelayMax !== undefined) out.retryDelayMax = options.retryDelayMax;
 	if (options?.expireInMinutes !== undefined) out.expireInSeconds = options.expireInMinutes * 60;
 	if (options?.heartbeatSeconds !== undefined) out.heartbeatSeconds = options.heartbeatSeconds;
 	if (options?.startAfter !== undefined) out.startAfter = new Date(options.startAfter);
@@ -569,25 +576,37 @@ export const JOB_OPTIONS: Record<string, SendOptions> = {
 	// matters.** A create that never lands is a listing nobody has; a delete that never lands
 	// is a listing advertising something its creator withdrew, which is the failure this whole
 	// design is shaped around. The work is one small write, so retrying costs nothing.
+	//
+	// Backoff doubles from a 30-second base up to a 5-minute ceiling, so ten retries span
+	// roughly forty minutes of continuous PDS failure instead of burning eight tries in eight
+	// flat minutes and dropping the record during a short outage. `expireInMinutes` bounds one
+	// running attempt (pg-boss only expires `active` jobs), never the retry window.
 	[QUEUES.SYNC_WORK_LISTING]: {
-		retryLimit: 8,
-		retryDelay: 60,
+		retryLimit: 10,
+		retryDelay: 30,
+		retryBackoff: true,
+		retryDelayMax: 300,
 		expireInMinutes: 10,
 	},
 	// The same budget as a Work's listing, for the same reason: one small write, and a delete
 	// that never lands is a record advertising something its owner took down.
 	[QUEUES.SYNC_ATPROTO_RECORD]: {
-		retryLimit: 8,
-		retryDelay: 60,
+		retryLimit: 10,
+		retryDelay: 30,
+		retryBackoff: true,
+		retryDelayMax: 300,
 		expireInMinutes: 10,
 	},
 	// ⚠️ **The most generous budget of the three, because nothing else will ever catch this
 	// one.** A sync that never runs is found again by the reconciling sweep, which re-reads the
 	// row and re-decides; this job's row is gone, so the sweep has nothing to find it by. If the
-	// retries run out the record stays on the network permanently.
+	// retries run out the record stays on the network permanently. Backoff capped at 15 minutes
+	// lets sixteen tries ride out roughly three hours of an unreachable repository server.
 	[QUEUES.REMOVE_ATPROTO_RECORD]: {
-		retryLimit: 12,
-		retryDelay: 120,
+		retryLimit: 16,
+		retryDelay: 30,
+		retryBackoff: true,
+		retryDelayMax: 900,
 		expireInMinutes: 10,
 	},
 	[QUEUES.DISTRIBUTE_POOL]: {
@@ -833,10 +852,12 @@ export const CRON_SCHEDULES: ReadonlyArray<
 	// See the queue comment for why hourly rather than daily: the remedy it protects expires
 	// in 72 hours.
 	[QUEUES.WATCH_IDENTITIES, "23 * * * *"],
-	// 4:20 AM daily, off the hour and after the night's other sweeps. A disagreement between a
-	// Work and its listing is not urgent by the minute — the per-event enqueue already covers
-	// the ordinary case — but it must not go unnoticed for a week.
-	[QUEUES.RECONCILE_LISTINGS, "20 4 * * *"],
+	// Every 15 minutes at :04, :19, :34 and :49, off the shared quarter-hour marks. Per-event
+	// enqueues and their backoff retries carry the ordinary case; this sweep catches what they
+	// cannot — retries exhausted during a longer PDS outage, a swallowed enqueue, or a SQL-side
+	// change — and catches it for granted brought identities as well as hosted ones. On a
+	// healthy network it is a handful of LIMIT 500 reads that find nothing.
+	[QUEUES.RECONCILE_LISTINGS, "4,19,34,49 * * * *"],
 	[QUEUES.PRUNE_ATTENTION, "0 3 * * *"],
 	// 3:45 AM daily. No ordering dependency — traffic pays nobody, so it cannot
 	// strand earnings the way prune-attention would have run ahead of distribute-pool

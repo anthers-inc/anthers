@@ -20,7 +20,11 @@
  * primitive means one delete path, and the delete path is the one that matters.
  */
 import { RepoAuthError, rkeyFromAtUri } from "./atproto-repo.js";
-import { type NoAccountWriterReason, writerForAccount } from "./repo-writer.js";
+import {
+	isRetryableWriterMiss,
+	type NoAccountWriterReason,
+	writerForAccount,
+} from "./repo-writer.js";
 
 /** What removing one orphaned record did. */
 export type RecordRemovalResult =
@@ -44,17 +48,26 @@ export async function removeAtprotoRecord(args: {
 	collection: string;
 	uri: string;
 	fetchImpl?: typeof fetch;
+	openWriter?: typeof writerForAccount;
 }): Promise<RecordRemovalResult> {
 	const rkey = rkeyFromAtUri(args.uri, args.collection);
 	// Refused rather than guessed at. A URI this cannot parse is a record somebody has to go and
 	// find by hand, and saying so is more useful than a removal that silently removed nothing.
 	if (!rkey) return { status: "skipped", reason: "unreadable_uri" };
 
-	const opened = await writerForAccount(args.ownerId, {
+	const open = args.openWriter ?? writerForAccount;
+	const opened = await open(args.ownerId, {
 		collections: [args.collection],
 		fetchImpl: args.fetchImpl,
 	});
-	if (!opened.writer) return { status: "skipped", reason: opened.reason };
+	if (!opened.writer) {
+		// Nothing sweeps a deleted row: a server that did not answer must retry, or the record
+		// stays on the network permanently.
+		if (isRetryableWriterMiss(opened.reason)) {
+			return { status: "failed", error: `could not open a writer (${opened.reason})` };
+		}
+		return { status: "skipped", reason: opened.reason };
+	}
 
 	try {
 		await opened.writer.deleteRecord(args.collection, rkey);

@@ -41,6 +41,7 @@ import {
 	oauthWriterFor,
 	recheckPublishingGrant,
 } from "../services/oauth-repo-writer";
+import { PDS_HEALTH_RETRY_MS, PDS_OUTAGE_NOTICE_AFTER_MS } from "../services/pds-health";
 import { publishRefusal } from "../services/publish-refusal";
 import { createAccount } from "./account-fixture";
 import { purgeAccountsCreatedHere } from "./cleanup";
@@ -576,11 +577,11 @@ describe("a user's comments, reviews, votes and follows", () => {
 
 describe("an identity's server that is not answering", () => {
 	// 🚨 A down server delays records and blocks nothing. `pds-health.ts` carries why.
-	it("is reported in the state the banner reads, and never refuses a release", async () => {
+	// A brief failure is Anthers' to ride out, so the route must not call it down — or hang
+	// waiting ten seconds of timeouts before saying so.
+	it("does not report a brief failure on the state read, and never refuses a release", async () => {
 		const down = await makeCreator("pdsdown", "brought");
 		await holdGrant(down.did, down.id, GRANTED);
-		// The authorization server is down with it, which a recheck must read as an outage rather
-		// than as the grant being gone.
 		restore = async () => {
 			throw new Error("fetch failed");
 		};
@@ -590,9 +591,54 @@ describe("an identity's server that is not answering", () => {
 			.set({ atprotoPdsUrl: "http://127.0.0.1:9" })
 			.where(eq(users.id, down.id));
 		try {
+			const started = performance.now();
 			const res = await call("GET", "/api/atproto/publishing", down.cookie);
+			const elapsed = performance.now() - started;
 			const state = (await res.json()) as { server: { reachable: boolean } | null };
-			expect(state.server?.reachable).toBe(false);
+			expect(res.status).toBe(200);
+			expect(elapsed).toBeLessThan(3000);
+			expect(state.server?.reachable).toBe(true);
+
+			const workId = await stage(down.id);
+			const released = await call("PATCH", `/api/content/works/${workId}`, down.cookie, {
+				visibility: "released",
+			});
+			expect(released.status).toBe(200);
+		} finally {
+			await db.delete(atprotoSessions).where(eq(atprotoSessions.did, down.did));
+		}
+	});
+
+	it("reports a sustained non-Bluesky outage once durable, and still refuses no release", async () => {
+		const down = await makeCreator("pdslong", "brought");
+		await holdGrant(down.did, down.id, GRANTED);
+		restore = async () => {
+			throw new Error("fetch failed");
+		};
+		const pdsOrigin = `https://pds-down-${run}.example`;
+		await db.update(users).set({ atprotoPdsUrl: pdsOrigin }).where(eq(users.id, down.id));
+		const fetchImpl = (async () => {
+			throw new Error("simulated PDS unreachable");
+		}) as unknown as typeof fetch;
+		try {
+			let last: Awaited<ReturnType<typeof publishingStateFor>> | null = null;
+			for (let now = 0; now < PDS_OUTAGE_NOTICE_AFTER_MS; now += PDS_HEALTH_RETRY_MS) {
+				last = await publishingStateFor(down.id, {
+					recheck: true,
+					pds: { now, fetchImpl, assertUrl: async () => {}, background: false },
+				});
+				expect(last.server?.reachable).toBe(true);
+			}
+			last = await publishingStateFor(down.id, {
+				recheck: true,
+				pds: {
+					now: PDS_OUTAGE_NOTICE_AFTER_MS,
+					fetchImpl,
+					assertUrl: async () => {},
+					background: false,
+				},
+			});
+			expect(last.server?.reachable).toBe(false);
 
 			const workId = await stage(down.id);
 			const released = await call("PATCH", `/api/content/works/${workId}`, down.cookie, {

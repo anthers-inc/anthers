@@ -52,13 +52,17 @@ import {
 	linkCreatorSpace,
 	syncCreatorSpace,
 } from "./creator-space.js";
-import { type NoAccountWriterReason, writerForAccount } from "./repo-writer.js";
+import {
+	isRetryableWriterMiss,
+	type NoAccountWriterReason,
+	writerForAccount,
+} from "./repo-writer.js";
 
 /** What syncing one Work's listing did. */
 export type ListingSyncResult =
 	/** The record was created, replaced, deleted, or correctly left alone. */
 	| { status: "synced"; plan: WorkRecordPlan; uri: string | null }
-	/** No listing is possible or needed, for a reason that is nobody's fault. */
+	/** No listing is possible, for a reason retrying will not change. */
 	| { status: "skipped"; reason: NoAccountWriterReason | "no_work" | "no_creator" }
 	/** Something worth retrying went wrong. The job wrapper decides what to do about it. */
 	| { status: "failed"; error: string };
@@ -77,7 +81,7 @@ function baseUrl(): string {
  */
 export async function syncWorkListing(
 	workId: number,
-	opts: CreatorSpaceOptions = {},
+	opts: CreatorSpaceOptions & { openWriter?: typeof writerForAccount } = {},
 ): Promise<ListingSyncResult> {
 	const [work] = await db
 		.select({
@@ -150,11 +154,18 @@ export async function syncWorkListing(
 		};
 	}
 
-	const opened = await writerForAccount(work.creatorId, {
+	const openWriter = opts.openWriter ?? writerForAccount;
+	const opened = await openWriter(work.creatorId, {
 		collections: [WORK_COLLECTION],
 		fetchImpl: opts.fetchImpl,
 	});
-	if (!opened.writer) return { status: "skipped", reason: opened.reason };
+	if (!opened.writer) {
+		// The server would not answer: a failure to retry, never a skip that drops the listing.
+		if (isRetryableWriterMiss(opened.reason)) {
+			return { status: "failed", error: `could not open a writer (${opened.reason})` };
+		}
+		return { status: "skipped", reason: opened.reason };
+	}
 
 	const confirmedCredits = await loadConfirmedCredits(workId, work.credits);
 

@@ -269,10 +269,13 @@ function writerOver(session: {
 	const did = session.did;
 
 	const call = async (method: string, body: object): Promise<XrpcBody> => {
+		// The SDK's `fetchHandler` sets no timeout on the repository request itself. Without one a
+		// PDS that accepts the connection and never answers holds a worker lane until job expiry.
 		const res = await session.fetchHandler(`/xrpc/${method}`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify(body),
+			signal: AbortSignal.timeout(15_000),
 		});
 		const parsed = ((await res.json().catch(() => null)) ?? {}) as XrpcBody;
 		if (res.ok) return parsed;
