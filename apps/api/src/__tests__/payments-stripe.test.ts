@@ -36,6 +36,7 @@ import {
 	billingReductions,
 	cartItems,
 	charitableLedger,
+	errorEvents,
 	projectItems,
 	projects,
 	purchaseReceipts,
@@ -56,7 +57,7 @@ import {
 import { calculateFees, cardFee, reductionFor } from "@anthers/shared/fees";
 import { SUPPORT_TAX_CODE } from "@anthers/shared/tax-codes";
 import Decimal from "decimal.js";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, like, sql } from "drizzle-orm";
 import Stripe from "stripe";
 import app from "../index";
 import { monthEntitlement } from "../jobs/settle-cycle";
@@ -612,6 +613,10 @@ afterAll(async () => {
 	if (previousWebhookSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
 	else process.env.STRIPE_WEBHOOK_SECRET = previousWebhookSecret;
 	await userCleanup();
+	// The deliberate provider refusals and the webhook's unconfigured Stripe call are
+	// answered with 500s, which `app.onError` records as uniquely-fingerprinted events.
+	await db.delete(errorEvents).where(like(errorEvents.message, "%simulated %"));
+	await db.delete(errorEvents).where(like(errorEvents.message, "%refunds.list%"));
 });
 
 /** Run a block with payments unconfigured, restoring the fake afterwards. */

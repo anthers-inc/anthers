@@ -23,6 +23,7 @@ import {
 	badges,
 	charitableLedger,
 	creatorCredits,
+	financialPlanSettings,
 	invoiceLines,
 	invoices,
 	poolDistributions,
@@ -40,7 +41,7 @@ import { paymentsSplit } from "@anthers/shared/fees";
 import { SHARE_LINK_POOL_FRACTION } from "@anthers/shared/public-access";
 import { timePoolFundActual } from "@anthers/shared/time-pool-fund";
 import Decimal from "decimal.js";
-import { and, eq, inArray, like, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, like, sql } from "drizzle-orm";
 import { backfillPoolWorks } from "../jobs/backfill-pool-works";
 import { distributePool } from "../jobs/distribute-pool";
 import { settleCycle } from "../jobs/settle-cycle";
@@ -52,6 +53,20 @@ import { insertWork } from "./work-fixtures";
 
 await ensureAnthersLadder();
 purgeAccountsCreatedHere();
+
+/**
+ * The Fund ledger row a settlement actualizes is keyed on the month — including months
+ * a full run reaches that this suite never named — so the rows this file creates are
+ * taken back by the id above this mark rather than by a list of cycles.
+ */
+const ledgerWater = (async () => {
+	const [row] = await db
+		.select({ id: poolFundLedger.id })
+		.from(poolFundLedger)
+		.orderBy(desc(poolFundLedger.id))
+		.limit(1);
+	return row?.id ?? 0;
+})();
 
 /** A month far enough out that it cannot collide with fixture or dev data. */
 const MONTH = "2031-05-01";
@@ -96,10 +111,13 @@ afterAll(async () => {
 			.delete(charitableLedger)
 			.where(like(charitableLedger.description, `[settle u${userId} %`));
 	}
-	if (markedMonths.length > 0) {
-		await db.delete(settlementMonths).where(inArray(settlementMonths.billingCycle, markedMonths));
-	}
-	await db.delete(poolFundLedger).where(inArray(poolFundLedger.billingCycle, [MONTH]));
+	await db
+		.delete(settlementMonths)
+		.where(inArray(settlementMonths.billingCycle, [MONTH, ...markedMonths]));
+	// Actualizing the Fund seeded the singleton settings row when it was absent, and the
+	// ledger rows the settlement reached go by the mark taken before the run.
+	await db.delete(financialPlanSettings);
+	await db.delete(poolFundLedger).where(gt(poolFundLedger.id, await ledgerWater));
 });
 
 async function makeUser(kind: string): Promise<number> {

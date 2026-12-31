@@ -8,10 +8,10 @@
  * accepted, leaving two positions determined by a tiebreak.
  */
 
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
-import { projectPosts, projects } from "@anthers/db/schema";
-import { eq } from "drizzle-orm";
+import { errorEvents, projectPosts, projects } from "@anthers/db/schema";
+import { eq, sql } from "drizzle-orm";
 import app from "../index";
 import { createAccount } from "./account-fixture";
 import { purgeAccountsCreatedHere } from "./cleanup";
@@ -84,6 +84,15 @@ beforeAll(async () => {
 	}
 	postIds = { a: created.a, b: created.b, c: created.c };
 }, DB_SETUP_TIMEOUT);
+
+/** The deliberate mid-loop failure answers 500, which the app's onError captures as an event. */
+afterAll(async () => {
+	await db
+		.delete(errorEvents)
+		.where(
+			sql`${errorEvents.sampleContext}->>'route' = ${`/api/content/projects/${SLUG}/posts/reorder`}`,
+		);
+});
 
 describe("Project post reordering", () => {
 	it("renumbers the posts to exactly the requested sequence", async () => {

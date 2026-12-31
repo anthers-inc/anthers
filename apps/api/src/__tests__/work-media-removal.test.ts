@@ -16,7 +16,6 @@
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { db } from "@anthers/db/client";
 import {
-	users,
 	workAssets,
 	workBuilds,
 	workCaptionTracks,
@@ -32,7 +31,7 @@ import { eq, inArray } from "drizzle-orm";
 import app from "../index";
 import { storage } from "../services/storage/index.js";
 import { createAccount } from "./account-fixture";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountIds, purgeAccountsCreatedHere } from "./cleanup";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 import { insertWork, type WorkFixture } from "./work-fixtures.js";
 
@@ -99,7 +98,7 @@ describe("remove an unpublished Work's media", () => {
 			await db.delete(workBuilds).where(inArray(workBuilds.workId, createdWorkIds));
 			await db.delete(works).where(inArray(works.id, createdWorkIds));
 		}
-		await db.delete(users).where(eq(users.id, creatorId));
+		await purgeAccountIds([creatorId]);
 	});
 
 	it(

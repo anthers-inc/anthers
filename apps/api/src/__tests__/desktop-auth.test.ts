@@ -9,9 +9,10 @@
  * a cookie. So the suite drives requests the way the desktop app really will — bearer
  * header, NO cookie, NO Origin — and asserts the browser's CSRF posture is untouched.
  */
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
-import { sql } from "drizzle-orm";
+import { desktopAuthRequests } from "@anthers/db/schema";
+import { desc, gt, sql } from "drizzle-orm";
 import app from "../index";
 import { pkceChallenge } from "../services/auth";
 import { createAccount } from "./account-fixture";
@@ -20,6 +21,25 @@ import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 
 // Every account this suite creates is taken back afterward, on success or failure.
 purgeAccountsCreatedHere();
+
+/**
+ * The start-only requests outlive their account purge: an enrollment a case started and
+ * never authorized has a null `user_id`, so nothing cascades and no label ties it to this
+ * suite. A high-water mark is what finds them — anything above it was made during this file.
+ */
+const requestMark = (async () => {
+	const [row] = await db
+		.select({ id: desktopAuthRequests.id })
+		.from(desktopAuthRequests)
+		.orderBy(desc(desktopAuthRequests.id))
+		.limit(1);
+	return row?.id ?? 0;
+})();
+
+afterAll(async () => {
+	const mark = await requestMark;
+	await db.delete(desktopAuthRequests).where(gt(desktopAuthRequests.id, mark));
+});
 
 const testFetch = app.fetch;
 const ORIGIN = "http://localhost:3000";

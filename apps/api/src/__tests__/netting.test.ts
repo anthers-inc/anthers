@@ -52,7 +52,7 @@ import {
 	disputes,
 	purchases,
 } from "@anthers/db/schema";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray } from "drizzle-orm";
 import type Stripe from "stripe";
 import StripeSdk from "stripe";
 import app from "../index";
@@ -71,6 +71,30 @@ import { insertWork } from "./work-fixtures.js";
 
 // Every account this suite creates is taken back afterward, on success or failure.
 purgeAccountsCreatedHere();
+
+/**
+ * High-water marks for the children that outlive the account purge in id only.
+ *
+ * `purgeAccountsCreatedHere` runs before this file's teardown, and its deletes set
+ * `creator_id`/`purchase_id`/`dispute_id` to null — so the rows can only be found by the
+ * serial ids above these marks, never by the columns they pointed at.
+ */
+const water = (async () => {
+	const [n, t, d] = await Promise.all([
+		db
+			.select({ id: creatorNettings.id })
+			.from(creatorNettings)
+			.orderBy(desc(creatorNettings.id))
+			.limit(1),
+		db
+			.select({ id: creatorTransfers.id })
+			.from(creatorTransfers)
+			.orderBy(desc(creatorTransfers.id))
+			.limit(1),
+		db.select({ id: disputes.id }).from(disputes).orderBy(desc(disputes.id)).limit(1),
+	]);
+	return { nettings: n[0]?.id ?? 0, transfers: t[0]?.id ?? 0, disputes: d[0]?.id ?? 0 };
+})();
 
 const testFetch = app.fetch;
 const WEBHOOK_SECRET = "whsec_test_secret_for_netting_signatures";
@@ -284,40 +308,26 @@ afterAll(async () => {
 	if (previousWebhookSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
 	else process.env.STRIPE_WEBHOOK_SECRET = previousWebhookSecret;
 
-	// This suite's dispute rows are swept with the accounts — `disputes.user_id` is
-	// `set null`, so purging the accounts would orphan them, and an orphaned dispute lands
-	// in the admin panel's trailing window where it breaks the standing suite's
-	// `before + 1` count (a leak this suite shipped and the suite scheduling hid until
-	// the billing pass shifted the timing). Every insert here uses a `dp_`-prefixed
-	// synthetic id, so the sweep is keyed on the prefix rather than a high-water mark.
-	await db.delete(disputes).where(sql`${disputes.stripeDisputeId} LIKE 'dp\_%'`);
-
-	// The netting rows outlive their accounts by design (set-null creator), so they are
-	// swept by creator before the accounts — the same shape the transfer suite's teardown
-	// follows, in dependency order: applications, nettings, coverage, transfers. Scoped to
-	// this suite's creators rather than the whole table, because the session's database is
-	// shared with every other suite in the run.
-	if (madeUserIds.length > 0) {
-		const ours = await db
-			.select({ id: creatorNettings.id })
-			.from(creatorNettings)
-			.where(inArray(creatorNettings.creatorId, madeUserIds));
-		if (ours.length > 0) {
-			await db.delete(creatorNettingApplications).where(
-				inArray(
-					creatorNettingApplications.nettingId,
-					ours.map((o) => o.id),
-				),
-			);
-			await db.delete(creatorNettings).where(inArray(creatorNettings.creatorId, madeUserIds));
-		}
-	}
-	if (madeTransferIds.length > 0) {
-		await db
-			.delete(creatorTransferCredits)
-			.where(inArray(creatorTransferCredits.transferId, madeTransferIds));
-		await db.delete(creatorTransfers).where(inArray(creatorTransfers.id, madeTransferIds));
-	}
+	const mark = await water;
+	// These rows outlive their accounts by design (set-null columns), and the account purge
+	// ran first, so every child above the marks is found by id rather than by a column the
+	// purge has already nulled. Deleting a netting cascades its applications.
+	await db.delete(creatorNettings).where(gt(creatorNettings.id, mark.nettings));
+	// Disputes too: `disputes.user_id` is `set null` and an orphaned dispute lands in the
+	// admin panel's trailing window where it breaks another suite's count.
+	await db.delete(disputes).where(gt(disputes.id, mark.disputes));
+	await db
+		.delete(creatorTransferCredits)
+		.where(
+			inArray(
+				creatorTransferCredits.transferId,
+				db
+					.select({ id: creatorTransfers.id })
+					.from(creatorTransfers)
+					.where(gt(creatorTransfers.id, mark.transfers)),
+			),
+		);
+	await db.delete(creatorTransfers).where(gt(creatorTransfers.id, mark.transfers));
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

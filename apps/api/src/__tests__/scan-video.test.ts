@@ -19,12 +19,12 @@ import { readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { db } from "@anthers/db/client";
-import { mediaScans, users, works } from "@anthers/db/schema";
-import { eq, like } from "drizzle-orm";
+import { legalHolds, mediaScans, works } from "@anthers/db/schema";
+import { and, eq, inArray, like, or } from "drizzle-orm";
 import { scanStoredVideo, worstOutcome } from "../services/safety-scan";
 import { storage } from "../services/storage/index.js";
 import { createAccount } from "./account-fixture";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountIds, purgeAccountsCreatedHere } from "./cleanup";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 import { insertWork } from "./work-fixtures.js";
 
@@ -145,9 +145,11 @@ function stubShield(
 const creatorName = `sv_creator_${RUN}`;
 let creatorId = 0;
 const keys: string[] = [];
+const workIds: number[] = [];
 
 async function stageVideo(label: string): Promise<{ workId: number; key: string }> {
 	const work = await insertWork({ creatorId, type: "video", title: `Video ${label} ${RUN}` });
+	workIds.push(work.id);
 	const key = `creators/${creatorId}/videos/${RUN}-${label}.mp4`;
 	await storage.upload(key, await makeVideo(35), "video/mp4");
 	await db.update(works).set({ sourceKey: key }).where(eq(works.id, work.id));
@@ -167,7 +169,19 @@ describe("scanStoredVideo — object in, rows out", () => {
 		for (const key of keys) {
 			await db.delete(mediaScans).where(like(mediaScans.storageKey, `${key}%`));
 		}
-		await db.delete(users).where(eq(users.id, creatorId));
+		// A quarantining scan placed preservation holds on the Work and its uploader, and
+		// `legal_holds` carries no foreign key to either — so they are taken by subject.
+		await db
+			.delete(legalHolds)
+			.where(
+				or(
+					and(eq(legalHolds.subjectType, "work"), inArray(legalHolds.subjectId, workIds)),
+					and(eq(legalHolds.subjectType, "user"), eq(legalHolds.subjectId, creatorId)),
+				),
+			);
+		// The shared purge takes the account's hosted identity too, which a raw user delete
+		// would strand.
+		await purgeAccountIds([creatorId]);
 	});
 
 	it("⭐ writes a row per sampled frame AND a summary row at the bare key", async () => {
