@@ -20,6 +20,7 @@ import { db } from "@anthers/db";
 import {
 	atprotoSessions,
 	desktopAuthRequests,
+	handleHistory,
 	hostedAccounts,
 	users,
 	works,
@@ -136,6 +137,9 @@ afterAll(async () => {
 	globalThis.fetch = realFetch;
 	delete process.env.ATPROTO_PUBLISH_ENABLED;
 	await db.delete(atprotoSessions).where(like(atprotoSessions.did, `did:plc:${RUN}%`));
+	// The callback reconcile records the account's previous handle against its DID; the
+	// address carries this suite's run tag and the row has no foreign key to the account.
+	await db.delete(handleHistory).where(like(handleHistory.oldHandle, `${RUN}%`));
 	// A pending enrollment whose callback never ran is not cascaded by the user row: it has no
 	// `userId` until it is authorized. The label is the unique handle for this suite's rows.
 	await db.delete(desktopAuthRequests).where(like(desktopAuthRequests.label, `${RUN}%`));

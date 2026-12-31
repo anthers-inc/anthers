@@ -80,6 +80,7 @@ import { parentalHiddenFrom, parentalVisibility } from "../../services/parental-
 import { canBePaid } from "../../services/payouts.js";
 import { postContentExcerpt } from "../../services/post-markdown.js";
 import { postReaderBody, workReaderBody } from "../../services/reader-body.js";
+import { markPurchaseDownloaded } from "../../services/refunds.js";
 import { rowsOf } from "../../services/rows.js";
 import { sanitizePostHtml } from "../../services/sanitize.js";
 import {
@@ -886,18 +887,42 @@ const worksRoutes = new Hono()
 		const creatorHasStripe = work.creatorId ? await canBePaid(work.creatorId) : false;
 
 		const owners = (await workOwnerProfiles([work.id], userId)).get(work.id) ?? [];
+		const accessVerdict = resolveAccessSync(
+			work as AccessibleWork,
+			await contextFor(work, userId, ctx, previewRequest(c)),
+		);
+		const allowanceSpentNow = await allowanceSpent(userId, sharedBy);
+		// The one page a user actually opens a text Work, a game or an image from, so it
+		// is the one that has to consult a household's time limit — those four media have
+		// no delivery route of their own. Hoisted because the delivery stamp below needs
+		// the same answer `serializeWorkForUser` gets.
+		const timeLimited = (await parentalTimeGate(userId, work)) !== null;
+		// 🚨 **A text or image Work is delivered HERE, not through a byte route** — the
+		// body and the gallery ride this payload, gated by the same `deliverable` verdict
+		// `serializeWorkForUser` applies below — so this is where the buyer's purchase is
+		// stamped delivered. The refund cap turns on the stamp; without it a buyer who read
+		// a book or looked at a gallery was counted as never having received the Work.
+		const publicAccess =
+			accessVerdict.isFree && work.streamEnabled && work.visibility === "released";
+		const deliverable =
+			accessVerdict.canAccess && !(publicAccess && allowanceSpentNow) && !timeLimited;
+		if (
+			userId != null &&
+			deliverable &&
+			(work.type === "text" || work.type === "image") &&
+			previewRequest(c) === null
+		) {
+			void markPurchaseDownloaded(userId, work.id);
+		}
 		return c.json({
 			work: {
 				...(await serializeWorkForUser(
 					work,
 					assetRows,
 					jobRows[0] ?? null,
-					resolveAccessSync(
-						work as AccessibleWork,
-						await contextFor(work, userId, ctx, previewRequest(c)),
-					),
+					accessVerdict,
 					deliveryCtx(c, sharedBy != null ? (c.req.query("share") ?? null) : null, userId),
-					await allowanceSpent(userId, sharedBy),
+					allowanceSpentNow,
 					userId,
 					{
 						pageCount,
@@ -905,7 +930,7 @@ const worksRoutes = new Hono()
 						// The one page a user actually opens a text Work, a game or an image
 						// from, so it is the one that has to consult a household's time limit —
 						// those four media have no delivery route of their own.
-						timeLimited: (await parentalTimeGate(userId, work)) !== null,
+						timeLimited,
 						// The build rows above already carry the primary build's isolation
 						// flag, so this branch reuses them rather than querying work_builds
 						// again for the same Work.

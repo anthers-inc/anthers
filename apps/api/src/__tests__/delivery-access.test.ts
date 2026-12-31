@@ -36,7 +36,7 @@ import { eq, sql } from "drizzle-orm";
 import app from "../index";
 import { downloadAsset } from "./access-fixture";
 import { createAccount } from "./account-fixture";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountIds, purgeAccountsCreatedHere } from "./cleanup";
 import { handleOf } from "./handles";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 import { insertWork } from "./work-fixtures.js";
@@ -185,15 +185,16 @@ describe("Delivery-layer access", () => {
 	// The usernames carry a per-run suffix, so without this each run's rows stay in the
 	// shared dev database forever — including the simulated work_transcoding_jobs above, which
 	// the worker's boot-time resume sweep used to re-send as real jobs on every `make dev`.
-	// Works and posts must go first and by creator_id: both are ON DELETE SET NULL (a Work
-	// outlives its creator's account), so deleting the users alone orphans them instead.
+	// The shared purge takes the Works, posts, purchases and hosted identities a raw user
+	// delete would strand with a null owner — its dependency order is the whole point.
 	afterAll(async () => {
-		const owners = sql`SELECT id FROM users WHERE email IN (${sql.join([sql`${`${creatorName}@example.com`}`, sql`${`${userName}@example.com`}`], sql`, `)})`;
-		await db.execute(sql`DELETE FROM works WHERE creator_id IN (${owners})`);
-		await db.execute(sql`DELETE FROM posts WHERE creator_id IN (${owners})`);
-		await db.execute(
-			sql`DELETE FROM users WHERE email IN (${sql.join([sql`${`${creatorName}@example.com`}`, sql`${`${userName}@example.com`}`], sql`, `)})`,
-		);
+		const accounts = await db
+			.select({ id: users.id })
+			.from(users)
+			.where(
+				sql`email IN (${sql.join([sql`${`${creatorName}@example.com`}`, sql`${`${userName}@example.com`}`], sql`, `)})`,
+			);
+		await purgeAccountIds(accounts.map((a) => a.id));
 	});
 
 	it("publishes a locked post and a free post over the same two items", async () => {});
@@ -587,13 +588,13 @@ describe("Delivery-layer access", () => {
 	/**
 	 * The delivery stamp, from the route rather than from the service.
 	 *
-	 * 🚨 `markPurchaseDownloaded` is now called from exactly ONE place — this route — since
-	 * the P2P chunk endpoint that also called it was removed on 2026-08-11. Everything that
-	 * reads `purchases.downloaded_at` is downstream of this single call: the refund cap
-	 * counts only refunds where it is set, and `refunds.ts` books the delivery fee only when
-	 * it is set. `refunds.test.ts` proves the service works when handed a row; nothing proved
-	 * the route reaches it, which is precisely the shape of bug that survives a suite this
-	 * size — a well-tested function nobody calls.
+	 * 🚨 Every full-content route calls `markPurchaseDownloaded` — the asset download, the
+	 * audio and original redirects, the paged and reflow readers, the HLS playlist, the
+	 * hosted-build play route, and the text/image Work detail. Everything that reads
+	 * `purchases.downloaded_at` is downstream: the refund cap counts only refunds where it
+	 * is set. `refunds.test.ts` proves the service works when handed a row; these specs
+	 * prove the routes reach it, which is precisely the shape of bug that survives a suite
+	 * this size — a well-tested function nobody calls.
 	 */
 	it("stamps the buyer's purchase when they take the bytes", async () => {
 		const [buyer] = await db
@@ -625,6 +626,61 @@ describe("Delivery-layer access", () => {
 		try {
 			const res = await downloadAsset(userCookie, freeWorkId, freeAssetId);
 			expect(res.status).toBe(200);
+
+			// Fire-and-forget on the route, so the write may land just after the response.
+			let stamped: Date | null = null;
+			for (let i = 0; i < 40 && !stamped; i++) {
+				await new Promise((r) => setTimeout(r, 25));
+				const [row] = await db
+					.select({ downloadedAt: purchases.downloadedAt })
+					.from(purchases)
+					.where(eq(purchases.id, purchase.id))
+					.limit(1);
+				stamped = row?.downloadedAt ?? null;
+			}
+			expect(stamped).not.toBeNull();
+		} finally {
+			await db.delete(purchases).where(eq(purchases.id, purchase.id));
+		}
+	});
+
+	it("stamps the buyer's purchase when they stream the Work instead of downloading it", async () => {
+		// A buyer who listens to a track never touches the asset-download route. The refund
+		// cap turns on `downloaded_at`, so without a stamp on the full-content streaming
+		// routes that buyer is counted as never having received the Work — and can refund
+		// unlimited tracks. The audio redirect is the listened kinds' delivery door.
+		const [buyer] = await db
+			.select({ id: users.id })
+			.from(users)
+			.where(eq(users.email, `${userName}@example.com`))
+			.limit(1);
+
+		const [purchase] = await db
+			.insert(purchases)
+			.values({
+				buyerId: buyer.id,
+				workId: freeAudioId,
+				creatorId,
+				workTitle: "Streaming stamp",
+				workType: "audio",
+				workPublicId: null,
+				type: "digital",
+				amount: "5.00",
+				processingFee: "0.45",
+				salesTax: "0.00",
+				creatorEarnings: "4.45",
+				stripePaymentIntentId: `pi_${crypto.randomUUID().slice(0, 12)}`,
+				status: "completed",
+				downloadedAt: null,
+			})
+			.returning();
+
+		try {
+			const res = await req(`/api/content/works/${freeAudioId}/audio`, {
+				headers: { Cookie: userCookie },
+				redirect: "manual",
+			});
+			expect(res.status).toBe(302);
 
 			// Fire-and-forget on the route, so the write may land just after the response.
 			let stamped: Date | null = null;

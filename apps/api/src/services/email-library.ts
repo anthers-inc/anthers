@@ -36,6 +36,7 @@ import {
 	renderCreatorSaleReceiptEmail,
 	renderDmcaRejection,
 	renderDmcaTakedownAcknowledgment,
+	renderExportLinkEmail,
 	renderPayoutReceiptEmail,
 	renderPurchaseReceiptEmail,
 	renderRefundReceiptEmail,
@@ -158,6 +159,15 @@ export const emailLibrary: EmailLibraryEntry[] = [
 		label: "Admin invitation",
 		description: "Sent when somebody is given an admin account, naming who added them.",
 		render: () => renderAdminInvitationEmail("Casey Example", "https://admin.anthers.org"),
+	},
+	{
+		id: "export-link",
+		group: "Sign-in & ceremonies",
+		label: "Export link",
+		description:
+			"Sent when an account asks for a copy of its data without a session. The link downloads the export once.",
+		render: () =>
+			renderExportLinkEmail("https://anthers.org/api/accounts/export/EXAMPLE-TOKEN", 10),
 	},
 
 	// ─── Copyright & legal ──────────────────────────────────────────────────

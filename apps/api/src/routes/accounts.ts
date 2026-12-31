@@ -122,7 +122,7 @@ import { PG_WORK_URL_PATTERN, workPublicIdsFromBody } from "../lib/post-work-lin
 import { getOptionalUserId, requireAuth } from "../middleware/auth.js";
 import { invalidBody } from "../middleware/validate.js";
 import { type AccessibleWork, buildAccessContext, resolveAccessSync } from "../services/access.js";
-import { buildAccountExport } from "../services/account-data.js";
+import { type AccountExport, buildAccountExport } from "../services/account-data.js";
 import {
 	cancelDeletion,
 	DELETION_GRACE_DAYS,
@@ -166,6 +166,7 @@ import {
 import { composeCreatorCard } from "../services/creator-card.js";
 import { isCreator, isCreatorWhere } from "../services/creator-standing.js";
 import { discordConfigured, syncAccountRoles } from "../services/discord.js";
+import { consumeExportLink, requestExportLink } from "../services/export-links.js";
 import { ensureFollow } from "../services/follows.js";
 import {
 	DELIVERY_GROUPS,
@@ -749,6 +750,30 @@ async function pinDoor(c: Context, userId: number): Promise<Response | null> {
 /** A right pin clears the account's failure window; a wrong one leaves it spent. */
 async function pinAccepted(userId: number): Promise<void> {
 	await clearRate("parental-pin-account", String(userId));
+}
+
+/**
+ * The signed-out export link request's body. One address, because the account's own verified
+ * address on file is the only destination a link may go to — there is no second field to aim it
+ * somewhere else, and an unknown key is stripped by the schema rather than passed on.
+ */
+const exportLinkRequestSchema = z.object({
+	email: z.string().trim().email().max(254),
+});
+
+/**
+ * The export download response, shared by the session route and the signed-out link route so
+ * the two can never serve a different file, filename or cache rule for the same bundle.
+ */
+function serveAccountExport(c: Context, data: AccountExport) {
+	const handle = (data.profile as { handle: string }).handle;
+	const stamp = new Date().toISOString().slice(0, 10);
+	c.header("Content-Type", "application/json; charset=utf-8");
+	c.header("Content-Disposition", `attachment; filename="anthers-export-${handle}-${stamp}.json"`);
+	// Never cached: it is personal data, and a shared or proxy cache holding it is
+	// the failure this header exists for.
+	c.header("Cache-Control", "no-store");
+	return c.body(JSON.stringify(data, null, 2));
 }
 
 // ─── Routes ──────────────────────────────────────────────────────────────────
@@ -2874,16 +2899,72 @@ const accountRoutes = new Hono()
 		// Served as a download rather than an inline body: this is the one document
 		// containing everything about a person, and a browser rendering it in a tab is
 		// a thing that ends up in shared screenshots and back-button history.
-		const stamp = new Date().toISOString().slice(0, 10);
-		c.header("Content-Type", "application/json; charset=utf-8");
-		c.header(
-			"Content-Disposition",
-			`attachment; filename="anthers-export-${sessionUser.handle}-${stamp}.json"`,
+		return serveAccountExport(c, data);
+	})
+
+	// ── Export without a session ─────────────────────────────────────────────
+	// Suspension destroys every session, so the route above is unreachable for exactly the
+	// person whose data right still stands. The signed-out path is a short-lived, single-use
+	// link mailed to the account's own verified address — the rules and the whole argument
+	// live in `services/export-links.ts`.
+	//
+	// The caller has no session, so this is an unauthenticated write surface and joins the
+	// limiter under its own door. 10/hour/IP matches the other emailed-token send doors: far
+	// above a person who mistyped an address or needed a new link, far below a script.
+	//
+	// 🚨 **Always the same 200 and the same body**, for an unknown address, an unverified one,
+	// a suspended one, or a throttled repeat. The endpoint must answer "is this address an
+	// Anthers account, and is it suspended?" with silence. A send failure is swallowed on the
+	// same reasoning `/auth/signup/start` gives; nothing about the outcome reaches the caller.
+	.post("/export/link", zValidator("json", exportLinkRequestSchema, invalidBody), async (c) => {
+		const limited = await checkRate("export-link-request", clientIp(c.req.raw.headers), 10, 3600);
+		if (!limited.ok) return limitResponse(limited);
+		try {
+			await requestExportLink(c.req.valid("json").email);
+		} catch (err) {
+			console.error("[export/link] failed to issue an export link:", err);
+		}
+		return c.json({ success: true });
+	})
+
+	// The emailed link's target. Deliberately NOT requireAuth: a click from a mail client
+	// carries no session cookie, and for a suspended account there is no session to carry.
+	//
+	// Like the unsubscribe link, this is an unauthenticated token-addressed read whose
+	// responses distinguish a hit from a miss, so it joins the limiter under its own door —
+	// the token is 256 bits and unguessable, and the limiter is what keeps a guess loop from
+	// turning the difference into an oracle.
+	//
+	// The bundle is the signed-in export's own document, byte-shape and headers included, via
+	// the single `buildAccountExport` builder. A legal hold is the one refusal; it is checked
+	// on the proof the link carries, never on the request that mailed it.
+	.get("/export/:token", async (c) => {
+		const limited = await checkRate("export-link-consume", clientIp(c.req.raw.headers), 30, 3600);
+		if (!limited.ok) return limitResponse(limited);
+		const result = await consumeExportLink(c.req.param("token"));
+		if (result.status === "ok") return serveAccountExport(c, result.data);
+		if (result.reason === "legal_hold") {
+			const named = result.holds.map((hold) => `hold #${hold.id}: ${hold.reason}`).join("; ");
+			return c.json(
+				{
+					error: `Your account is under a legal hold (${named}), so your export cannot be produced while it is in place.`,
+					code: "legal_hold",
+					holds: result.holds.map((hold) => ({
+						id: hold.id,
+						reason: hold.reason,
+						placedAt: hold.placedAt.toISOString(),
+						expiresAt: hold.expiresAt?.toISOString() ?? null,
+					})),
+				},
+				409,
+			);
+		}
+		return c.json(
+			{
+				error: "This export link is invalid, expired, or has already been used. Request a new one.",
+			},
+			404,
 		);
-		// Never cached: it is personal data, and a shared or proxy cache holding it is
-		// the failure this header exists for.
-		c.header("Cache-Control", "no-store");
-		return c.body(JSON.stringify(data, null, 2));
 	})
 
 	// The AT Protocol half: the public repository, every space, and the files in them. Separate

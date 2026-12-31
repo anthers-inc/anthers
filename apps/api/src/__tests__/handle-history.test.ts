@@ -13,16 +13,33 @@
  * moving dates around — the window's length is a decision, but the lapse is a mechanism.
  */
 
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import { handleHistory, users } from "@anthers/db/schema";
-import { eq } from "drizzle-orm";
+import { desc, eq, gt } from "drizzle-orm";
 import app from "../index";
 import { findUserByAtprotoDid, HANDLE_HOLD_DAYS } from "../services/atproto.js";
 import { createAccount } from "./account-fixture";
 import { purgeAccountsCreatedHere } from "./cleanup";
 
 purgeAccountsCreatedHere();
+
+/**
+ * `handle_history` is keyed on the DID and the address rather than by a foreign key, so
+ * the reconciler's rows outlive the account purge. Everything above this mark was written
+ * during this file.
+ */
+const historyWater = (async () => {
+	const [row] = await db
+		.select({ id: handleHistory.id })
+		.from(handleHistory)
+		.orderBy(desc(handleHistory.id))
+		.limit(1);
+	return row?.id ?? 0;
+})();
+afterAll(async () => {
+	await db.delete(handleHistory).where(gt(handleHistory.id, await historyWater));
+});
 
 /** The run tag, so fixture names and the handles they get stay unique to this run. */
 const RUN = `hh${Date.now().toString(36)}`;
