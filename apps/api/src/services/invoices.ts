@@ -166,9 +166,7 @@ export async function recordPaidInvoice(invoice: Stripe.Invoice): Promise<number
 		}
 
 		if (lines.length > 0) {
-			await tx
-				.insert(invoiceLines)
-				.values(lines.map((line) => ({ ...line, invoiceId: row.id })));
+			await tx.insert(invoiceLines).values(lines.map((line) => ({ ...line, invoiceId: row.id })));
 		}
 		warnIfLinesDisagree(invoice, lines, subtotal);
 		return row.id;
@@ -262,15 +260,17 @@ async function invoiceLineRows(invoice: Stripe.Invoice): Promise<InvoiceLineRow[
 		add(creatorId, amount, discount);
 	}
 
-	return [...byCreator.entries()]
-		// A fully discounted line still has a discount to explain, and its zero amount is
-		// exactly what the receipt shows beside the note.
-		.filter(([, held]) => !held.amount.isZero() || !held.discount.isZero())
-		.map(([creatorId, held]) => ({
-			creatorId,
-			amount: held.amount.toFixed(2),
-			discount: held.discount.toFixed(2),
-		}));
+	return (
+		[...byCreator.entries()]
+			// A fully discounted line still has a discount to explain, and its zero amount is
+			// exactly what the receipt shows beside the note.
+			.filter(([, held]) => !held.amount.isZero() || !held.discount.isZero())
+			.map(([creatorId, held]) => ({
+				creatorId,
+				amount: held.amount.toFixed(2),
+				discount: held.discount.toFixed(2),
+			}))
+	);
 }
 
 /**

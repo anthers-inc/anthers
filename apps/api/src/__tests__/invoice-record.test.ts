@@ -326,7 +326,10 @@ describe("recording a paid invoice", () => {
 		// Stripe's redelivery writes the invoice and its per-creator lines together.
 		const id = await recordPaidInvoice(invoice);
 		expect(id).not.toBeNull();
-		const lines = await db.select().from(invoiceLines).where(eq(invoiceLines.invoiceId, id ?? 0));
+		const lines = await db
+			.select()
+			.from(invoiceLines)
+			.where(eq(invoiceLines.invoiceId, id ?? 0));
 		expect(lines).toHaveLength(2);
 	});
 
@@ -346,10 +349,7 @@ describe("recording a paid invoice", () => {
 		expect(await recordPaidInvoice(invoice)).toBeNull();
 
 		const row = await rowFor(invoice.id);
-		const lines = await db
-			.select()
-			.from(invoiceLines)
-			.where(eq(invoiceLines.invoiceId, row.id));
+		const lines = await db.select().from(invoiceLines).where(eq(invoiceLines.invoiceId, row.id));
 		const byCreator = Object.fromEntries(
 			lines.map((l) => [l.creatorId === null ? "anthers" : String(l.creatorId), Number(l.amount)]),
 		);

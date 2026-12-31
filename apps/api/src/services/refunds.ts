@@ -531,7 +531,11 @@ export async function reconcilePartialRefund(
 
 	const settled: Purchase[] = [];
 	for (const refund of refunds) {
-		if (typeof refund.amount !== "number" || !Number.isInteger(refund.amount) || refund.amount <= 0) {
+		if (
+			typeof refund.amount !== "number" ||
+			!Number.isInteger(refund.amount) ||
+			refund.amount <= 0
+		) {
 			continue;
 		}
 		// Already accounted for by whichever door settled it.

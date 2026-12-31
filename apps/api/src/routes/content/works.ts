@@ -76,11 +76,11 @@ import {
 	findRejectedCredit,
 } from "../../services/credit-acceptance.js";
 import { saveOwnWork } from "../../services/library.js";
-import { markPurchaseDownloaded } from "../../services/refunds.js";
 import { parentalHiddenFrom, parentalVisibility } from "../../services/parental-controls.js";
 import { canBePaid } from "../../services/payouts.js";
 import { postContentExcerpt } from "../../services/post-markdown.js";
 import { postReaderBody, workReaderBody } from "../../services/reader-body.js";
+import { markPurchaseDownloaded } from "../../services/refunds.js";
 import { rowsOf } from "../../services/rows.js";
 import { sanitizePostHtml } from "../../services/sanitize.js";
 import {

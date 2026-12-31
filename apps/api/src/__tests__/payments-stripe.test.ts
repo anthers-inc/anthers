@@ -1451,12 +1451,8 @@ describe("Webhook: the per-creator split at completion", () => {
 				.map((c) => (c.args[1] as { idempotencyKey?: string }).idempotencyKey);
 			const firstRow = rows.find((r) => r.creatorId === firstCreatorId);
 			const secondRow = rows.find((r) => r.creatorId === secondCreatorId);
-			expect(keys).toContain(
-				`purchase_transfer_${piId}_${firstCreatorId}_p${firstRow?.id}_455`,
-			);
-			expect(keys).toContain(
-				`purchase_transfer_${piId}_${secondCreatorId}_p${secondRow?.id}_456`,
-			);
+			expect(keys).toContain(`purchase_transfer_${piId}_${firstCreatorId}_p${firstRow?.id}_455`);
+			expect(keys).toContain(`purchase_transfer_${piId}_${secondCreatorId}_p${secondRow?.id}_456`);
 			for (const c of fake.callsTo("transfers.create")) {
 				expect((c.args[0] as Stripe.TransferCreateParams).source_transaction).toMatch(/^ch_/);
 			}
@@ -1584,9 +1580,7 @@ describe("Webhook: the per-creator split at completion", () => {
 		expect(rows).toHaveLength(2);
 		const firstCall = fake
 			.callsTo("transfers.create")
-			.find(
-				(c) => (c.args[0] as Stripe.TransferCreateParams).metadata?.paymentIntentId === piId,
-			);
+			.find((c) => (c.args[0] as Stripe.TransferCreateParams).metadata?.paymentIntentId === piId);
 		expect((firstCall?.args[0] as Stripe.TransferCreateParams).amount).toBe(575);
 		const originalKey = (firstCall?.args[1] as { idempotencyKey?: string }).idempotencyKey;
 
@@ -1597,27 +1591,19 @@ describe("Webhook: the per-creator split at completion", () => {
 			.where(eq(purchases.stripePaymentIntentId, piId));
 		// The refund of one row lands before the retry.
 		const [refunded, surviving] = rows;
-		await db
-			.update(purchases)
-			.set({ status: "refunded" })
-			.where(eq(purchases.id, refunded.id));
+		await db.update(purchases).set({ status: "refunded" }).where(eq(purchases.id, refunded.id));
 
 		fake.reset();
 		await retryFailedTransfers();
 		const retried = fake
 			.callsTo("transfers.create")
-			.filter(
-				(c) =>
-					(c.args[0] as Stripe.TransferCreateParams).metadata?.paymentIntentId === piId,
-			);
+			.filter((c) => (c.args[0] as Stripe.TransferCreateParams).metadata?.paymentIntentId === piId);
 		expect(retried).toHaveLength(1);
 		const params = retried[0].args[0] as Stripe.TransferCreateParams;
 		const retryKey = (retried[0].args[1] as { idempotencyKey?: string }).idempotencyKey;
 		expect(params.amount).toBe(190);
 		expect(retryKey).not.toBe(originalKey);
-		expect(retryKey).toBe(
-			`purchase_transfer_${piId}_${firstCreatorId}_p${surviving.id}_190`,
-		);
+		expect(retryKey).toBe(`purchase_transfer_${piId}_${firstCreatorId}_p${surviving.id}_190`);
 	});
 });
 
