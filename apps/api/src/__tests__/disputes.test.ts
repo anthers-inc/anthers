@@ -38,9 +38,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
-import { disputes, invoices, purchases, users, works } from "@anthers/db/schema";
+import { creatorNettings, disputes, invoices, purchases, users, works } from "@anthers/db/schema";
 import Decimal from "decimal.js";
-import { eq, sql } from "drizzle-orm";
+import { desc, eq, gt, sql } from "drizzle-orm";
 import Stripe from "stripe";
 import app from "../index";
 import { getStripe, setStripeClient } from "../lib/stripe";
@@ -54,6 +54,20 @@ import { insertWork } from "./work-fixtures.js";
 
 // Every account this suite creates is taken back afterward, on success or failure.
 purgeAccountsCreatedHere();
+
+/**
+ * The webhook writes a netting row for each disputed sale; it reaches its creator and
+ * purchase through `set null` columns, which the account purge has already nulled by the
+ * time this file's teardown runs. The id mark is what finds them.
+ */
+const nettingWater = (async () => {
+	const [row] = await db
+		.select({ id: creatorNettings.id })
+		.from(creatorNettings)
+		.orderBy(desc(creatorNettings.id))
+		.limit(1);
+	return row?.id ?? 0;
+})();
 
 const testFetch = app.fetch;
 const WEBHOOK_SECRET = "whsec_test_secret_for_dispute_signatures";
@@ -234,6 +248,7 @@ afterAll(async () => {
 	await db.execute(
 		sql`DELETE FROM users WHERE email IN (${sql.join([sql`${`${creatorName}@example.com`}`, sql`${`${buyerName}@example.com`}`, sql`${`${supporterName}@example.com`}`], sql`, `)})`,
 	);
+	await db.delete(creatorNettings).where(gt(creatorNettings.id, await nettingWater));
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

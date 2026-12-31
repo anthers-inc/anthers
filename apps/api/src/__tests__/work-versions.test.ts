@@ -12,7 +12,6 @@
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { db } from "@anthers/db/client";
 import {
-	users,
 	workAssets,
 	workBuildFiles,
 	workBuilds,
@@ -26,7 +25,7 @@ import app from "../index";
 import { queue } from "../jobs/queue";
 import { storage } from "../services/storage/index.js";
 import { createAccount } from "./account-fixture";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountIds, purgeAccountsCreatedHere } from "./cleanup";
 import { insertWork } from "./work-fixtures.js";
 
 purgeAccountsCreatedHere();
@@ -91,8 +90,7 @@ describe("a Work's archived media versions", () => {
 		if (workIds.length > 0) {
 			await db.delete(works).where(inArray(works.id, workIds));
 		}
-		await db.delete(users).where(eq(users.id, ownerId));
-		await db.delete(users).where(eq(users.id, strangerId));
+		await purgeAccountIds([ownerId, strangerId]);
 	});
 
 	it("archives the prior build set when a hosted build is promoted", async () => {

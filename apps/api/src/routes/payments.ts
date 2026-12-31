@@ -51,7 +51,7 @@ import type { WorkType } from "@anthers/shared/tax-codes";
 import { purchaseTaxCode, SHIPPING_TAX_CODE } from "@anthers/shared/tax-codes";
 import { zValidator } from "@hono/zod-validator";
 import Decimal from "decimal.js";
-import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type Stripe from "stripe";
 import { z } from "zod";
@@ -130,6 +130,7 @@ import {
 	sendSupportReceipt,
 } from "../services/receipts.js";
 import {
+	reconcilePartialRefund,
 	refundPurchase,
 	refundsAfterDownloadInWindow,
 	reverseCreatorShares,
@@ -932,6 +933,44 @@ async function hasActiveSupportSubscription(userId: number): Promise<boolean> {
 }
 
 /**
+ * Split a whole number of cents across weighted entries by largest remainder.
+ *
+ * 🚨 **Rounding every non-last share independently and letting the last absorb the
+ * remainder can drive that share negative.** Half-up rounding overshoots on repeated
+ * small shares (four equal $1 rows with 2¢ of tax gave the last row −1¢), so the row that
+ * is supposed to be a remittance record carried a tax figure no state ever charged.
+ * Largest-remainder allocation floors every share, then gives the leftover cents to the
+ * entries with the largest fractional remainders (ties by index), so every share is
+ * non-negative and the parts sum to the whole. The sum is asserted because a silent
+ * disagreement here is a mis-booked charge.
+ */
+function allocateCents(weights: readonly Decimal[], totalCents: number): number[] {
+	if (weights.length === 0) return [];
+	if (totalCents <= 0) return weights.map(() => 0);
+	const total = weights.reduce((sum, w) => sum.plus(w), new Decimal(0));
+	// All-zero weights leave nothing to weigh by; the whole figure goes to the last entry
+	// so the sum still holds and no share goes negative.
+	if (!total.greaterThan(0)) {
+		return weights.map((_, index) => (index === weights.length - 1 ? totalCents : 0));
+	}
+	const exact = weights.map((w) => new Decimal(totalCents).times(w).dividedBy(total));
+	const shares = exact.map((e) => e.floor().toNumber());
+	const leftover = totalCents - shares.reduce((sum, s) => sum + s, 0);
+	const order = exact
+		.map((e, index) => ({ index, remainder: e.minus(new Decimal(shares[index])) }))
+		.sort((a, b) => b.remainder.comparedTo(a.remainder) || a.index - b.index);
+	for (let i = 0; i < leftover; i++) {
+		const target = order[i % order.length];
+		if (target) shares[target.index] += 1;
+	}
+	const sum = shares.reduce((acc, s) => acc + s, 0);
+	if (sum !== totalCents || shares.some((s) => s < 0)) {
+		throw new Error(`cents allocation ${sum} does not equal ${totalCents}`);
+	}
+	return shares;
+}
+
+/**
  * Complete the purchases a Checkout Session was created for: re-key the rows from the
  * session id to the PaymentIntent it produced, and stamp the tax Stripe Tax collected plus
  * the buyer's resolved billing address.
@@ -1043,36 +1082,38 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 	];
 	const subtotal = union.reduce((acc, e) => acc.plus(new Decimal(e.amount)), new Decimal(0));
 	const taxTotal = new Decimal(tax);
-	let allocated = new Decimal(0);
-	const stampedUnion = union.map((entry, idx) => {
-		const isLast = idx === union.length - 1;
-		const share = isLast
-			? taxTotal.minus(allocated)
-			: taxTotal.times(new Decimal(entry.amount)).dividedBy(subtotal).toDecimalPlaces(2);
-		if (!isLast) allocated = allocated.plus(share);
-		return { ...entry, share };
-	});
+	// Largest-remainder allocation across the union by value (see `allocateCents`): every
+	// row's share is non-negative and the rows sum to exactly what Stripe collected.
+	const taxShares = allocateCents(
+		union.map((entry) => new Decimal(entry.amount)),
+		Math.max(0, Math.round(taxCents)),
+	);
+	const stampedUnion = union.map((entry, idx) => ({
+		...entry,
+		share: new Decimal(taxShares[idx] ?? 0).dividedBy(100),
+	}));
 	// The Stripe tax-service fee (0.5% of the charge, tax included) applies only where
 	// Stripe Tax calculated tax on the charge. Allocate it across the completed rows by
-	// their taxed value (row amount + its allocated tax) — the same last-row-remainder
-	// rule the tax itself uses — and deduct each share from the creator side: a purchase
-	// row's creatorEarnings and processingFee both move, and a Badge row's pinned
-	// processingFee gains its share for settlement to credit net of it.
+	// their taxed value (row amount + its allocated tax) with the same largest-remainder
+	// helper, and deduct each share from the creator side: a purchase row's creatorEarnings
+	// and processingFee both move, and a Badge row's pinned processingFee gains its share
+	// for settlement to credit net of it.
 	const taxedUnion = (() => {
 		if (taxCents <= 0)
 			return stampedUnion.map((entry) => ({ ...entry, taxFeeShare: new Decimal(0) }));
 		const taxServiceTotal = stripeTaxFee(subtotal.plus(taxTotal));
-		const weightTotal = subtotal.plus(taxTotal);
-		let allocatedTaxService = new Decimal(0);
-		return stampedUnion.map((entry, idx) => {
-			const isLast = idx === stampedUnion.length - 1;
-			const weight = new Decimal(entry.amount).plus(entry.share);
-			const taxFeeShare = isLast
-				? taxServiceTotal.minus(allocatedTaxService)
-				: taxServiceTotal.times(weight).dividedBy(weightTotal).toDecimalPlaces(2);
-			if (!isLast) allocatedTaxService = allocatedTaxService.plus(taxFeeShare);
-			return { ...entry, taxFeeShare };
-		});
+		const feeCents = taxServiceTotal
+			.times(100)
+			.toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+			.toNumber();
+		const feeShares = allocateCents(
+			stampedUnion.map((entry) => new Decimal(entry.amount).plus(entry.share)),
+			feeCents,
+		);
+		return stampedUnion.map((entry, idx) => ({
+			...entry,
+			taxFeeShare: new Decimal(feeShares[idx] ?? 0).dividedBy(100),
+		}));
 	})();
 	const stamped = taxedUnion
 		.filter(
@@ -3232,7 +3273,10 @@ const paymentRoutes = new Hono()
 		return c.json({
 			refunded: true,
 			alreadyRefunded: result.alreadyRefunded,
-			amount: new Decimal(purchase.amount).plus(purchase.salesTax).toFixed(2),
+			amount: new Decimal(purchase.amount)
+				.plus(purchase.shippingAmount ?? 0)
+				.plus(purchase.salesTax)
+				.toFixed(2),
 			refundsRemaining: Math.max(
 				0,
 				REFUND_AUTO_CAP - (await refundsAfterDownloadInWindow(user.id)),
@@ -3350,16 +3394,15 @@ const paymentRoutes = new Hono()
 				.where(and(eq(purchases.stripePaymentIntentId, pi.id), eq(purchases.status, "pending")));
 		} else if (event.type === "charge.refunded") {
 			const charge = event.data.object as Stripe.Charge;
-			// Only a FULL refund unwinds the purchase. `charge.refunded` also fires for
-			// partials, where `refunded` stays false — and a partial refund must not
-			// revoke access, because the buyer still paid for part of what they hold.
-			// Partial refunds aren't a thing this model issues; ignoring them here is
-			// deliberate rather than an omission.
-			if (charge.refunded && charge.payment_intent) {
-				const intentId =
-					typeof charge.payment_intent === "string"
-						? charge.payment_intent
-						: charge.payment_intent.id;
+			const intentId = charge.payment_intent
+				? typeof charge.payment_intent === "string"
+					? charge.payment_intent
+					: charge.payment_intent.id
+				: null;
+			// A FULL refund unwinds every purchase on the charge. `charge.refunded` also
+			// fires for partials, where `refunded` stays false — `reconcilePartialRefund`
+			// below is that half.
+			if (charge.refunded && intentId) {
 				// A support charge refunded in full is never credited, or is netted if it already was.
 				await markInvoiceMoneyReturned(intentId, "refunded");
 				// The Badge lines on the same charge: mark them refunded and remove the
@@ -3372,14 +3415,7 @@ const paymentRoutes = new Hono()
 				// This branch runs only when the charge is **wholly** refunded, so on a
 				// cart it means every item is gone and every row must be settled. Our own
 				// per-item refunds arrive here as *partial* refunds (`refunded: false`) and
-				// are skipped by the guard above, having already settled their own row.
-				//
-				// ⚠️ **A partial refund issued from the Stripe DASHBOARD is still not
-				// handled**, and carts make that reachable where it wasn't before: the
-				// money goes back and the row stays `completed`, so the buyer keeps access.
-				// Nothing in a charge says *which* item an operator meant, so this cannot be
-				// inferred — operator refunds have to go through the app. Worth a real fix
-				// once there is a takedown path that issues them.
+				// are handled by the branch below, having already settled their own row.
 				const refundedRows = await db
 					.select()
 					.from(purchases)
@@ -3444,6 +3480,31 @@ const paymentRoutes = new Hono()
 						and(eq(purchases.stripePaymentIntentId, intentId), eq(purchases.status, "refunded")),
 					);
 				await sendRefundReceipts(settledRows);
+			} else if (intentId) {
+				/**
+				 * A PARTIAL refund on the charge. The reachable case is a dashboard refund
+				 * of one item's full amount on a cart charge: the money went back for that
+				 * item, so its row must end (revoking access and clawing the creator's
+				 * share) while its siblings stay `completed`. `reconcilePartialRefund` reads
+				 * the refund's own amount against each completed row's buyer total, settles
+				 * the one exact match, and logs anything it cannot attribute — a partial
+				 * refund of PART of an item is forbidden by the refund model and cannot be
+				 * settled without billing the creator for money the buyer never got back.
+				 *
+				 * The refund objects are read the same way the full branch reads them: the
+				 * live event snapshot may omit the list, so Stripe's own charge refund list
+				 * is the truth when the event carries none (or carries entries without
+				 * amounts, which cannot be matched).
+				 */
+				let partialRefunds = charge.refunds?.data ?? [];
+				if (
+					partialRefunds.every((r) => typeof r.amount !== "number") &&
+					typeof charge.id === "string"
+				) {
+					partialRefunds = (await listRefundsForCharge(charge.id))?.data ?? [];
+				}
+				const settledByPartial = await reconcilePartialRefund(intentId, partialRefunds);
+				if (settledByPartial.length > 0) await sendRefundReceipts(settledByPartial);
 			}
 		} else if (event.type === "charge.dispute.created") {
 			/**
@@ -3473,22 +3534,25 @@ const paymentRoutes = new Hono()
 			if (intentId) await markInvoiceMoneyReturned(intentId, "disputed");
 			await recordDisputeCreated(dispute);
 
-			// The netting row, on the purchase path only. The dispute row was just written,
-			// so it is read back by Stripe id — the purchase it names was already flipped to
-			// `disputed`, and the netting amount is read off the row the receipt kept.
+			// The netting rows, on the purchase path only. The dispute row was just written,
+			// so it is read back by Stripe id — and **every** purchase on its intent is read,
+			// not only the one the dispute row links: a basket's other purchases were
+			// transferred at completion too, so their creators' shares are unrecovered the
+			// same way. `recordNettingForDispute` sums each creator's shares across them.
 			if (dispute.id) {
 				const [disputeRow] = await db
 					.select()
 					.from(disputes)
 					.where(eq(disputes.stripeDisputeId, dispute.id))
 					.limit(1);
-				if (disputeRow?.purchaseId != null) {
-					const [purchaseRow] = await db
+				const nettingIntentId = disputeRow?.stripePaymentIntentId ?? intentId;
+				if (disputeRow && nettingIntentId) {
+					const purchaseRows = await db
 						.select()
 						.from(purchases)
-						.where(eq(purchases.id, disputeRow.purchaseId))
-						.limit(1);
-					await recordNettingForDispute(disputeRow, purchaseRow ?? null, new Date());
+						.where(eq(purchases.stripePaymentIntentId, nettingIntentId))
+						.orderBy(asc(purchases.id));
+					await recordNettingForDispute(disputeRow, purchaseRows, new Date());
 				}
 			}
 		} else if (event.type === "charge.dispute.closed") {

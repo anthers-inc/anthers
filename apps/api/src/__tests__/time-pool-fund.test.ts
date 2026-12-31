@@ -20,7 +20,14 @@
  */
 import { afterAll, afterEach, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
-import { badges, poolFundLedger, userBadges, userCycles } from "@anthers/db/schema";
+import {
+	attentionEvents,
+	badges,
+	financialPlanSettings,
+	poolFundLedger,
+	userBadges,
+	userCycles,
+} from "@anthers/db/schema";
 import type { CycleKey } from "@anthers/shared/billing-cycle";
 import { currentCycleKey, cycleEnd, cycleStart, nextCycleKey } from "@anthers/shared/billing-cycle";
 import { PUBLIC_ACCESS_PRICE, timePoolByTimeFor } from "@anthers/shared/constants";
@@ -44,6 +51,8 @@ const tag = `tpf_${Date.now().toString(36)}`;
 let n = 0;
 const madeUserIds: number[] = [];
 const madeCycles: string[] = [];
+/** The platform account whose own watch the exclusion case writes, kept for teardown. */
+let platformId = 0;
 
 afterEach(async () => {
 	// The ledger is a CYCLE-wide read (`services/time-pool-fund.ts` reads the cycle's
@@ -61,6 +70,12 @@ afterEach(async () => {
 
 afterAll(async () => {
 	await purgeAccountIds(madeUserIds);
+	// The exclusion case writes a watch for the Anthers ladder account, which no user
+	// purge takes; and actualizing the Fund seeds the settings singleton on first read.
+	if (platformId > 0) {
+		await db.delete(attentionEvents).where(eq(attentionEvents.userId, platformId));
+	}
+	await db.delete(financialPlanSettings);
 });
 
 /** A test cycle the suite owns — the last of the suite's months, far from any fixture month. */
@@ -205,6 +220,7 @@ describe("the slice the funding path reads", () => {
 	it("never counts the platform's own account as an eligible free account", async () => {
 		const cycle = aCycle();
 		const anthersId = await ensureAnthersLadder();
+		platformId = anthersId;
 		// The platform watches the commons just like anybody; it must not be paid from
 		// its own Fund, and it must not dilute a real free account's slice.
 		await insertAttentionRange({
