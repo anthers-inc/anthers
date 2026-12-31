@@ -3,11 +3,11 @@
  * Catalog Index — one Work page laid out as an indexed catalog spread.
  *
  * Wide screens align three unequal columns under one shared running rule: identity
- * (kind, access, title, creator, release facts, Share and Save), the deliverable
- * (medium-specific media, then full left-aligned description and reviews), and the
- * record (Details, Credits, Ratings, Accessibility, Collaborators as native details
- * disclosures, Details open by default). The record rail and the description sit in
- * separate grid tracks, so no length of prose can move a record section.
+ * (kind, access, title, creator and collaborators, Share and Save, release facts),
+ * the deliverable (medium-specific media, then full left-aligned description and
+ * reviews), and the record (Details, Credits, Ratings as native details disclosures,
+ * Details open by default). The record rail and the description sit in separate grid
+ * tracks, so no length of prose can move a record section.
  *
  * Intermediate widths place media beside identity with the record directly beneath
  * identity; mobile stacks media, identity, record, description, reviews in DOM order,
@@ -43,8 +43,6 @@ import {
 	SpeakerXMarkIcon,
 	StarIcon,
 	TagIcon,
-	UserIcon,
-	UsersIcon,
 	VideoCameraIcon,
 } from "@heroicons/react/24/outline";
 import { StarIcon as StarSolidIcon } from "@heroicons/react/24/solid";
@@ -56,10 +54,24 @@ import abattoirArtwork from "../../../../public/images/work-mockups/abattoir-cov
 // @ts-expect-error — *.svg is not in assets.d.ts (outside this mockup's edit scope); Bun bundles the asset.
 import minimumArtwork from "../../../../public/images/work-mockups/minimum-cover.svg";
 // @ts-expect-error — *.svg is not in assets.d.ts (outside this mockup's edit scope); Bun bundles the asset.
+import primingBackCover from "../../../../public/images/work-mockups/priming-back-cover.svg";
+// @ts-expect-error — *.svg is not in assets.d.ts (outside this mockup's edit scope); Bun bundles the asset.
 import primingArtwork from "../../../../public/images/work-mockups/priming-cover.svg";
+// @ts-expect-error — *.svg is not in assets.d.ts (outside this mockup's edit scope); Bun bundles the asset.
+import primingInterior1 from "../../../../public/images/work-mockups/priming-interior-1.svg";
+// @ts-expect-error — *.svg is not in assets.d.ts (outside this mockup's edit scope); Bun bundles the asset.
+import primingInterior2 from "../../../../public/images/work-mockups/priming-interior-2.svg";
+// @ts-expect-error — *.svg is not in assets.d.ts (outside this mockup's edit scope); Bun bundles the asset.
+import primingInterior3 from "../../../../public/images/work-mockups/priming-interior-3.svg";
+// @ts-expect-error — *.svg is not in assets.d.ts (outside this mockup's edit scope); Bun bundles the asset.
+import primingInterior4 from "../../../../public/images/work-mockups/priming-interior-4.svg";
+// @ts-expect-error — *.svg is not in assets.d.ts (outside this mockup's edit scope); Bun bundles the asset.
+import primingInterior5 from "../../../../public/images/work-mockups/priming-interior-5.svg";
+// @ts-expect-error — *.svg is not in assets.d.ts (outside this mockup's edit scope); Bun bundles the asset.
+import primingInterior6 from "../../../../public/images/work-mockups/priming-interior-6.svg";
 import { useWorkTheater } from "../../../lib/work-theater";
 import { CatalogTheaterButton, CatalogTheaterFrame } from "./CatalogRound2Shared";
-import type { MockReview, MockWork, MockWorkType } from "./workMockupData";
+import type { MockCollaboratorProfile, MockReview, MockWork, MockWorkType } from "./workMockupData";
 
 /** Fixture public paths mapped to bundled asset URLs; unknown URLs pass through unchanged. */
 const BUNDLED_IMAGES: Record<string, string> = {
@@ -190,13 +202,19 @@ function durationFromLabel(label: string): number {
 	return Math.max(1, Math.round(minutes * 60 + seconds));
 }
 
-function comicPagination(work: MockWork): { current: number; total: number } {
-	const detailMatch = /Page\s+(\d+)\s+of\s+(\d+)/i.exec(work.mediaDetail);
+function comicTotalPages(work: MockWork): number {
 	const labelMatch = /(\d+)\s+pages?/i.exec(work.mediaLabel);
-	const total = Math.max(1, Number(detailMatch?.[2] ?? labelMatch?.[1] ?? 24) || 24);
-	const current = Math.min(total, Math.max(1, Number(detailMatch?.[1] ?? 1) || 1));
-	return { current, total };
+	return Math.max(2, Number(labelMatch?.[1] ?? 24) || 24);
 }
+
+const COMIC_INTERIOR_PAGES = [
+	primingInterior1,
+	primingInterior2,
+	primingInterior3,
+	primingInterior4,
+	primingInterior5,
+	primingInterior6,
+];
 
 function initialsOf(name: string): string {
 	const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -205,6 +223,72 @@ function initialsOf(name: string): string {
 		.slice(0, 2)
 		.map((part) => part.charAt(0).toUpperCase())
 		.join("");
+}
+
+function otherCollaboratorProfiles(work: MockWork): MockCollaboratorProfile[] {
+	const profiles =
+		work.collaboratorProfiles ??
+		work.collaborators.map((name) => ({
+			name,
+			handle: name === work.creator ? work.handle : "",
+			avatar: name === work.creator ? work.avatar : undefined,
+		}));
+	return profiles.filter((person) => person.name !== work.creator);
+}
+
+function PersonIdentityRow({
+	person,
+	compact = false,
+}: {
+	person: MockCollaboratorProfile;
+	compact?: boolean;
+}) {
+	return (
+		<div
+			className={compact ? "flex min-w-0 items-center gap-2.5" : "flex min-w-0 items-center gap-3"}
+		>
+			{person.avatar ? (
+				<div className="avatar shrink-0">
+					<div className={compact ? "w-8 rounded-full" : "w-10 rounded-full"}>
+						<img
+							src={imageSrc(person.avatar)}
+							width={compact ? 32 : 40}
+							height={compact ? 32 : 40}
+							loading="lazy"
+							alt=""
+							className="object-cover"
+						/>
+					</div>
+				</div>
+			) : (
+				<div className="avatar avatar-placeholder shrink-0">
+					<div
+						className={
+							compact
+								? "w-8 rounded-full bg-base-300 text-base-content"
+								: "w-10 rounded-full bg-base-300 text-base-content"
+						}
+					>
+						<span className="text-xs font-semibold">{initialsOf(person.name)}</span>
+					</div>
+				</div>
+			)}
+			<div className="min-w-0">
+				<p
+					className={
+						compact
+							? "break-words text-xs font-medium text-base-content"
+							: "break-words text-sm font-semibold text-base-content"
+					}
+				>
+					{person.name}
+				</p>
+				{person.handle && (
+					<p className="break-words text-xs text-base-content/70">{person.handle}</p>
+				)}
+			</div>
+		</div>
+	);
 }
 
 export default function CatalogIndexMockup({ work }: { work: MockWork }) {
@@ -338,6 +422,7 @@ export function CatalogIdentityRail({
 	const [shareOpen, setShareOpen] = useState(false);
 	const [copied, setCopied] = useState(false);
 	const KindIcon = KIND_ICONS[work.type];
+	const otherPeople = otherCollaboratorProfiles(work);
 	const shareUrl =
 		typeof window === "undefined"
 			? `https://anthers.org/?work=${work.type}`
@@ -380,39 +465,97 @@ export function CatalogIdentityRail({
 			</div>
 
 			{showTitle && (
-				<h1 className="mt-3.5 break-words text-balance font-serif text-2xl font-semibold leading-tight text-base-content xl:text-3xl">
+				<h1 className="mt-3.5 break-words text-balance font-sans text-2xl font-semibold leading-tight text-base-content">
 					{work.title}
 				</h1>
 			)}
 
-			<div className="mt-4 flex min-w-0 items-center gap-3">
-				{work.avatar ? (
-					<div className="avatar shrink-0">
-						<div className="w-10 rounded-full">
-							<img
-								src={imageSrc(work.avatar)}
-								width={40}
-								height={40}
-								loading="lazy"
-								alt=""
-								className="object-cover"
-							/>
-						</div>
-					</div>
-				) : (
-					<div className="avatar avatar-placeholder shrink-0">
-						<div className="w-10 rounded-full bg-base-300 text-base-content">
-							<span className="text-xs font-semibold">{initialsOf(work.creator)}</span>
-						</div>
-					</div>
-				)}
-				<div className="min-w-0">
-					<p className="break-words text-sm font-semibold text-base-content">{work.creator}</p>
-					<p className="break-words text-xs text-base-content/70">{work.handle}</p>
-				</div>
+			<hr className="my-4 border-base-300" />
+
+			<div className="space-y-3">
+				<PersonIdentityRow
+					person={{ name: work.creator, handle: work.handle, avatar: work.avatar }}
+				/>
+				{otherPeople.map((person) => (
+					<PersonIdentityRow key={`${person.handle}-${person.name}`} person={person} compact />
+				))}
 			</div>
 
-			<dl className="mt-5 space-y-3 border-t border-base-300 pt-4 text-sm">
+			<hr className="my-4 border-base-300" />
+
+			<div>
+				<div className="flex flex-wrap gap-2">
+					<button
+						type="button"
+						className={saved ? "btn btn-sm btn-active gap-1.5" : "btn btn-sm gap-1.5"}
+						aria-pressed={saved}
+						onClick={() => setSaved((current) => !current)}
+					>
+						{saved ? (
+							<CheckIcon aria-hidden="true" className="size-4" />
+						) : (
+							<BookmarkIcon aria-hidden="true" className="size-4" />
+						)}
+						{saved ? "Saved" : "Save"}
+					</button>
+					<button
+						type="button"
+						className="btn btn-sm btn-outline gap-1.5"
+						aria-expanded={shareOpen}
+						aria-controls={sharePanelId}
+						onClick={() => {
+							setShareOpen((current) => !current);
+							setCopied(false);
+						}}
+					>
+						<ShareIcon aria-hidden="true" className="size-4" />
+						Share
+					</button>
+				</div>
+
+				<p role="status" className="sr-only">
+					{saved ? "Saved to your Library." : ""}
+				</p>
+
+				{shareOpen && (
+					<div id={sharePanelId} className="mt-3 space-y-2 rounded-lg bg-base-200 p-3">
+						<label htmlFor={shareInputId} className="block text-xs font-medium text-base-content">
+							Work link
+						</label>
+						<div className="flex w-full min-w-0 items-center gap-2">
+							<input
+								aria-label="Work link"
+								ref={inputRef}
+								id={shareInputId}
+								type="text"
+								readOnly
+								value={shareUrl}
+								onFocus={(event) => event.currentTarget.select()}
+								className="input input-sm min-w-0 flex-1 font-mono text-xs"
+							/>
+							<button
+								type="button"
+								className="btn btn-sm shrink-0 gap-1"
+								onClick={() => void copyLink()}
+							>
+								{copied ? (
+									<CheckIcon aria-hidden="true" className="size-3.5" />
+								) : (
+									<ClipboardDocumentIcon aria-hidden="true" className="size-3.5" />
+								)}
+								{copied ? "Copied" : "Copy"}
+							</button>
+						</div>
+						<p aria-live="polite" className="min-h-4 text-xs text-base-content/70">
+							{copied ? "Link copied to clipboard." : ""}
+						</p>
+					</div>
+				)}
+			</div>
+
+			<hr className="my-4 border-base-300" />
+
+			<dl className="space-y-3 text-sm">
 				<div>
 					<dt className="flex items-center gap-1.5 text-xs text-base-content/70">
 						<ClockIcon aria-hidden="true" className="size-3.5" />
@@ -425,74 +568,6 @@ export function CatalogIdentityRail({
 					<dd className="mt-0.5 text-base-content">{work.originallyReleased}</dd>
 				</div>
 			</dl>
-
-			<div className="mt-5 flex flex-wrap gap-2">
-				<button
-					type="button"
-					className={saved ? "btn btn-sm btn-active gap-1.5" : "btn btn-sm gap-1.5"}
-					aria-pressed={saved}
-					onClick={() => setSaved((current) => !current)}
-				>
-					{saved ? (
-						<CheckIcon aria-hidden="true" className="size-4" />
-					) : (
-						<BookmarkIcon aria-hidden="true" className="size-4" />
-					)}
-					{saved ? "Saved" : "Save"}
-				</button>
-				<button
-					type="button"
-					className="btn btn-sm btn-outline gap-1.5"
-					aria-expanded={shareOpen}
-					aria-controls={sharePanelId}
-					onClick={() => {
-						setShareOpen((current) => !current);
-						setCopied(false);
-					}}
-				>
-					<ShareIcon aria-hidden="true" className="size-4" />
-					Share
-				</button>
-			</div>
-
-			<p role="status" className="sr-only">
-				{saved ? "Saved to your Library." : ""}
-			</p>
-
-			{shareOpen && (
-				<div id={sharePanelId} className="mt-2 space-y-2 rounded-lg bg-base-200 p-3">
-					<label htmlFor={shareInputId} className="block text-xs font-medium text-base-content">
-						Work link
-					</label>
-					<div className="flex w-full min-w-0 items-center gap-2">
-						<input
-							aria-label="Work link"
-							ref={inputRef}
-							id={shareInputId}
-							type="text"
-							readOnly
-							value={shareUrl}
-							onFocus={(event) => event.currentTarget.select()}
-							className="input input-sm min-w-0 flex-1 font-mono text-xs"
-						/>
-						<button
-							type="button"
-							className="btn btn-sm shrink-0 gap-1"
-							onClick={() => void copyLink()}
-						>
-							{copied ? (
-								<CheckIcon aria-hidden="true" className="size-3.5" />
-							) : (
-								<ClipboardDocumentIcon aria-hidden="true" className="size-3.5" />
-							)}
-							{copied ? "Copied" : "Copy"}
-						</button>
-					</div>
-					<p aria-live="polite" className="min-h-4 text-xs text-base-content/70">
-						{copied ? "Link copied to clipboard." : ""}
-					</p>
-				</div>
-			)}
 		</div>
 	);
 }
@@ -532,14 +607,14 @@ function VideoStage({ work }: { work: MockWork }) {
 		<div
 			className={
 				theaterActive
-					? "flex h-full min-h-0 w-full flex-col overflow-hidden bg-base-200"
+					? "flex h-full min-h-0 w-full flex-col overflow-hidden bg-black"
 					: "overflow-hidden rounded-lg border border-base-300 bg-base-200"
 			}
 		>
 			<div
 				className={
 					theaterActive
-						? "relative min-h-0 w-full flex-1 bg-neutral"
+						? "relative min-h-0 w-full flex-1 bg-black"
 						: "relative aspect-video w-full bg-neutral"
 				}
 			>
@@ -554,7 +629,13 @@ function VideoStage({ work }: { work: MockWork }) {
 					}
 				/>
 				{!playing && (
-					<div className="absolute inset-0 flex items-center justify-center bg-neutral/20">
+					<div
+						className={
+							theaterActive
+								? "absolute inset-0 flex items-center justify-center bg-black/20"
+								: "absolute inset-0 flex items-center justify-center bg-neutral/20"
+						}
+					>
 						<button
 							type="button"
 							className="btn btn-circle size-14 bg-base-100 text-base-content hover:bg-base-200 sm:size-16"
@@ -858,9 +939,7 @@ function GameStage({ work }: { work: MockWork }) {
 	return (
 		<div
 			className={
-				theaterActive
-					? "flex h-full min-h-0 w-full flex-col gap-4 bg-base-100 p-3 sm:p-4"
-					: undefined
+				theaterActive ? "flex h-full min-h-0 w-full flex-col gap-4 bg-black p-3 sm:p-4" : undefined
 			}
 		>
 			<img
@@ -977,51 +1056,91 @@ function GameStage({ work }: { work: MockWork }) {
 	);
 }
 
+interface ComicSpreadPage {
+	key: string;
+	src: string;
+	alt: string;
+}
+
 function ComicStage({ work }: { work: MockWork }) {
-	const { current, total } = comicPagination(work);
-	const [page, setPage] = useState(current);
-	const [fit, setFit] = useState<"width" | "page">(() =>
-		work.mediaDetail.toLowerCase().includes("fit to page") ? "page" : "width",
-	);
+	const totalPages = comicTotalPages(work);
+	const maxSpreadIndex = Math.max(0, Math.floor(totalPages / 2));
+	const viewCount = maxSpreadIndex + 1;
+	const [spread, setSpread] = useState(0);
 	const theater = useWorkTheater();
 	const theaterActive = theater?.theater ?? false;
+
+	useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (
+				event.defaultPrevented ||
+				event.altKey ||
+				event.ctrlKey ||
+				event.metaKey ||
+				event.shiftKey
+			) {
+				return;
+			}
+			const target = event.target as HTMLElement | null;
+			if (
+				target &&
+				(target.tagName === "INPUT" ||
+					target.tagName === "TEXTAREA" ||
+					target.tagName === "SELECT" ||
+					target.isContentEditable)
+			) {
+				return;
+			}
+			if (event.key === "ArrowLeft") {
+				event.preventDefault();
+				setSpread((current) => Math.max(0, current - 1));
+			} else if (event.key === "ArrowRight") {
+				event.preventDefault();
+				setSpread((current) => Math.min(maxSpreadIndex, current + 1));
+			}
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [maxSpreadIndex]);
+
+	const firstPage = spread * 2 - 1;
+	const lastPage = Math.min(totalPages, spread * 2);
+	const spreadLabel = spread === 0 ? "Covers" : `Pages ${firstPage}–${lastPage} of ${totalPages}`;
+	const viewLabel = `View ${spread + 1} of ${viewCount}`;
+
+	const pages: ComicSpreadPage[] =
+		spread === 0
+			? [
+					{ key: "back-cover", src: primingBackCover, alt: `${work.title}, back cover` },
+					{ key: "front-cover", src: imageSrc(work.image), alt: `${work.title}, front cover` },
+				]
+			: [firstPage, lastPage].map((pageNumber) => ({
+					key: `page-${pageNumber}`,
+					src:
+						COMIC_INTERIOR_PAGES[(pageNumber - 1) % COMIC_INTERIOR_PAGES.length] ?? primingArtwork,
+					alt: `${work.title}, page ${pageNumber} of ${totalPages}`,
+				}));
 
 	return (
 		<div
 			className={
 				theaterActive
-					? "flex h-full min-h-0 w-full flex-col overflow-hidden bg-base-200"
-					: "rounded-lg border border-base-300 bg-base-200"
+					? "flex h-full min-h-0 w-full flex-col overflow-hidden bg-black"
+					: "overflow-hidden rounded-lg border border-base-300 bg-base-200"
 			}
 		>
 			<div
 				className={
 					theaterActive
-						? "flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-base-300 px-3 py-2.5 sm:px-4"
+						? "flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-base-300 bg-base-200 px-3 py-2.5 sm:px-4"
 						: "flex flex-wrap items-center justify-between gap-2 border-b border-base-300 px-3 py-2.5 sm:px-4"
 				}
 			>
 				<span className="badge badge-sm badge-outline">{work.mediaLabel}</span>
-				<div className="flex flex-wrap items-center gap-2">
-					<fieldset className="m-0 flex min-w-0 flex-wrap items-center gap-1.5 border-0 p-0">
-						<legend className="sr-only">Page fit</legend>
-						<button
-							type="button"
-							className={fit === "width" ? "btn btn-sm btn-active" : "btn btn-sm btn-ghost"}
-							aria-pressed={fit === "width"}
-							onClick={() => setFit("width")}
-						>
-							Fit to Width
-						</button>
-						<button
-							type="button"
-							className={fit === "page" ? "btn btn-sm btn-active" : "btn btn-sm btn-ghost"}
-							aria-pressed={fit === "page"}
-							onClick={() => setFit("page")}
-						>
-							Fit to Page
-						</button>
-					</fieldset>
+				<div className="flex flex-wrap items-center gap-2 sm:gap-3">
+					<span className="text-xs font-medium tabular-nums text-base-content sm:text-sm">
+						{spreadLabel}
+					</span>
 					<CatalogTheaterButton />
 				</div>
 			</div>
@@ -1029,40 +1148,44 @@ function ComicStage({ work }: { work: MockWork }) {
 			<div
 				className={
 					theaterActive
-						? "flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden px-3 py-4 sm:px-6"
+						? "flex min-h-0 min-w-0 w-full flex-1 items-center justify-center overflow-hidden bg-black px-3 py-4 [container-type:size] sm:px-6"
 						: "flex items-center justify-center px-3 py-6 sm:px-6 sm:py-8"
 				}
 			>
-				<div
+				<fieldset
+					aria-label={spreadLabel}
 					className={
 						theaterActive
-							? "flex h-full w-full items-center justify-center"
-							: fit === "width"
-								? "w-full max-w-md"
-								: "w-full max-w-72 sm:max-w-xs"
+							? "m-0 flex h-full min-h-0 w-full min-w-0 items-center justify-center gap-1 border-0 p-0 sm:gap-2"
+							: "m-0 flex w-full max-w-2xl min-w-0 items-center justify-center gap-1 border-0 p-0 sm:gap-2"
 					}
 				>
-					<img
-						src={imageSrc(work.image)}
-						loading="eager"
-						width={900}
-						height={1350}
-						alt={`${work.title}, page ${page} of ${total}`}
-						className={
-							theaterActive
-								? fit === "width"
-									? "max-h-full w-full rounded-sm bg-base-100 object-contain shadow-sm"
-									: "h-full max-w-full rounded-sm bg-base-100 object-contain shadow-sm"
-								: "h-auto w-full rounded-sm bg-base-100 object-contain shadow-sm"
-						}
-					/>
-				</div>
+					{pages.map((item) => (
+						<div
+							key={item.key}
+							className={
+								theaterActive
+									? "w-[min(calc(50cqw_-_4px),66.6667cqh)] max-w-full min-w-0 shrink-0"
+									: "min-w-0 flex-1"
+							}
+						>
+							<img
+								src={item.src}
+								loading="eager"
+								width={900}
+								height={1350}
+								alt={item.alt}
+								className="aspect-[2/3] h-auto max-h-full w-full rounded-sm bg-base-100 object-contain shadow-sm"
+							/>
+						</div>
+					))}
+				</fieldset>
 			</div>
 
 			<div
 				className={
 					theaterActive
-						? "shrink-0 space-y-3 border-t border-base-300 p-3 sm:p-4"
+						? "shrink-0 space-y-3 border-t border-base-300 bg-base-200 p-3 sm:p-4"
 						: "space-y-3 border-t border-base-300 p-3 sm:p-4"
 				}
 			>
@@ -1070,37 +1193,42 @@ function ComicStage({ work }: { work: MockWork }) {
 					<button
 						type="button"
 						className="btn btn-sm gap-1"
-						disabled={page <= 1}
-						onClick={() => setPage((currentPage) => Math.max(1, currentPage - 1))}
+						disabled={spread <= 0}
+						onClick={() => setSpread((current) => Math.max(0, current - 1))}
 					>
 						<ChevronLeftIcon aria-hidden="true" className="size-4" />
 						Previous
 					</button>
-					<p
-						className="font-mono text-xs tabular-nums text-base-content sm:text-sm"
-						aria-live="polite"
-					>
-						Page {page} of {total}
-					</p>
+					<div className="flex flex-col items-center text-center">
+						<p className="text-sm font-medium tabular-nums text-base-content" aria-live="polite">
+							{spreadLabel}
+						</p>
+						<p className="text-xs tabular-nums text-base-content/70">{viewLabel}</p>
+					</div>
 					<button
 						type="button"
 						className="btn btn-sm btn-primary gap-1"
-						disabled={page >= total}
-						onClick={() => setPage((currentPage) => Math.min(total, currentPage + 1))}
+						disabled={spread >= maxSpreadIndex}
+						onClick={() => setSpread((current) => Math.min(maxSpreadIndex, current + 1))}
 					>
 						Next
 						<ChevronRightIcon aria-hidden="true" className="size-4" />
 					</button>
 				</div>
 				<input
-					aria-label="Page number"
+					aria-label="Page spread"
 					type="range"
 					min={1}
-					max={total}
-					value={page}
-					onChange={(event) => setPage(Number(event.target.value))}
+					max={viewCount}
+					step={1}
+					value={spread + 1}
+					aria-valuetext={`${spreadLabel}, ${viewLabel}`}
+					onChange={(event) =>
+						setSpread(Math.min(maxSpreadIndex, Math.max(0, Number(event.target.value) - 1)))
+					}
 					className="range range-sm range-primary w-full"
 				/>
+				<p className="text-xs leading-relaxed text-base-content/70">{work.captionSummary}</p>
 			</div>
 		</div>
 	);
@@ -1110,14 +1238,14 @@ export function CatalogDescription({ work, headingId }: { work: MockWork; headin
 	return (
 		<section aria-labelledby={headingId} className="min-w-0 text-left">
 			<div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-base-300 pb-3">
-				<h2 id={headingId} className="font-serif text-xl font-semibold text-base-content">
+				<h2 id={headingId} className="font-sans text-lg font-semibold text-base-content">
 					Description
 				</h2>
 				<span className="font-mono text-xs tabular-nums text-base-content/70">
 					{work.description.length} {work.description.length === 1 ? "paragraph" : "paragraphs"}
 				</span>
 			</div>
-			<div className="mt-5 space-y-4 text-base leading-relaxed text-base-content sm:text-lg">
+			<div className="mt-5 space-y-4 text-sm leading-relaxed text-base-content">
 				{work.description.map((paragraph) => (
 					<p key={`${paragraph.length}-${paragraph.slice(0, 24)}`} className="text-left">
 						{paragraph}
@@ -1137,8 +1265,10 @@ export interface CatalogRecordEntry {
 	content: ReactNode;
 }
 
-/** The five record sections in catalog order, shared by the rail and alternative Record layouts. */
+/** The three record sections in catalog order, shared by the rail and alternative Record layouts. */
 export function catalogRecordEntries(work: MockWork): CatalogRecordEntry[] {
+	const otherPeople = otherCollaboratorProfiles(work);
+
 	return [
 		{
 			key: "details",
@@ -1185,6 +1315,26 @@ export function catalogRecordEntries(work: MockWork): CatalogRecordEntry[] {
 							</ul>
 						</div>
 					)}
+					<div>
+						<h3 className="text-xs font-semibold text-base-content">Accessibility</h3>
+						<div className="mt-2 space-y-3 text-sm">
+							<p className="flex items-start gap-2 leading-relaxed text-base-content">
+								<CheckCircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+								<span>{work.captionSummary}</span>
+							</p>
+							{work.type === "comic" && (
+								<div className="flex flex-wrap items-center gap-1.5 text-xs text-base-content/70">
+									<kbd className="kbd kbd-sm">Tab</kbd>
+									<span>reaches page controls and slider</span>
+								</div>
+							)}
+							{work.type === "video" && (
+								<p className="text-xs leading-relaxed text-base-content/70">
+									Seek, speed, and mute controls accept keyboard input.
+								</p>
+							)}
+						</div>
+					</div>
 				</div>
 			),
 		},
@@ -1194,14 +1344,39 @@ export function catalogRecordEntries(work: MockWork): CatalogRecordEntry[] {
 			title: "Credits",
 			summary: String(work.credits.length),
 			content: (
-				<ul className="space-y-3 text-sm">
-					{work.credits.map((credit) => (
-						<li key={`${credit.role}-${credit.name}`}>
-							<p className="text-xs text-base-content/70">{credit.role}</p>
-							<p className="mt-0.5 break-words font-medium text-base-content">{credit.name}</p>
-						</li>
-					))}
-				</ul>
+				<div className="space-y-5 text-sm">
+					<div>
+						<h3 className="text-xs font-semibold text-base-content">Publishing Creator</h3>
+						<div className="mt-2.5">
+							<PersonIdentityRow
+								person={{ name: work.creator, handle: work.handle, avatar: work.avatar }}
+							/>
+						</div>
+					</div>
+					{otherPeople.length > 0 && (
+						<div>
+							<h3 className="text-xs font-semibold text-base-content">Collaborators</h3>
+							<ul className="mt-2.5 space-y-2.5">
+								{otherPeople.map((person) => (
+									<li key={`${person.handle}-${person.name}`}>
+										<PersonIdentityRow person={person} compact />
+									</li>
+								))}
+							</ul>
+						</div>
+					)}
+					<div>
+						<h3 className="text-xs font-semibold text-base-content">Credits</h3>
+						<ul className="mt-2.5 space-y-3 text-sm">
+							{work.credits.map((credit) => (
+								<li key={`${credit.role}-${credit.name}`}>
+									<p className="text-xs text-base-content/70">{credit.role}</p>
+									<p className="mt-0.5 break-words font-medium text-base-content">{credit.name}</p>
+								</li>
+							))}
+						</ul>
+					</div>
+				</div>
 			),
 		},
 		{
@@ -1231,63 +1406,6 @@ export function catalogRecordEntries(work: MockWork): CatalogRecordEntry[] {
 					</p>
 					<p className="text-xs leading-relaxed text-base-content/70">
 						Content ratings describe what is in a Work and never change access.
-					</p>
-				</div>
-			),
-		},
-		{
-			key: "accessibility",
-			index: "04",
-			title: "Accessibility",
-			content: (
-				<div className="space-y-3 text-sm">
-					<p className="flex items-start gap-2 leading-relaxed text-base-content">
-						<CheckCircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-						<span>{work.captionSummary}</span>
-					</p>
-					{work.type === "comic" && (
-						<div className="flex flex-wrap items-center gap-1.5 text-xs text-base-content/70">
-							<kbd className="kbd kbd-sm">Tab</kbd>
-							<span>reaches page controls and slider</span>
-						</div>
-					)}
-					{work.type === "video" && (
-						<p className="text-xs leading-relaxed text-base-content/70">
-							Seek, speed, mute, and caption controls accept keyboard input.
-						</p>
-					)}
-				</div>
-			),
-		},
-		{
-			key: "collaborators",
-			index: "05",
-			title: "Collaborators",
-			summary: String(work.collaborators.length),
-			content: (
-				<div className="space-y-3">
-					<ul className="space-y-3 text-sm">
-						{work.collaborators.map((name) => (
-							<li key={name} className="flex min-w-0 items-center gap-2.5">
-								<span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-base-200 text-xs font-semibold text-base-content">
-									{initialsOf(name)}
-								</span>
-								<div className="min-w-0">
-									<p className="break-words font-medium text-base-content">{name}</p>
-									<p className="text-xs text-base-content/70">
-										{name === work.creator ? "Creator" : "Collaborator"}
-									</p>
-								</div>
-							</li>
-						))}
-					</ul>
-					<p className="flex items-center gap-1.5 text-xs text-base-content/70">
-						{work.collaborators.length > 1 ? (
-							<UsersIcon aria-hidden="true" className="size-3.5 shrink-0" />
-						) : (
-							<UserIcon aria-hidden="true" className="size-3.5 shrink-0" />
-						)}
-						{work.collaborators.length} credited on this listing
 					</p>
 				</div>
 			),
@@ -1373,7 +1491,7 @@ export function CatalogReviewsSection({ work, headingId }: { work: MockWork; hea
 	return (
 		<section aria-labelledby={headingId} className="text-left">
 			<div className="flex flex-wrap items-center justify-between gap-3 border-b border-base-300 pb-3">
-				<h2 id={headingId} className="font-serif text-xl font-semibold text-base-content">
+				<h2 id={headingId} className="font-sans text-lg font-semibold text-base-content">
 					Reviews
 				</h2>
 				<div className="flex items-center gap-2">
@@ -1404,9 +1522,7 @@ export function CatalogReviewsSection({ work, headingId }: { work: MockWork; hea
 							<p className="text-sm font-semibold text-base-content">{review.author}</p>
 							<span className="badge badge-sm badge-outline font-mono">{review.score}</span>
 						</div>
-						<p className="mt-2 text-sm leading-relaxed text-base-content sm:text-base">
-							{review.body}
-						</p>
+						<p className="mt-2 text-sm leading-relaxed text-base-content">{review.body}</p>
 					</li>
 				))}
 			</ul>

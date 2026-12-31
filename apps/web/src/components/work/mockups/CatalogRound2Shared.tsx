@@ -112,7 +112,10 @@ export function CatalogBreadcrumbs({ work }: { work: MockWork }) {
 								</Link>
 							</li>
 						)}
-						<li aria-current="page">{work.kindLabel}</li>
+						<li>{work.kindLabel}</li>
+						<li aria-current="page" className="font-bold text-base-content">
+							{work.title}
+						</li>
 					</ul>
 				</div>
 			</nav>

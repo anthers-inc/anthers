@@ -13,6 +13,12 @@ export interface MockReview {
 	body: string;
 }
 
+export interface MockCollaboratorProfile {
+	name: string;
+	handle: string;
+	avatar?: string;
+}
+
 export interface MockWork {
 	type: MockWorkType;
 	kindLabel: string;
@@ -26,6 +32,7 @@ export interface MockWork {
 	description: string[];
 	credits: MockCredit[];
 	collaborators: string[];
+	collaboratorProfiles?: MockCollaboratorProfile[];
 	tags: string[];
 	mediaLabel: string;
 	mediaDetail: string;
@@ -60,6 +67,9 @@ export const MOCK_WORKS: Record<MockWorkType, MockWork> = {
 			{ role: "Produced by", name: "Parker Davis" },
 		],
 		collaborators: ["Parker Davis"],
+		collaboratorProfiles: [
+			{ name: "Parker Davis", handle: "parkerhdavis.com", avatar: "/images/parker.jpg" },
+		],
 		tags: ["Acoustic", "Live performance", "Singer-songwriter"],
 		mediaLabel: "3:42",
 		mediaDetail: "1080p · English captions",
@@ -95,6 +105,9 @@ export const MOCK_WORKS: Record<MockWorkType, MockWork> = {
 			{ role: "Produced by", name: "Parker Davis" },
 		],
 		collaborators: ["Parker Davis"],
+		collaboratorProfiles: [
+			{ name: "Parker Davis", handle: "parkerhdavis.com", avatar: "/images/parker.jpg" },
+		],
 		tags: ["Electronic", "Instrumental", "Minimal"],
 		mediaLabel: "4:16",
 		mediaDetail: "MP3 · Lyrics available",
@@ -130,6 +143,7 @@ export const MOCK_WORKS: Record<MockWorkType, MockWork> = {
 			{ role: "Art", name: "Amaiguri" },
 		],
 		collaborators: ["Amaiguri"],
+		collaboratorProfiles: [{ name: "Amaiguri", handle: "amaiguri" }],
 		tags: ["RPG", "Surreal", "Game jam"],
 		mediaLabel: "Windows",
 		mediaDetail: "Version 1.1 · 286.2 MB",
@@ -167,9 +181,13 @@ export const MOCK_WORKS: Record<MockWorkType, MockWork> = {
 			{ role: "Illustrated by", name: "Tom Edwards" },
 		],
 		collaborators: ["Parker Davis", "Tom Edwards"],
+		collaboratorProfiles: [
+			{ name: "Parker Davis", handle: "parkerhdavis.com", avatar: "/images/parker.jpg" },
+			{ name: "Tom Edwards", handle: "tomedwards" },
+		],
 		tags: ["Science fiction", "Graphic novel", "Prologue"],
 		mediaLabel: "24 pages",
-		mediaDetail: "Page 1 of 24 · Fit to Width",
+		mediaDetail: "Two-Up · Fit to Page",
 		image: "/images/work-mockups/priming-cover.svg",
 		reviews: [
 			{
