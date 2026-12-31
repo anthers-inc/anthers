@@ -45,10 +45,14 @@
  *     A refund that moves money without a ledger row is the silent version of the
  *     gross-vs-net bug that cost ~$0.39 on every lone directed charge.
  *
- *   • **The cap counts refunds after DOWNLOAD, and only buyer-initiated ones.** A
- *     takedown or a defect refunds someone who may well have downloaded, and must
+ *   • **The cap counts refunds after DELIVERY, and only buyer-initiated ones.** A
+ *     takedown or a defect refunds someone who may well have received the Work, and must
  *     not consume the allowance they'd want for a purchase that was genuinely
- *     their own choice. `refund_initiator` is what keeps those apart.
+ *     their own choice. `refund_initiator` is what keeps those apart. "Delivered" is the
+ *     `downloaded_at` stamp, written the first time any full-content route hands the Work
+ *     over — downloading an asset, streaming audio or video, reading a page or a reflow
+ *     section, or opening a text or image Work — so a buyer who read or streamed is
+ *     counted exactly as one who pulled a file.
  *
  * Access revocation needs no code here: `resolveAccess` counts only `completed`
  * purchases, so flipping the status is what takes the unlock away.
@@ -101,11 +105,12 @@ function capWindowStart(now: Date): Date {
 /**
  * How many automatic refunds this buyer has left.
  *
- * Counts only refunds that were **buyer-initiated** and **after download**, which
+ * Counts only refunds that were **buyer-initiated** and **after delivery**, which
  * is exactly the population the Terms describe: "refunds after download are
- * automatic for your first three in any twelve months". A refund of something
- * never downloaded is uncapped, because the bytes the cap exists to bound were
- * never sent.
+ * automatic for your first three in any twelve months". The stamp is `downloaded_at`,
+ * which every full-content route writes (download, stream or read — see the module
+ * docblock). A refund of something never delivered is uncapped, because the Work the
+ * cap exists to bound was never handed over.
  */
 export async function refundsAfterDownloadInWindow(
 	buyerId: number,
@@ -472,15 +477,15 @@ export async function settleRefundedPurchase(
 }
 
 /**
- * Stamp the first time this buyer pulled the payload down, if they reached it
- * through a purchase of their own.
+ * Stamp the first time this buyer received the Work's content, if they reached it
+ * through a purchase of their own — a download, a stream, a page read or a gallery.
  *
- * Best-effort and deliberately not awaited by the download route: a failure here
- * must never cost someone the file they paid for. The consequence of losing a
- * stamp is that a refund is treated as pre-download — generous to the buyer,
+ * Best-effort and deliberately not awaited by the delivery routes: a failure here
+ * must never cost someone the Work they paid for. The consequence of losing a
+ * stamp is that a refund is treated as pre-delivery — generous to the buyer,
  * which is the right way for this to fail.
  *
- * Only the first download is recorded (`downloaded_at IS NULL` in the predicate);
+ * Only the first delivery is recorded (`downloaded_at IS NULL` in the predicate);
  * the column answers "has this been delivered at all", not "how often".
  */
 export async function markPurchaseDownloaded(
