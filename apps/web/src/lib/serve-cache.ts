@@ -22,6 +22,7 @@ export const DOCUMENT_FAMILY = {
 	work: "content/works",
 	post: "content/posts",
 	creator: "accounts/users",
+	project: "content/projects",
 } as const;
 
 export interface DocumentPreviewOptions {
@@ -43,9 +44,9 @@ const PREVIEW_TIMEOUT_MS = 1500;
  * Build the cached card lookup for one API origin.
  *
  * A share link costs two sequential reads (`shareTarget`, then the Work's card) under one
- * deadline; an ordinary Work, post or creator costs one. Either whole result is cached
- * under the requested pathname, so a reload or a crawler sees the same answer without
- * touching the API again inside the TTL.
+ * deadline; an ordinary Work, post, creator, Project or creator-scoped alias costs one.
+ * Either whole result is cached under the requested pathname, so a reload or a crawler
+ * sees the same answer without touching the API again inside the TTL.
  */
 export function createDocumentPreview(options: DocumentPreviewOptions) {
 	const apiOrigin = options.apiOrigin.replace(/\/+$/, "");
