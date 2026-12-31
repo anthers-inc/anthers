@@ -59,9 +59,8 @@ import type { WorkType } from "./content.js";
  * a creator answers a row at and which is refused release as `not-published` — and which an
  * operator's correction can land a released Work in, with the removal that follows as a
  * recorded state. The report taxonomy's `pornography` reason names the same boundary from the
- * reporting side. The rung is named
- * **Adult** rather than "adults-only" deliberately, to avoid collision with the ESRB's
- * existing AO rating.
+ * reporting side. The rung is named **Adult** rather than "adults-only" deliberately, to avoid
+ * collision with the ESRB's existing AO rating.
  *
  * ⚠️ **The scale is complete and permanent; which of its rungs Anthers accepts is a
  * separate switch** — `ACCEPTED_MATURITY_RATINGS` below. Content of every kind on this scale
