@@ -29,6 +29,7 @@
  */
 import { db } from "@anthers/db";
 import {
+	atprotoSessions,
 	comments,
 	follows,
 	hostedAccounts,
@@ -39,7 +40,7 @@ import {
 	votes,
 	works,
 } from "@anthers/db/schema";
-import { and, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import {
 	COMMENT_COLLECTION,
 	FOLLOW_COLLECTION,
@@ -57,6 +58,23 @@ import { queueWorkListingSync } from "../services/work-listing.js";
 
 /** How many rows one sweep will queue, per kind. A ceiling, so a first run cannot flood. */
 const SWEEP_LIMIT = 500;
+
+/**
+ * Whether Anthers holds a credential that can write into this account's repository: either a
+ * hosted session of its own or a stored OAuth session carrying a scope.
+ *
+ * ⚠️ **Only writable accounts are swept for missing records.** An account with no grant on file
+ * would be selected on every sweep only to be skipped for `not_granted` — but a creator on an
+ * external PDS *with* a grant must be swept, because their retries can run out against an outage
+ * just as a hosted account's can. The scope check here is deliberately loose (`scope IS NOT NULL`);
+ * the sync job opens its writer through `oauthWriterFor`, which checks the exact collection.
+ */
+function writableByAnthers(ownerId: SQLWrapper): SQL {
+	return sql`(
+		EXISTS (SELECT 1 FROM ${hostedAccounts} WHERE ${hostedAccounts.userId} = ${ownerId})
+		OR EXISTS (SELECT 1 FROM ${atprotoSessions} WHERE ${atprotoSessions.userId} = ${ownerId} AND ${atprotoSessions.scope} IS NOT NULL)
+	)`;
+}
 
 /** Where the sweep sends what it finds. Injectable so a suite can see what it asked for. */
 export interface SweepSinks {
@@ -97,9 +115,8 @@ export async function reconcileListings(sinks: SweepSinks = {}): Promise<void> {
 
 	// ── Records that should exist and do not ─────────────────────────────
 	//
-	// Joined against `hosted_accounts` so this asks only about creators Anthers can actually
-	// write for. Without it every released Work by every creator without a handle would be
-	// selected on every sweep, for ever, to be skipped each time.
+	// Filtered to accounts Anthers can write for (hosted or holding a stored grant), so a creator
+	// on an external PDS is covered too while an ungranted account is never queued to be skipped.
 	const remaining = SWEEP_LIMIT - stale.length;
 	const missing =
 		remaining <= 0
@@ -107,9 +124,9 @@ export async function reconcileListings(sinks: SweepSinks = {}): Promise<void> {
 			: await db
 					.select({ id: works.id })
 					.from(works)
-					.innerJoin(hostedAccounts, eq(hostedAccounts.userId, works.creatorId))
 					.where(
 						and(
+							writableByAnthers(works.creatorId),
 							isNull(works.atprotoUri),
 							eq(works.visibility, "released"),
 							eq(works.takedownStatus, "active"),
@@ -159,7 +176,7 @@ async function reconcileCreatorRecords(
 	// who retracted a post, whose `published_at` stayed stamped behind them.
 	//
 	// ⚠️ A post with no creator is deliberately NOT in the net. Its record is kept rather than
-	// removed, so selecting it would enqueue a sync that does nothing, every night, for ever.
+	// removed, so selecting it would enqueue a sync that does nothing, every sweep, for ever.
 	const stalePosts = await db
 		.select({ id: posts.id })
 		.from(posts)
@@ -182,23 +199,22 @@ async function reconcileCreatorRecords(
 
 	// ── Records that should exist and do not ─────────────────────────────
 	//
-	// ⚠️ Joined against `hosted_accounts` for the reason the Works half gives: without it every
-	// published post by every creator without a handle would be selected on every sweep, for
-	// ever, to be skipped each time. The cost is that a creator who granted permission over an
-	// identity hosted ELSEWHERE is not swept — their records are covered by the per-event
-	// enqueues only, which is the same gap the Works sweep has and should be closed with it.
-	//
-	// ⚠️ And skipped outright while a kind's schema is unpublished, since every one of those syncs
-	// would plan `lexicon_unpublished` and write nothing. The half above still runs: removal is
-	// never withheld.
+	// Same writable-account filter as Works: hosted accounts and creators holding an OAuth grant
+	// are both swept, and an account that granted nothing is left alone. Skipped outright while a
+	// kind's schema is unpublished, since every one of those syncs would plan `lexicon_unpublished`
+	// and write nothing. The half above still runs: removal is never withheld.
 	const missingPosts = !isLexiconPublished(POST_COLLECTION)
 		? []
 		: await db
 				.select({ id: posts.id })
 				.from(posts)
-				.innerJoin(hostedAccounts, eq(hostedAccounts.userId, posts.creatorId))
 				.where(
-					and(isNull(posts.atprotoUri), eq(posts.isPublished, true), isNotNull(posts.publishedAt)),
+					and(
+						writableByAnthers(posts.creatorId),
+						isNull(posts.atprotoUri),
+						eq(posts.isPublished, true),
+						isNotNull(posts.publishedAt),
+					),
 				)
 				.limit(SWEEP_LIMIT);
 	for (const row of missingPosts) await enqueueRecord("post", row.id);
@@ -208,8 +224,13 @@ async function reconcileCreatorRecords(
 		: await db
 				.select({ id: projects.id })
 				.from(projects)
-				.innerJoin(hostedAccounts, eq(hostedAccounts.userId, projects.creatorId))
-				.where(and(isNull(projects.atprotoUri), eq(projects.isPublished, true)))
+				.where(
+					and(
+						writableByAnthers(projects.creatorId),
+						isNull(projects.atprotoUri),
+						eq(projects.isPublished, true),
+					),
+				)
 				.limit(SWEEP_LIMIT);
 	for (const row of missingProjects) await enqueueRecord("project", row.id);
 
@@ -234,8 +255,8 @@ async function reconcileCreatorRecords(
  * or one whose subject has gone, keeps its record; a net for them would find only rows the
  * planner is going to leave alone.
  *
- * ⚠️ **Hosted accounts only, with the same gap the Works half states**, and each kind is skipped
- * while its schema is unpublished.
+ * ⚠️ **Writable accounts (hosted or holding a stored grant)**, and each kind is skipped while its
+ * schema is unpublished.
  */
 async function reconcileUserRecords(enqueueRecord: Enqueue): Promise<{ missing: number }> {
 	const subjectHasRecord = (type: SQL, id: SQL) => sql`(
@@ -249,9 +270,9 @@ async function reconcileUserRecords(enqueueRecord: Enqueue): Promise<{ missing: 
 		: await db
 				.select({ id: comments.id })
 				.from(comments)
-				.innerJoin(hostedAccounts, eq(hostedAccounts.userId, comments.userId))
 				.where(
 					and(
+						writableByAnthers(comments.userId),
 						isNull(comments.atprotoUri),
 						eq(comments.moderationStatus, "visible"),
 						subjectHasRecord(sql`${comments.subjectType}`, sql`${comments.subjectId}`),
@@ -265,10 +286,10 @@ async function reconcileUserRecords(enqueueRecord: Enqueue): Promise<{ missing: 
 		: await db
 				.select({ id: reviews.id })
 				.from(reviews)
-				.innerJoin(hostedAccounts, eq(hostedAccounts.userId, reviews.userId))
 				.innerJoin(works, eq(works.id, reviews.workId))
 				.where(
 					and(
+						writableByAnthers(reviews.userId),
 						isNull(reviews.atprotoUri),
 						eq(reviews.moderationStatus, "visible"),
 						isNotNull(works.atprotoUri),
@@ -282,9 +303,9 @@ async function reconcileUserRecords(enqueueRecord: Enqueue): Promise<{ missing: 
 		: await db
 				.select({ id: votes.id })
 				.from(votes)
-				.innerJoin(hostedAccounts, eq(hostedAccounts.userId, votes.userId))
 				.where(
 					and(
+						writableByAnthers(votes.userId),
 						isNull(votes.atprotoUri),
 						subjectHasRecord(sql`${votes.subjectType}`, sql`${votes.subjectId}`),
 					),
@@ -297,9 +318,14 @@ async function reconcileUserRecords(enqueueRecord: Enqueue): Promise<{ missing: 
 		: await db
 				.select({ id: follows.id })
 				.from(follows)
-				.innerJoin(hostedAccounts, eq(hostedAccounts.userId, follows.followerId))
 				.innerJoin(users, eq(users.id, follows.creatorId))
-				.where(and(isNull(follows.atprotoUri), isNotNull(users.atprotoDid)))
+				.where(
+					and(
+						writableByAnthers(follows.followerId),
+						isNull(follows.atprotoUri),
+						isNotNull(users.atprotoDid),
+					),
+				)
 				.limit(SWEEP_LIMIT);
 	for (const row of missingFollows) await enqueueRecord("follow", row.id);
 

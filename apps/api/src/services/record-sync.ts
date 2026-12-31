@@ -27,6 +27,7 @@ import {
 import { RepoAuthError } from "./atproto-repo.js";
 import {
 	type AccountWriterResult,
+	isRetryableWriterMiss,
 	type NoAccountWriterReason,
 	writerForAccount,
 } from "./repo-writer.js";
@@ -91,7 +92,14 @@ export async function syncOwnedRecord<Input, R extends object, Reason extends st
 		collections: [args.kind.collection],
 		fetchImpl: args.fetchImpl,
 	});
-	if (!opened.writer) return { status: "skipped", reason: opened.reason };
+	if (!opened.writer) {
+		// The authorization server would not answer: fail so the queue retries the sync, rather
+		// than skipping a write the account has granted.
+		if (isRetryableWriterMiss(opened.reason)) {
+			return { status: "failed", error: `could not open a writer (${opened.reason})` };
+		}
+		return { status: "skipped", reason: opened.reason };
+	}
 
 	try {
 		const outcome = await carryOutPlan(opened.writer, args.kind.collection, plan, args.existingUri);

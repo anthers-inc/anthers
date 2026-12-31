@@ -57,6 +57,21 @@ export function isOrdinary(reason: NoAccountWriterReason): boolean {
 }
 
 /**
+ * Whether a missing writer is a server not answering — a failure a sync job must retry rather
+ * than skip.
+ *
+ * ⚠️ **Only these two reasons mean "the server did not answer".** `session_unusable` is an OAuth
+ * session whose refresh or restore could not reach the authorization server, and `node_unreachable`
+ * is the hosted node failing to answer. Both are documented above as worth retrying, and treating
+ * them as a quiet `skipped` in a sync job drops the write (or strands a deleted record) on one bad
+ * minute. The other reasons — `not_granted`, `grant_lost`, `authorization_lost`, `off_network`,
+ * `no_identity`, `no_node` — will not change because sixty seconds passed.
+ */
+export function isRetryableWriterMiss(reason: NoAccountWriterReason): boolean {
+	return reason === "session_unusable" || reason === "node_unreachable";
+}
+
+/**
  * Open a writer onto the repository this account's records belong in, whichever it is.
  *
  * An account rather than a creator, because a user's comments, reviews, votes and follows go

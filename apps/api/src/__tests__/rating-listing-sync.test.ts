@@ -5,7 +5,7 @@
  * 🚨 **The operator's correction is the one that matters.** A rating decides whether a listing
  * may exist at all, and an Adult Work is never published — so a correction into Adult that
  * asked for nothing left the Work's title and description public on the network until the
- * nightly reconcile got to it. Creator edits, quarantine and takedowns already asked; the
+ * reconcile sweep got to it. Creator edits, quarantine and takedowns already asked; the
  * rating service was the one writer of a publishability-deciding field that did not.
  *
  * ⚠️ **`queue.send` is replaced for the duration**, so nothing is enqueued and no worker is

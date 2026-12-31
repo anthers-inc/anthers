@@ -197,4 +197,41 @@ describe.skipIf(!SERVICE)("a Work's listing in a repository Anthers hosts", () =
 			.where(eq(works.id, work.id));
 		expect(row.uri).toBeNull();
 	}, 60_000);
+
+	// A server that did not answer is a failure to retry, never a skip the job drops quietly.
+	it("fails rather than skips when the writer's server could not be reached", async () => {
+		const work = await insertWork({
+			creatorId,
+			type: "game",
+			slug: `${RUN}-writer-miss`,
+			visibility: "released",
+		});
+		await db.update(works).set({ releasedAt: new Date() }).where(eq(works.id, work.id));
+		const { syncWorkListing } = await import("../services/work-listing.js");
+		const noSpaceSession: NonNullable<
+			NonNullable<Parameters<typeof syncWorkListing>[1]>["resolveSession"]
+		> = async () => ({ session: null }) as never;
+
+		for (const reason of ["session_unusable", "node_unreachable"] as const) {
+			const result = await syncWorkListing(work.id, {
+				resolveSession: noSpaceSession,
+				openWriter: async () => ({ writer: null, reason }),
+			});
+			expect(result.status).toBe("failed");
+		}
+
+		// Permission and credential answers still skip rather than retry.
+		for (const reason of [
+			"not_granted",
+			"grant_lost",
+			"authorization_lost",
+			"off_network",
+		] as const) {
+			const result = await syncWorkListing(work.id, {
+				resolveSession: noSpaceSession,
+				openWriter: async () => ({ writer: null, reason }),
+			});
+			expect(result).toEqual({ status: "skipped", reason });
+		}
+	}, 60_000);
 });

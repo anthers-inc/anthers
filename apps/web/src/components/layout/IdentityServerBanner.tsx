@@ -18,6 +18,12 @@ import { InformationCircleIcon } from "@heroicons/react/24/outline";
  * come back. Informational styling rather than a warning, and no button, because there is nothing
  * the person can do about somebody else's server. The state it reads is shared with the permission
  * banner above it, so the two make one request between them.
+ *
+ * ⚠️ **`server.reachable === false` is already filtered for durability and status-page truth**
+ * by `pds-health.ts`. A brief blip Anthers is retrying through never sets it to false, and on a
+ * Bluesky-run server it is never false unless Bluesky's status page (`statusUrl`) is reporting an
+ * active incident or an in-progress maintenance — so `Check Its Status` never lands on an all-clear
+ * page.
  */
 export default function IdentityServerBanner() {
 	const { user } = useAuth();
