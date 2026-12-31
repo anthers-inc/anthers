@@ -134,6 +134,7 @@ const PostPage = lazy(() => import("./pages/PostPage"));
 const ProjectPage = lazy(() => import("./pages/ProjectPage"));
 const NotificationsPage = lazy(() => import("./pages/NotificationsPage"));
 const IssueReportsPage = lazy(() => import("./pages/IssueReportsPage"));
+const ExportRequestPage = lazy(() => import("./pages/ExportRequestPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const UnsubscribePage = lazy(() => import("./pages/UnsubscribePage"));
 const FinishSignupPage = lazy(() => import("./pages/FinishSignupPage"));
@@ -334,6 +335,12 @@ export default function App() {
 					    Development column, and neither page names the other's process except to
 					    hand the reporter across where it clearly belongs there. */}
 					<Route path="/issues" element={<IssueReportsPage />} />
+					{/* Asking for a copy of one's data with no session — the way back for an
+					    account whose suspension deleted its sessions, so `/settings` is out of
+					    reach. Signed out by construction: the API mails a single-use link to the
+					    account's own address, and the page says the same thing whatever the
+					    endpoint answered. See pages/ExportRequestPage.tsx. */}
+					<Route path="/export" element={<ExportRequestPage />} />
 
 					{/* Logging in to an account that already exists. Signing UP is /signup —
 					    one door, one ceremony (email → code → /welcome to land). The four-field Create Account card was deleted 2026-08-17; see
