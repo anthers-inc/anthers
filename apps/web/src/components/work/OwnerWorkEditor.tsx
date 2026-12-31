@@ -78,6 +78,7 @@ import {
 } from "@anthers/shared/sale";
 import { normalizeWorkTags } from "@anthers/shared/tags";
 import { useAuth } from "@anthers/web-shared/auth";
+import NotPublishedAppeal from "@anthers/web-shared/content/NotPublishedAppeal";
 import RatingAppeal from "@anthers/web-shared/content/RatingAppeal";
 import {
 	RELEASE_FIELD_HINT,
@@ -1707,6 +1708,9 @@ export default function OwnerWorkEditor({
 						appeal below and tell us why.
 					</span>
 				</div>
+			)}
+			{current.notPublishedAt && (
+				<NotPublishedAppeal workId={current.id} notPublishedAt={current.notPublishedAt} />
 			)}
 			{maturityLocked && (
 				<RatingAppeal workId={current.id} corrected={current.maturity ?? "mature"} />

@@ -65,6 +65,7 @@
 		"./content/WorkWebBuildSection": "./src/components/content/WorkWebBuildSection.tsx",
 		"./content/work-state": "./src/components/content/work-state.ts",
 		"./content/RatingAppeal": "./src/components/content/RatingAppeal.tsx",
+		"./content/NotPublishedAppeal": "./src/components/content/NotPublishedAppeal.tsx",
 		"./content/RecordLink": "./src/components/content/RecordLink.tsx",
 		"./content/ProjectWorks": "./src/components/content/ProjectWorks.tsx",
 		"./content/ProjectPosts": "./src/components/content/ProjectPosts.tsx",
