@@ -86,15 +86,16 @@ export function createBuildDeliveryRoutes(): Hono {
 						visibility: works.visibility,
 						quarantineStatus: works.quarantineStatus,
 						takedownStatus: works.takedownStatus,
+						notPublishedAt: works.notPublishedAt,
 					})
 					.from(works)
 					.where(eq(works.id, workId))
 					.limit(1);
-				// Only a released, unquarantined, untaken-down Work from an active creator
-				// serves build bytes. A token minted before a Work went private, was withdrawn
-				// or suspended, or was quarantined or taken down dies here: the Work row is
-				// what the entitlement points at, and a signed URL is not revocable any other
-				// way.
+				// Only a released, unquarantined, untaken-down, not-removed Work from an active
+				// creator serves build bytes. A token minted before a Work went private, was
+				// withdrawn or suspended, or was quarantined, taken down or removed at the
+				// rating standard's not-published line dies here: the Work row is what the
+				// entitlement points at, and a signed URL is not revocable any other way.
 				if (!work) {
 					return c.json({ error: "not found" }, 404);
 				}
@@ -102,6 +103,7 @@ export function createBuildDeliveryRoutes(): Hono {
 					work.visibility !== "released" ||
 					work.quarantineStatus !== "none" ||
 					work.takedownStatus !== "active" ||
+					work.notPublishedAt != null ||
 					(work.creatorId != null && (await isSuspendedAccount(work.creatorId)))
 				) {
 					return c.json({ error: "not found" }, 404);

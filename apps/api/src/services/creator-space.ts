@@ -121,6 +121,7 @@ export type CreatorSpaceSkip =
 	| "no_work"
 	| "no_creator"
 	| "quarantined"
+	| "not_published"
 	| "no_session"
 	| "no_managing_app"
 	| "unsupported";
@@ -188,6 +189,7 @@ async function readCreatorWork(workId: number): Promise<CreatorWorkRow | null> {
 			downloadEnabled: works.downloadEnabled,
 			takedownStatus: works.takedownStatus,
 			quarantineStatus: works.quarantineStatus,
+			notPublishedAt: works.notPublishedAt,
 			atprotoUri: works.atprotoUri,
 			sourceKey: works.sourceKey,
 			sourceOriginalKey: works.sourceOriginalKey,
@@ -234,6 +236,10 @@ export async function syncCreatorSpace(
 
 	const refs = refsOf(work);
 	if (work.quarantineStatus === "quarantined") return { refs, skipped: "quarantined" };
+	// A Work removed at the rating standard's not-published line is under the same rule the
+	// quarantine is: nothing of it is written to a network, because the material itself is
+	// what Anthers may not publish. What is already written comes down with the listing.
+	if (work.notPublishedAt != null) return { refs, skipped: "not_published" };
 	if (work.creatorId === null) return { refs, skipped: "no_creator" };
 
 	try {

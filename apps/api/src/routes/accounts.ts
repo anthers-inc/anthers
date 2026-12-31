@@ -1478,6 +1478,9 @@ const accountRoutes = new Hono()
 									creatorId: works.creatorId,
 								}),
 								eq(works.visibility, "released"),
+								// A Work removed at the rating standard's not-published line is out
+								// of every listing, the feed included.
+								isNull(works.notPublishedAt),
 								// The feed is a listing, and a release by a followed creator is
 								// no exception to the invisibility rule — following somebody is
 								// not the opt-in, and it is not a reason to be shown a rung the

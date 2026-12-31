@@ -87,9 +87,12 @@ export function isShareable(work: {
 	access: { threshold: number; allow: boolean; price: string }[] | null;
 	takedownStatus: string;
 	quarantineStatus: string;
+	/** The rating standard's removal state — a removed Work has nothing left to point at. */
+	notPublishedAt?: Date | string | null;
 }): boolean {
 	if (work.visibility !== "released") return false;
 	if (work.takedownStatus !== "active" || work.quarantineStatus !== "none") return false;
+	if (work.notPublishedAt != null) return false;
 	if (requiresAdultVerification(work.maturity)) return false;
 	if (!work.streamEnabled) return false;
 	// Universally free: the baseline row allowed at $0. The same shape `resolveAccessSync`

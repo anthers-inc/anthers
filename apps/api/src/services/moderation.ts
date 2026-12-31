@@ -151,20 +151,29 @@ export async function findSubject(
 
 	if (subjectType === "work") {
 		const [row] = await db
-			.select({ id: works.id, userId: works.creatorId, moderationStatus: works.takedownStatus })
+			.select({
+				id: works.id,
+				userId: works.creatorId,
+				moderationStatus: works.takedownStatus,
+				notPublishedAt: works.notPublishedAt,
+			})
 			.from(works)
 			.where(eq(works.id, subjectId))
 			.limit(1);
 		// A Work carries a `takedown_status` rather than a `moderation_status`, but the
 		// `ModerationSubjectRow` shape is the contract every caller reads. `active` is
 		// the Work's normal state and maps to "visible" for a caller that doesn't know
-		// about takedowns; `taken_down` maps to "hidden". The DMCA service reads the
-		// real column directly.
+		// about takedowns; `taken_down` maps to "hidden", and so does a Work removed at the
+		// rating standard's not-published line. The DMCA and rating services read the real
+		// columns directly.
 		return row
 			? {
 					id: row.id,
 					userId: row.userId,
-					moderationStatus: row.moderationStatus === "taken_down" ? "hidden" : "visible",
+					moderationStatus:
+						row.moderationStatus === "taken_down" || row.notPublishedAt != null
+							? "hidden"
+							: "visible",
 				}
 			: null;
 	}

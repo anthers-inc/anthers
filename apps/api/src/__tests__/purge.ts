@@ -54,6 +54,7 @@ import {
 	stickers,
 	users,
 	votes,
+	workNotPublishedAppeals,
 	workRatingAppeals,
 	works,
 } from "@anthers/db/schema";
@@ -174,6 +175,16 @@ export async function purgeAccountIds(ids: number[]): Promise<void> {
 			.delete(workRatingAppeals)
 			.where(
 				or(inArray(workRatingAppeals.creatorId, ids), inArray(workRatingAppeals.resolvedBy, ids)),
+			);
+		// The rating standard's other appeal, same shape and same reason: its creator reference
+		// is set-null, so the row would outlive the fixture account unless it is taken here.
+		await db
+			.delete(workNotPublishedAppeals)
+			.where(
+				or(
+					inArray(workNotPublishedAppeals.creatorId, ids),
+					inArray(workNotPublishedAppeals.resolvedBy, ids),
+				),
 			);
 
 		// Money. A purchase outlives the Work, the creator and the buyer by design, so it is

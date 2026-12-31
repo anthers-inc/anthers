@@ -23,7 +23,13 @@ import {
 	rightsRequests,
 } from "@anthers/db/schema";
 import { STORAGE_PER_GIB_MONTH } from "@anthers/shared/constants";
-import { RATING_NOTE_MAX } from "@anthers/shared/content-rating";
+import {
+	type ContentNote,
+	isContentNote,
+	isRatingCell,
+	RATING_NOTE_MAX,
+	type RatingCell,
+} from "@anthers/shared/content-rating";
 import {
 	HOLD_SUBJECT_TYPES,
 	isModerationReason,
@@ -58,7 +64,13 @@ import {
 import { driftReport, resyncRecord } from "../services/atproto-drift.js";
 import { parseFilingPeriod, salesTaxForecast, salesTaxWorksheet } from "../services/books.js";
 import { closePackage, settledClosePeriods } from "../services/close-package.js";
-import { correctRating, loadOpenAppeals, resolveRatingAppeal } from "../services/content-rating.js";
+import {
+	correctRating,
+	loadOpenAppeals,
+	loadOpenNotPublishedAppeals,
+	resolveNotPublishedAppeal,
+	resolveRatingAppeal,
+} from "../services/content-rating.js";
 import {
 	DEFERRED_DEADLINE_SOURCES,
 	gatherDeadlines,
@@ -415,16 +427,24 @@ const planSettingsSchema = z.object({
 });
 
 /**
- * An operator correcting a Work's rating.
+ * An operator correcting a Work's rating, or removing it at the not-published line.
  *
- * `unrated` is not offered. An operator correcting a rating is making a call, and putting a
- * Work back to "nobody has said" would be un-releasing it by a side door — the release gate
- * refuses an unrated Work, so a Work already out would be left in a state it could not have
- * reached by any path a creator can take.
+ * 🚨 **A correction names the row of the standard's table and the cell it landed in**, drawn
+ * from the table's own vocabulary (`RATING_ROWS` and `RATING_CELL_VALUES`) rather than written
+ * freehand: the wiki's *Content Standards* § A Correction Must Name the Row and the Cell That
+ * Drove It. The cell is the rating the Work lands in — and `not-published` is the removal,
+ * which is the last cell of that table rather than a rung.
+ *
+ * ⚠️ **`unrated` is not offered**, and no longer needs to be: it is not a cell of the table. An
+ * operator correcting a rating is making a call, and putting a Work back to "nobody has said"
+ * would be un-releasing it by a side door — the release gate refuses an unrated Work, so a
+ * Work already out would be left in a state it could not have reached by any path a creator
+ * can take.
  */
 const correctRatingSchema = z.object({
 	workId: z.number().int().positive(),
-	maturity: z.enum(["general", "mature", "adult"]),
+	row: z.string().refine(isContentNote, { message: "Name a row of the rating standard's table." }),
+	cell: z.string().refine(isRatingCell, { message: "Name a cell of the rating standard's table." }),
 	notes: z.array(z.string()).max(20).optional(),
 	note: z.string().max(RATING_NOTE_MAX).optional(),
 });
@@ -1558,21 +1578,82 @@ const adminRoutes = new Hono<AdminEnv>()
 	// somebody's work would make the rating a penalty, which it is not.
 	.post("/works/rating", zValidator("json", correctRatingSchema, invalidBody), async (c) => {
 		const admin = c.get("admin");
-		const { workId, maturity, notes, note } = c.req.valid("json");
+		const { workId, row, cell, notes, note } = c.req.valid("json");
 		const updated = await correctRating({
 			workId,
-			maturity,
+			row: row as ContentNote,
+			cell: cell as RatingCell,
 			notes,
 			adminId: admin.id,
 			note,
 		});
 		if (!updated) return c.json({ error: "Work not found" }, 404);
+		// A cell the row never reaches on this Work's grid: the operator is looking at a cell
+		// the table does not have, and the sentence says so rather than reporting a failed save.
+		if (updated === "row-does-not-reach-cell") {
+			return c.json(
+				{
+					error:
+						"That row of the standard doesn't reach that cell on this Work's grid. Name the row and the cell it landed in.",
+					code: "row_does_not_reach_cell",
+				},
+				400,
+			);
+		}
 		return c.json({
 			workId: updated.id,
 			maturity: updated.maturity,
 			notes: updated.maturityNotes ?? [],
+			// True when this correction was the not-published cell: the Work is now removed,
+			// and the response says so rather than leaving the console to infer it from the
+			// rating columns, which the removal does not touch.
+			removed: updated.notPublishedAt != null,
 		});
 	})
+
+	// ── Not-published removals ───────────────────────────────────────────────────
+	// 🚨 **The appeal against a removal at the rating standard's not-published line, and it
+	// is not the optional half of that removal.** A removed Work is not listed and nobody can
+	// reach it, so an over-cautious call is total rather than partial — and the wiki's
+	// *Content Standards* is explicit that the appeal is what makes the decision legitimate.
+	// The queue is the rating-standards sibling of the rating-appeals one above, on the same
+	// rules: oldest first, the appeal decided on the Work's evidence, and the page carrying
+	// the size of the queue it was cut from.
+	.get("/not-published-appeals", async (c) => c.json(await loadOpenNotPublishedAppeals()))
+
+	// Granting restores the Work — `not_published_at` goes back to null and its listing
+	// returns — because conceding the point and leaving it down would be neither. Upholding
+	// changes nothing about the Work and closes the appeal with the answer the creator reads.
+	.post(
+		"/not-published-appeals/resolve",
+		zValidator("json", resolveAppealSchema, invalidBody),
+		async (c) => {
+			const admin = c.get("admin");
+			const { appealId, outcome, note } = c.req.valid("json");
+			const result = await resolveNotPublishedAppeal({
+				appealId,
+				adminId: admin.id,
+				outcome,
+				note,
+			});
+			if (result === "note-required") {
+				return c.json(
+					{
+						error:
+							"An upheld appeal needs an answer the creator reads. Say what decided it, then leave the Work removed.",
+						code: "note_required",
+					},
+					400,
+				);
+			}
+			if (!result) return c.json({ error: "No open appeal with that id" }, 404);
+			return c.json({
+				appealId: result.appeal.id,
+				outcome,
+				restored: outcome === "granted" && result.work?.notPublishedAt == null,
+			});
+		},
+	)
 
 	.get("/rating-appeals", async (c) => c.json(await loadOpenAppeals()))
 

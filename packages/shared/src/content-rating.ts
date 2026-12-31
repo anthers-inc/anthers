@@ -54,9 +54,12 @@ import type { WorkType } from "./content.js";
  *   Adult work may be free, may be Public Access, and earns the Time Pool.
  *
  * 🚨 **Nothing above `adult` is a rating.** Work made for the purpose of sexual
- * gratification is not published on Anthers at all, so there is no rung for it and no reason
- * for a creator to have a way to say it about their own work; that boundary is enforced
- * through the `pornography` reason in `moderation.ts`'s taxonomy instead. The rung is named
+ * gratification is not published on Anthers at all, so there is no rung for it. What there is
+ * instead is a cell: the `notPublished` line on the sexual content row of `RATING_ROWS`, which
+ * a creator answers a row at and which is refused release as `not-published` — and which an
+ * operator's correction can land a released Work in, with the removal that follows as a
+ * recorded state. The report taxonomy's `pornography` reason names the same boundary from the
+ * reporting side. The rung is named
  * **Adult** rather than "adults-only" deliberately, to avoid collision with the ESRB's
  * existing AO rating.
  *
@@ -209,6 +212,12 @@ export function isRatingAccepted(
  * now"* is not something they can fix at all, and telling them the first when it is the
  * second reads as an error they should retry.
  *
+ * ⚠️ **The not-published line is NOT a third result here, because it is not a rating.** It is
+ * a row answer that sits above every rung, so it is asked about the matrix before the rating
+ * is read: `notPublishedRow` is the test, and `services/work-release.ts` refuses a Work that
+ * answers one at the line with a reason naming the row (the wiki's *Content Standards* §
+ * Beyond Adult, Work Is Not Published).
+ *
  * The order matters: `unrated` is not on the accepted list either, so checking acceptance
  * first would answer an undeclared Work with the closed-rung message.
  */
@@ -340,8 +349,37 @@ export type ContentNote =
 	| "horror"
 	| "language";
 
-/** What a row of the matrix says about a Work: not in it, or in it at a rung. */
-export type RowLevel = "none" | DeclarableMaturity;
+/**
+ * What a row of the matrix says about a Work: not in it, in it at a rung, or at the line where
+ * work is not published on Anthers at all.
+ *
+ * 🚨 **`not-published` is an answer a row takes and is never a rating.** It is the fourth
+ * column of the standard's tables — the wiki's *The Rating Standard* — and it sits above Adult
+ * for the one row that reaches it (Sexual Content). A Work with a row at that line carries no
+ * rating: the rows do not add up to one, which is what `ratingFromRows` returning null says,
+ * and the rating column is not where that line lives. Only `RATING_ROWS`' own `notPublished`
+ * says which rows have the line, and `normalizeMaturityRows` drops it on every other row.
+ */
+export type RowLevel = "none" | DeclarableMaturity | "not-published";
+
+/**
+ * A cell of the standard's table: the column a row's answer lands in, which is a rung or the
+ * not-published line. What an operator's correction names beside the row it names — see
+ * `rowReachesCell` and `services/content-rating.ts`.
+ */
+export type RatingCell = Exclude<RowLevel, "none">;
+
+/** Every cell of the standard's table, in the order the columns are printed. */
+export const RATING_CELL_VALUES: readonly RatingCell[] = [
+	"general",
+	"mature",
+	"adult",
+	"not-published",
+];
+
+export function isRatingCell(value: string): value is RatingCell {
+	return (RATING_CELL_VALUES as readonly string[]).includes(value);
+}
 
 /**
  * Which grid a Work is rated on, decided by its type and by nothing else (Parker, 2026-09-18:
@@ -386,8 +424,20 @@ export function gridFor(type: string | null | undefined): RatingGrid {
  * keeps the two grids' answers in one vocabulary wherever they land side by side.
  */
 export const GRID_ANSWER_LABELS: Record<RatingGrid, Record<RowLevel, string>> = {
-	visual: { none: "None", general: "General", mature: "Mature", adult: "Adult" },
-	light: { none: "None", general: "General", mature: "Explicit", adult: "Adult" },
+	visual: {
+		none: "None",
+		general: "General",
+		mature: "Mature",
+		adult: "Adult",
+		"not-published": "Not Published",
+	},
+	light: {
+		none: "None",
+		general: "General",
+		mature: "Explicit",
+		adult: "Adult",
+		"not-published": "Not Published",
+	},
 };
 
 /**
@@ -412,6 +462,17 @@ export interface RatingRowDef {
 	label: string;
 	/** Where each rung begins on this row, on each grid, or null where the row never reaches it. */
 	rungs: Record<RatingGrid, Record<DeclarableMaturity, string | null>>;
+	/**
+	 * The words of this row's **Not published** cell, on both grids, where the row has a line
+	 * past Adult at all.
+	 *
+	 * ⚠️ **Absent on every row but Sexual Content, and that absence is the rule rather than a
+	 * gap in the transcription**: nothing crosses out of the allowed range except the sexual
+	 * content row (the wiki's *The Rating Standard* § The Table for Visual Work). A row without
+	 * it cannot take `"not-published"` as an answer — `normalizeMaturityRows` drops it — and
+	 * `rowReachesCell` refuses it as a cell a correction may name.
+	 */
+	notPublished?: string;
 	/** Said beside the row's name in a hoverable (i), where the row has a line past its last rung. */
 	after?: string;
 }
@@ -470,6 +531,7 @@ export const RATING_ROWS: readonly RatingRowDef[] = [
 					"Explicit sexual description central to the work, made for something other than arousal",
 			},
 		},
+		notPublished: "Made for the purpose of sexual gratification",
 		after: "Anything made for the purpose of sexual gratification isn't published on Anthers.",
 	},
 	{
@@ -568,7 +630,12 @@ export function normalizeMaturityRows(input: unknown, grid: RatingGrid): Maturit
 	for (const row of RATING_ROWS) {
 		const level = given[row.note];
 		if (level === "none") rows[row.note] = "none";
-		else if (
+		// ⚠️ The not-published line is kept only on a row that HAS one, the same way a rung a
+		// row never reaches is dropped rather than lowered: marking Self-Harm as Not Published
+		// leaves the row unanswered rather than answering it past the top of its own column.
+		else if (level === "not-published" && row.notPublished !== undefined) {
+			rows[row.note] = "not-published";
+		} else if (
 			(level === "general" || level === "mature" || level === "adult") &&
 			row.rungs[grid][level] !== null
 		) {
@@ -584,6 +651,11 @@ export function normalizeMaturityRows(input: unknown, grid: RatingGrid): Maturit
  * a declaration of anything, and a rating assembled from half a matrix would be the editor
  * answering the rest on the creator's behalf.
  *
+ * ⚠️ **Null as well when a row is answered at the not-published line**, and that null is a
+ * different fact from an unanswered row: the rows are complete and they do not add up to a
+ * rating, because the Work is not published here at all (the wiki's *Content Standards* §
+ * Beyond Adult, Work Is Not Published). `notPublishedRow` is how a caller tells the two apart.
+ *
  * It reads the rows as given, so rows from a request are put through `normalizeMaturityRows`
  * for the Work's grid first; that is what keeps a language row marked Explicit from rating a
  * visual Work.
@@ -593,9 +665,55 @@ export function ratingFromRows(rows: MaturityRows): DeclarableMaturity | null {
 	for (const row of RATING_ROWS) {
 		const level = rows[row.note];
 		if (level === undefined) return null;
+		if (level === "not-published") return null;
 		if (level !== "none" && CAUTION[level] > CAUTION[rating]) rating = level;
 	}
 	return rating;
+}
+
+/**
+ * The row of the matrix that a note names, or undefined for a note this build does not know.
+ *
+ * The lookup a caller with a stored or requested row code uses to reach that row's own cells,
+ * so no site has to write a second table of which row reaches what.
+ */
+export function ratingRowFor(note: ContentNote): RatingRowDef | undefined {
+	return RATING_ROWS.find((row) => row.note === note);
+}
+
+/**
+ * Whether this row reaches this cell on the grid the Work is rated on.
+ *
+ * The one test of "is that a cell this row has", read by everything that takes a row and a
+ * cell from a person rather than from the table: an operator's correction names both and is
+ * refused if the cell is one the row never reaches (a Violence row cannot land in Not
+ * Published, and a light-grid Violence row cannot land in Adult). Drawn from the same table
+ * the creator reads, so no vocabulary is written freehand.
+ */
+export function rowReachesCell(row: RatingRowDef, grid: RatingGrid, cell: RatingCell): boolean {
+	if (cell === "not-published") return row.notPublished !== undefined;
+	return row.rungs[grid][cell] !== null;
+}
+
+/**
+ * The row answered at the not-published line, or null when no row is.
+ *
+ * 🚨 **The one test of "is this Work at the line", shaped like `isRatingComplete`.** It
+ * normalizes the rows for the Work's own grid first — a stored row is an answer read against
+ * the grid its Work's kind is rated on, and nothing here may guess — so a raw column value
+ * and a normalized one answer the same. At most one row can ever be at the line, because the
+ * line exists on the sexual content row only; the loop is written over `RATING_ROWS` rather
+ * than hard-coding that row so a second line added to the table is picked up here.
+ */
+export function notPublishedRow(
+	rows: MaturityRows | null | undefined,
+	grid: RatingGrid,
+): ContentNote | null {
+	const normalized = normalizeMaturityRows(rows, grid);
+	for (const row of RATING_ROWS) {
+		if (normalized[row.note] === "not-published") return row.note;
+	}
+	return null;
 }
 
 /**
@@ -636,6 +754,22 @@ export function mayContain(rows: MaturityRows | null | undefined, note: ContentN
 }
 
 /**
+ * How cautious an ANSWER is, including the line above every rung — the order `closestRungLevel`
+ * compares a target against.
+ *
+ * ⚠️ **Separate from `CAUTION`, which is over the ratings alone.** A rating is one of the four
+ * `MaturityRating` values and `not-published` is deliberately not one of them; a row answer is a
+ * different vocabulary and this is the table that orders it.
+ */
+const ANSWER_ORDER: Record<RowLevel, number> = {
+	none: 0,
+	general: 1,
+	mature: 2,
+	adult: 3,
+	"not-published": 4,
+};
+
+/**
  * The rung to set a row at when one click answers the whole table — the closest one the row
  * actually reaches at or below `target` (Parker, 2026-10-16: the column heading *sets that
  * rating, or the closest rating*).
@@ -647,13 +781,18 @@ export function mayContain(rows: MaturityRows | null | undefined, note: ContentN
  * (language, on the visual grid) answers General when anything higher is asked of it. `general`
  * is reachable on every row, so a target with no reachable rung below it still always has one
  * at `general` — the function never has to invent a rung.
+ *
+ * ⭐ **The not-published heading answers the sexual content row at the line and every other
+ * row at the top of its own column**, which is the same rule read one step further: a row with
+ * no line above it has no cell there to reach.
  */
 export function closestRungLevel(row: RatingRowDef, grid: RatingGrid, target: RowLevel): RowLevel {
 	if (target === "none") return "none";
-	const targetCaution = CAUTION[target];
+	if (target === "not-published" && row.notPublished !== undefined) return "not-published";
+	const targetOrder = ANSWER_ORDER[target];
 	let best: RowLevel = "general";
 	for (const level of ["general", "mature", "adult"] as const) {
-		if (CAUTION[level] > targetCaution) break;
+		if (ANSWER_ORDER[level] > targetOrder) break;
 		if (row.rungs[grid][level] !== null) best = level;
 	}
 	return best;
@@ -720,6 +859,16 @@ export type MaturitySource = "creator" | "operator";
 export type RatingAppealStatus = "open" | "granted" | "upheld";
 
 export const RATING_APPEAL_STATUSES: readonly RatingAppealStatus[] = ["open", "granted", "upheld"];
+
+/**
+ * A creator's appeal against an operator's removal of their Work at the not-published line.
+ *
+ * ⭐ **The same three states as a rating appeal under a name that says what it is about**,
+ * because the two are decided the same way: an operator grants it (here, restoring the Work)
+ * or upholds it with an answer the creator reads. A second enum with the same values would be
+ * two vocabularies that can drift.
+ */
+export type NotPublishedAppealStatus = RatingAppealStatus;
 
 /** Free-text bounds, enforced identically at the API boundary and in the UI. */
 export const RATING_APPEAL_STATEMENT_MAX = 2000;
