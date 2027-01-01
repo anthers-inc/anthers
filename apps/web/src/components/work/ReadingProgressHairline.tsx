@@ -40,6 +40,9 @@ export default function ReadingProgressHairline({
 	const reduce = useReducedMotion();
 	const target = clampProgress(fraction);
 	const [shown, setShown] = useState(() => (reduce ? target : 0));
+	// Reduced motion renders the incoming target in the same render. Routing it through
+	// `shown` would still require another effect and commit after the reader's own label.
+	const rendered = reduce ? target : shown;
 	const mounted = useRef(false);
 
 	useEffect(() => {
@@ -71,7 +74,7 @@ export default function ReadingProgressHairline({
 			<div
 				data-reading-progress-fill
 				className="h-full w-full origin-left bg-primary transition-transform duration-base ease-settle"
-				style={{ transform: `scaleX(${shown})` }}
+				style={{ transform: `scaleX(${rendered})` }}
 			/>
 		</div>
 	);
