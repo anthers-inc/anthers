@@ -84,10 +84,32 @@ export interface OrderAddress {
 	country: string | null;
 }
 
-export interface CreatorOrder extends OrderView {
-	buyer: { handle: string | null };
-	address: OrderAddress;
+/**
+ * One completed sale on the creator's surface. A physical sale carries the parcel's clock
+ * and the address to ship to; a digital or service sale has neither, and its `shipment`
+ * and `address` are null.
+ */
+export interface CreatorOrder {
+	id: number;
+	type: string;
+	/** What was bought, as it was at the time of sale. */
+	title: string | null;
+	workId: number | null;
+	quantity: number;
+	options: Array<{ name: string; label: string }> | null;
+	/** Goods and shipping, as the row recorded them. */
+	amount: string;
+	shippingAmount: string;
+	/** What the creator receives for this sale. */
+	creatorEarnings: string;
+	purchasedAt: Date;
 	status: string;
+	buyer: { handle: string | null };
+	/** Where the parcel goes — null for a sale with nothing to ship. */
+	address: OrderAddress | null;
+	/** The parcel's clock — null for a sale with nothing to ship. */
+	shipment: OrderView["shipment"] | null;
+	complaint: OrderComplaint | null;
 }
 
 function view(
@@ -144,13 +166,16 @@ const openComplaintJoin = and(
 );
 
 /**
- * A creator's own orders, newest first — the packing list.
+ * A creator's completed sales, newest first — the packing list for physical orders and
+ * every other sale of their Works beside them.
  *
  * Only `completed` purchases appear: a pending one is a checkout somebody may still
  * abandon, and a shipment exists for it only once the money landed. An order whose shipment
  * row is missing (a physical purchase completed before the shipment writer shipped, or one
  * whose write failed) is included rather than hidden — the money is real even when the
  * operational row is not, and hiding it would lose an order the creator has been paid for.
+ * A digital or service sale has no parcel, so its `shipment` and `address` are null and the
+ * card reads as the sale it is.
  */
 export async function creatorOrders(
 	creatorId: number,
@@ -167,16 +192,31 @@ export async function creatorOrders(
 		.leftJoin(shipments, eq(shipments.purchaseId, purchases.id))
 		.leftJoin(users, eq(users.id, purchases.buyerId))
 		.leftJoin(shipmentComplaints, openComplaintJoin)
-		.where(
-			and(
-				eq(purchases.creatorId, creatorId),
-				eq(purchases.type, "physical"),
-				eq(purchases.status, "completed"),
-			),
-		)
+		.where(and(eq(purchases.creatorId, creatorId), eq(purchases.status, "completed")))
 		.orderBy(desc(purchases.createdAt));
 
-	return rows.flatMap((row) => {
+	return rows.flatMap((row): CreatorOrder[] => {
+		if (row.purchase.type !== "physical") {
+			return [
+				{
+					id: row.purchase.id,
+					type: row.purchase.type,
+					title: row.purchase.workTitle,
+					workId: row.purchase.workId,
+					quantity: row.purchase.quantity,
+					options: row.purchase.options ?? null,
+					amount: row.purchase.amount,
+					shippingAmount: row.purchase.shippingAmount,
+					creatorEarnings: row.purchase.creatorEarnings,
+					purchasedAt: row.purchase.createdAt,
+					status: row.purchase.status,
+					buyer: { handle: row.buyerHandle },
+					address: null,
+					shipment: null,
+					complaint: null,
+				},
+			];
+		}
 		// A purchase with no shipment still has to be packable, so the clock fields fall
 		// back to the purchase's own handling snapshot and its sale date.
 		const shipment = row.shipment ?? orphanShipment(row.purchase);
@@ -185,6 +225,7 @@ export async function creatorOrders(
 		return [
 			{
 				...view$,
+				type: row.purchase.type,
 				status: row.purchase.status,
 				buyer: { handle: row.buyerHandle },
 				address: {
