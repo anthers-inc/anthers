@@ -134,9 +134,11 @@ export default function ParentsPage() {
 					</strong>{" "}
 					Not just locked; the title and thumbnail don't appear either, in listings, in search, or
 					on a creator's page. Getting to it takes two separate things: a setting the account turns
-					on, and a one-off check that reads whether there's a <em>credit</em> card on the account,
-					since card issuers require the primary accountholder to be 18. We don't ask for a date of
-					birth or an ID, and we don't keep anything about the card.
+					on, and a one-off check. The check passes on a creator payout account that has finished
+					Stripe's onboarding and has payouts enabled, because Stripe has already verified that
+					creator's identity and age, and otherwise it reads whether there's a <em>credit</em> card
+					on the account, since card issuers require the primary accountholder to be 18. For the
+					card check, we ask for no date of birth or ID and keep nothing about the card.
 				</p>
 				<p>
 					⚠️ <strong>A parent's credit card would pass that check.</strong> If a young person has
@@ -160,16 +162,19 @@ export default function ParentsPage() {
 				</p>
 				<p>
 					<strong>Anthers never requires an ID to use it</strong>, and never asks for a date of
-					birth. What we read instead is a structural fact we can check without keeping anything:
-					whether a card on the account is <em>credit</em>-funded, because card issuers require the
-					primary accountholder to be 18. A teenager's debit card or prepaid card doesn't pass. We
-					read the answer once, record that the check happened, and keep nothing about the card: no
-					number, no last four digits, not even which kind it was.
+					birth. When an account has finished creator payout onboarding and payouts are enabled,
+					Stripe has already checked the account holder's identity and age, and we read that
+					standing rather than asking for a card. Otherwise what we read is a structural fact we can
+					check without keeping anything: whether a card on the account is <em>credit</em>-funded,
+					because card issuers require the primary accountholder to be 18. A teenager's debit card
+					or prepaid card doesn't pass that card check. We read the answer once, record that the
+					check happened and which proof it was, and keep nothing about the card: no number, no last
+					four digits, not even which kind it was.
 				</p>
 				<p>
-					It's a real check rather than a checkbox, and it costs a parent nothing in privacy. But it
-					is a check on the <em>card</em>, and a card can be borrowed, which is the honest limit of
-					it, and the reason the controls below exist.
+					It's a real check rather than a checkbox, and it costs a parent nothing in privacy. But a
+					card can be borrowed, which is the honest limit of the card check, and the reason the
+					controls below exist.
 				</p>
 			</Section>
 
