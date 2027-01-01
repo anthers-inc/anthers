@@ -21,6 +21,7 @@ import {
 	badgeFor,
 	heldBadgeLabel,
 	heldBadgeName,
+	isAnthersBadgeThreshold,
 	thresholdForBadge,
 	thresholdOf,
 } from "./constants.js";
@@ -157,6 +158,35 @@ describe("gates are amounts, cleared at or above what they require", () => {
 	test("symmetric equality holds too, whichever amounts are used", () => {
 		for (const a of [1.15, 2.9, 8.7, 0.29, 2.01]) expect(amountMeets(a, a)).toBe(true);
 		expect(amountMeets(4.99, 5)).toBe(false);
+	});
+});
+
+describe("isAnthersBadgeThreshold", () => {
+	test("accepts every published Anthers rung, in whole cents", () => {
+		for (const b of ANTHERS_BADGES) {
+			expect(isAnthersBadgeThreshold(b.threshold), b.name).toBe(true);
+			expect(isAnthersBadgeThreshold(Number(b.threshold.toFixed(2))), b.name).toBe(true);
+			expect(isAnthersBadgeThreshold(b.threshold + 1e-13), b.name).toBe(true);
+		}
+	});
+
+	test("refuses zero, negatives, non-finite values and off-ladder amounts", () => {
+		expect(isAnthersBadgeThreshold(0)).toBe(false);
+		expect(isAnthersBadgeThreshold(-1)).toBe(false);
+		expect(isAnthersBadgeThreshold(Number.NaN)).toBe(false);
+		expect(isAnthersBadgeThreshold(Number.POSITIVE_INFINITY)).toBe(false);
+
+		const thresholds = new Set(ANTHERS_BADGES.map((b) => Math.round(b.threshold * 100)));
+		const candidates: number[] = [];
+		for (const b of ANTHERS_BADGES) {
+			candidates.push(b.threshold + 0.01, b.threshold - 0.01, b.threshold + 0.5);
+		}
+		const top = Math.max(...ANTHERS_BADGES.map((b) => b.threshold));
+		candidates.push(top + 1, top * 2);
+		for (const amount of candidates) {
+			if (thresholds.has(Math.round(amount * 100))) continue;
+			expect(isAnthersBadgeThreshold(amount), `${amount}`).toBe(false);
+		}
 	});
 });
 

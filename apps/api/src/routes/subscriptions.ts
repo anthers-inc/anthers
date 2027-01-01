@@ -57,12 +57,14 @@ import {
 	isCycleKey,
 } from "@anthers/shared/billing-cycle";
 import {
+	ANTHERS_BADGES,
+	amountLabel,
 	amountMeets,
 	BADGE_ART_MAX_BYTES,
 	BADGE_ART_PX,
 	heldBadgeName,
+	isAnthersBadgeThreshold,
 	isChargeableAmount,
-	PUBLIC_ACCESS_PRICE,
 	STRIPE_MIN_CHARGE,
 	stickerBudgetFor,
 	supportAmount,
@@ -157,20 +159,13 @@ export type { CreatorCycleDeltas, CreatorCycleEarnings } from "../services/earni
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 /**
- * Operational ceiling, in **dollars a month**, on a single subscription update — a
- * fat-finger and abuse guard, NOT a model bound.
+ * Operational ceiling, in **dollars a month**, on a single subscription request — a
+ * fat-finger and abuse guard on request size, not a model bound.
  *
- * `services/billing.ts` describes the Badge ladder as "unbounded, so Blossom+ works", and
- * both are true: the ladder genuinely has no top rung (what you give keeps scaling what
- * your time pays creators), while this caps what one request may set. The two read as
- * contradictory, which is why it was filed as drift; the resolution is that "unbounded" is
- * about the ladder and this is about a request. It is the only such bound in this file, and
- * a second one appearing elsewhere is drift rather than a considered difference.
- *
- * ⚠️ **Two docblocks on one declaration is a shape worth noticing**, because this
- * declaration carried a stale second one for months: the compiler takes the nearest and
- * the user takes the first, so a rewrite placed above an old block leaves both live and
- * only one of them read.
+ * Support to Anthers itself is one of `ANTHERS_BADGES`' thresholds or `0`, so the ladder's
+ * published rungs decide which Anthers amounts exist; this ceiling bounds what one request
+ * may put on the wire at all. It is the only such bound in this file, and a second one
+ * appearing elsewhere is drift rather than a considered difference.
  */
 const MAX_ANTHERS_SUPPORT = 300;
 
@@ -189,6 +184,21 @@ const MAX_ANTHERS_SUPPORT = 300;
  * same vendor rule is what floors a creator's own amounts.
  */
 const MIN_INVOICE_TOTAL = STRIPE_MIN_CHARGE;
+
+/**
+ * Support to Anthers is held as a Badge on Anthers' published ladder: `0` (the absence of
+ * a Badge, Free) or one of the `ANTHERS_BADGES` thresholds. Compared in whole cents so a
+ * string or binary float naming a rung is never refused on representation alone.
+ */
+function isAnthersRungAmount(amount: number): boolean {
+	return supportAmount(amount) === 0 || isAnthersBadgeThreshold(amount);
+}
+
+/** What the Anthers amount entry points tell a caller who named an off-ladder amount. */
+function anthersRungErrorMessage(): string {
+	const amounts = ANTHERS_BADGES.map((b) => amountLabel(b.threshold)).join(", ");
+	return `Support for Anthers is ${amountLabel(0)} (no Badge) or one of Anthers' Badge amounts: ${amounts}. Choose a Badge amount on the ladder.`;
+}
 
 /**
  * The billing address a new subscription saves before its first invoice exists.
@@ -1246,15 +1256,17 @@ const subscriptionRoutes = new Hono()
 		});
 	})
 
-	// ── Preview a monthly amount to Anthers (no charge) — powers the confirmation modal ──
+	// ── Preview Anthers support at a rung or 0 (no charge) — powers the confirmation modal ──
 	.get("/preview/:amount", requireAuth, async (c) => {
 		const user = c.get("user");
-		// ⚠️ **NOT `Number.isInteger`.** Amounts carry cents,
-		// so an integer check here would refuse to preview any amount a creator's own
-		// ladder can actually sit at.
+		// Not `Number.isInteger`: a published rung's threshold is money and may carry
+		// cents, so the rule is membership in `ANTHERS_BADGES` (or `0`), not integrality.
 		const target = supportAmount(c.req.param("amount"));
 		if (!Number.isFinite(target) || target < 0 || target > MAX_ANTHERS_SUPPORT) {
 			return c.json({ error: "Invalid amount" }, 400);
+		}
+		if (!isAnthersRungAmount(target)) {
+			return c.json({ error: anthersRungErrorMessage() }, 400);
 		}
 		if (!paymentsConfigured()) return c.json({ error: "Payments are not configured." }, 503);
 
@@ -1363,10 +1375,10 @@ const subscriptionRoutes = new Hono()
 			"json",
 			z.object({
 				/**
-				 * Monthly dollars to Anthers. **Not an integer** — there is no unit any more,
-				 * and refusing $2.50 here would reimpose the granularity the Seed retirement
-				 * removed. `$${PUBLIC_ACCESS_PRICE}` buys unlimited Public Access; above that
-				 * is standing, never more reach.
+				 * Monthly support to Anthers, held as a Badge on Anthers' published ladder:
+				 * `0` (no Badge) or an exact `ANTHERS_BADGES` threshold, never a custom amount
+				 * or a Seed count. Rung membership is enforced in cents at the handler
+				 * boundary, before any billing row or Stripe object is touched.
 				 */
 				anthersSupport: z.number().min(0).max(MAX_ANTHERS_SUPPORT),
 				/**
@@ -1399,11 +1411,29 @@ const subscriptionRoutes = new Hono()
 		async (c) => {
 			const user = c.get("user");
 			const { anthersSupport, directed = [], billingAddress } = c.req.valid("json");
+			// Validate before `ensureAccount` or any Stripe call, so an off-ladder amount
+			// leaves neither a billing row nor a processor object behind. A `directed` line
+			// aimed at Anthers' own account is an Anthers line too and answers to the same
+			// rule, rather than buying a custom-threshold row through the creator array.
+			if (!isAnthersRungAmount(anthersSupport)) {
+				return c.json({ error: anthersRungErrorMessage() }, 400);
+			}
+			if (directed.length > 0) {
+				const anthersDestinationId = await anthersUserId();
+				if (
+					directed.some(
+						(d) => d.creatorId === anthersDestinationId && !isAnthersRungAmount(d.amount),
+					)
+				) {
+					return c.json({ error: anthersRungErrorMessage() }, 400);
+				}
+			}
 			if (!paymentsConfigured()) return c.json({ error: "Payments are not configured." }, 503);
 
 			const acct = await ensureAccount(user.id);
+			const anthersAmount = supportAmount(anthersSupport);
 			const directedTotal = directed.reduce((sum, d) => sum + d.amount, 0);
-			const total = anthersSupport + directedTotal;
+			const total = anthersAmount + directedTotal;
 
 			// Nothing at all → cancel the subscription at period end (webhook reverts).
 			if (total === 0) {
@@ -1432,27 +1462,6 @@ const subscriptionRoutes = new Hono()
 			if (total < MIN_INVOICE_TOTAL) {
 				return c.json(
 					{ error: `A monthly charge has to come to at least $${MIN_INVOICE_TOTAL.toFixed(2)}.` },
-					400,
-				);
-			}
-
-			/**
-			 * 🚨 **The Anthers line is $0 or at least $3.** $3 is what unlimited Public Access
-			 * costs and it is the bottom rung of the ladder, so anything between buys a Badge's
-			 * worth of nothing — no rung cleared, no meter lifted, and a supporter with no way
-			 * to find that out except by comparing their account page against `/signup`.
-			 *
-			 * ⚠️ **It bounds the Anthers destination only, and must never be allowed to spread
-			 * to `directed`.** A creator sets their own Badge levels to any chargeable amount,
-			 * which is why that array keeps the lower `STRIPE_MIN_CHARGE` floor; applying $3 to
-			 * both would put every creator's ladder back on a $3 step and make a $1 Badge
-			 * unreachable through this route.
-			 */
-			if (anthersSupport > 0 && anthersSupport < PUBLIC_ACCESS_PRICE) {
-				return c.json(
-					{
-						error: `An amount to Anthers is $0 or at least $${PUBLIC_ACCESS_PRICE}, which is what unlimited Public Access costs. Anything between buys nothing.`,
-					},
 					400,
 				);
 			}
@@ -1522,7 +1531,7 @@ const subscriptionRoutes = new Hono()
 				});
 			}
 			const anthersId = await anthersUserId();
-			const items = supportItems(product, anthersId, anthersSupport, picks);
+			const items = supportItems(product, anthersId, anthersAmount, picks);
 			const now = new Date();
 
 			/**
@@ -1561,7 +1570,7 @@ const subscriptionRoutes = new Hono()
 					);
 				}
 				if (sub.status === "active" || sub.status === "trialing") {
-					const change = planItemChange(sub, product, anthersId, anthersSupport, picks);
+					const change = planItemChange(sub, product, anthersId, anthersAmount, picks);
 
 					// Up first, because it is the call that takes money and the one a declined
 					// card should stop. A decrease that silently followed a failed raise would
@@ -1654,7 +1663,7 @@ const subscriptionRoutes = new Hono()
 			// has been raised, and a subscription that never activates has its reductions
 			// carried against an invoice that never arrives, which costs nothing.
 			await recordReductions(user.id, now, [
-				{ creatorId: anthersId, amount: anthersSupport },
+				{ creatorId: anthersId, amount: anthersAmount },
 				...picks.map((p) => ({ creatorId: p.creatorId, amount: p.amount })),
 			]);
 

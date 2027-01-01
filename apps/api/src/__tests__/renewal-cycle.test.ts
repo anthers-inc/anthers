@@ -23,6 +23,7 @@ import {
 	users,
 } from "@anthers/db/schema";
 import { currentCycleKey, cycleKeyFor, nextCycleKey } from "@anthers/shared/billing-cycle";
+import { ANTHERS_BADGES } from "@anthers/shared/constants";
 import { and, eq, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import app from "../index";
@@ -547,7 +548,7 @@ describe("planItemChange", () => {
 
 // ── The Anthers Badge minimum ────────────────────────────────────────────────
 
-describe("the Anthers line is $0 or at least $3", () => {
+describe("the Anthers line is $0 or a published Badge rung", () => {
 	beforeEach(clearSubscription);
 
 	it("refuses an amount that buys nothing", async () => {
@@ -815,7 +816,9 @@ describe("a renewal that fails", () => {
 	it("🚨 refuses a change while the last payment failed, rather than opening a second subscription", async () => {
 		fake.responses["subscriptions.retrieve"] = thisMonth("past_due");
 
-		const res = await setSupport({ anthersSupport: 24 });
+		const res = await setSupport({
+			anthersSupport: Math.max(...ANTHERS_BADGES.map((b) => b.threshold)),
+		});
 
 		expect(res.status).toBe(409);
 		expect(((await res.json()) as { code: string }).code).toBe("payment_past_due");

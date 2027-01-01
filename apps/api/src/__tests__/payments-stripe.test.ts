@@ -54,6 +54,7 @@ import {
 	nextCycleKey,
 	previousCycleKey,
 } from "@anthers/shared/billing-cycle";
+import { PUBLIC_ACCESS_PRICE } from "@anthers/shared/constants";
 import { calculateFees, cardFee, reductionFor } from "@anthers/shared/fees";
 import { SUPPORT_TAX_CODE } from "@anthers/shared/tax-codes";
 import Decimal from "decimal.js";
@@ -669,7 +670,7 @@ describe("Payments not configured — every guarded route refuses", () => {
 
 	it("refuses the Anthers-Seed preview", async () => {
 		await withoutStripe(async () => {
-			const res = await req("/api/subscriptions/preview/1", {
+			const res = await req(`/api/subscriptions/preview/${PUBLIC_ACCESS_PRICE}`, {
 				headers: { Cookie: subscriberCookie },
 			});
 			expect(res.status).toBe(503);
