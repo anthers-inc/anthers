@@ -850,10 +850,19 @@ export function windowFor(state: string, now: Date): ThresholdWindow | null {
 }
 
 /**
- * The earliest instant any state's window can reach, given `now` — the widest span a caller
- * must fetch rows for to count every state against its own window. That is January 1 of last
- * year: the previous-calendar-year states reach back to it, and no window reaches further.
+ * The earliest instant any state's window reaches back to, given `now` — the widest span a
+ * caller must fetch rows for to count every state against its own window. Derived from
+ * `windowFor` rather than stated as "January 1 of last year", because a Sept 30 12-month
+ * window opened before October reaches back to October 1 of two years ago (15 months before
+ * Jan 1, further than any calendar-year or quarter-closed window). An operator floor stated
+ * from a subset of window kinds silently truncates the states whose window reaches further.
  */
 export function earliestWindowStart(now: Date): Date {
-	return jan1(now.getUTCFullYear() - 1);
+	let earliest: Date | null = null;
+	for (const row of STATE_THRESHOLDS) {
+		const w = windowFor(row.state, now);
+		if (!w) continue;
+		if (!earliest || w.start.getTime() < earliest.getTime()) earliest = w.start;
+	}
+	return earliest ?? jan1(now.getUTCFullYear() - 1);
 }

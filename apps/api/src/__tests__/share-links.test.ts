@@ -38,6 +38,7 @@ import {
 	users,
 	workTranscodingJobs,
 } from "@anthers/db/schema";
+import { cycleKeyFor, cycleStart } from "@anthers/shared/billing-cycle";
 import { SHARED_PUBLIC_ACCESS_SECONDS } from "@anthers/shared/public-access";
 import { and, eq, sql } from "drizzle-orm";
 import app from "../index";
@@ -516,12 +517,18 @@ describe("Share links", () => {
 			...OPEN,
 		});
 		const token = await forceLink(otherId, spender.id);
+		// End inside this month's window so the whole budget lands in this month's meter
+		// rather than spilling into last month when the suite runs near midnight UTC on the 1st.
+		const endsAt = new Date(
+			cycleStart(cycleKeyFor(new Date())).getTime() + (SHARED_PUBLIC_ACCESS_SECONDS + 1) * 1_000,
+		);
 		await insertAttentionRange({
 			userId: otherId,
 			creatorId,
 			workId: spender.id,
 			eventType: "read",
 			seconds: SHARED_PUBLIC_ACCESS_SECONDS,
+			endsAt,
 			publicAccess: true,
 			viaShareLink: true,
 		});
