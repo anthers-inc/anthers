@@ -58,6 +58,7 @@ import { supportAmount } from "@anthers/shared/constants";
 import { cardFee, creatorFeeShare, paymentsSplit } from "@anthers/shared/fees";
 import Decimal from "decimal.js";
 import { and, eq, inArray, isNotNull, isNull, like, lt, notInArray, or, sql } from "drizzle-orm";
+import { anthersUserId } from "../services/anthers-badges.js";
 import { freeSliceForCycle } from "../services/time-pool-fund.js";
 import { computeMonth, type MonthCharge, type MonthDistribution } from "./distribute-pool.js";
 
@@ -232,6 +233,13 @@ async function paidChargesFor(userId: number, month: string): Promise<PaidCharge
 			),
 		);
 
+	// An Anthers-ladder row's `creatorId` is Anthers' own account user id (`badgeOwnerIdsForBadges`
+	// names the Badge's publisher first), and its money is support TO Anthers, not directed support
+	// to a creator — routed into `charge.anthers` just like an invoice's `creatorId == null` line.
+	// Any co-owner row for another user id still goes to `charge.directed` for that owner. Resolved
+	// once per call, only when badge rows exist, never per row.
+	const anthersId = badgeRows.length > 0 ? await anthersUserId() : null;
+
 	const byIntent = new Map<string, PaidCharge>();
 	for (const row of badgeRows) {
 		let charge = byIntent.get(row.stripePaymentIntentId);
@@ -247,15 +255,24 @@ async function paidChargesFor(userId: number, month: string): Promise<PaidCharge
 		}
 		// The same summed figure under both names, by construction: the pinned shares ARE
 		// the checkout rail's actual fee. They are two NAMES because they do two JOBS —
-		// `processingFee` is the remainder's input (its contribution reads zero here:
-		// everything the pinned fee covered went to the lines' creators), `pinnedFee` the
-		// creator credit's.
+		// `pinnedFee` is the charge's fee pool that `creatorFeeShare` splits between
+		// `charge.anthers` and `charge.directed` by value for the creator credits, and
+		// `processingFee` is the remainder's `actual` input, whose difference
+		// (`actual − creatorFee`) `anthersFeeShare` leaves on the Anthers side. The two
+		// shares therefore sum to `actual` exactly: on a pure Anthers charge `directed` is
+		// empty so `creatorFeeShare` is 0 and Anthers' remainder bears the whole card fee
+		// (Anthers money carries its own Payments line), and on a mixed charge no fee is
+		// dropped or counted twice.
 		charge.processingFee = charge.processingFee.plus(new Decimal(row.processingFee));
 		charge.pinnedFee = charge.pinnedFee!.plus(new Decimal(row.processingFee));
-		if (row.creatorId == null) continue;
+		const charged = new Decimal(row.chargedAmount);
+		if (row.creatorId == null || row.creatorId === anthersId) {
+			charge.anthers = charge.anthers.plus(charged);
+			continue;
+		}
 		charge.directed.set(
 			row.creatorId,
-			(charge.directed.get(row.creatorId) ?? new Decimal(0)).plus(new Decimal(row.chargedAmount)),
+			(charge.directed.get(row.creatorId) ?? new Decimal(0)).plus(charged),
 		);
 	}
 
