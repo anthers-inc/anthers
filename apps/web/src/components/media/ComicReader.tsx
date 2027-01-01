@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The comic/ebook reader — page turns by default, with an opt-in panel mode for comics.
+ * The comic/ebook reader — two-up page spreads by default, with an opt-in panel mode for comics.
+ *
+ * Page mode always fits two pages per view (`1–2`, then `3–4`, with an odd final page
+ * alone) on every viewport, without a single-page layout switch. A resumed or sought page
+ * lands on the spread that contains it, and the spread's first page is what `writePage`
+ * and the progress fraction report.
  *
  * ⭐ **Guided view is an addition, page by page.** The reader fetches `/works/:id/panels`
  * once, which for a reader carries geometry only on pages the creator turned guided view
@@ -9,7 +14,7 @@
  * page, so guidance can arrive one page at a time without leaving a gap in panel mode.
  *
  * Panel mode crops each panel from the page image so it fills the reader's media area, and a full-page
- * zoom view is available with `z` without leaving panel mode. Touch swipes turn pages in
+ * zoom view is available with `z` without leaving panel mode. Touch swipes turn spreads in
  * page mode and advance panels in panel mode. Page URLs are minted per request for page-flip
  * mode, and panel mode uses the same page endpoint for the underlying image.
  *
@@ -30,7 +35,6 @@ import {
 	BookOpenIcon,
 	ChevronLeftIcon,
 	ChevronRightIcon,
-	Squares2X2Icon,
 	ViewfinderCircleIcon,
 } from "@heroicons/react/24/solid";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -60,9 +64,13 @@ import SeekBar from "./transport/SeekBar";
 import TheaterIcon from "./transport/TheaterIcon";
 import TransportButton from "./transport/TransportButton";
 
-/** How the pages are laid out. Spread is two-up, the way a printed book opens. */
-type Layout = "single" | "spread";
 type ViewMode = "page" | "panel";
+
+/** First page of the two-up spread holding `page`: spreads start on 1, 3, 5… */
+function spreadStart(page: number, pageCount: number): number {
+	const clamped = Math.min(Math.max(1, page), Math.max(pageCount, 1));
+	return Math.max(1, clamped % 2 === 0 ? clamped - 1 : clamped);
+}
 
 // The reading-position keys and their readers/writers live in `lib/reading-positions.ts`
 // — extracted so the Bookshelf lens's spine markers read the same data rather than
@@ -101,8 +109,7 @@ export default function ComicReader({
 	const theater = useWorkTheater();
 	const shortcuts = useKeyboardShortcuts();
 	const apple = isApplePlatform();
-	const [page, setPage] = useState(() => Math.min(readPage(workId), Math.max(pageCount, 1)));
-	const [layout, setLayout] = useState<Layout>("single");
+	const [page, setPage] = useState(() => spreadStart(readPage(workId), pageCount));
 	const [fullscreen, setFullscreen] = useState(false);
 	const [mode, setMode] = useState<ViewMode>("page");
 	const [panelPages, setPanelPages] = useState<PanelPage[] | null>(null);
@@ -124,7 +131,7 @@ export default function ComicReader({
 			const adopted = readStoredPage(workId);
 			if (adopted != null) {
 				hadLocalPosition.current = true;
-				setPage(Math.min(Math.max(1, adopted), Math.max(pageCount, 1)));
+				setPage(spreadStart(adopted, pageCount));
 			}
 		});
 	}, [workId, pageCount]);
@@ -165,22 +172,22 @@ export default function ComicReader({
 		};
 	}, [panelPages, panelsUrl, error]);
 
-	// Two-up shows n and n+1, so the last spread of an even-length book is a single page.
-	const spread = layout === "spread";
-	const step = spread ? 2 : 1;
-	const shown = spread ? [page, page + 1].filter((n) => n <= pageCount) : [page];
+	// `anchor` is the odd page starting the current spread. An even-length book's last
+	// spread is two pages; an odd-length book ends on its last page alone.
+	const anchor = spreadStart(page, pageCount);
+	const shown = anchor + 1 <= pageCount ? [anchor, anchor + 1] : [anchor];
 
 	const goTo = useCallback(
 		(n: number) => {
-			const clamped = Math.min(Math.max(1, n), Math.max(pageCount, 1));
-			setPage(clamped);
-			writePage(workId, clamped, pageCount);
+			const start = spreadStart(n, pageCount);
+			setPage(start);
+			writePage(workId, start, pageCount);
 		},
 		[pageCount, workId],
 	);
 
-	const next = useCallback(() => goTo(page + step), [goTo, page, step]);
-	const previous = useCallback(() => goTo(page - step), [goTo, page, step]);
+	const next = useCallback(() => goTo(anchor + 2), [goTo, anchor]);
+	const previous = useCallback(() => goTo(anchor - 2), [goTo, anchor]);
 
 	const toggleFullscreen = useCallback(() => {
 		if (document.fullscreenElement) {
@@ -218,7 +225,7 @@ export default function ComicReader({
 
 	// The stage's page-level hairline draws the same page-over-count fraction the store
 	// writes; panel mode reports the page that panel belongs to.
-	const shownPage = mode === "panel" && panelNav.page ? panelNav.page.pageNumber : page;
+	const shownPage = mode === "panel" && panelNav.page ? panelNav.page.pageNumber : anchor;
 	useEffect(() => {
 		onProgress?.(pageFraction(shownPage, pageCount));
 	}, [onProgress, shownPage, pageCount]);
@@ -338,6 +345,7 @@ export default function ComicReader({
 
 	const togglePanelMode = useCallback(() => {
 		if (mode === "panel") {
+			setPage(spreadStart(page, pageCount));
 			setMode("page");
 			return;
 		}
@@ -348,7 +356,7 @@ export default function ComicReader({
 			panelNav.goTo({ pageNumber: page, panelNumber: 1 });
 		}
 		setMode("panel");
-	}, [mode, page, panelNav]);
+	}, [mode, page, pageCount, panelNav]);
 
 	// A page or panel turn settles in from the side of travel. The incoming content is
 	// already rendered at its final layout when this runs, so reduced motion, a host
@@ -416,10 +424,18 @@ export default function ComicReader({
 			tabIndex={0}
 			onKeyDown={onKeyDown}
 			aria-label={`Comic reader: ${title}`}
-			className="flex h-full w-full flex-col overflow-hidden rounded-lg bg-neutral focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+			className={
+				theater?.theater
+					? "@container flex h-full min-h-40 w-full min-w-0 flex-col overflow-hidden rounded-lg bg-black focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+					: "@container flex h-full min-h-40 w-full min-w-0 flex-col overflow-hidden rounded-lg bg-neutral focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+			}
 		>
 			<div
-				className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-neutral p-2 sm:p-4"
+				className={
+					theater?.theater
+						? "relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-black p-2 @sm:p-4"
+						: "relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-neutral p-2 @sm:p-4"
+				}
 				onTouchStart={onTouchStart}
 				onTouchEnd={onTouchEnd}
 			>
@@ -427,16 +443,20 @@ export default function ComicReader({
 					<div
 						ref={pageStage}
 						data-page-stage
-						className="flex h-full w-full items-center justify-center gap-1 sm:gap-2"
+						className="flex h-full min-h-0 w-full min-w-0 items-center justify-center gap-1 @sm:gap-2"
 					>
 						{shown.map((n) => (
-							<img
+							<div
 								key={n}
-								src={pageUrl(n)}
-								alt={`${title}, page ${n}`}
-								className="max-h-full w-auto max-w-full rounded object-contain shadow-lg"
-								loading="eager"
-							/>
+								className="flex h-full min-h-0 min-w-0 flex-1 items-center justify-center"
+							>
+								<img
+									src={pageUrl(n)}
+									alt={`${title}, page ${n}`}
+									className="max-h-full max-w-full min-w-0 rounded object-contain shadow-lg"
+									loading="eager"
+								/>
+							</div>
 						))}
 					</div>
 				) : currentPanelPage && currentPanel ? (
@@ -481,79 +501,75 @@ export default function ComicReader({
 				)}
 			</div>
 
-			<div className="flex items-center gap-2 border-t border-base-300 bg-base-200 px-2 py-2 sm:px-3">
-				<TransportButton
-					label={mode === "panel" ? "Previous panel" : "Previous page"}
-					icon={ChevronLeftIcon}
-					onClick={mode === "panel" ? panelPrevious : previous}
-					disabled={mode === "panel" ? !panelNav.hasPrevious : page <= 1}
-				/>
+			<div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-base-300 bg-base-200 px-2 py-1.5 @sm:gap-y-0 @sm:px-3 @sm:py-2">
+				<div className="flex min-w-0 flex-1 basis-full items-center gap-2 @sm:basis-auto">
+					<TransportButton
+						label={mode === "panel" ? "Previous panel" : "Previous page"}
+						icon={ChevronLeftIcon}
+						onClick={mode === "panel" ? panelPrevious : previous}
+						disabled={mode === "panel" ? !panelNav.hasPrevious : anchor <= 1}
+					/>
 
-				<span className="shrink-0 text-xs tabular-nums text-base-content/60">
-					{mode === "panel" && currentPanel && currentPanelPage
-						? `Panel ${panelNav.panelIndex + 1} of ${currentPanelPage.panels.length} · Page ${currentPanelPage.pageNumber}`
-						: shown.length > 1
-							? `${shown[0]}–${shown[shown.length - 1]}`
-							: page}
-					<span className="text-base-content/35">
-						{" "}
-						/ {mode === "panel" ? panelNav.total : pageCount}
+					<span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-base-content/60">
+						{mode === "panel" && currentPanel && currentPanelPage
+							? `Panel ${panelNav.panelIndex + 1} of ${currentPanelPage.panels.length} · Page ${currentPanelPage.pageNumber}`
+							: shown.length > 1
+								? `${shown[0]}–${shown[shown.length - 1]}`
+								: shown[0]}
+						<span className="text-base-content/35">
+							{" "}
+							/ {mode === "panel" ? panelNav.total : pageCount}
+						</span>
 					</span>
-				</span>
 
-				{mode === "page" && (
-					<SeekBar
-						position={page}
-						duration={pageCount}
-						onSeek={(n) => goTo(Math.round(n))}
-						label="Page"
-						className="flex-1"
-					/>
-				)}
+					{mode === "page" && (
+						<SeekBar
+							position={anchor}
+							duration={pageCount}
+							onSeek={(n) => goTo(Math.round(n))}
+							label="Page"
+							className="min-w-10 flex-1"
+						/>
+					)}
 
-				<TransportButton
-					label={mode === "panel" ? "Next panel" : "Next page"}
-					icon={ChevronRightIcon}
-					onClick={mode === "panel" ? panelNext : next}
-					disabled={mode === "panel" ? !panelNav.hasNext : page + step > pageCount}
-				/>
-				{guidedAvailable && (
 					<TransportButton
-						label={mode === "panel" ? "Page mode" : "Panel mode"}
-						icon={ViewfinderCircleIcon}
-						onClick={togglePanelMode}
-						active={mode === "panel"}
-						className="hidden sm:inline-flex"
+						label={mode === "panel" ? "Next panel" : "Next page"}
+						icon={ChevronRightIcon}
+						onClick={mode === "panel" ? panelNext : next}
+						disabled={mode === "panel" ? !panelNav.hasNext : anchor + 2 > pageCount}
 					/>
-				)}
-				{mode === "panel" && (
+				</div>
+				<div className="ml-auto flex shrink-0 items-center gap-1">
+					{guidedAvailable && (
+						<TransportButton
+							label={mode === "panel" ? "Page mode" : "Panel mode"}
+							icon={ViewfinderCircleIcon}
+							onClick={togglePanelMode}
+							active={mode === "panel"}
+						/>
+					)}
+					{mode === "panel" && (
+						<TransportButton
+							label={panelZoom ? "Zoom out" : "Zoom to page"}
+							icon={panelZoom ? ArrowsPointingInIcon : ArrowsPointingOutIcon}
+							onClick={() => setPanelZoom((z) => !z)}
+							active={panelZoom}
+						/>
+					)}
+					{theater && (
+						<TransportButton
+							label={theater.theater ? "Exit theater mode" : "Theater mode"}
+							icon={TheaterIcon}
+							onClick={theater.toggle}
+							active={theater.theater}
+						/>
+					)}
 					<TransportButton
-						label={panelZoom ? "Zoom out" : "Zoom to page"}
-						icon={panelZoom ? ArrowsPointingInIcon : ArrowsPointingOutIcon}
-						onClick={() => setPanelZoom((z) => !z)}
-						active={panelZoom}
+						label={fullscreen ? "Exit full screen" : "Full screen"}
+						icon={fullscreen ? ArrowsPointingInIcon : ArrowsPointingOutIcon}
+						onClick={toggleFullscreen}
 					/>
-				)}
-				<TransportButton
-					label={spread ? "Single page" : "Two-page spread"}
-					icon={spread ? BookOpenIcon : Squares2X2Icon}
-					onClick={() => setLayout(spread ? "single" : "spread")}
-					active={spread}
-					className="hidden sm:inline-flex"
-				/>
-				{theater && (
-					<TransportButton
-						label={theater.theater ? "Exit theater mode" : "Theater mode"}
-						icon={TheaterIcon}
-						onClick={theater.toggle}
-						active={theater.theater}
-					/>
-				)}
-				<TransportButton
-					label={fullscreen ? "Exit full screen" : "Full screen"}
-					icon={fullscreen ? ArrowsPointingInIcon : ArrowsPointingOutIcon}
-					onClick={toggleFullscreen}
-				/>
+				</div>
 			</div>
 		</section>
 	);

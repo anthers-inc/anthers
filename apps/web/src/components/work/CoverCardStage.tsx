@@ -37,7 +37,7 @@ export default function CoverCardStage({
 			{cover}
 			{scrim && <div className="absolute inset-0 bg-black/30" aria-hidden="true" />}
 			<div className="absolute inset-0 z-10 overflow-y-auto">
-				<div className="flex min-h-full items-center justify-center p-6">
+				<div className="flex min-h-full items-center justify-center p-2">
 					<div className="w-full">{children}</div>
 				</div>
 			</div>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1350" viewBox="0 0 900 1350" role="img" aria-labelledby="title description">
+	<title id="title">Priming the Charge graphic novel cover</title>
+	<desc id="description">A solitary figure faces the illuminated remains of a city beneath a starry sky.</desc>
+	<rect width="900" height="1350" fill="#101d25"/>
+	<circle cx="450" cy="420" r="270" fill="#2e5159"/>
+	<circle cx="450" cy="420" r="205" fill="#c6d8ce" opacity=".16"/>
+	<g fill="#182b34">
+		<path d="M0 760L110 590L190 680L280 420L350 690L440 520L520 650L610 360L700 660L790 490L900 720V1350H0Z"/>
+		<path d="M0 880L140 710L230 840L330 640L440 850L540 620L650 800L760 620L900 820V1350H0Z" fill="#0b141b"/>
+	</g>
+	<g fill="#d9b66f" opacity=".7">
+		<circle cx="145" cy="165" r="3"/><circle cx="720" cy="220" r="4"/><circle cx="650" cy="100" r="2"/><circle cx="260" cy="250" r="2"/><circle cx="780" cy="430" r="3"/><circle cx="90" cy="390" r="2"/>
+	</g>
+	<path d="M420 1080L435 890L415 820L450 770L485 820L465 890L480 1080Z" fill="#050a0e"/>
+	<text x="450" y="130" text-anchor="middle" fill="#ecede3" font-family="sans-serif" font-size="42" textLength="650" lengthAdjust="spacingAndGlyphs">PRIMING THE</text>
+	<text x="450" y="235" text-anchor="middle" fill="#ecede3" font-family="sans-serif" font-size="100" font-weight="700" textLength="740" lengthAdjust="spacingAndGlyphs">CHARGE</text>
+	<text x="450" y="1170" text-anchor="middle" fill="#ecede3" font-family="sans-serif" font-size="25" textLength="610" lengthAdjust="spacingAndGlyphs">A GRAPHIC NOVEL</text>
+	<text x="450" y="1250" text-anchor="middle" fill="#b6c5c1" font-family="sans-serif" font-size="17" textLength="610" lengthAdjust="spacingAndGlyphs">PARKER DAVIS · TOM EDWARDS</text>
+</svg>

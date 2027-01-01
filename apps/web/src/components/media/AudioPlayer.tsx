@@ -402,7 +402,7 @@ export default function AudioPlayer({
 				tabIndex={-1}
 				onKeyDown={onKeyDown}
 				data-testid="audio-player"
-				className="flex h-full min-h-0 w-full flex-col gap-2 focus-visible:outline-primary/50 sm:gap-4"
+				className="flex min-h-full w-full min-w-0 flex-col gap-1 rounded-lg bg-base-100 px-3 py-2 text-base-content focus-visible:outline-primary/50"
 			>
 				{/* Bar-driven mode renders no element — the bar owns the one <audio>. */}
 				{!persistent && (
@@ -415,34 +415,37 @@ export default function AudioPlayer({
 				<StageIdentity type="music" title={title} creator={creator} thumbnail={thumbnail} />
 
 				{/*
-				 * The stage's hero: the waveform IS the page's reading surface here, the
-				 * playhead and the hover time it carries are the shared SeekBar's, and
-				 * filling the media frame's profile is the composition's own flex. On a
-				 * phone the hero does not stand — a box two hundred pixels tall holds no
-				 * reading surface — and the transport's strip carries the shape instead;
-				 * it stands only while the aside is open, because the drawer needs an
-				 * area to cover and the words need somewhere to scroll.
+				 * The waveform IS the page's reading surface here: one scrubber whose
+				 * height follows the space the stage gives it (`flex-1`, floored at a
+				 * compact band on a narrow 16:9 stage so the transport below it never
+				 * drops out of the frame). Opening the aside gives the drawer a floor to
+				 * read in, and the frame's own scroll area takes any overflow.
 				 *
 				 * ⭐ The aside is an overlay inside this row, not a column beside it
 				 * (Parker, 2026-10-19): its height is the waveform area's rather than the
-				 * lyrics', so the media card is the same size whatever the song's words
-				 * fill. Nothing here may let the aside make this row grow.
+				 * lyrics', so the words never push the page around.
 				 */}
 				<div
-					className={`relative min-h-0 min-w-0 flex-1 overflow-hidden ${
-						aside != null && asideShown ? "block max-sm:min-h-[45vh]" : "hidden"
-					} sm:block`}
+					className={
+						aside != null && asideShown
+							? "relative min-h-36 w-full min-w-0 flex-1 overflow-hidden"
+							: "relative min-h-6 w-full min-w-0 flex-1 overflow-hidden"
+					}
 				>
-					<SeekBar
-						position={progress}
-						duration={duration}
-						onSeek={seekTo}
-						label="Seek audio"
-						stretch
-						track={
-							<WaveformDisplay peaks={peaks} progress={duration > 0 ? progress / duration : 0} />
-						}
-					/>
+					{/* Inset by offsets rather than percentage height so the scrubber fills
+					    this row even while the player sizes itself by `min-h-full`. */}
+					<div className="absolute inset-0">
+						<SeekBar
+							position={progress}
+							duration={duration}
+							onSeek={seekTo}
+							label="Seek audio"
+							stretch
+							track={
+								<WaveformDisplay peaks={peaks} progress={duration > 0 ? progress / duration : 0} />
+							}
+						/>
+					</div>
 					{aside != null && (
 						<AsideDrawer label="Lyrics" open={asideShown} onClose={() => setAsideShown(false)}>
 							{aside}
@@ -453,26 +456,10 @@ export default function AudioPlayer({
 				{/*
 				 * The transport, at the stage's foot — the shared row (`StageTransport`),
 				 * with the play cluster centered between the times and this player's own
-				 * controls at the right: the lyrics toggle when the Work carries words,
-				 * then volume. The waveform strip above it is the phone's, where the hero
-				 * does not stand.
+				 * controls: the lyrics toggle when the Work carries words, then volume.
+				 * `StageTransport` stacks them on its own measured width.
 				 */}
-				<div className="flex w-full flex-col gap-2 sm:gap-3">
-					<div className="min-w-0 sm:hidden">
-						<SeekBar
-							position={progress}
-							duration={duration}
-							onSeek={seekTo}
-							label="Seek audio"
-							track={
-								<WaveformDisplay
-									peaks={peaks}
-									progress={duration > 0 ? progress / duration : 0}
-									height={48}
-								/>
-							}
-						/>
-					</div>
+				<div className="flex w-full min-w-0 shrink-0 flex-col">
 					<StageTransport
 						progress={progress}
 						duration={duration}
@@ -488,9 +475,7 @@ export default function AudioPlayer({
 										onToggle={() => setAsideShown((o) => !o)}
 									/>
 								)}
-								<div className="hidden sm:block">
-									<VolumeControl collapsible size="xs" />
-								</div>
+								<VolumeControl collapsible size="xs" />
 							</>
 						}
 					/>

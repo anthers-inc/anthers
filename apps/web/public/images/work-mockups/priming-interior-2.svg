@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1350" viewBox="0 0 900 1350" role="img" aria-labelledby="title description">
+	<title id="title">Comic interior layout, six-panel grid</title>
+	<desc id="description">Six bordered panels in two columns and three rows mixing starfields, close-ups, and conversation balloons.</desc>
+	<rect width="900" height="1350" fill="#ecede3"/>
+	<g stroke="#0b141b" stroke-width="5">
+		<rect x="48" y="48" width="390" height="396" fill="#2e5159"/>
+		<rect x="462" y="48" width="390" height="396" fill="#101d25"/>
+		<rect x="48" y="468" width="390" height="396" fill="#c6d8ce"/>
+		<rect x="462" y="468" width="390" height="396" fill="#182b34"/>
+		<rect x="48" y="888" width="390" height="414" fill="#182b34"/>
+		<rect x="462" y="888" width="390" height="414" fill="#2e5159"/>
+	</g>
+	<circle cx="140" cy="110" r="3" fill="#ecede3"/><circle cx="380" cy="150" r="4" fill="#d9b66f"/>
+	<path d="M70 444L170 210L250 330L330 180L438 360V444Z" fill="#101d25"/>
+	<path d="M70 444L200 290L290 444Z" fill="#0b141b"/>
+	<rect x="72" y="72" width="210" height="48" fill="#ecede3" stroke="#0b141b" stroke-width="3"/>
+	<text x="88" y="103" fill="#101d25" font-family="sans-serif" font-size="18" font-weight="700">KESTREL BERTH 04</text>
+	<circle cx="657" cy="230" r="118" fill="#d9b66f"/>
+	<circle cx="700" cy="196" r="106" fill="#101d25"/>
+	<circle cx="570" cy="110" r="3" fill="#c6d8ce"/><circle cx="810" cy="90" r="3" fill="#c6d8ce"/><circle cx="795" cy="380" r="2.5" fill="#d9b66f"/>
+	<g fill="#c6d8ce">
+		<circle cx="657" cy="230" r="2"/><circle cx="610" cy="310" r="2"/><circle cx="740" cy="330" r="2"/>
+	</g>
+	<path d="M90 530c40-30 120-30 160 0v150c-30 44-130 44-160 0Z" fill="#ecede3" stroke="#0b141b" stroke-width="4"/>
+	<path d="M230 564h110" stroke="#0b141b" stroke-width="6" stroke-linecap="round"/>
+	<path d="M96 700c30-40 120-40 150 0l24 164H72Z" fill="#182b34"/>
+	<ellipse cx="330" cy="600" rx="88" ry="56" fill="#ecede3" stroke="#0b141b" stroke-width="4"/>
+	<path d="M278 644l-24 34 50-22Z" fill="#ecede3" stroke="#0b141b" stroke-width="4"/>
+	<g stroke="#182b34" stroke-width="5" stroke-linecap="round">
+		<line x1="272" y1="586" x2="388" y2="586"/><line x1="286" y1="606" x2="374" y2="606"/>
+	</g>
+	<rect x="492" y="498" width="330" height="180" fill="#101d25"/>
+	<g stroke="#2e5159" stroke-width="6">
+		<line x1="500" y1="678" x2="570" y2="500"/><line x1="650" y1="678" x2="657" y2="500"/><line x1="814" y1="678" x2="744" y2="500"/>
+	</g>
+	<rect x="620" y="530" width="74" height="120" fill="#2e5159"/>
+	<rect x="630" y="544" width="54" height="36" fill="#d9b66f"/>
+	<ellipse cx="700" cy="782" rx="118" ry="54" fill="#ecede3" stroke="#0b141b" stroke-width="4"/>
+	<path d="M760 828l20 28-52-26Z" fill="#ecede3" stroke="#0b141b" stroke-width="4"/>
+	<g stroke="#182b34" stroke-width="5" stroke-linecap="round">
+		<line x1="618" y1="770" x2="782" y2="770"/><line x1="640" y1="790" x2="760" y2="790"/>
+	</g>
+	<rect x="48" y="888" width="390" height="414" fill="none"/>
+	<rect x="76" y="916" width="334" height="200" fill="#101d25" stroke="#c6d8ce" stroke-width="6"/>
+	<path d="M76 1096L150 1000L210 1060L290 968L410 1080V1116H76Z" fill="#2e5159"/>
+	<circle cx="320" cy="956" r="26" fill="#d9b66f"/>
+	<path d="M170 1302c16-110 44-150 76-150s60 40 76 150Z" fill="#050a0e"/>
+	<circle cx="246" cy="1134" r="26" fill="#050a0e"/>
+	<rect x="490" y="916" width="334" height="150" rx="12" fill="#101d25" stroke="#0b141b" stroke-width="4"/>
+	<g fill="#d9b66f">
+		<rect x="514" y="940" width="86" height="14" rx="4"/><rect x="514" y="966" width="140" height="14" rx="4"/><rect x="514" y="992" width="110" height="14" rx="4"/>
+	</g>
+	<circle cx="780" cy="982" r="24" fill="#c6d8ce"/>
+	<ellipse cx="657" cy="1180" rx="136" ry="64" fill="#ecede3" stroke="#0b141b" stroke-width="4"/>
+	<g stroke="#182b34" stroke-width="6" stroke-linecap="round">
+		<line x1="564" y1="1164" x2="750" y2="1164"/><line x1="590" y1="1186" x2="724" y2="1186"/><line x1="614" y1="1208" x2="700" y2="1208"/>
+	</g>
+</svg>

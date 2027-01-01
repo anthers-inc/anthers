@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1350" viewBox="0 0 900 1350" role="img" aria-labelledby="title description">
+	<title id="title">Comic interior layout, nine-panel quiet montage</title>
+	<desc id="description">Nine square-grid panels trace small domestic moments on a transport ship, ending on a bright doorway.</desc>
+	<rect width="900" height="1350" fill="#ecede3"/>
+	<g stroke="#0b141b" stroke-width="5">
+		<rect x="48" y="66" width="252" height="390" fill="#c6d8ce"/>
+		<rect x="324" y="66" width="252" height="390" fill="#101d25"/>
+		<rect x="600" y="66" width="252" height="390" fill="#2e5159"/>
+		<rect x="48" y="480" width="252" height="390" fill="#182b34"/>
+		<rect x="324" y="480" width="252" height="390" fill="#ecede3"/>
+		<rect x="600" y="480" width="252" height="390" fill="#c6d8ce"/>
+		<rect x="48" y="894" width="252" height="390" fill="#2e5159"/>
+		<rect x="324" y="894" width="252" height="390" fill="#182b34"/>
+		<rect x="600" y="894" width="252" height="390" fill="#d9b66f"/>
+	</g>
+	<rect x="86" y="108" width="176" height="140" fill="#101d25"/>
+	<circle cx="236" cy="140" r="18" fill="#d9b66f"/>
+	<rect x="72" y="352" width="204" height="18" fill="#182b34"/>
+	<path d="M128 304h64v48h-64Z" fill="#ecede3" stroke="#0b141b" stroke-width="4"/>
+	<path d="M192 314h16a12 12 0 0 1 0 24h-16" fill="none" stroke="#0b141b" stroke-width="4"/>
+	<path d="M144 284c-10-18 10-26 0-44M172 284c-10-18 10-26 0-44" fill="none" stroke="#2e5159" stroke-width="4" stroke-linecap="round"/>
+	<circle cx="450" cy="240" r="78" fill="#182b34" stroke="#c6d8ce" stroke-width="10"/>
+	<circle cx="450" cy="240" r="44" fill="#101d25"/>
+	<circle cx="468" cy="226" r="14" fill="#c6d8ce"/>
+	<g fill="#d9b66f">
+		<rect x="628" y="96" width="196" height="10"/><rect x="628" y="126" width="160" height="10"/><rect x="628" y="156" width="180" height="10"/>
+	</g>
+	<rect x="628" y="212" width="196" height="216" fill="#101d25"/>
+	<g fill="#2e5159">
+		<rect x="644" y="240" width="52" height="32"/><rect x="708" y="240" width="52" height="32"/><rect x="772" y="240" width="36" height="32"/>
+		<rect x="644" y="288" width="96" height="24"/><rect x="644" y="326" width="130" height="24"/>
+	</g>
+	<rect x="644" y="380" width="90" height="28" fill="#d9b66f"/>
+	<circle cx="174" cy="620" r="78" fill="#ecede3"/>
+	<line x1="174" y1="620" x2="174" y2="570" stroke="#0b141b" stroke-width="7" stroke-linecap="round"/>
+	<line x1="174" y1="620" x2="214" y2="640" stroke="#0b141b" stroke-width="7" stroke-linecap="round"/>
+	<circle cx="174" cy="620" r="8" fill="#0b141b"/>
+	<path d="M74 850h200M86 810h176" stroke="#b6c5c1" stroke-width="4"/>
+	<rect x="350" y="740" width="200" height="16" fill="#182b34"/>
+	<path d="M398 740h104l-14-64h-76Z" fill="#c6d8ce" stroke="#0b141b" stroke-width="4"/>
+	<path d="M450 676v-64M450 640c-28-8-44-30-36-52 22 2 38 20 36 52Zm0 10c28-10 44-32 36-54-22 2-38 22-36 54Z" fill="#2e5159" stroke="#182b34" stroke-width="3"/>
+	<circle cx="726" cy="660" r="84" fill="#ecede3"/>
+	<path d="M680 660c0-60 90-60 90 0v60h-90Z" fill="#182b34"/>
+	<path d="M700 640h50v30h-50Z" fill="#d9b66f"/>
+	<rect x="74" y="930" width="200" height="180" fill="#101d25"/>
+	<g fill="#d9b66f">
+		<rect x="92" y="1060" width="12" height="50"/><rect x="114" y="1020" width="14" height="90"/><rect x="138" y="1044" width="12" height="66"/><rect x="162" y="992" width="16" height="118"/><rect x="190" y="1030" width="12" height="80"/><rect x="214" y="1004" width="14" height="106"/>
+	</g>
+	<path d="M74 1180h200v104H74Z" fill="#182b34"/>
+	<rect x="386" y="960" width="128" height="250" fill="#2e5159" stroke="#0b141b" stroke-width="5"/>
+	<circle cx="492" cy="1090" r="9" fill="#d9b66f"/>
+	<path d="M386 960l-30 30v220h30Z" fill="#101d25"/>
+	<rect x="630" y="924" width="192" height="330" fill="#ecede3"/>
+	<path d="M664 1254V960h124v294" fill="none" stroke="#101d25" stroke-width="10"/>
+	<path d="M690 1254V988h72v266Z" fill="#c6d8ce"/>
+	<path d="M694 1254l-52 30h162l-42-30Z" fill="#ecede3"/>
+</svg>

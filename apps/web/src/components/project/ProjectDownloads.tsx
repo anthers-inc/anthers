@@ -51,6 +51,7 @@ export default function ProjectDownloads({
 
 	// Group by platform for multi-platform deliverables (games / software).
 	const showPlatform = contentType === "game" || contentType === "software";
+	const showVersion = assets.some((a) => a.version);
 	const grouped = showPlatform
 		? assets.reduce<Record<string, Asset[]>>((acc, asset) => {
 				const key = asset.platform || "other";
@@ -61,17 +62,34 @@ export default function ProjectDownloads({
 		: { downloads: assets };
 
 	return (
-		<div>
-			<h2 className={`${WORK_DETAILS_HEADING_CLASS} mb-4`}>Downloads</h2>
-			<div className="overflow-x-auto">
-				<table className="table table-sm">
-					<thead>
+		<div className="@container/downloads min-w-0">
+			<h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-base-content/70">
+				Downloads
+			</h2>
+			<div className="max-w-full overflow-x-auto">
+				<table className="table table-sm w-full table-fixed">
+					<thead className="text-xs">
 						<tr>
-							{showPlatform && <th>Platform</th>}
-							<th>File</th>
-							<th>Size</th>
-							{assets.some((a) => a.version) && <th>Version</th>}
-							<th></th>
+							{showPlatform && (
+								<th scope="col" className="w-17 whitespace-nowrap px-1 py-1">
+									Platform
+								</th>
+							)}
+							<th scope="col" className="px-1 py-1">
+								File
+							</th>
+							<th scope="col" className="w-15 whitespace-nowrap px-1 py-1">
+								Size
+							</th>
+							{showVersion && (
+								<th
+									scope="col"
+									className="w-15 whitespace-nowrap px-1 py-1 @max-sm/downloads:hidden"
+								>
+									Version
+								</th>
+							)}
+							<th scope="col" className="w-27 px-1 py-1"></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -79,17 +97,36 @@ export default function ProjectDownloads({
 							platformAssets.map((asset) => (
 								<tr key={asset.id}>
 									{showPlatform && (
-										<td className="font-medium">{PLATFORM_LABELS[platform] ?? platform}</td>
+										<td className="px-1 py-1 font-medium">
+											<span
+												className="block truncate"
+												title={PLATFORM_LABELS[platform] ?? platform}
+											>
+												{PLATFORM_LABELS[platform] ?? platform}
+											</span>
+										</td>
 									)}
-									<td>{asset.filename}</td>
-									<td className="text-base-content/60">{formatSize(asset.fileSize ?? 0)}</td>
-									{assets.some((a) => a.version) && (
-										<td className="text-base-content/60">{asset.version}</td>
+									<td className="px-1 py-1">
+										<span className="line-clamp-2 leading-4 wrap-anywhere" title={asset.filename}>
+											{asset.filename}
+										</span>
+									</td>
+									<td className="whitespace-nowrap px-1 py-1 text-base-content/60">
+										<span className="block truncate" title={formatSize(asset.fileSize ?? 0)}>
+											{formatSize(asset.fileSize ?? 0)}
+										</span>
+									</td>
+									{showVersion && (
+										<td className="whitespace-nowrap px-1 py-1 text-base-content/60 @max-sm/downloads:hidden">
+											<span className="block truncate" title={asset.version ?? undefined}>
+												{asset.version}
+											</span>
+										</td>
 									)}
-									<td>
+									<td className="px-1 py-1">
 										<button
 											type="button"
-											className="btn btn-sm btn-primary"
+											className="btn btn-sm btn-primary px-1.5"
 											onClick={async () => {
 												try {
 													// A grant first. Delivery checks it, it names this one file, and it
@@ -120,7 +157,7 @@ export default function ProjectDownloads({
 												}
 											}}
 										>
-											<ArrowDownTrayIcon className="w-4 h-4" />
+											<ArrowDownTrayIcon className="w-4 h-4 shrink-0" />
 											Download
 										</button>
 									</td>

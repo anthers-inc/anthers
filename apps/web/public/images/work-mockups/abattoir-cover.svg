@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title description">
+	<title id="title">Abattoir of You and I game artwork</title>
+	<desc id="description">Hand-drawn cream lettering and curling rose-colored shapes on a near-black burgundy field.</desc>
+	<rect width="1600" height="900" fill="#190d16"/>
+	<g fill="none" stroke="#a53b68" stroke-width="32" stroke-linecap="round" opacity=".85">
+		<path d="M1180 50C1480 160 1370 390 1160 280C980 190 940 420 1120 510C1310 610 1460 460 1510 690"/>
+		<path d="M180 810C40 600 170 430 360 540C550 650 620 490 540 340"/>
+	</g>
+	<g fill="none" stroke="#eee2d3" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+		<path d="M250 420L350 130L430 420M290 320H400M510 140V430M510 270C650 120 750 240 700 340C650 440 510 380 510 270ZM800 160V430M780 170C940 80 1050 220 960 300C880 370 780 330 780 170ZM1080 160V430M1080 160H1250M1080 290H1210"/>
+		<path d="M300 650L380 500L450 650M520 510V680M500 520C620 450 710 540 660 610C610 680 500 650 500 520ZM790 510V680M780 520C900 450 1010 550 940 620C870 690 780 640 780 520ZM1090 520L1170 670L1250 500"/>
+	</g>
+	<g fill="#d77b9b" opacity=".65">
+		<circle cx="200" cy="170" r="7"/><circle cx="1430" cy="160" r="5"/><circle cx="1330" cy="780" r="8"/><circle cx="690" cy="90" r="4"/><circle cx="100" cy="700" r="4"/>
+	</g>
+</svg>

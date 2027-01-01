@@ -177,9 +177,14 @@ test("a creator creates, releases and re-gates a Work from the Creator side", as
 	// Release appears on the far side of create, in the byline under the media, at a URL
 	// that can be linked to — the Work's own page is the editing surface (the kinds pass).
 	await expect(page.getByText("Unreleased", { exact: true })).toBeVisible();
-	// The Details tab carries the tags that describe the Work; the description is prose
-	// under the byline and the dates live in the byline (Parker, 2026-12-28).
-	await expect(page.getByRole("tabpanel", { name: "Details" }).locator("h3")).toHaveText(["Tags"]);
+	// Details leads with Type and Access in its definition list, then the named Tags and
+	// Accessibility sections; the description and dates live in their spread slots.
+	const detailsPanel = page.getByRole("tabpanel", { name: "Details" });
+	await expect(detailsPanel.locator("dt")).toHaveText(["Type", "Access"]);
+	await expect(detailsPanel.getByRole("region").getByRole("heading")).toHaveText([
+		"Tags",
+		"Accessibility",
+	]);
 
 	// ── Unrated, and therefore unreleasable ─────────────────────────────────
 	// A Work is born `unrated` and the server refuses to release one (`maturity_undeclared`),
@@ -260,8 +265,10 @@ test("a creator creates, releases and re-gates a Work from the Creator side", as
 
 	// The body, in the media management card's editor. Release refuses a Work whose
 	// writing is empty (`text_missing`), and a writing Work's body is its deliverable.
+	// Focus the editable surface inside the stage's scroller rather than clicking a
+	// center point that sticky toolbars and the stage's clip can cover.
 	await page.getByRole("button", { name: "Edit Body" }).click();
-	await page.locator(".tiptap").click();
+	await page.locator(".tiptap").focus();
 	await page.keyboard.type("A release walk's only sentence.");
 	await page.getByRole("button", { name: "Save Body" }).click();
 
@@ -404,9 +411,14 @@ test("releasing from the Work's page settles the status line and confirms it", a
 	await page.getByLabel("Anthers Release Date").fill("2020-01-01T09:00");
 	await page.getByRole("button", { name: "Save Title and Dates" }).click();
 
-	// The status line takes the release's words and the tick plays once for the arrival.
-	await expect(page.getByText(/^Released [A-Z][a-z]+ \d/)).toBeVisible({ timeout: 15_000 });
-	await expect(page.locator(".animate-tick")).toHaveCount(1);
+	// The identity card's release dates flip to Released with the date on a confirmed
+	// release, and the tick plays once for the arrival.
+	const tick = page.locator(".animate-tick");
+	await expect(tick).toHaveCount(1);
+	await expect(tick.locator("dt")).toHaveText("Released");
+	await expect(tick.locator("dd").first()).toContainText(/^[A-Z][a-z]+ \d{1,2}, \d{4}/, {
+		timeout: 15_000,
+	});
 	// The confirmation sits beside the access chip and fades out on its own.
 	const confirmation = page.getByRole("status").filter({ hasText: /^Released$/ });
 	await expect(confirmation).toBeVisible();

@@ -142,6 +142,7 @@ const ResumeSignupPage = lazy(() => import("./pages/ResumeSignupPage"));
 const SignupPage = lazy(() => import("./pages/SignupPage"));
 const WelcomePage = lazy(() => import("./pages/WelcomePage"));
 const WorkPage = lazy(() => import("./pages/WorkPage"));
+const WorkLayoutMockupsPage = lazy(() => import("./pages/WorkLayoutMockupsPage"));
 const SharedWorkPage = lazy(() => import("./pages/SharedWorkPage"));
 const AuthCallbackPage = lazy(() => import("./pages/AuthCallbackPage"));
 const EmbedWorkPage = lazy(() => import("./pages/EmbedWorkPage"));
@@ -207,6 +208,9 @@ export default function App() {
 				this route never interprets the token itself.
 			*/}
 				<Route path="/embed/:token" element={<EmbedWorkPage />} />
+
+				{/* Layout exploration renders without production navigation or account state. */}
+				<Route path="/work-layout-mockups" element={<WorkLayoutMockupsPage />} />
 
 				{/* The phone's sign-in callback. A packaged shell asked the system browser for this
 				    URL and the browser comes back to it; when app-link verification does not take

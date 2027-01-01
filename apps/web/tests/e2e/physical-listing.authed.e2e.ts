@@ -106,7 +106,7 @@ test("a physical good's fields are edited on its storefront", async ({ page, con
 	await page.locator("#work-media-area").getByRole("button", { name: "Edit Details" }).click();
 	await page.getByRole("textbox", { name: "Details" }).fill("Ships in a padded box.");
 	await page.getByRole("button", { name: "Save Details" }).click();
-	await page.getByRole("button", { name: "Done" }).click();
+	await page.getByRole("button", { name: "Done", exact: true }).click();
 
 	// Shipping: the pencil in the policy block opens it.
 	await page.getByRole("button", { name: "Edit Shipping cost" }).click();
@@ -160,7 +160,7 @@ test("a physical good's fields are edited on its storefront", async ({ page, con
 	await expect(page.getByRole("button", { name: "Photo 2 is the cover" })).toBeVisible({
 		timeout: 15_000,
 	});
-	await page.getByRole("button", { name: "Done" }).click();
+	await page.getByRole("button", { name: "Done", exact: true }).click();
 
 	// The carousel returns, with the cover first.
 	await expect(page.getByRole("img", { name: "Mug back" })).toBeVisible({ timeout: 15_000 });
@@ -181,7 +181,7 @@ test("a physical good's fields are edited on its storefront", async ({ page, con
 	await expect(page.getByRole("textbox", { name: "Details" })).toHaveValue(
 		"Ships in a padded box.",
 	);
-	await page.getByRole("button", { name: "Done" }).click();
+	await page.getByRole("button", { name: "Done", exact: true }).click();
 
 	// A removal is confirmed first, and the remaining picture carries the cover.
 	await page.getByRole("button", { name: "Edit photos" }).click();

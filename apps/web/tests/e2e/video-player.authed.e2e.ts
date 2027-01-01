@@ -92,88 +92,152 @@ test("the chrome is ours, not the browser's", async ({ page }) => {
 });
 
 /*
- * 🚨 **The phone width is its own geometry, and no test above measures it.** At 390 the
- * Work page's 16:9 stage is 183px tall; the chapter rail in the same flex column is
- * 105px of that, so the picture collapsed into the 78px left over with the transport
- * painted across it — while every other test here, at the desktop default width, saw a
- * picture with room to spare. The rail stays from `sm` up, where the stage has the
- * height for it, and the phone's stage belongs to the picture and its transport (the
- * listened players' stage drops its waveform on a phone for the same reason).
+ * 🚨 **Chapter rail geometry follows the player's own container width, not the viewport's.**
+ * Inside the page's fixed stage the rail returns at `@[30rem]` of player container width:
+ * a wide desktop viewport whose sidebar and side tracks leave the center track narrower
+ * than 30rem is in compact mode just as a phone is. Compact players give the whole stage
+ * to the picture and its transport (the 19rem minimum stage floor keeps a phone's stage
+ * tall enough for both); players at or above 30rem split the stage between picture and
+ * rail, with the rail directly beneath the picture and the transport at the picture's foot.
  */
-test("the picture fills the stage at a phone width, and the controls sit at its foot", async ({
+test("the chapter list follows player width and the picture fills its stage with controls at its foot", async ({
 	page,
 }) => {
-	// The desktop shape this must not disturb: the chapter rail still rides under the
-	// picture inside the stage, and the picture keeps the height that rail leaves it.
-	await page.setViewportSize({ width: 1440, height: 900 });
+	const measure = () =>
+		page.evaluate(() => {
+			const box = (selector: string) => {
+				const r = document.querySelector(selector)?.getBoundingClientRect();
+				return r ? { top: r.top, bottom: r.bottom, width: r.width, height: r.height } : null;
+			};
+			const list = document.querySelector("[data-testid=chapter-list]");
+			return {
+				stage: box("[data-media-stage]"),
+				section: box("section[aria-label='Video player']"),
+				video: box("video"),
+				controls: box("[data-testid=video-controls]"),
+				chapters: box("[data-testid=chapter-list]"),
+				railWrapperDisplay: list?.parentElement
+					? getComputedStyle(list.parentElement).display
+					: null,
+			};
+		});
+
+	// Full chapter list mode: choose a wide enough viewport that the player's own
+	// container reaches 30rem even with the sidebar and both spread rails open.
+	await page.setViewportSize({ width: 2200, height: 1200 });
 	await openPlayer(page);
-
-	const desktop = await page.evaluate(() => {
-		const box = (selector: string) => {
-			const r = document.querySelector(selector)?.getBoundingClientRect();
-			return r ? { top: r.top, bottom: r.bottom, width: r.width, height: r.height } : null;
-		};
-		return {
-			section: box("section[aria-label='Video player']"),
-			video: box("video"),
-			chapters: box("[data-testid=chapter-list]"),
-		};
-	});
-	expect(desktop.chapters, "the chapter rail is gone at the desktop width").not.toBeNull();
+	const wide = await measure();
+	expect(wide.stage, "the wide media stage").not.toBeNull();
+	expect(wide.section, "the wide player section").not.toBeNull();
+	expect(wide.video, "the wide video element").not.toBeNull();
+	expect(wide.controls, "the wide controls bar").not.toBeNull();
+	expect(wide.chapters, "the wide chapter rail box").not.toBeNull();
 	expect(
-		Math.abs(desktop.section!.height - desktop.video!.height - desktop.chapters!.height),
-		"the desktop stage no longer splits between the picture and its chapter rail",
-	).toBeLessThanOrEqual(2);
-	expect(
-		Math.abs(desktop.video!.bottom - desktop.chapters!.top),
-		"the chapter rail no longer sits under the picture",
-	).toBeLessThanOrEqual(2);
-
-	// And the phone: the picture takes the whole stage, the controls stand at its foot,
-	// and the chapter rail is out of the picture's column.
-	await page.setViewportSize({ width: 390, height: 844 });
-
-	const geometry = await page.evaluate(() => {
-		const box = (selector: string) => {
-			const r = document.querySelector(selector)?.getBoundingClientRect();
-			return r ? { top: r.top, bottom: r.bottom, width: r.width, height: r.height } : null;
-		};
-		return {
-			stage: box("[data-media-stage]"),
-			section: box("section[aria-label='Video player']"),
-			video: box("video"),
-			controls: box("[data-testid=video-controls]"),
-		};
-	});
-	expect(geometry.stage, "the media stage").not.toBeNull();
-	expect(geometry.section, "the player section").not.toBeNull();
-	expect(geometry.video, "the video element").not.toBeNull();
-	expect(geometry.controls, "the controls bar").not.toBeNull();
+		wide.section!.width,
+		`the wide player's own container is ${wide.section!.width}px — below 30rem (480px)`,
+	).toBeGreaterThanOrEqual(480);
+	await expect(page.getByTestId("chapter-list")).toBeVisible();
+	await expect(
+		page.getByTestId("chapter-list").getByRole("button", { name: /The good part/ }),
+	).toBeVisible();
+	expect(wide.railWrapperDisplay, "the wide chapter rail wrapper is rendered").not.toBe("none");
 
 	expect(
-		Math.abs(geometry.video!.height - geometry.stage!.height),
-		`the picture is ${geometry.video!.height}px in a ${geometry.stage!.height}px stage — it collapsed into a strip`,
+		Math.abs(wide.section!.height - wide.video!.height - wide.chapters!.height),
+		"the wide stage no longer splits between the picture and its chapter rail",
 	).toBeLessThanOrEqual(2);
 	expect(
-		Math.abs(geometry.video!.width - geometry.stage!.width),
-		`the picture is ${geometry.video!.width}px wide in a ${geometry.stage!.width}px stage`,
+		Math.abs(wide.video!.bottom - wide.chapters!.top),
+		"the chapter rail no longer sits directly under the picture",
 	).toBeLessThanOrEqual(2);
 	expect(
-		Math.abs(geometry.video!.bottom - geometry.stage!.bottom),
-		"the picture's foot is not the stage's foot",
+		Math.abs(wide.chapters!.bottom - wide.section!.bottom),
+		"the chapter rail does not reach the foot of the player section",
 	).toBeLessThanOrEqual(2);
 	expect(
-		Math.abs(geometry.controls!.bottom - geometry.stage!.bottom),
-		`the controls end at ${geometry.controls!.bottom}px, not the stage's ${geometry.stage!.bottom}px foot`,
+		Math.abs(wide.video!.width - wide.section!.width),
+		"the wide picture stopped spanning the player width",
 	).toBeLessThanOrEqual(2);
 	expect(
-		Math.abs(geometry.controls!.width - geometry.stage!.width),
-		"the controls bar stopped spanning the stage",
+		Math.abs(wide.controls!.bottom - wide.video!.bottom),
+		"the controls bar is not at the picture's foot above the chapter rail",
 	).toBeLessThanOrEqual(2);
-	expect(geometry.controls!.top, "the controls cover the whole picture").toBeGreaterThan(
-		geometry.video!.top,
+	expect(wide.controls!.top, "the controls cover the whole wide picture").toBeGreaterThan(
+		wide.video!.top,
 	);
-	await expect(page.getByTestId("chapter-list")).toBeHidden();
+
+	// Compact mode: 1440's center track and a 390 phone both leave the player's own
+	// container narrower than 30rem, so the rail leaves the picture's column entirely.
+	for (const viewport of [
+		{ width: 1440, height: 900 },
+		{ width: 390, height: 844 },
+	]) {
+		await page.setViewportSize(viewport);
+		await expect(page.getByTestId("chapter-list")).toBeHidden();
+		const geometry = await measure();
+		expect(geometry.stage, `the media stage at ${viewport.width}`).not.toBeNull();
+		expect(geometry.section, `the player section at ${viewport.width}`).not.toBeNull();
+		expect(geometry.video, `the video element at ${viewport.width}`).not.toBeNull();
+		expect(geometry.controls, `the controls bar at ${viewport.width}`).not.toBeNull();
+		const stage = geometry.stage!;
+		const section = geometry.section!;
+		const video = geometry.video!;
+		const controls = geometry.controls!;
+
+		expect(
+			section.width,
+			`the player container at ${viewport.width} is ${section.width}px — not compact (< 30rem)`,
+		).toBeLessThan(480);
+		expect(geometry.chapters).not.toBeNull();
+		expect(
+			geometry.railWrapperDisplay,
+			`chapter rail wrapper still renders at ${viewport.width}`,
+		).toBe("none");
+		expect(
+			geometry.chapters!.height,
+			`chapter rail still takes ${geometry.chapters!.height}px of height at ${viewport.width}`,
+		).toBe(0);
+
+		// The 19rem compact fill floor holds the stage at 304px (or taller) and the video
+		// fills it edge to edge rather than collapsing into a 16:9 strip.
+		expect(stage.height, `the stage's 19rem floor at ${viewport.width}`).toBeGreaterThanOrEqual(
+			303,
+		);
+		expect(
+			Math.abs(video.height - stage.height),
+			`the picture is ${video.height}px in a ${stage.height}px stage — it collapsed into a strip`,
+		).toBeLessThanOrEqual(2);
+		expect(
+			Math.abs(video.width - stage.width),
+			`the picture is ${video.width}px wide in a ${stage.width}px stage`,
+		).toBeLessThanOrEqual(2);
+		expect(
+			Math.abs(video.top - stage.top),
+			"the picture's top is not the stage's top",
+		).toBeLessThanOrEqual(2);
+		expect(
+			Math.abs(video.bottom - stage.bottom),
+			"the picture's foot is not the stage's foot",
+		).toBeLessThanOrEqual(2);
+		expect(
+			Math.abs(controls.bottom - stage.bottom),
+			`the controls end at ${controls.bottom}px, not the stage's ${stage.bottom}px foot`,
+		).toBeLessThanOrEqual(2);
+		expect(
+			Math.abs(controls.width - stage.width),
+			"the controls bar stopped spanning the stage",
+		).toBeLessThanOrEqual(2);
+		expect(controls.top, "the controls cover the whole picture").toBeGreaterThan(video.top);
+		await expect(page.getByTestId("chapter-list")).toBeHidden();
+	}
+
+	// On the phone the picture's own center is clickable: the rail is gone and the
+	// transport sits at the foot, so a click at the center of the picture plays and pauses.
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.locator("video").click();
+	await expect.poll(async () => (await videoState(page))?.paused).toBe(false);
+	await page.locator("video").click();
+	await expect.poll(async () => (await videoState(page))?.paused).toBe(true);
 });
 
 /*
