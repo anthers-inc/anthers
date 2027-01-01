@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1350" viewBox="0 0 900 1350" role="img" aria-labelledby="title description">
+	<title id="title">Comic interior layout, diagonal action panels</title>
+	<desc id="description">Slanted action panels show a small craft banking through debris above two closing panels.</desc>
+	<rect width="900" height="1350" fill="#0b141b"/>
+	<polygon points="48,48 852,48 852,760 48,940" fill="#101d25" stroke="#ecede3" stroke-width="0"/>
+	<polygon points="48,960 480,868 480,1302 48,1302" fill="#2e5159"/>
+	<polygon points="504,864 852,786 852,1302 504,1302" fill="#c6d8ce"/>
+	<g stroke="#ecede3" stroke-width="12" fill="none">
+		<polygon points="48,48 852,48 852,760 48,940"/>
+		<polygon points="48,960 480,868 480,1302 48,1302"/>
+		<polygon points="504,864 852,786 852,1302 504,1302"/>
+	</g>
+	<g stroke="#2e5159" stroke-width="4" opacity=".8">
+		<line x1="60" y1="200" x2="840" y2="90"/><line x1="60" y1="340" x2="840" y2="230"/><line x1="60" y1="480" x2="840" y2="370"/>
+		<line x1="60" y1="620" x2="840" y2="510"/><line x1="60" y1="760" x2="840" y2="650"/>
+	</g>
+	<circle cx="710" cy="210" r="86" fill="#2e5159"/>
+	<path d="M624 210a86 86 0 0 0 172 0Z" fill="#182b34"/>
+	<g transform="translate(240 360) rotate(-16)">
+		<path d="M-40 40L200 -40 420 -20 470 20 380 70 60 96Z" fill="#182b34" stroke="#050a0e" stroke-width="8"/>
+		<path d="M120 30L-40 -40 60 60Z" fill="#2e5159" stroke="#050a0e" stroke-width="6"/>
+		<path d="M260 34L360 120 200 60Z" fill="#2e5159" stroke="#050a0e" stroke-width="6"/>
+		<path d="M300 -12L370 -6 352 22 290 22Z" fill="#d9b66f"/>
+		<path d="M-38 32L-190 4-40 56Z" fill="#d9b66f"/>
+		<path d="M-38 40L-150 40" stroke="#ecede3" stroke-width="6" stroke-linecap="round"/>
+	</g>
+	<g fill="#b6c5c1" stroke="#0b141b" stroke-width="3">
+		<polygon points="120,150 152,132 176,156 146,180"/>
+		<polygon points="740,470 786,452 802,492 758,508"/>
+		<polygon points="180,650 214,632 236,664 198,680"/>
+		<polygon points="610,590 644,574 660,604 626,618"/>
+	</g>
+	<polygon points="82,86 410,66 404,140 76,160" fill="#ecede3" stroke="#0b141b" stroke-width="4"/>
+	<text x="98" y="122" fill="#101d25" font-family="sans-serif" font-size="23" font-weight="700">HOLD THE LINE.</text>
+	<path d="M70 990L450 904M70 1040L450 954M70 1090L450 1004" stroke="#2e5159" stroke-width="8"/>
+	<path d="M180 1302L226 1080H276L322 1302Z" fill="#101d25"/>
+	<circle cx="251" cy="1062" r="22" fill="#101d25"/>
+	<ellipse cx="688" cy="1030" rx="118" ry="58" fill="#ecede3" stroke="#0b141b" stroke-width="4"/>
+	<path d="M642 1080l-30 34 58-24Z" fill="#ecede3" stroke="#0b141b" stroke-width="4"/>
+	<g stroke="#182b34" stroke-width="6" stroke-linecap="round">
+		<line x1="604" y1="1016" x2="772" y2="1016"/><line x1="626" y1="1038" x2="750" y2="1038"/>
+	</g>
+	<path d="M548 1140h280v130H548Z" fill="#2e5159" stroke="#0b141b" stroke-width="5"/>
+	<g fill="#d9b66f">
+		<rect x="572" y="1164" width="52" height="82"/><rect x="640" y="1148" width="28" height="98"/><rect x="684" y="1178" width="88" height="68"/>
+	</g>
+</svg>

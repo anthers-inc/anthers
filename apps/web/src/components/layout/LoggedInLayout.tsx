@@ -20,7 +20,7 @@ import {
 	ShoppingCartIcon,
 	XMarkIcon,
 } from "@heroicons/react/24/outline";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { CREATOR_NAV, type CreatorNavPlace, isCreatorNavActive } from "../../creator/creator-nav";
 import { useCart } from "../../lib/cart";
 import { creatorUrl } from "../../lib/creator";
@@ -278,7 +278,7 @@ function PhoneTabs({ hidden }: { hidden: boolean }) {
  * (the authenticated one and `PublicShell`'s shared pages) are separate instances, and a
  * choice made on a Work has to survive the move to Library, Discovery or Settings.
  */
-export default function LoggedInLayout() {
+export default function LoggedInLayout({ children }: { children?: ReactNode }) {
 	const { user } = useAuth();
 	const { currentTrack } = useMediaPlayer();
 	/** Whether the player bar is up, which decides how high a floating checklist sits. */
@@ -787,9 +787,7 @@ export default function LoggedInLayout() {
 								phoneTabbed ? "phone-tabs-space" : ""
 							} ${currentTrack ? `pb-16 ${phoneTabbed ? "phone-tabs-space-player" : ""}` : ""}`}
 						>
-							<RouteSuspense>
-								<Outlet />
-							</RouteSuspense>
+							<RouteSuspense>{children ?? <Outlet />}</RouteSuspense>
 						</main>
 					</div>
 				</div>

@@ -112,12 +112,14 @@ export function useSectionEdit<V>({
 	save,
 	disabledSave,
 	disabledReason,
+	onEditStart,
 }: {
 	label: string;
 	saved: V;
 	save: (draft: V) => Promise<void> | void;
 	disabledSave?: (draft: V) => string | undefined;
 	disabledReason?: string;
+	onEditStart?: () => void;
 }): SectionEdit<V> {
 	const [mode, setMode] = useState<"read" | "edit" | "busy">("read");
 	const [draft, setDraft] = useState<V>(saved);
@@ -132,12 +134,14 @@ export function useSectionEdit<V>({
 	saveRef.current = save;
 	const saveRefusal = mode === "busy" ? undefined : disabledSave?.(draft);
 
-	const open = () =>
+	const open = () => {
+		onEditStart?.();
 		keepScroll(anchorRef.current, () => {
 			setDraft(savedRef.current);
 			setError(null);
 			setMode("edit");
 		});
+	};
 	const cancel = () =>
 		keepScroll(anchorRef.current, () => {
 			setDraft(savedRef.current);

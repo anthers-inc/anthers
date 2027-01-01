@@ -193,6 +193,9 @@ test("a ?t address plays from the moment it names, not from the resume", async (
 
 test("the video player carries the chapter list its description segments", async ({ page }) => {
 	await hookCurrentTime(page, "video");
+	// The full list appears only when the player's own container is wide enough to
+	// keep both the picture's clickable center and the transport clear of each other.
+	await page.setViewportSize({ width: 2200, height: 1200 });
 	await page.goto(`/works/${CLIP.slug}-${CLIP.publicId}`);
 	await expect(page.locator("video")).toBeVisible();
 	await expect

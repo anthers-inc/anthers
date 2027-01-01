@@ -244,8 +244,10 @@ test("a comic with guided view off offers no panel mode and still reads as pages
 		// while this runs. What this assertion owns is that a page image is drawn at all —
 		// panel mode is the thing that could have replaced it, and the reset above only
 		// holds until a sibling writes past it.
+		// Page mode draws a two-up spread, so match the spread's first image without a
+		// strict-mode collision with the second page beside it.
 		await expect(
-			page.getByRole("img", { name: /A comic that really turns, page \d+/ }),
+			page.getByRole("img", { name: /A comic that really turns, page \d+/ }).first(),
 		).toBeVisible();
 	} finally {
 		await setGuidedView(true);

@@ -51,6 +51,38 @@ function stubPdf(name: string): { name: string; mimeType: string; buffer: Buffer
 	};
 }
 
+/** The filename's box must be a real target inside the media card's stage, not a zero-width sliver. */
+async function expectInStage(
+	page: import("@playwright/test").Page,
+	label: import("@playwright/test").Locator,
+) {
+	const stage = page.locator("[data-media-stage]");
+	await expect(stage).toBeVisible();
+	await expect(label).toBeVisible();
+	await expect
+		.poll(
+			async () => {
+				await label
+					.evaluate((el) =>
+						el.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" }),
+					)
+					.catch(() => {});
+				const [stageBox, labelBox] = await Promise.all([stage.boundingBox(), label.boundingBox()]);
+				if (!stageBox || !labelBox) return false;
+				return (
+					labelBox.width >= 32 &&
+					labelBox.height >= 12 &&
+					labelBox.x >= stageBox.x &&
+					labelBox.x + labelBox.width <= stageBox.x + stageBox.width + 1 &&
+					labelBox.y >= stageBox.y &&
+					labelBox.y + labelBox.height <= stageBox.y + stageBox.height + 1
+				);
+			},
+			{ timeout: 15_000 },
+		)
+		.toBe(true);
+}
+
 let session = "";
 
 test.afterAll(async () => {
@@ -80,13 +112,38 @@ test("an image Work's set grows, reorders, refuses a non-image, and displays", a
 	// Once the first picture lands the card shows the gallery, so the set editor is the
 	// media manager's Source section rather than the page body.
 	await page.getByRole("button", { name: "Edit Media" }).click();
-	await page.getByRole("tab", { name: "Source" }).click();
-	const source = page.getByRole("tabpanel");
-	await expect(source.getByText(/gallery cover\.png$/)).toBeVisible({ timeout: 30_000 });
+	const sections = page.getByRole("tablist", { name: "Media management sections" });
+	await sections.getByRole("tab", { name: "Source & Versions", exact: true }).click();
+	// The active media management panel is named by its tab, distinct from the Record card's panel.
+	const source = page.getByRole("tabpanel", { name: "Source & Versions", exact: true });
+	await expectInStage(page, source.getByText(/gallery cover\.png$/));
 
 	// A second picture joins by one pick, as an appended row.
 	await source.locator('input[type="file"][multiple]').setInputFiles(stubImage("gallery tail.png"));
 	await expect(source.getByText(/gallery tail\.png$/)).toBeVisible({ timeout: 30_000 });
+	await expectInStage(page, source.getByText(/gallery tail\.png$/));
+
+	// The Done header stays pinned to the stage top while the manager body scrolls inside it.
+	const doneButton = page.getByRole("button", { name: "Done", exact: true });
+	const doneBefore = await doneButton.boundingBox();
+	await page.locator("#work-media-area [data-media-scroll]").evaluate((el) => {
+		el.scrollTop = 200;
+	});
+	const doneAfter = await doneButton.boundingBox();
+	expect(doneBefore && doneAfter && Math.abs(doneAfter.y - doneBefore.y) <= 1).toBe(true);
+
+	// A phone keeps the same Source panel, rows, and Done header inside the media card,
+	// and its section tabs switch by an ordinary click.
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expectInStage(page, source.getByText(/gallery cover\.png$/));
+	await expectInStage(page, source.getByText(/gallery tail\.png$/));
+	const closeSidebar = page.getByRole("button", { name: "Close sidebar" });
+	if (await closeSidebar.isVisible()) await closeSidebar.click();
+	await sections.getByRole("tab", { name: "Delivery", exact: true }).click();
+	await sections.getByRole("tab", { name: "Source & Versions", exact: true }).click();
+	await expect(source.getByText(/gallery cover\.png$/)).toBeVisible();
+	await expect(page.getByRole("button", { name: "Done", exact: true })).toBeVisible();
+	await page.setViewportSize({ width: 1280, height: 720 });
 
 	// The server's set matches the page, and the cover — the legacy column — is the
 	// FIRST image, not the one just added.
@@ -119,19 +176,20 @@ test("an image Work's set grows, reorders, refuses a non-image, and displays", a
 
 	// A PDF is refused legibly, and the set stands exactly as it was.
 	await source.locator('input[type="file"][multiple]').setInputFiles(stubPdf("not-a-picture.pdf"));
-	await expect(page.getByText(/isn't one/)).toBeVisible({ timeout: 30_000 });
+	await expect(source.getByText(/isn't one/)).toBeVisible({ timeout: 30_000 });
 	const still = await db.select().from(workSourceFiles).where(eq(workSourceFiles.workId, row.id));
 	expect(still).toHaveLength(2);
 
 	// The arrangement moves the cover: the tail picture takes the first place. The click
 	// only dispatches the reorder, so the visible list — which reloads only after the
 	// PATCH has answered — is what tells the walk the server has settled.
-	await page
+	await source
 		.getByRole("button", { name: /move gallery tail\.png earlier/i })
 		.click({ timeout: 30_000 });
-	await expect(page.locator("span.flex-1.truncate").first()).toHaveText("gallery tail.png", {
+	await expect(source.locator("span.flex-1.truncate").first()).toHaveText("gallery tail.png", {
 		timeout: 30_000,
 	});
+	await expectInStage(page, source.locator("span.flex-1.truncate").first());
 	const cover2 = (
 		await db.select({ v: works.sourceKey }).from(works).where(eq(works.id, row.id))
 	)[0]?.v;

@@ -143,6 +143,8 @@ export default function SetupChecklist({
 	guide,
 	onDismiss,
 	dismissLabel = "Dismiss",
+	open: controlledOpen,
+	onOpenChange,
 }: {
 	/** The checklist's name, in title case — "Work Setup Checklist", "Creator Setup Checklist". */
 	title: string;
@@ -164,10 +166,24 @@ export default function SetupChecklist({
 	onDismiss?: () => void;
 	/** What the dismiss control says, when the caller has a better word for the act. */
 	dismissLabel?: string;
+	/**
+	 * Controlled fold state, for a caller that folds the card out of a panel's way when a tab
+	 * or edit action needs the corner. Omit it and the card keeps its own fold state; pass it
+	 * with `onOpenChange` and the card's own collapse button, pill and row actions still
+	 * report through `onOpenChange` so the caller stays in step.
+	 */
+	open?: boolean;
+	/** Reports the next fold state from the card's own controls and rows. */
+	onOpenChange?: (open: boolean) => void;
 }) {
 	const beside = useSidebarBeside();
 	const { sidebarOpen } = useSidebar();
-	const [open, setOpen] = useState(beside);
+	const [internalOpen, setInternalOpen] = useState(controlledOpen ?? beside);
+	const open = controlledOpen ?? internalOpen;
+	const setOpen = (next: boolean) => {
+		if (controlledOpen === undefined) setInternalOpen(next);
+		onOpenChange?.(next);
+	};
 	// Below the beside breakpoint the sidebar is a drawer over the page, and the floating
 	// card must not paint above the navigation the drawer just opened. A desktop rail is
 	// not a drawer, so `beside` keeps the card up while the sidebar is collapsed.

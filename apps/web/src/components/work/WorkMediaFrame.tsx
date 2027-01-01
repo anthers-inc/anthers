@@ -1,44 +1,37 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Work page's media area — one card, one profile, for every kind (Parker,
- * 2026-10-16; the standard 16:9 profile, 2026-10-19): the video page's layout is
- * canonical, and every other work type derives from it. The card holds a single
- * **16:9 stage** at every width, so flipping between kinds keeps every page element
- * where it was and only the thing inside the stage changes.
+ * The Work page's media card — a small `bg-base-200` border-and-padding card around one
+ * `bg-base-300` stage. Outside theater mode the card never grows with its content: a
+ * medium larger than the stage is contained by it, and a composition taller than the
+ * stage scrolls inside the stage rather than moving the page below.
  *
- * The card's own padding is the small soft border a 16:9 medium sits inside: the
- * stage is inset from the `bg-base-200` card, and the `bg-base-300` stage is the
- * matte that a wider or taller medium leaves visible — 21:9 letterboxes, 4:3 and a
- * portrait picture pillarbox. The card never grows with its content; a medium
- * larger than the stage is contained by it, and a composition taller than the stage
- * scrolls inside the stage rather than moving the page below.
+ * Two ordinary profiles, chosen by what is mounted:
  *
- * Two mount shapes, decided by what is being mounted rather than by callers' taste:
+ * - **`fill`** — a medium that draws its own box and is contained by a **16:9**
+ *   stage with a `min-h-[19rem]` floor for compact tracks: a video's player, a hosted
+ *   build's frame, a picture (`object-contain`). A medium narrower or taller than
+ *   16:9 leaves `bg-base-300` matte on the sides or above and below rather than
+ *   stretching. A page-held meter footer, when present, takes the stage's foot and
+ *   the medium gives up that height.
+ * - **Default (composition)** — a composition that lays itself out inside the stage:
+ *   the listened kinds' stage, a comic or ebook reader, a piece of writing, a goods
+ *   store panel, a placeholder or a gate. The stage keeps `aspect-video` with a
+ *   **`min-h-[23rem]` floor**, so narrow center tracks and phones get a readable
+ *   stage height instead of 16:9's short strip, and its `data-media-scroll` wrapper
+ *   carries a small `p-3` inset. `tallOnPhone` lifts a creator editing composition to
+ *   `min-h-[70dvh]` below `md` and applies the same `23rem` floor from `md` up, wrapping
+ *   its content in a single-column `minmax(0,1fr)` grid with a `min-h-full` floor: `h-full`
+ *   and `min-h-full` children still fill a short stage, and grow with taller content from
+ *   the scroll origin rather than overflowing above `scrollTop = 0`.
  *
- * - **`fill`** — the medium draws its own box and is contained by the stage: a
- *   video's player, a hosted build's frame, a picture (`object-contain`). A medium
- *   narrower or taller than 16:9 shows the matte on the sides or above and below
- *   rather than stretching. A page-held meter footer, when it has anything to say,
- *   takes the stage's foot and the medium gives up that height.
- * - **Default** — a composition that lays itself out inside the stage and needs
- *   breathing room: the listened kinds' stage, a comic or ebook reader, a piece of
- *   writing, or the goods store panel. It gets the stage's padding and scrolls when
- *   taller than the stage. The locked, pre-release and download compositions fill the
- *   stage instead: their cover is the ground the card sits on.
- *
- * ⭐ **Theater mode replaces the 16:9 profile with the content column's own box.** It is
- * the page-level state `useWorkTheater` carries, and the card reads it directly: the
- * frame grows to the scroll container's measured width and height, gives up its matte
- * border and padding, and the stage becomes `h-full` rather than `aspect-video`. The page
- * stays in flow, so the title, byline and tabs below remain a scroll away — which is what
- * separates this from full screen.
- *
- * Audio, text, the goods panel and the placeholder silhouettes have no native aspect
- * of their own; they take the area the same way every other medium does, and how each
- * one composes inside it is its own subject rather than the frame's.
- *
- * The embed page deliberately never mounts this card: that route is a bare window on
- * one medium, sized to fill whatever surface opens it.
+ * **Theater mode replaces the ordinary profile with the measured content column box.**
+ * The card reads `useWorkTheater` directly: once `useContentStage` measures `main`,
+ * the card takes that exact width and height with `border-0 bg-black p-0`, the stage
+ * becomes `h-full w-full bg-black` (no `aspect-video`, no minimum height), and a
+ * non-fill composition's `data-media-scroll` wrapper drops to `p-0` so the
+ * composition reaches the measured frame edges. Overlay and footer placement are
+ * unchanged, and a composition taller than the stage still scrolls internally. The
+ * page stays in flow, so the title, byline and tabs below remain a scroll away.
  */
 import { type ReactNode, useRef } from "react";
 import { useContentStage, useWorkTheater } from "@/lib/work-theater";
@@ -54,9 +47,8 @@ export default function WorkMediaFrame({
 	children: ReactNode;
 	/**
 	 * The creator's editing compositions — the media manager and the empty draft's intake —
-	 * grow past 16:9 on a phone. At 390px a 16:9 stage is about 190px tall, which leaves the
-	 * manager's tabs and fields a slit to scroll inside; from `md` up the one 16:9 profile
-	 * returns. Visitor-facing stages keep the fixed frame.
+	 * get `min-h-[70dvh]` on a phone, where a 16:9 box would leave tabs and fields a slit
+	 * to scroll inside; from `md` up they take the composition profile's `23rem` floor.
 	 */
 	tallOnPhone?: boolean;
 	/**
@@ -66,7 +58,7 @@ export default function WorkMediaFrame({
 	 * and a composition lets the footer scroll after it.
 	 */
 	footer?: ReactNode;
-	/** The medium draws its own box; the 16:9 stage contains it. */
+	/** The medium draws its own box; a 16:9 stage at every width contains it. */
 	fill?: boolean;
 	/**
 	 * Something that stands over the stage rather than inside its composition — today the
@@ -96,8 +88,14 @@ export default function WorkMediaFrame({
 			ref={frameRef}
 			// The grown card gives up its matte border and padding: at this size it is the
 			// screen's own surface rather than a card sitting on the page, and the medium
-			// should reach the content area's edges.
-			className={`${grown ? "border-0 bg-base-300 p-0" : "border border-base-300 bg-base-200 p-2"} ${className}`}
+			// should reach the content area's edges. Its matte is black; controls inside
+			// keep their own theme surfaces.
+			className={[
+				grown ? "border-0 bg-black p-0" : "border border-base-300 bg-base-200 p-2",
+				className,
+			]
+				.filter(Boolean)
+				.join(" ")}
 			style={
 				grown
 					? {
@@ -112,13 +110,16 @@ export default function WorkMediaFrame({
 			}
 		>
 			<div
-				className={`group relative ${
+				className={[
+					"group relative overflow-hidden rounded-sm",
 					grown
-						? "h-full w-full"
+						? "h-full w-full bg-black"
 						: tallOnPhone
-							? "w-full min-h-[70dvh] md:aspect-video md:min-h-0"
-							: "aspect-video w-full"
-				} overflow-hidden rounded-sm bg-base-300`}
+							? "min-h-[70dvh] w-full bg-base-300 md:aspect-video md:min-h-[23rem]"
+							: fill
+								? "aspect-video min-h-[19rem] w-full bg-base-300"
+								: "aspect-video min-h-[23rem] w-full bg-base-300",
+				].join(" ")}
 				data-media-stage
 			>
 				{fill ? (
@@ -127,9 +128,25 @@ export default function WorkMediaFrame({
 						{footer && <div className="shrink-0">{footer}</div>}
 					</div>
 				) : (
-					<div data-media-scroll className="absolute inset-0 overflow-y-auto p-4 sm:p-6">
-						{children}
-						{footer}
+					<div
+						data-media-scroll
+						className={
+							grown
+								? "absolute inset-0 overflow-y-auto p-0"
+								: "absolute inset-0 overflow-y-auto p-3"
+						}
+					>
+						{grown || !tallOnPhone ? (
+							<>
+								{children}
+								{footer}
+							</>
+						) : (
+							<div className="grid min-h-full grid-cols-[minmax(0,1fr)]">
+								{children}
+								{footer}
+							</div>
+						)}
 					</div>
 				)}
 				{overlay}

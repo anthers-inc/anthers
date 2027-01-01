@@ -41,6 +41,129 @@ function hairlineFraction(page: Page): Promise<number> {
 	});
 }
 
+type Box = {
+	left: number;
+	right: number;
+	top: number;
+	bottom: number;
+	width: number;
+	height: number;
+};
+
+/** Rendered boxes of the reader's seek bar, transport and transport buttons. */
+function measureSeekChrome(page: Page): Promise<{
+	reader: Box & { scrollWidth: number; clientWidth: number };
+	transport: Box;
+	seek: (Box & { ariaValueText: string | null }) | null;
+	buttons: {
+		label: string;
+		visible: boolean;
+		left: number;
+		right: number;
+		top: number;
+		bottom: number;
+	}[];
+} | null> {
+	return page.evaluate((readerSelector) => {
+		const box = (el: Element): Box => {
+			const r = el.getBoundingClientRect();
+			return {
+				left: r.left,
+				right: r.right,
+				top: r.top,
+				bottom: r.bottom,
+				width: r.width,
+				height: r.height,
+			};
+		};
+		const readerEl = document.querySelector<HTMLElement>(readerSelector);
+		const transportEl = readerEl?.lastElementChild as HTMLElement | null;
+		if (!readerEl || !transportEl) return null;
+		const input = transportEl.querySelector<HTMLInputElement>(
+			'input[type="range"][aria-label="Reading progress"]',
+		);
+		const buttons = Array.from(transportEl.querySelectorAll("button")).map((el) => {
+			const style = getComputedStyle(el);
+			const r = box(el);
+			return {
+				label: el.getAttribute("aria-label") ?? "",
+				visible:
+					style.display !== "none" && style.visibility !== "hidden" && r.width > 0 && r.height > 0,
+				left: r.left,
+				right: r.right,
+				top: r.top,
+				bottom: r.bottom,
+			};
+		});
+		return {
+			reader: {
+				...box(readerEl),
+				scrollWidth: readerEl.scrollWidth,
+				clientWidth: readerEl.clientWidth,
+			},
+			transport: box(transportEl),
+			seek: input ? { ...box(input), ariaValueText: input.getAttribute("aria-valuetext") } : null,
+			buttons,
+		};
+	}, readerSelectorForMeasure);
+}
+
+const readerSelectorForMeasure = 'section[aria-label^="Ebook reader:"]';
+
+/** The seek bar is a real, visible, unclipped range control inside the reader's transport. */
+async function expectUsableSeekBar(page: Page, context: string) {
+	const seek = page.locator(READER).getByRole("slider", { name: "Reading progress" });
+	await expect(seek, `${context}: seek slider visible to Playwright`).toBeVisible();
+	const m = await measureSeekChrome(page);
+	expect(m, `${context}: reader transport measured`).not.toBeNull();
+	const c = m!;
+
+	expect(
+		c.reader.scrollWidth,
+		`${context}: reader overflows horizontally (${c.reader.scrollWidth} > ${c.reader.clientWidth})`,
+	).toBeLessThanOrEqual(c.reader.clientWidth + 1);
+
+	expect(c.seek, `${context}: seek input box measured`).not.toBeNull();
+	const s = c.seek!;
+	expect(
+		s.width,
+		`${context}: seek bar width ${s.width}px in a ${c.reader.width}px reader — squeezed or clipped`,
+	).toBeGreaterThanOrEqual(48);
+	expect(s.height, `${context}: seek bar has no height`).toBeGreaterThan(0);
+	expect(s.left, `${context}: seek bar left outside transport`).toBeGreaterThanOrEqual(
+		c.transport.left - 1,
+	);
+	expect(s.right, `${context}: seek bar right outside transport`).toBeLessThanOrEqual(
+		c.transport.right + 1,
+	);
+	expect(s.left, `${context}: seek bar left outside reader`).toBeGreaterThanOrEqual(
+		c.reader.left - 1,
+	);
+	expect(s.right, `${context}: seek bar right outside reader`).toBeLessThanOrEqual(
+		c.reader.right + 1,
+	);
+
+	for (const b of c.buttons) {
+		expect(b.visible, `${context}: button "${b.label}" visible`).toBe(true);
+		expect(b.left, `${context}: button "${b.label}" left inside transport`).toBeGreaterThanOrEqual(
+			c.transport.left - 1,
+		);
+		expect(b.right, `${context}: button "${b.label}" right inside transport`).toBeLessThanOrEqual(
+			c.transport.right + 1,
+		);
+		expect(b.left, `${context}: button "${b.label}" left inside reader`).toBeGreaterThanOrEqual(
+			c.reader.left - 1,
+		);
+		expect(b.right, `${context}: button "${b.label}" right inside reader`).toBeLessThanOrEqual(
+			c.reader.right + 1,
+		);
+	}
+
+	// The control speaks a book fraction (0–1000 of a book), never time units borrowed
+	// from audio and video's shared SeekBar.
+	expect(s.ariaValueText, `${context}: truthful aria-valuetext`).toMatch(/^\d+% of the book$/);
+}
+
 test.describe.configure({ mode: "serial" });
 
 test("🚨 a scripted EPUB cannot execute or reach the network", async ({ page }) => {
@@ -123,14 +246,12 @@ test("the chrome knows where you are, and turns by arrow and by button", async (
 	// A page turn is a page turn, not a chapter turn: a reflow section paginates, so the
 	// label's section stays and the fraction moves. Direction is what is being asserted —
 	// the read fraction advances on next and retreats on previous, never jumping sections.
-	const readFraction = async () => {
-		const text = (await page.locator(READER).textContent()) ?? "";
-		const m = /· (\d+)%/.exec(text);
-		expect(m, "the chrome's fraction display").not.toBeNull();
-		return Number(m![1]);
-	};
-
+	// Read the seek bar's 0–1000 value rather than the whole-percent label: one page turn
+	// in a narrow spread moves the book fraction by ~0.5%, which rounds back onto the same
+	// integer percent even though the position moved.
 	const reader = page.locator(READER);
+	const seek = reader.getByRole("slider", { name: "Reading progress" });
+	const readFraction = async () => Number(await seek.inputValue());
 	const before = await readFraction();
 	await reader.getByRole("button", { name: "Next page" }).click();
 	await expect.poll(readFraction, { timeout: 10_000 }).toBeGreaterThan(before);
@@ -155,11 +276,10 @@ test("a turn issued while the book is still opening is honored, not dropped", as
 	await resetReadingPosition(page, EBOOK);
 	await page.goto(`/works/${EBOOK.slug}-${EBOOK.publicId}`);
 	const reader = page.locator(READER);
-	const readFraction = async () => {
-		const text = (await reader.textContent()) ?? "";
-		const m = /· (\d+)%/.exec(text);
-		return m ? Number(m[1]) : null;
-	};
+	// Read the seek bar's 0–1000 value rather than the rounded whole-percent label so a
+	// single sub-percent page turn still registers as movement.
+	const seek = reader.getByRole("slider", { name: "Reading progress" });
+	const readFraction = async () => Number(await seek.inputValue());
 	// The section label first appears while the view's opening turn is still turning
 	// the book's first page, under the paginator's own lock — and the reader's transport
 	// is live exactly then. Input issued at that instant is the shape that was lost: it
@@ -168,7 +288,7 @@ test("a turn issued while the book is still opening is honored, not dropped", as
 	// honored after the first one lands, never refused.
 	await expect(reader).toContainText("Section 1 of 3");
 	const stoodAt = await readFraction();
-	expect(stoodAt, "the chrome's fraction display").not.toBeNull();
+	expect(Number.isNaN(stoodAt)).toBe(false);
 	await reader.getByRole("button", { name: "Next page" }).click();
 	await expect.poll(readFraction, { timeout: 10_000 }).toBeGreaterThan(stoodAt);
 });
@@ -208,13 +328,54 @@ test("the seek bar moves through the book by fraction", async ({ page }) => {
 	await resetReadingPosition(page, EBOOK);
 	await page.goto(`/works/${EBOOK.slug}-${EBOOK.publicId}`);
 	const reader = page.locator(READER);
-	await expect(page.locator(READER)).toContainText("Section 1 of 3");
+	await expect(page.locator(READER)).toContainText("Section 1 of 3", { timeout: 20_000 });
 
-	// The seek bar's own affordance: a drag to the far end, which `goToFraction` must
-	// ride to the last section the book has.
+	// The seek bar's own affordance: a real fill on the visible range input (no force,
+	// no DOM value setter), which `goToFraction` must ride to the last section the book has.
 	const seek = reader.getByRole("slider", { name: "Reading progress" });
+	await expectUsableSeekBar(page, "default compact reader");
 	await seek.fill("1000");
 	await expect(reader).toContainText("Section 3 of 3");
+	await seek.fill("0");
+	await expect(reader).toContainText("Section 1 of 3");
+});
+
+test("the seek bar keeps a usable width in the compact reader, on a phone and in theater", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1280, height: 720 });
+	await resetReadingPosition(page, EBOOK);
+	await page.goto(`/works/${EBOOK.slug}-${EBOOK.publicId}`);
+	const reader = page.locator(READER);
+	await expect(reader).toContainText("Section 1 of 3", { timeout: 20_000 });
+
+	for (const viewport of [
+		{ width: 1280, height: 720 },
+		{ width: 1440, height: 900 },
+		{ width: 390, height: 844 },
+	]) {
+		await page.setViewportSize(viewport);
+		await expectUsableSeekBar(page, `reader at viewport ${viewport.width}x${viewport.height}`);
+	}
+
+	// Theater at desktop width is a wide single-row transport; theater on a phone keeps
+	// the compact transport with the range control still full-width on its own row.
+	for (const viewport of [
+		{ width: 1280, height: 720 },
+		{ width: 390, height: 844 },
+	]) {
+		await page.setViewportSize(viewport);
+		await reader.getByRole("button", { name: "Theater mode" }).click();
+		await expect(reader.getByRole("button", { name: "Exit theater mode" })).toBeVisible();
+		await expectUsableSeekBar(page, `theater at viewport ${viewport.width}x${viewport.height}`);
+		const seek = reader.getByRole("slider", { name: "Reading progress" });
+		await seek.fill("1000");
+		await expect(reader).toContainText("Section 3 of 3");
+		await reader.getByRole("button", { name: "Exit theater mode" }).click();
+		await expect(reader.getByRole("button", { name: "Theater mode" })).toBeVisible();
+	}
+
+	await page.setViewportSize({ width: 1280, height: 720 });
 });
 
 test("the reading hairline at the top of the stage follows the book's progress", async ({
@@ -299,26 +460,30 @@ test("the reading hairline at the top of the stage follows the book's progress",
 		return Number(m![1]) / 100;
 	};
 	const seek = reader.getByRole("slider", { name: "Reading progress" });
+	// The exact 0–1 fraction the reader state holds (to 0.0005), rather than the
+	// whole-percent label: the hairline's 200ms ease-out passes within 0.02 of the rounded
+	// label long before it lands, and a last-page turn only steps back ~0.005 of the book.
+	const exactFraction = async () => Number(await seek.inputValue()) / 1000;
 	await seek.fill("1000");
 	await expect(reader).toContainText("Section 3 of 3");
 	await expect.poll(chromeFraction, { timeout: 10_000 }).toBeGreaterThan(0.9);
 	await expect.poll(() => hairlineFraction(page), { timeout: 10_000 }).toBeGreaterThan(0.9);
 	// The fill takes its 200ms settle from the turn to the end of the book; poll the gap
-	// until the transition lands rather than comparing mid-flight.
+	// against the exact fraction until the transition lands rather than mid-flight.
 	await expect
-		.poll(async () => Math.abs((await hairlineFraction(page)) - (await chromeFraction())), {
+		.poll(async () => Math.abs((await hairlineFraction(page)) - (await exactFraction())), {
 			timeout: 10_000,
 		})
-		.toBeLessThanOrEqual(0.02);
+		.toBeLessThanOrEqual(0.001);
 
 	const atEnd = await hairlineFraction(page);
 	await reader.getByRole("button", { name: "Previous page" }).click();
 	await expect.poll(() => hairlineFraction(page), { timeout: 10_000 }).toBeLessThan(atEnd);
 	await expect
-		.poll(async () => Math.abs((await hairlineFraction(page)) - (await chromeFraction())), {
+		.poll(async () => Math.abs((await hairlineFraction(page)) - (await exactFraction())), {
 			timeout: 10_000,
 		})
-		.toBeLessThanOrEqual(0.02);
+		.toBeLessThanOrEqual(0.001);
 });
 
 test("with reduced motion the book hairline is at its fraction at once", async ({ page }) => {

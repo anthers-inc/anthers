@@ -55,35 +55,37 @@ export function StageIdentity({
 }) {
 	const name = title?.trim() || "Untitled";
 	return (
-		<div className="flex min-w-0 items-center gap-3" data-testid="stage-identity">
-			<div
-				className="relative size-9 shrink-0 overflow-hidden rounded-lg bg-base-300 sm:size-16"
-				data-testid="stage-cover"
-			>
-				{thumbnail ? (
-					<img src={thumbnail} alt={`${name} cover art`} className="size-full object-cover" />
-				) : (
-					<div aria-hidden="true" className="size-full">
-						<WorkPoster type={type} variant="thumb" className="size-full" />
-					</div>
-				)}
-			</div>
-			<div className="min-w-0 flex-1">
-				<p
-					className="truncate text-sm font-semibold sm:text-base"
-					title={name}
-					data-testid="stage-title"
+		<div className="@container w-full min-w-0 shrink-0">
+			<div className="flex min-w-0 items-center gap-3" data-testid="stage-identity">
+				<div
+					className="relative size-9 shrink-0 overflow-hidden rounded-lg bg-base-300 @[44rem]:size-16"
+					data-testid="stage-cover"
 				>
-					{name}
-				</p>
-				{creator && (
+					{thumbnail ? (
+						<img src={thumbnail} alt={`${name} cover art`} className="size-full object-cover" />
+					) : (
+						<div aria-hidden="true" className="size-full">
+							<WorkPoster type={type} variant="thumb" className="size-full" />
+						</div>
+					)}
+				</div>
+				<div className="min-w-0 flex-1">
 					<p
-						className="truncate text-xs text-base-content/60 sm:text-sm"
-						data-testid="stage-creator"
+						className="truncate text-sm font-semibold @[44rem]:text-base"
+						title={name}
+						data-testid="stage-title"
 					>
-						{creator}
+						{name}
 					</p>
-				)}
+					{creator && (
+						<p
+							className="truncate text-xs text-base-content/70 @[44rem]:text-sm"
+							data-testid="stage-creator"
+						>
+							{creator}
+						</p>
+					)}
+				</div>
 			</div>
 		</div>
 	);
@@ -94,8 +96,14 @@ export function StageIdentity({
  * own skips) centered and bracketed by the elapsed and remaining readouts, and the edge
  * controls — the player's own first (the lyrics toggle, the speed menu), then volume — at
  * the right. A `1fr auto 1fr` grid centers the cluster on the stage rather than on the
- * space the side controls leave (Parker, 2026-10-19); on a phone the edge controls drop
- * under the cluster at the right.
+ * space the side controls leave (Parker, 2026-10-19).
+ *
+ * The switch is measured against the transport's own container, not the viewport: a
+ * three-column spread at desktop width leaves a narrow center track, and a viewport
+ * breakpoint put the grid's right column on top of the skips there. Above `44rem` of
+ * actual width the side tracks are wide enough for the edge controls (including an
+ * expanded volume slider) beside the centered cluster; below it the two clusters stack,
+ * and under `17rem` the play cluster takes its own centered line above the times.
  */
 export function StageTransport({
 	progress,
@@ -115,24 +123,33 @@ export function StageTransport({
 	remainingTestId: string;
 }) {
 	return (
-		<div className="flex w-full flex-col gap-2 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-center sm:gap-x-2">
-			<span aria-hidden className="hidden sm:block" />
-			<div className="flex items-center justify-center gap-2 sm:gap-4">
-				<span
-					data-testid={elapsedTestId}
-					className="min-w-[2.5rem] text-right text-xs tabular-nums text-base-content/60"
+		<div className="@container w-full min-w-0" data-testid="stage-transport">
+			<div className="flex w-full min-w-0 flex-col gap-1 @[44rem]:grid @[44rem]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] @[44rem]:items-center @[44rem]:gap-x-3">
+				<span aria-hidden className="hidden @[44rem]:block" />
+				<div className="flex w-full min-w-0 flex-wrap items-center justify-center gap-x-6 gap-y-0.5 @[17rem]:flex-nowrap @[17rem]:gap-2 @[44rem]:gap-4">
+					<span
+						data-testid={elapsedTestId}
+						className="order-2 min-w-[2.5rem] shrink-0 text-center text-xs tabular-nums text-base-content/70 @[17rem]:order-none @[17rem]:text-right"
+					>
+						{formatTime(progress)}
+					</span>
+					<div className="order-1 flex w-full justify-center @[17rem]:order-none @[17rem]:w-auto">
+						{cluster}
+					</div>
+					<span
+						data-testid={remainingTestId}
+						className="order-3 min-w-[2.5rem] shrink-0 text-center text-xs tabular-nums text-base-content/70 @[17rem]:order-none @[17rem]:text-left"
+					>
+						{formatRemaining(progress, duration)}
+					</span>
+				</div>
+				<div
+					data-testid="stage-controls"
+					className="flex w-full min-w-0 flex-wrap items-center justify-end gap-1"
 				>
-					{formatTime(progress)}
-				</span>
-				{cluster}
-				<span
-					data-testid={remainingTestId}
-					className="min-w-[2.5rem] text-xs tabular-nums text-base-content/60"
-				>
-					{formatRemaining(progress, duration)}
-				</span>
+					{controls}
+				</div>
 			</div>
-			<div className="flex items-center justify-end gap-1">{controls}</div>
 		</div>
 	);
 }
@@ -159,7 +176,7 @@ export function AsideToggle({
 			aria-expanded={open}
 			onClick={onToggle}
 			title={open ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
-			className="btn btn-ghost btn-sm gap-1 text-xs font-semibold text-base-content/60"
+			className="btn btn-ghost btn-sm gap-1 text-xs font-semibold text-base-content/80"
 		>
 			{label}
 			<Icon aria-hidden className="size-3.5 shrink-0" />

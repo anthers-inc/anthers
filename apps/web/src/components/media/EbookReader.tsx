@@ -30,7 +30,7 @@ import {
 	ListBulletIcon,
 	XMarkIcon,
 } from "@heroicons/react/24/solid";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import "@/vendor/foliate-js/view.js";
 import { buildEbookBook, fetchSectionManifest, LadderRefusal, SECTION_CSP } from "@/lib/ebook-book";
 import { useKeyboardShortcuts } from "@/lib/keyboard-shortcuts";
@@ -332,6 +332,19 @@ function EbookReader({
 
 	// The seek bar's value rides the book-wide fraction the relocations report.
 	const seekValue = Math.round(Math.min(Math.max(fraction, 0), 1) * 1000);
+	const seekWrapRef = useRef<HTMLDivElement>(null);
+	// SeekBar is shared with audio and video, so it formats aria-valuetext as time over
+	// `duration` (here 1000 book units, which reads as "16 minutes"). State the book
+	// fraction instead; runs after every render so a relocate's re-render never leaves
+	// the time string on the input. The hover bubble's own time formatting lives inside
+	// SeekBar and is untouched here.
+	useLayoutEffect(() => {
+		const input = seekWrapRef.current?.querySelector('input[type="range"]');
+		input?.setAttribute(
+			"aria-valuetext",
+			`${Math.round(Math.min(Math.max(fraction, 0), 1) * 100)}% of the book`,
+		);
+	});
 
 	// 🚨 **One shell across every phase — never an early return over `loading`.** The open
 	// effect appends the view into the holder on mount, and a loading early-return would
@@ -346,7 +359,7 @@ function EbookReader({
 			tabIndex={0}
 			onKeyDown={onKeyDown}
 			aria-label={`Ebook reader: ${title}`}
-			className="relative flex h-full w-full flex-col overflow-hidden rounded-lg bg-neutral focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+			className="@container relative flex h-full w-full min-w-0 flex-col overflow-hidden rounded-lg bg-neutral focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
 		>
 			<div
 				className="relative min-h-0 flex-1 bg-neutral"
@@ -409,52 +422,73 @@ function EbookReader({
 				)}
 			</div>
 
-			<div className="flex items-center gap-2 border-t border-base-300 bg-base-200 px-2 py-2 sm:px-3">
-				<TransportButton
-					label="Previous page"
-					icon={ChevronLeftIcon}
-					onClick={() => turn("left")}
-				/>
-				<span className="shrink-0 text-xs tabular-nums text-base-content/60">
-					{section
-						? `Section ${section.current + 1} of ${section.total}`
-						: `${Math.round(fraction * 100)}%`}
-					<span className="text-base-content/35"> · {Math.round(fraction * 100)}%</span>
-				</span>
-				<SeekBar
-					position={seekValue}
-					duration={1000}
-					onSeek={(n) => queue((v) => v.goToFraction(n / 1000))}
-					label="Reading progress"
-					className="flex-1"
-				/>
-				<TransportButton label="Next page" icon={ChevronRightIcon} onClick={() => turn("right")} />
-				<TransportButton
-					label="Table of contents"
-					icon={ListBulletIcon}
-					onClick={() => setTocOpen((open) => !open)}
-					active={tocOpen}
-				/>
-				<TransportButton
-					label={flow === "paginated" ? "Scrolled flow" : "Paginated flow"}
-					icon={BookOpenIcon}
-					onClick={toggleFlow}
-					active={flow === "scrolled"}
-					className="hidden sm:inline-flex"
-				/>
-				{theater && (
+			{/*
+			 * Container-aware transport, shaped like ComicReader's: the reader sits in a
+			 * narrow center track on a desktop spread (often under 15rem wide), so the
+			 * transport sizes to the reader's own width rather than viewport `sm`.
+			 * Below `@lg` the scrub row (Prev + SeekBar + Next) and the label/action row
+			 * wrap onto their own lines, leaving the range input real width; from `@lg`
+			 * they share one row with SeekBar taking the slack.
+			 */}
+			<div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-base-300 bg-base-200 px-2 py-1.5 @sm:gap-y-0 @sm:px-3 @sm:py-2">
+				<div className="flex min-w-0 flex-1 basis-full items-center gap-2 @lg:basis-auto">
 					<TransportButton
-						label={theater.theater ? "Exit theater mode" : "Theater mode"}
-						icon={TheaterIcon}
-						onClick={theater.toggle}
-						active={theater.theater}
+						label="Previous page"
+						icon={ChevronLeftIcon}
+						onClick={() => turn("left")}
+						className="shrink-0"
 					/>
-				)}
-				<TransportButton
-					label={fullscreen ? "Exit full screen" : "Full screen"}
-					icon={fullscreen ? ArrowsPointingInIcon : ArrowsPointingOutIcon}
-					onClick={toggleFullscreen}
-				/>
+					<div ref={seekWrapRef} className="contents">
+						<SeekBar
+							position={seekValue}
+							duration={1000}
+							onSeek={(n) => queue((v) => v.goToFraction(n / 1000))}
+							label="Reading progress"
+							className="min-w-10 flex-1"
+						/>
+					</div>
+					<TransportButton
+						label="Next page"
+						icon={ChevronRightIcon}
+						onClick={() => turn("right")}
+						className="shrink-0"
+					/>
+				</div>
+				<div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @lg:w-auto @lg:flex-nowrap">
+					<span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-base-content/60">
+						{section
+							? `Section ${section.current + 1} of ${section.total}`
+							: `${Math.round(fraction * 100)}%`}
+						<span className="text-base-content/35"> · {Math.round(fraction * 100)}%</span>
+					</span>
+					<div className="ml-auto flex shrink-0 items-center gap-1">
+						<TransportButton
+							label="Table of contents"
+							icon={ListBulletIcon}
+							onClick={() => setTocOpen((open) => !open)}
+							active={tocOpen}
+						/>
+						<TransportButton
+							label={flow === "paginated" ? "Scrolled flow" : "Paginated flow"}
+							icon={BookOpenIcon}
+							onClick={toggleFlow}
+							active={flow === "scrolled"}
+						/>
+						{theater && (
+							<TransportButton
+								label={theater.theater ? "Exit theater mode" : "Theater mode"}
+								icon={TheaterIcon}
+								onClick={theater.toggle}
+								active={theater.theater}
+							/>
+						)}
+						<TransportButton
+							label={fullscreen ? "Exit full screen" : "Full screen"}
+							icon={fullscreen ? ArrowsPointingInIcon : ArrowsPointingOutIcon}
+							onClick={toggleFullscreen}
+						/>
+					</div>
+				</div>
 			</div>
 		</section>
 	);

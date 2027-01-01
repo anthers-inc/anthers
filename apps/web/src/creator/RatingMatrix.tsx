@@ -48,11 +48,23 @@ function RatingsLearnMore() {
 	);
 }
 
-/** A chosen cell wears its rung's color, the same one its badge wears everywhere else. */
-function chosenClass(level: RowLevel): string {
-	if (level === "mature") return "border-warning bg-warning/15";
-	if (level === "adult") return "border-error bg-error/10";
-	return "border-primary bg-primary/10";
+/** One cell box's complete class string: shared layout and spacing, plus the chosen rung's tone. */
+function cellBoxClass(level: RowLevel, on: boolean): string {
+	if (!on) {
+		return level === "none"
+			? "flex h-full items-center justify-center gap-1 rounded-md border border-base-300 px-1 py-2 text-xs @md/rating:gap-1.5 @md/rating:px-1.5"
+			: "flex h-full items-center gap-1 rounded-md border border-base-300 px-1 py-2 text-xs @md/rating:gap-1.5 @md/rating:px-1.5";
+	}
+	if (level === "none") {
+		return "flex h-full items-center justify-center gap-1 rounded-md border border-primary bg-primary/10 px-1 py-2 text-xs @md/rating:gap-1.5 @md/rating:px-1.5";
+	}
+	if (level === "mature") {
+		return "flex h-full items-center gap-1 rounded-md border border-warning bg-warning/15 px-1 py-2 text-xs @md/rating:gap-1.5 @md/rating:px-1.5";
+	}
+	if (level === "adult") {
+		return "flex h-full items-center gap-1 rounded-md border border-error bg-error/10 px-1 py-2 text-xs @md/rating:gap-1.5 @md/rating:px-1.5";
+	}
+	return "flex h-full items-center gap-1 rounded-md border border-primary bg-primary/10 px-1 py-2 text-xs @md/rating:gap-1.5 @md/rating:px-1.5";
 }
 
 /**
@@ -87,7 +99,7 @@ function RowCells({
 							: row.rungs[grid][level];
 				if (level !== "none" && line === null) {
 					return (
-						<td key={level} className="px-1">
+						<td key={level} className="px-0.5 @md/rating:px-1">
 							<div className="rounded-md border border-dashed border-base-300 p-2 text-[11px] text-base-content/30">
 								N/A
 							</div>
@@ -116,16 +128,15 @@ function RowCells({
 				);
 				const word = <span className={on ? "" : "text-base-content/70"}>{answerLabel[level]}</span>;
 				return (
-					<td key={level} className="px-1">
-						<div
-							className={`flex h-full items-center gap-1.5 rounded-md border px-1.5 py-2 text-xs ${
-								level === "none" ? "justify-center " : ""
-							}${on ? chosenClass(level) : "border-base-300"}`}
-						>
+					<td key={level} className="px-0.5 @md/rating:px-1">
+						<div className={cellBoxClass(level, on)}>
 							{onPick ? (
 								// The choice (radio and word both) is the click target; the ⓘ sits
 								// beside it, hover for the line, never a second click.
-								<label htmlFor={id} className="flex cursor-pointer items-center gap-2">
+								<label
+									htmlFor={id}
+									className="flex cursor-pointer items-center gap-1 @md/rating:gap-2"
+								>
 									{radio}
 									{word}
 								</label>
@@ -194,20 +205,31 @@ function RatingTable({
 	const answerLabel = GRID_ANSWER_LABELS[grid];
 	const editable = onPick !== undefined;
 	return (
-		<div className="flex flex-col gap-3">
+		<div className="@container/rating flex w-full min-w-0 max-w-full flex-col gap-3">
 			<RatingsLearnMore />
 
-			{/* Wider than a phone, so it scrolls sideways there rather than squeezing each cell
-			    into a column too narrow to read. The minimum fits the editor's Ratings panel at
-			    a 1440-wide window with the sidebar open (~551px); the cells' narrower inline
-			    padding is what buys the room, not smaller text. */}
-			<div className="overflow-x-auto">
-				<table className="table table-sm table-fixed w-full min-w-[34rem]">
+			{/* Wider than its scroller in a narrow rail or on a phone, so it scrolls sideways
+			    inside the bounded wrapper rather than widening the panel or the page. Narrow
+			    containers get tighter cell padding and a smaller minimum table width; at 28rem
+			    and up the roomier spacing and minimum return, with the text size unchanged. */}
+			<div className="max-w-full min-w-0 overflow-x-auto">
+				<table className="table table-sm table-fixed w-full min-w-[29rem] @md/rating:min-w-[34rem]">
 					<thead>
 						<tr>
-							<th className="w-32 px-1" aria-label="Kind of content" />
+							<th
+								className="w-24 px-0.5 @md/rating:w-32 @md/rating:px-1"
+								aria-label="Kind of content"
+							/>
 							{COLUMNS.map((level) => (
-								<th key={level} scope="col" className={`px-1 ${level === "none" ? "w-20" : ""}`}>
+								<th
+									key={level}
+									scope="col"
+									className={
+										level === "none"
+											? "w-16 px-0.5 @md/rating:w-20 @md/rating:px-1"
+											: "px-0.5 @md/rating:px-1"
+									}
+								>
 									{editable ? (
 										<button
 											type="button"
@@ -231,7 +253,11 @@ function RatingTable({
 								<tr key={row.note} className="align-top">
 									<th
 										scope="row"
-										className={`px-1 text-sm font-medium ${pick === undefined ? "border-l-2 border-warning" : ""}`}
+										className={
+											pick === undefined
+												? "border-l-2 border-warning px-0.5 text-sm font-medium @md/rating:px-1"
+												: "px-0.5 text-sm font-medium @md/rating:px-1"
+										}
 									>
 										{row.label}
 										{/* The line past the row's last rung is an (i) beside its heading
