@@ -401,10 +401,11 @@ export async function setPendingEmail(token: string, email: string): Promise<voi
  * we used another still can, and the code we sent to the first one simply goes unspent. The
  * address was never proof — the code is — so mailing it early proves nothing early.
  *
- * ⚠️ **Which message goes out is decided here rather than at the route**, bending the rule
- * `issueSignupCode` states (that the *shape* of the message is a copy decision the route should
- * own). Two callers now need identical behavior, and one description of it beats two that agree
- * until they don't.
+ * ⚠️ **The message is always the signup verification email, even when the address already has
+ * an account.** This code proves an address on a pending signup and never signs an existing
+ * account in (`/signup/verify` and `/signup/complete` refuse `account_exists`), so mailing the
+ * sign-in code template would promise a login the code cannot perform. Sending one template
+ * from signup paths keeps that true in every browser and on every resend.
  *
  * Every failure is soft, and deliberately silent. A mail outage, a throttled repeat and an
  * address that already has an account must all look the same from outside, exactly as they do
@@ -418,12 +419,10 @@ export async function issueCodeForPending(token: string | undefined): Promise<vo
 
 	try {
 		const { issueSignupCode } = await import("./signup-codes.js");
-		const { sendSignInCodeEmail, sendSignupCodeEmail } = await import("./email.js");
+		const { sendSignupCodeEmail } = await import("./email.js");
 		const issued = await issueSignupCode(row.email);
 		if (issued.code) {
-			await (issued.existingAccount
-				? sendSignInCodeEmail(row.email, issued.code)
-				: sendSignupCodeEmail(row.email, issued.code));
+			await sendSignupCodeEmail(row.email, issued.code);
 		}
 		// Stamped even when throttled: a code went out a moment ago, which is the state the
 		// finishing page should show.

@@ -109,6 +109,7 @@ function RedirectCreatorSide() {
  */
 const AboutPage = lazy(() => import("./pages/AboutPage"));
 const ATProtoCallbackPage = lazy(() => import("./pages/ATProtoCallbackPage"));
+const DeletionCancelConfirmPage = lazy(() => import("./pages/DeletionCancelConfirmPage"));
 const ReleaseNotesPage = lazy(() => import("./pages/ReleaseNotesPage"));
 const StatusPage = lazy(() => import("./pages/StatusPage"));
 const CompareGhostPage = lazy(() => import("./pages/CompareGhostPage"));
@@ -354,6 +355,10 @@ export default function App() {
 					<Route path="/login" element={<LoginPage />} />
 					<Route path="/subscribe" element={<Navigate to="/signup" replace />} />
 					<Route path="/auth/atproto/callback" element={<ATProtoCallbackPage />} />
+					{/* The signed-out warning between an OAuth callback and an account with a
+					    scheduled deletion. Not behind ProtectedRoute: what admits somebody is
+					    the HttpOnly confirmation cookie set by the callback, never a session. */}
+					<Route path="/auth/cancel-deletion" element={<DeletionCancelConfirmPage />} />
 					{/* Finishing a signup, and it belongs in the LOGGED-OUT shell beside the other
 					    two: the person standing here has a pending signup and no account, so the
 					    signed-in layout would offer them a sidebar of things they cannot reach.
