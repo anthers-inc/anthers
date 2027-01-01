@@ -48,7 +48,12 @@ import { isChargeableAmount, MAX_CART_ITEMS, REFUND_AUTO_CAP } from "@anthers/sh
 import { allocateFeeByValue, calculateFees, stripeTaxFee } from "@anthers/shared/fees";
 import { STRIPE_RETURN_PATHS } from "@anthers/shared/redirect-paths";
 import type { WorkType } from "@anthers/shared/tax-codes";
-import { purchaseTaxCode, SHIPPING_TAX_CODE } from "@anthers/shared/tax-codes";
+import {
+	isPhysicalTaxCategory,
+	PHYSICAL_TAX_CATEGORIES,
+	purchaseTaxCode,
+	SHIPPING_TAX_CODE,
+} from "@anthers/shared/tax-codes";
 import { zValidator } from "@hono/zod-validator";
 import Decimal from "decimal.js";
 import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
@@ -2788,9 +2793,16 @@ const paymentRoutes = new Hono()
 		for (const item of q.items) {
 			if (item.kind === "work") {
 				const { work, amount } = item;
-				const taxCode = purchaseTaxCode(work.type as WorkType);
-				// `resolvePurchase` already refused the types with no code, so this is the
-				// belt on a door the single-purchase path refuses at.
+				// A physical good takes its listing's category code: `purchaseTaxCode` returns
+				// null for `physical` by design because single-purchase checkout refuses goods,
+				// while this cart path is where goods sell (`resolveStoredCart` resolves them
+				// through `resolvePhysicalSale`). Digital lines keep their type's code. An
+				// unknown category refuses and releases the reservation rather than guessing.
+				const taxCode = item.physical
+					? isPhysicalTaxCategory(item.physical.taxCategory)
+						? PHYSICAL_TAX_CATEGORIES[item.physical.taxCategory].code
+						: null
+					: purchaseTaxCode(work.type as WorkType);
 				if (!taxCode) {
 					await undoReservation();
 					return c.json({ error: "This work can't be taxed yet, so it can't be sold." }, 400);
@@ -3519,13 +3531,13 @@ const paymentRoutes = new Hono()
 			 * purchases. The invoice half stays here, because monthly support has no access
 			 * to revoke and the money-record flip already lived in `markInvoiceMoneyReturned`.
 			 *
-			 * The netting half is `services/netting.ts`'s (the one writer of the netting
-			 * ledger): on the PURCHASE path a dispute debits the platform balance and
-			 * reverses nothing on the creator's transfer, so the creator's share is
-			 * unrecovered the moment the dispute lands — a netting row records it for
-			 * recovery from future earnings. The invoice path nets nothing here: support
-			 * money that came back is the reversal half's (`markInvoiceMoneyReturned` plus
-			 * the transfer job's negative-sum handling).
+			 * The purchase path nets here, through `services/netting.ts`'s ledger: a dispute
+			 * debits the platform balance and reverses nothing on the creator's transfer, so
+			 * `recordNettingForDispute` below writes netting rows recovered from future
+			 * earnings. The invoice path only flips status here: `markInvoiceMoneyReturned`
+			 * marks a `paid` invoice `disputed` so an unsettled month will not credit it, and
+			 * writes no correction credits — an already-settled invoice's credits are left
+			 * un-netted on this path.
 			 */
 			const dispute = event.data.object as Stripe.Dispute;
 			const intentId =
