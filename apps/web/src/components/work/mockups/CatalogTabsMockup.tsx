@@ -8,8 +8,8 @@
  * its top edge. Intermediate widths flip identity to the right of media, stretched across the
  * media row, with the Record directly below it beside the description and reviews.
  * Mobile stacks media, identity, Record, description, and reviews in DOM order. Theater
- * mode drops the page cap and side columns so the shared media frame fills the measured
- * main box, with the remaining sections following below in ordinary flow.
+ * mode drops the side columns so the shared media frame fills the measured main box, with
+ * the remaining sections following below in ordinary flow.
  */
 
 import { useMediaQuery } from "@anthers/web-shared/media-query";
@@ -47,7 +47,7 @@ interface RailGeometry {
 }
 
 const SPREAD_BASE_CLASS =
-	"mx-auto w-full max-w-[1700px] px-4 text-left sm:px-6 [&_h1]:font-sans [&_h2]:font-sans [&_h3]:font-sans";
+	"mx-auto w-full px-4 text-left sm:px-6 [&_h1]:font-sans [&_h2]:font-sans [&_h3]:font-sans";
 
 const ROOT_CLASS: Record<LayoutMode, string> = {
 	// Row 4's spacer holds the wide bottom clearance inside the rails' grid span, so sticky
