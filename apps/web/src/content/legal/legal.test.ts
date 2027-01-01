@@ -23,6 +23,14 @@ import { LEGAL_DOCUMENTS } from "./index.js";
 
 const CREATOR_TERMS_TEXT = () => LEGAL_DOCUMENTS["creator-terms"].blocks.join("\n");
 
+/** One `## Heading` section of a document, joined for a substring assertion. */
+function sectionOf(blocks: string[], heading: string): string {
+	const start = blocks.indexOf(`## ${heading}`);
+	expect(start, `no "${heading}" section`).toBeGreaterThan(-1);
+	const end = blocks.findIndex((block, i) => i > start && block.startsWith("## "));
+	return blocks.slice(start, end === -1 ? undefined : end).join("\n");
+}
+
 describe("published legal documents", () => {
 	it("🚨 carries no effective date — they are pending, not in force", () => {
 		for (const [slug, doc] of Object.entries(LEGAL_DOCUMENTS)) {
@@ -248,6 +256,85 @@ describe("published legal documents", () => {
 		expect(text).not.toContain("changes nothing on its own");
 		expect(text).not.toContain("nothing at checkout ever offers to save");
 		expect(text).not.toContain("no lasting profile of you exists at Stripe");
+	});
+
+	it("🚨 splits refunds between what Anthers sells and what a creator sells", () => {
+		/*
+		 * The 2026-12-15 decision retired the single refund policy: Anthers decides and
+		 * absorbs its own sales, a creator decides satisfaction refunds on their Works and
+		 * Anthers executes them, and Anthers still decides takedowns, unauthorized or
+		 * fraudulent charges, and the narrow platform-verified defect. The served Terms
+		 * promised "Ask us and we will refund you" for every purchase, which the buyer route
+		 * no longer does for a creator-sold Work.
+		 */
+		const terms = LEGAL_DOCUMENTS.terms.blocks;
+		const refunds = sectionOf(terms, "Refunds");
+		expect(refunds).toContain("What Anthers itself sells, Anthers decides and absorbs");
+		expect(refunds).toContain("What a creator sells, the creator decides");
+		expect(refunds).toContain(
+			"Some failures are still Anthers' to decide, even on a creator's sale",
+		);
+		expect(refunds).toContain("platform-verified defect");
+		expect(refunds).toContain("A creator Badge is not refunded part-way through its cycle");
+		expect(refunds).toContain("An Anthers Badge follows the same cancellation terms");
+		expect(refunds).toContain("Each physical Work states its own refund or return policy");
+		expect(refunds).toContain("statutory rights");
+		expect(refunds).toContain("card issuer's dispute route");
+		expect(refunds).toContain("ask us and we will refund you");
+		expect(refunds).toContain("automatic for your first three in any twelve months");
+
+		const money = sectionOf(terms, "Money");
+		expect(money).toContain("Anthers is the merchant of record on every charge");
+		expect(money).toContain("You pay the price the seller set");
+		expect(money).toContain("canceling or lowering takes effect on the 1st");
+	});
+
+	it("🚨 keeps the old uniform refund promise behind the seller split", () => {
+		/*
+		 * "Ask us and we will refund you" and an unqualified "first three in any twelve
+		 * months" are the old single-policy sentences. Either may stay only where the same
+		 * paragraph names Anthers as the seller, because the buyer-facing route refuses a
+		 * creator-sold purchase and points the buyer at the creator.
+		 */
+		const blocks = LEGAL_DOCUMENTS.terms.blocks;
+		let sawDirect = false;
+		let sawCap = false;
+		for (const block of blocks) {
+			if (/ask us and we will refund you/i.test(block)) {
+				sawDirect = true;
+				expect(block, "the direct refund promise must name Anthers as the seller").toMatch(
+					/Anthers itself (sells|sold)/,
+				);
+			}
+			if (/first three in any twelve months/i.test(block)) {
+				sawCap = true;
+				expect(block, "the automatic cap must be scoped to a Work Anthers itself sold").toMatch(
+					/Anthers itself sold/,
+				);
+			}
+		}
+		expect(sawDirect, "the qualified direct refund promise should be present").toBe(true);
+		expect(sawCap, "the qualified automatic cap should be present").toBe(true);
+	});
+
+	it("🚨 names the creator's refund role and the merchant-of-record caveat", () => {
+		const text = CREATOR_TERMS_TEXT();
+		expect(text).toContain(
+			"Whether a buyer is satisfied with a Work of yours is your decision, not Anthers'",
+		);
+		expect(text).toContain("Anthers supplies the refund action on the Creator side");
+		expect(text).toContain("reversed to exactly what you earned and never below zero");
+		expect(text).toContain("Some refunds are still Anthers' to decide, not yours");
+		expect(text).toContain(
+			"On a platform-verified defect, Anthers refunds the buyer, leaves your share with you",
+		);
+		expect(text).toContain("A physical Work you sell states its own refund or return policy");
+		expect(text).toContain(
+			"Monthly support given to you is not refundable part-way through a cycle",
+		);
+		expect(text).toContain("Anthers is the merchant of record");
+		expect(text).toContain("statutory rights");
+		expect(text).toContain("card-network dispute route");
 	});
 
 	it("keeps the served legal texts free of a status claim", () => {
