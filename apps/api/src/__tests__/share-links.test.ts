@@ -517,15 +517,18 @@ describe("Share links", () => {
 			...OPEN,
 		});
 		const token = await forceLink(otherId, spender.id);
-		// Start at the cycle's opening so the full budget lies in one month, even on day one.
-		const monthStart = cycleStart(cycleKeyFor(new Date()));
+		// End inside this month's window so the whole budget lands in this month's meter
+		// rather than spilling into last month when the suite runs near midnight UTC on the 1st.
+		const endsAt = new Date(
+			cycleStart(cycleKeyFor(new Date())).getTime() + (SHARED_PUBLIC_ACCESS_SECONDS + 1) * 1_000,
+		);
 		await insertAttentionRange({
 			userId: otherId,
 			creatorId,
 			workId: spender.id,
 			eventType: "read",
 			seconds: SHARED_PUBLIC_ACCESS_SECONDS,
-			endsAt: new Date(monthStart.getTime() + SHARED_PUBLIC_ACCESS_SECONDS * 1_000),
+			endsAt,
 			publicAccess: true,
 			viaShareLink: true,
 		});

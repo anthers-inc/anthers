@@ -97,12 +97,24 @@ beforeAll(async () => {
 	buyerId = buyer.userId;
 }, DB_SETUP_TIMEOUT);
 
-/** A purchase as the webhook stamps one, in the buyer's state, on the day named. */
+/**
+ * A timestamp inside the state's window and before `now`: calendar-year windows end on the
+ * next Jan 1, and the forecast's SQL also filters `created_at <= now`, so a fixed
+ * month-and-day inside the window can sit in the future during the year's first months.
+ */
+function timeInWindow(state: string, fraction = 0.25, now: Date = new Date()): Date {
+	const w = windowFor(state, now);
+	if (!w) throw new Error(`${state} has no threshold window`);
+	const lo = w.start.getTime();
+	const hi = Math.min(w.end.getTime(), now.getTime());
+	return new Date(lo + (hi - lo) * fraction);
+}
+
+/** A purchase as the webhook stamps one, in the buyer's state, at the moment named. */
 async function insertPurchase(opts: {
 	state: string | null;
 	amount: string;
-	day: string;
-	at?: Date;
+	at: Date;
 	status?: string;
 	count?: number;
 }) {
@@ -121,18 +133,9 @@ async function insertPurchase(opts: {
 			buyerCountry: opts.state ? "US" : null,
 			buyerState: opts.state,
 			buyerCity: null,
-			createdAt: opts.at ?? new Date(`${opts.day}T12:00:00Z`),
+			createdAt: opts.at,
 		});
 	}
-}
-
-/** A point inside the portion of the state's window that has elapsed by `now`. */
-function inWindow(state: string, fraction: number, now = new Date()) {
-	const window = windowFor(state, now);
-	if (!window) throw new Error(`${state} has no threshold window`);
-	const end = Math.min(now.getTime(), window.end.getTime());
-	const at = new Date(window.start.getTime() + (end - window.start.getTime()) * fraction);
-	return { day: at.toISOString().slice(0, 10), at };
 }
 
 async function forecast(): Promise<Forecast> {
@@ -208,26 +211,21 @@ describe("Admin sales-tax forecast", () => {
 
 	// ── The counts, against each state's own window ─────────────────────────
 	it("counts a state's purchases in its own window only, and refunded charges still count", async () => {
-		// Maryland (OR, $100,000 / 200 tx, current calendar year): five purchases this year.
-		const now = new Date();
-		const mdWindow = windowFor("MD", now)!;
-		await insertPurchase({ state: "MD", amount: "20.00", ...inWindow("MD", 0.25, now), count: 3 });
+		// Maryland (OR, $100,000 / 200 tx, current calendar year): four purchases in its window.
+		const mdAt = timeInWindow("MD");
+		await insertPurchase({ state: "MD", amount: "20.00", at: mdAt, count: 3 });
 		await insertPurchase({
 			state: "MD",
 			amount: "25.00",
-			...inWindow("MD", 0.75, now),
+			at: mdAt,
 			status: "refunded",
 		});
-		// A purchase before Maryland's window must not count it, while the Florida row
-		// lands inside Florida's own previous-calendar-year window.
-		const beforeWindow = new Date(mdWindow.start.getTime() - 86_400_000);
-		await insertPurchase({
-			state: "MD",
-			amount: "500.00",
-			day: beforeWindow.toISOString().slice(0, 10),
-			at: beforeWindow,
-		});
-		await insertPurchase({ state: "FL", amount: "500.00", ...inWindow("FL", 0.5, now) });
+		// A purchase outside Maryland's calendar-year window must not count for Maryland. A
+		// timestamp inside Florida's previous-calendar-year window is outside Maryland's
+		// current-calendar-year window and inside Florida's own, so each state reads its own.
+		const flAt = timeInWindow("FL");
+		await insertPurchase({ state: "MD", amount: "500.00", at: flAt });
+		await insertPurchase({ state: "FL", amount: "500.00", at: flAt });
 
 		const body = await forecast();
 		const md = stateOf(body, "MD");
@@ -245,12 +243,17 @@ describe("Admin sales-tax forecast", () => {
 	it("crosses an OR state on the transaction prong alone, and does not cross an AND state on one prong", async () => {
 		// Maryland's 4 purchases above sit far under 200 tx, so give the OR case its own
 		// state: DC (OR, $100,000 / 200 tx, current calendar year) with 200 transactions.
-		await insertPurchase({ state: "DC", amount: "1.00", ...inWindow("DC", 0.5), count: 200 });
+		await insertPurchase({ state: "DC", amount: "1.00", at: timeInWindow("DC"), count: 200 });
 
 		// Connecticut is the AND state: $100,000 AND 200 tx, 12 months ending Sept 30.
-		// 200 transactions alone must leave it uncrossed, inside its elapsed window on
-		// every day of the year rather than at a fixed month that can be in the future.
-		await insertPurchase({ state: "CT", amount: "1.00", ...inWindow("CT", 0.5), count: 200 });
+		// 200 transactions alone must leave it uncrossed. Timestamps sit inside each state's
+		// own window and before `now` via `timeInWindow`, the helper built on `windowFor`.
+		await insertPurchase({
+			state: "CT",
+			amount: "1.00",
+			at: timeInWindow("CT"),
+			count: 200,
+		});
 
 		const body = await forecast();
 		const dc = stateOf(body, "DC");
@@ -293,8 +296,7 @@ describe("Admin sales-tax forecast", () => {
 	it("names no fires-first prong for a one-prong state, even once it has sales", async () => {
 		// Alabama measures the previous calendar year against a dollar prong only. A sale gives
 		// it a projection, but there is no second prong for anything to fire before.
-		const year = new Date().getUTCFullYear();
-		await insertPurchase({ state: "AL", amount: "1000.00", day: `${year - 1}-06-01` });
+		await insertPurchase({ state: "AL", amount: "1000.00", at: timeInWindow("AL") });
 		const al = stateOf(await forecast(), "AL");
 		expect(al.transactions).toBe(1);
 		expect(al.projection).not.toBeNull();
@@ -302,13 +304,9 @@ describe("Admin sales-tax forecast", () => {
 	});
 
 	it("marks a state at or over 70% of a prong as approaching", async () => {
-		// Oklahoma: $10,000, trailing 12 months — the effectively always-on one. The day
-		// is placed inside OK's own window via `windowFor`, since "mid this month" can sit
-		// past `now` on the first of a month and a future row must not count.
-		const okWindow = windowFor("OK", new Date())!;
-		const mid = new Date((okWindow.start.getTime() + okWindow.end.getTime()) / 2);
-		const day = mid.toISOString().slice(0, 10);
-		await insertPurchase({ state: "OK", amount: "7500.00", day });
+		// Oklahoma: $10,000, trailing 12 months — the effectively always-on one. The
+		// timestamp sits inside OK's own window and at or before `now` via `timeInWindow`.
+		await insertPurchase({ state: "OK", amount: "7500.00", at: timeInWindow("OK") });
 		const body = await forecast();
 		const ok = stateOf(body, "OK");
 		expect(ok.status).toBe("approaching");

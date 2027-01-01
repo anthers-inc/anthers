@@ -606,15 +606,18 @@ async function start() {
 		}
 	});
 
-	// The daily calm-day operations reading: connection census and queue depth in one email.
-	// Unlike the threshold alarms beside it, this one always says its piece when the cron
-	// fires, so the log records whether the report reached the operator.
+	// The daily exception check: quiet and unlogged on a healthy day, and loud when a
+	// threshold crosses (including when the alert's own mail is refused).
 	await queue.work(QUEUES.OPERATIONS_REPORT, async (jobs) => {
 		for (const job of jobs) {
 			const report = await runOperationsReport();
-			console.log(
-				`[operations-report] job ${job.id}: ${report.subject}${report.sent ? "" : " (not sent)"}`,
-			);
+			if (report.alerted && report.sent) {
+				console.log(`[operations-report] job ${job.id}: alerted — ${report.subject}`);
+			} else if (report.alerted) {
+				console.error(
+					`[operations-report] job ${job.id}: alerted, but nobody was told — ${report.subject}`,
+				);
+			}
 		}
 	});
 

@@ -220,9 +220,43 @@ describe("windowFor — each measurement window, resolved", () => {
 		}
 	});
 
-	it("gives the widest reach as January 1 of last year — the fetch floor for every state", () => {
+	it("reaches back to a Sept 30 window's Oct 1 start before October, and to Jan 1 after it", () => {
+		// On June 15 Connecticut still measures Oct 1, 2024 through Oct 1, 2025, so the fetch
+		// floor must reach Oct 1, 2024 — earlier than both Jan 1 floors.
 		expect(earliestWindowStart(at("2026-06-15T12:00:00Z")).toISOString()).toBe(
+			"2024-10-01T00:00:00.000Z",
+		);
+		// After October 1 the Sept 30 window starts Oct 1, 2025, and last January is wider.
+		expect(earliestWindowStart(at("2026-10-15T12:00:00Z")).toISOString()).toBe(
 			"2025-01-01T00:00:00.000Z",
 		);
+	});
+
+	it("covers every state's window start across every month of a leap year and a common year", () => {
+		const floors: Date[] = [];
+		for (const year of [2027, 2028]) {
+			for (let month = 0; month < 12; month++) {
+				for (const day of [1, 15]) {
+					floors.push(new Date(Date.UTC(year, month, day, 12, 0, 0)));
+				}
+			}
+		}
+		// The exact Oct 1 and Jan 1 boundaries, just before and after each.
+		for (const iso of [
+			"2027-01-01T00:00:00Z",
+			"2027-01-01T00:00:01Z",
+			"2027-10-01T00:00:00Z",
+			"2027-10-01T00:00:01Z",
+		]) {
+			floors.push(at(iso));
+		}
+		for (const now of floors) {
+			const floor = earliestWindowStart(now).getTime();
+			for (const row of STATE_THRESHOLDS) {
+				const w = windowFor(row.state, now);
+				if (!w) continue;
+				expect(w.start.getTime()).toBeGreaterThanOrEqual(floor);
+			}
+		}
 	});
 });
