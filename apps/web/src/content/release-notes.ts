@@ -71,12 +71,19 @@ export interface ReleaseNotesEntry {
  */
 export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 	{
-		version: "2026.12.14",
-		date: "2026-12-31",
-		lede: "This release corrected the proportions of digital Work pages on large monitors and a book-progress delay under reduced motion.",
+		version: "2027.1.0",
+		date: "2027-01-01",
+		lede: "This release tightened account access rules and brought public copy closer to what the site actually does.",
 		entries: [
+			"Signing in to a non-suspended account with a scheduled deletion opened a confirmation page instead of starting a session. Confirming canceled the deletion and signed the user in, while declining left the deletion scheduled and created no session. Each confirmation worked once and expired after ten minutes.",
+			"Emailed Anthers codes became signup verification codes only. New accounts and unfinished signups moved between browsers still used them, but a correct code entered on an email address that already held an account consumed the code, showed an account-exists message, and created no session.",
+			"The Privacy Policy's browsing section was rewritten to match the live measurement. Anthers records page path, referrer category, and device class without a user ID or IP address under a per-tab session label, keeps raw rows for thirty days, and then keeps only daily view and session totals.",
+			"The Parents page and Privacy Policy now described both Adult work checks: an already-onboarded creator payout account with payouts enabled, or a saved credit-funded card check. Neither method asks for an identity document or date of birth, and the Parents page named a borrowed card as the card method's limit.",
+			"Privacy copy also moved the viewing-activity location to Time & Activity on Support, disclosed server-side save sync for paid Anthers Badges, and stated that hosted `anthers.run` play is not yet enabled in production. Creator analytics copy dropped its promise of Discover card-display and click counts, which creators cannot currently see.",
 			"On large monitors, digital Work pages expanded to fill the space available beside the signed-in sidebar, keeping the Title and Record columns at their established widths and giving the additional space to the Work's media, description, and reviews instead of leaving it in empty outer margins.",
-			"In reduced motion, a book's progress hairline settled on the current fraction in step with the reader's percentage instead of briefly lagging after a large jump.",
+			"In reduced motion, a book's progress hairline settled on the current fraction in step with the book's percentage instead of briefly lagging after a large jump.",
+			"The Report Abuse page now explained that Work and Post pages have no report button of their own: reports go through the public form, which works without an account and matches Work URLs to the Work, or by email. Signed-in report controls sit on comments and replies, Reviews, and creator profiles.",
+			"Two smaller copy fixes also landed: the signup Cloud Storage row no longer advertised a bring-your-own option Anthers does not offer, and the comic intake card now described two-page spreads by default with Panel mode available when guided view and confirmed panels are enabled.",
 		],
 	},
 	{
