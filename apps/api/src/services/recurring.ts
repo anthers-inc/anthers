@@ -168,7 +168,8 @@ const CALENDAR_RUNBOOKS: Record<string, RecurringRunbookStep[]> = {
 	"hb26-1223": [
 		{
 			title: "Confirm tax calculation collects on prewritten software from 2027-01-01",
-			detail: "HB26-1223 (Session Laws 2026, ch. 379) taxes prewritten computer software whether downloaded or accessed remotely from 2027-01-01, exempting only custom software developed for one user or software under an individually negotiated license signed in writing by both parties. Verify Stripe Tax's calculation at or after midnight Mountain Time on January 1.",
+			detail:
+				"HB26-1223 (Session Laws 2026, ch. 379) taxes prewritten computer software whether downloaded or accessed remotely from 2027-01-01, exempting only custom software developed for one user or software under an individually negotiated license signed in writing by both parties. Verify Stripe Tax's calculation at or after midnight Mountain Time on January 1.",
 		},
 	],
 };
