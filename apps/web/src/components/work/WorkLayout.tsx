@@ -40,11 +40,13 @@ import {
 import { PlayIcon } from "@heroicons/react/24/solid";
 import {
 	type CSSProperties,
+	createContext,
 	lazy,
 	memo,
 	type ReactNode,
 	type RefObject,
 	Suspense,
+	useContext,
 	useEffect,
 	useMemo,
 	useRef,
@@ -60,7 +62,7 @@ import {
 } from "../../lib/reading-positions";
 import { trackFromWork } from "../../lib/tracks";
 import { useSeekPlayer, WorkPlayerProvider } from "../../lib/work-player";
-import { WorkTheaterProvider } from "../../lib/work-theater";
+import { useWorkTheater, WorkTheaterProvider } from "../../lib/work-theater";
 import GalleryView from "../media/GalleryView";
 import CreditConfirmationControls from "./CreditConfirmationControls";
 import { LyricsBody, WORK_LYRICS_CLASS, WORK_LYRICS_HEADING_CLASS } from "./LyricsPanel";
@@ -121,7 +123,20 @@ export const WORK_TITLE_CLASS = "text-3xl font-bold";
  * (`TimestampedText`), and `prose`'s paragraph margins sat between the tab's heading
  * and the text — unlayered CSS, which no `[&_p]:my-0` utility could beat.
  */
-export const WORK_DESCRIPTION_CLASS = "max-w-none text-base-content/80";
+export const WORK_DESCRIPTION_CLASS = "max-w-none text-sm leading-relaxed text-base-content/80";
+
+/** The responsive arrangement a Work catalog spread is drawing. */
+export type WorkCatalogLayoutMode = "wide" | "mid" | "narrow" | "theater";
+
+/**
+ * The layout mode of the enclosing `WorkCatalogSpread`, or null when a card is mounted
+ * outside a spread. Cards read it to fill a bounded rail only where the spread bounds them.
+ */
+export const WorkCatalogLayoutContext = createContext<WorkCatalogLayoutMode | null>(null);
+
+export function useWorkCatalogLayoutMode(): WorkCatalogLayoutMode | null {
+	return useContext(WorkCatalogLayoutContext);
+}
 
 /** The section labels of the Work's tab panels — Details, Credits, Reviews, Manage, all
  *  of them: small, named, uppercased (Parker, 2026-10-13; conformed across every tab as
@@ -373,6 +388,64 @@ export function WorkDateLine({
 			</div>
 			{scheduledAt && <p className="text-xs text-base-content/45">Scheduled for {scheduledAt}</p>}
 		</div>
+	);
+}
+
+/**
+ * The read-only release facts of an identity card: Released, then Originally Released
+ * when the creator asserted one. Carries the same `RecordLinkButton` and the same
+ * scheduled and pre-release truth as `WorkDateLine`, without inventing a date a Work does
+ * not have.
+ */
+export function WorkReleaseDates({
+	work,
+	scheduled = work.scheduledReleaseAt,
+}: {
+	work: WorkDetail;
+	/** The Work's queued release instant, when it has one. */
+	scheduled?: string | null;
+}) {
+	const released = work.releasedAt
+		? new Date(work.releasedAt).toLocaleDateString("en-US", {
+				month: "long",
+				day: "numeric",
+				year: "numeric",
+			})
+		: null;
+	const originally = formatOriginallyReleased(work.originallyReleased);
+	const scheduledAt = scheduled
+		? new Date(scheduled).toLocaleString("en-US", {
+				month: "long",
+				day: "numeric",
+				year: "numeric",
+				hour: "numeric",
+				minute: "2-digit",
+			})
+		: null;
+	const preRelease = isPreRelease(work);
+	return (
+		<dl className="flex flex-col gap-3 text-sm">
+			<div>
+				<dt className="text-xs font-semibold text-base-content/70">Released</dt>
+				<dd className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 font-medium text-base-content">
+					{preRelease
+						? `Coming soon${scheduledAt ? ` on ${scheduledAt}` : ""}`
+						: (released ?? "Unreleased")}
+					<RecordLinkButton recordUrl={work.recordUrl} />
+					{scheduledAt && !preRelease && (
+						<span className="w-full text-xs font-normal text-base-content/60">
+							Scheduled for {scheduledAt}
+						</span>
+					)}
+				</dd>
+			</div>
+			{originally && (
+				<div>
+					<dt className="text-xs font-semibold text-base-content/70">Originally Released</dt>
+					<dd className="mt-0.5 font-medium text-base-content">{originally}</dd>
+				</div>
+			)}
+		</dl>
 	);
 }
 
@@ -704,6 +777,157 @@ export function WorkByline({ work, title, actions, chips, kindChip, dates }: Wor
 		</header>
 	);
 }
+
+/** A profile identity a Work card links to: handle, display name and optional avatar. */
+export interface WorkOwnerPerson {
+	handle: string;
+	displayName: string | null;
+	avatar?: string | null;
+}
+
+/** The publishing creator: the first owner when owners are attached, else `creator`. */
+export function workPublishingCreator(work: WorkDetail): WorkOwnerPerson | undefined {
+	return work.owners?.[0] ?? work.creator;
+}
+
+/** Accepted owners after the publisher. Credits never stand in for an owner list. */
+export function workCollaboratorOwners(work: WorkDetail): WorkOwnerPerson[] {
+	return (work.owners ?? []).slice(1);
+}
+
+/** One owner as an avatar, name and handle linked to their profile. */
+function WorkOwnerLink({
+	person,
+	compact = false,
+}: {
+	person: WorkOwnerPerson;
+	compact?: boolean;
+}) {
+	const label = person.displayName || `@${person.handle}`;
+	const initial = (person.displayName || person.handle).charAt(0).toUpperCase();
+	return (
+		<Link
+			to={profileUrl(person.handle)}
+			className="flex min-w-0 items-center gap-3 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary hover:underline"
+		>
+			{person.avatar ? (
+				<img
+					src={person.avatar}
+					alt=""
+					loading="lazy"
+					width={compact ? 32 : 40}
+					height={compact ? 32 : 40}
+					className={
+						compact
+							? "size-8 shrink-0 rounded-full object-cover"
+							: "size-10 shrink-0 rounded-full object-cover"
+					}
+				/>
+			) : (
+				<span
+					aria-hidden="true"
+					className={
+						compact
+							? "flex size-8 shrink-0 items-center justify-center rounded-full bg-base-300 text-xs font-semibold text-base-content"
+							: "flex size-10 shrink-0 items-center justify-center rounded-full bg-base-300 text-sm font-semibold text-base-content"
+					}
+				>
+					{initial}
+				</span>
+			)}
+			<span className="flex min-w-0 flex-col">
+				<span
+					className={
+						compact
+							? "break-words text-xs font-medium text-base-content"
+							: "break-words text-sm font-semibold text-base-content"
+					}
+				>
+					{label}
+				</span>
+				{person.displayName && (
+					<span className="break-words text-xs text-base-content/70">@{person.handle}</span>
+				)}
+			</span>
+		</Link>
+	);
+}
+
+/**
+ * The identity card of a Work spread: Share/Save, title, publishing creator and
+ * collaborators, then release dates, on a `bg-base-100` surface inside a `bg-base-200`
+ * border card. Inside a spread's wide or mid mode the outer card fills the track and the
+ * inner surface scrolls; elsewhere it takes its natural height.
+ */
+export function WorkIdentityCard({
+	work,
+	title,
+	actions,
+	dates,
+}: {
+	work: WorkDetail;
+	title?: ReactNode;
+	actions?: ReactNode;
+	dates?: ReactNode;
+}) {
+	const layoutMode = useWorkCatalogLayoutMode();
+	const bounded = layoutMode === "wide" || layoutMode === "mid";
+	const publisher = workPublishingCreator(work);
+	const collaborators = workCollaboratorOwners(work);
+	return (
+		<div
+			className={
+				bounded
+					? "flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-box border border-base-300 bg-base-200 p-2 text-left"
+					: "rounded-box border border-base-300 bg-base-200 p-2 text-left"
+			}
+		>
+			<div
+				className={
+					bounded
+						? "min-h-0 flex-1 overflow-y-auto rounded-box bg-base-100 p-4 text-base-content"
+						: "rounded-box bg-base-100 p-4 text-base-content"
+				}
+			>
+				{actions && (
+					<>
+						<div className="flex flex-wrap items-center gap-2">{actions}</div>
+						<hr className="my-3 border-base-300" />
+					</>
+				)}
+				<h1 className="break-words font-sans text-2xl font-semibold leading-tight text-base-content">
+					{title ?? (work.title || "Untitled")}
+				</h1>
+				<hr className="my-3 border-base-300" />
+				<div className="flex flex-col gap-4">
+					{publisher && (
+						<div>
+							<h2 className="text-xs font-semibold text-base-content/70">Publishing Creator</h2>
+							<div className="mt-2">
+								<WorkOwnerLink person={publisher} />
+							</div>
+						</div>
+					)}
+					{collaborators.length > 0 && (
+						<div>
+							<h2 className="text-xs font-semibold text-base-content/70">Collaborators</h2>
+							<ul className="mt-2 flex flex-col gap-2.5">
+								{collaborators.map((person) => (
+									<li key={person.handle}>
+										<WorkOwnerLink person={person} compact />
+									</li>
+								))}
+							</ul>
+						</div>
+					)}
+				</div>
+				<hr className="my-3 border-base-300" />
+				{dates ?? <WorkReleaseDates work={work} />}
+			</div>
+		</div>
+	);
+}
+
 /**
  * The Work itself, for somebody who may open it: the player, the user, the image, the
  * embedded build or the gated prose, whichever the kind has.
@@ -853,9 +1077,11 @@ export function WorkDeliverable({
 	);
 	return (
 		// The provider the media card and every player read: theater mode is the page's
-		// state, and the control that flips it lives in each player's transport. The embed
-		// route opts out — a bare window has no page for the work to grow into.
-		<WorkTheaterProvider enabled={framed}>
+		// state, and the control that flips it lives in each player's transport. A page
+		// spread above already owns that state, so reuse it; a standalone framed deliverable
+		// mounts its own fallback. The embed route opts out (`framed` false): a bare window
+		// has no page for the work to grow into.
+		<DeliverableTheaterProvider enabled={framed}>
 			{/*
 			 * A video's ladder is the offered experience, and the original is the
 			 * baseline underneath it (70.06): an existing manifest keeps today's
@@ -1172,8 +1398,28 @@ export function WorkDeliverable({
 			 * is an <iframe>, an image is an <img>. The players own their own footer;
 			 * everything else has this one.
 			 */}
-		</WorkTheaterProvider>
+		</DeliverableTheaterProvider>
 	);
+}
+
+/**
+ * Supplies theater state to a deliverable without masking a provider the page already
+ * mounted. `enabled` false still mounts an explicitly disabled provider so an unframed
+ * embed inside a theater-enabled page stays theater-free.
+ */
+function DeliverableTheaterProvider({
+	enabled,
+	children,
+}: {
+	enabled: boolean;
+	children: ReactNode;
+}) {
+	const inherited = useWorkTheater();
+	if (!enabled) {
+		return <WorkTheaterProvider enabled={false}>{children}</WorkTheaterProvider>;
+	}
+	if (inherited) return <>{children}</>;
+	return <WorkTheaterProvider enabled>{children}</WorkTheaterProvider>;
 }
 
 /**
@@ -1446,7 +1692,8 @@ function creditBadges(types: string[]): { ai: boolean; blended: boolean } {
  * The Work's credits, rendered as liner notes in two columns — the contribution on one
  * side, the people who made it on the other, with AI involvement badged rather than
  * buried. Public: any user of a released Work sees these, gated or not, as they see the
- * description. A Work with no credits renders nothing.
+ * description. The credit table renders nothing when there are no credits; `showOwners`
+ * still renders the publishing creator and collaborators above it.
  *
  * ⭐ **A contribution is one row, however many people it names** (Parker, 2026-10-23):
  * the editor writes one stored credit row per person, so "Illustrated by John Doe, Jane
@@ -1468,71 +1715,115 @@ function creditBadges(types: string[]): { ai: boolean; blended: boolean } {
 export function WorkCredits({
 	work,
 	onCreditDecided,
+	showOwners = false,
+	collaboratorManagement,
 }: {
 	work: WorkDetail;
 	/** Re-read the Work after the named person accepts or declines a credit. */
 	onCreditDecided?: () => void;
+	/**
+	 * Prepend the publishing creator and accepted collaborators from `work.owners`
+	 * (never from credit rows) above the credit table. Defaults to false so existing
+	 * owner-editor call sites keep their table-only body.
+	 */
+	showOwners?: boolean;
+	/**
+	 * Optional collaborator-management controls placed after the collaborator list and
+	 * before the full credits table, for the owner surface.
+	 */
+	collaboratorManagement?: ReactNode;
 }) {
 	const credits = work.credits ?? [];
-	if (credits.length === 0) return null;
+	const publisher = workPublishingCreator(work);
+	const collaborators = workCollaboratorOwners(work);
+	const table =
+		credits.length > 0 ? (
+			<section className="flex flex-col gap-2">
+				<h2 className={WORK_DETAILS_HEADING_CLASS}>Credits</h2>
+				<div className="max-w-full overflow-x-auto">
+					<table className="table table-sm w-full table-fixed">
+						<tbody>
+							{groupCreditsByRole(credits).map((group, i) => (
+								// biome-ignore lint/suspicious/noArrayIndexKey: a credit group has no id — it is pure data rendered in table order.
+								<tr key={i}>
+									<th
+										scope="row"
+										className="w-[38%] whitespace-normal align-top text-right font-medium text-base-content/80"
+									>
+										{group.role || "Unnamed"}
+									</th>
+									<td className="align-top">
+										<ul className="flex flex-col gap-1.5">
+											{group.credits.map((credit, j) => {
+												const badges = creditBadges(credit.types);
+												const awaiting = credit.awaitingYourConfirmation === true;
+												return (
+													<li
+														// biome-ignore lint/suspicious/noArrayIndexKey: a credit row has no id — the row is pure data rendered in table order.
+														key={j}
+														className={
+															awaiting
+																? "flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-base-300 bg-base-200/60 px-2 py-1"
+																: "flex flex-wrap items-center gap-x-2 gap-y-1"
+														}
+													>
+														{awaiting && (
+															<span className="text-xs font-medium">
+																You're credited — confirm?
+															</span>
+														)}
+														{credit.contributor && <CreditIdentity credit={credit} />}
+														{badges.blended && (
+															<span className="badge badge-xs badge-outline">Human + AI</span>
+														)}
+														{badges.ai && !badges.blended && (
+															<span className="badge badge-xs badge-outline">AI</span>
+														)}
+														{awaiting && (
+															<CreditConfirmationControls
+																workId={work.id}
+																role={credit.role}
+																onDecided={() => onCreditDecided?.()}
+															/>
+														)}
+													</li>
+												);
+											})}
+										</ul>
+									</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</div>
+			</section>
+		) : null;
+
+	if (!showOwners) return table;
+
 	return (
-		<section className="flex flex-col gap-2">
-			<h2 className={WORK_DETAILS_HEADING_CLASS}>Credits</h2>
-			<div className="overflow-x-auto">
-				<table className="table table-sm w-full table-fixed">
-					<tbody>
-						{groupCreditsByRole(credits).map((group, i) => (
-							// biome-ignore lint/suspicious/noArrayIndexKey: a credit group has no id — it is pure data rendered in table order.
-							<tr key={i}>
-								<th
-									scope="row"
-									className="w-[38%] whitespace-normal align-top text-right font-medium text-base-content/80"
-								>
-									{group.role || "Unnamed"}
-								</th>
-								<td className="align-top">
-									<ul className="flex flex-col gap-1.5">
-										{group.credits.map((credit, j) => {
-											const badges = creditBadges(credit.types);
-											const awaiting = credit.awaitingYourConfirmation === true;
-											return (
-												<li
-													// biome-ignore lint/suspicious/noArrayIndexKey: a credit row has no id — the row is pure data rendered in table order.
-													key={j}
-													className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${
-														awaiting
-															? "rounded-md border border-base-300 bg-base-200/60 px-2 py-1"
-															: ""
-													}`}
-												>
-													{awaiting && (
-														<span className="text-xs font-medium">You're credited — confirm?</span>
-													)}
-													{credit.contributor && <CreditIdentity credit={credit} />}
-													{badges.blended && (
-														<span className="badge badge-xs badge-outline">Human + AI</span>
-													)}
-													{badges.ai && !badges.blended && (
-														<span className="badge badge-xs badge-outline">AI</span>
-													)}
-													{awaiting && (
-														<CreditConfirmationControls
-															workId={work.id}
-															role={credit.role}
-															onDecided={() => onCreditDecided?.()}
-														/>
-													)}
-												</li>
-											);
-										})}
-									</ul>
-								</td>
-							</tr>
+		<div className="flex flex-col gap-6">
+			{publisher && (
+				<section className="flex flex-col gap-2">
+					<h2 className={WORK_DETAILS_HEADING_CLASS}>Publishing Creator</h2>
+					<WorkOwnerLink person={publisher} />
+				</section>
+			)}
+			{collaborators.length > 0 && (
+				<section className="flex flex-col gap-2">
+					<h2 className={WORK_DETAILS_HEADING_CLASS}>Collaborators</h2>
+					<ul className="flex flex-col gap-2.5">
+						{collaborators.map((person) => (
+							<li key={person.handle}>
+								<WorkOwnerLink person={person} compact />
+							</li>
 						))}
-					</tbody>
-				</table>
-			</div>
-		</section>
+					</ul>
+				</section>
+			)}
+			{collaboratorManagement}
+			{table}
+		</div>
 	);
 }
 

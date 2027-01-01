@@ -109,13 +109,21 @@ test("a video's editing surface is its own page, and the two lead to each other"
 	// A video is not a reading surface: the reading hairline never appears on it.
 	await expect(page.locator("[data-reading-progress]")).toHaveCount(0);
 
-	// The description reads as prose under the byline without opening a tab, and the
-	// record is one tab row: Reviews stands beneath it and the Showings stub is gone.
+	// The description reads as prose in the spread's description slot without opening a
+	// tab, and the record is one three-tab row: Details, Credits and Ratings, with
+	// Accessibility a section in Details and no Reviews tab.
 	await expect(page.getByText("A clip whose chapters live in its description.")).toBeVisible();
-	await expect(page.getByRole("tablist", { name: "Work information" })).toBeVisible();
+	const ownerInfoTabs = page.getByRole("tablist", { name: "Work information" });
+	await expect(ownerInfoTabs).toBeVisible();
 	await expect(page.getByRole("tablist")).toHaveCount(1);
+	await expect(ownerInfoTabs.getByRole("tab")).toHaveText(["Details", "Credits", "Ratings"]);
+	await expect(page.getByRole("tab", { name: "Accessibility", exact: true })).toHaveCount(0);
+	await expect(page.getByRole("tab", { name: "Collaborators", exact: true })).toHaveCount(0);
 	await expect(page.getByRole("tab", { name: "Showings" })).toHaveCount(0);
 	await expect(page.getByRole("tab", { name: "Reviews" })).toHaveCount(0);
+	await expect(
+		page.getByRole("tabpanel", { name: "Details" }).getByRole("region", { name: "Accessibility" }),
+	).toBeVisible();
 	await expect(page.getByRole("heading", { name: "Other Reviews" })).toBeVisible();
 
 	// Loading is not a save anywhere: with per-field saves there is no page-wide bar at all.
@@ -168,22 +176,18 @@ test("a video's editing surface is its own page, and the two lead to each other"
 	// modes do not move when one takes, so the buttons that switched the mode are where
 	// they were, and that is where the way back is.
 	await expect(page.getByRole("group", { name: "View this Work as" })).toBeVisible();
-	// The user's rendering of the same page: the one tab row is Details, Credits,
-	// Ratings, Accessibility (the owner's Collaborators tab is gone, which is what says
-	// the visitor rendering has landed), and the description is prose under the byline
-	// with no tab open.
-	await expect(page.getByRole("tab")).toHaveText([
-		"Details",
-		"Credits",
-		"Ratings",
-		"Accessibility",
-	]);
+	// The user's rendering of the same page: the one tab row is Details, Credits and
+	// Ratings (the same three the owner sees), and the description is prose in its own
+	// slot with no tab open.
+	await expect(page.getByRole("tab")).toHaveText(["Details", "Credits", "Ratings"]);
 	await expect(page.getByRole("tablist")).toHaveCount(1);
+	await expect(page.getByRole("tab", { name: "Accessibility", exact: true })).toHaveCount(0);
 	await expect(page.getByRole("tab", { name: "Showings" })).toHaveCount(0);
 	await expect(page.getByText("A clip whose chapters live in its description.")).toBeVisible();
 	await page.getByRole("button", { name: "Creator", exact: true }).click();
 	await expect(page).toHaveURL(/\/works\/[^/?]+$/);
 	await expect(page.getByRole("group", { name: "View this Work as" })).toBeVisible();
+	await expect(ownerInfoTabs.getByRole("tab")).toHaveText(["Details", "Credits", "Ratings"]);
 });
 
 test("a field saves itself alone, and Cancel puts back what is saved", async ({
@@ -209,39 +213,86 @@ test("a field saves itself alone, and Cancel puts back what is saved", async ({
 	// what the page is, and the View As control in the top bar is its one marker.
 	await expect(page.getByRole("group", { name: "View this Work as" })).toBeVisible();
 
-	// The title alone is centered, and the Title section's pencil rides the byline's action
-	// slot in the library Save button's place (Parker, 2026-11-07). Centering the title with
-	// the pencil as one group would pull the text off the page's center, which no save,
-	// cancel or reload would ever catch.
-	const titleHeading = page.locator("h1").filter({ hasText: STEM });
-	const titleEdit = page.getByRole("button", { name: "Edit Title and Dates" });
-	const byline = titleHeading.locator("xpath=ancestor::header[1]");
-	const [headingBox, pencilBox, bylineBox] = await Promise.all([
+	// The title lives inside the identity card's single h1, left aligned at 24px sans,
+	// and the Title and Dates pencil sits in the same card's action row beside Share
+	// above the title — never a nested h1 or a centered byline block.
+	await expect(page.locator("h1")).toHaveCount(1);
+	const identityCard = page.locator('[data-work-section="identity"]');
+	const titleHeading = identityCard.locator("h1");
+	const titleEdit = identityCard.getByRole("button", { name: "Edit Title and Dates" });
+	const shareButton = identityCard.getByRole("button", { name: "Share", exact: true });
+	await expect(titleHeading).toHaveText(STEM);
+	await expect(titleHeading.locator("h1")).toHaveCount(0);
+	const [headingBox, pencilBox, shareBox, cardBox] = await Promise.all([
 		titleHeading.boundingBox(),
 		titleEdit.boundingBox(),
-		byline.boundingBox(),
+		shareButton.boundingBox(),
+		identityCard.boundingBox(),
 	]);
 	expect(
-		headingBox && pencilBox && bylineBox,
-		"the title, the section pencil and the byline are all drawn",
+		headingBox && pencilBox && shareBox && cardBox,
+		"the title, Share, the section pencil and the identity card are all drawn",
 	).toBeTruthy();
 	expect(
-		Math.abs(headingBox!.x + headingBox!.width / 2 - (bylineBox!.x + bylineBox!.width / 2)),
-		"the title's block is what the page centers",
-	).toBeLessThanOrEqual(2);
+		await titleHeading.evaluate((el) => ({
+			textAlign: getComputedStyle(el).textAlign,
+			fontSize: getComputedStyle(el).fontSize,
+		})),
+	).toEqual({ textAlign: "left", fontSize: "24px" });
 	expect(
-		await titleHeading.evaluate((el) => getComputedStyle(el).textAlign),
-		"the title text itself is centered inside that block",
-	).toBe("center");
+		headingBox!.x >= cardBox!.x &&
+			headingBox!.x + headingBox!.width <= cardBox!.x + cardBox!.width + 1 &&
+			pencilBox!.x >= cardBox!.x &&
+			pencilBox!.x + pencilBox!.width <= cardBox!.x + cardBox!.width + 1 &&
+			pencilBox!.y >= cardBox!.y &&
+			pencilBox!.y + pencilBox!.height <= cardBox!.y + cardBox!.height + 1,
+		"the title and its pencil both sit inside the identity card",
+	).toBe(true);
 	expect(
-		pencilBox!.y >= bylineBox!.y && pencilBox!.y <= bylineBox!.y + bylineBox!.height,
-		"the section pencil rides the byline's action slot",
+		pencilBox!.y + pencilBox!.height <= headingBox!.y + 1,
+		"the identity card's action row sits above the title",
+	).toBe(true);
+	expect(
+		await shareButton.evaluate(
+			(el, other) =>
+				Boolean(el.compareDocumentPosition(other as Node) & Node.DOCUMENT_POSITION_FOLLOWING),
+			await titleEdit.elementHandle(),
+		),
+		"Share comes first in the action row, before the Title and Dates pencil",
 	).toBe(true);
 
-	// The title field, opened with the dates: the pencil opens, the X cancels, the check saves.
+	// The title field, opened with the dates inside the identity card: the textarea is
+	// the h1's accessible child, left aligned at 24px sans across the rail's width, and
+	// the X cancels while the check saves.
 	await titleEdit.click();
 	const title = page.getByRole("textbox", { name: "Title" });
 	await expect(title).toHaveValue(STEM);
+	await expect(identityCard.getByLabel("Anthers Release Date")).toBeVisible();
+	expect(
+		await title.evaluate((el) => {
+			const cs = getComputedStyle(el);
+			const h1 = el.closest("h1");
+			return {
+				inCardH1: Boolean(h1 && el.parentElement === h1),
+				h1Children: h1?.querySelectorAll("h1").length ?? -1,
+				textAlign: cs.textAlign,
+				fontSize: cs.fontSize,
+				fontFamily: cs.fontFamily,
+				width: el.getBoundingClientRect().width,
+				h1Width: h1?.getBoundingClientRect().width ?? 0,
+			};
+		}),
+	).toMatchObject({
+		inCardH1: true,
+		h1Children: 0,
+		textAlign: "left",
+		fontSize: "24px",
+	});
+	const editMetrics = await title.evaluate((el) => {
+		const h1 = el.closest("h1") as HTMLElement;
+		return { w: el.getBoundingClientRect().width, hw: h1.getBoundingClientRect().width };
+	});
+	expect(Math.abs(editMetrics.w - editMetrics.hw)).toBeLessThanOrEqual(2);
 
 	// ── Cancel ──
 	await title.fill(`${STEM} renamed`);
@@ -319,17 +370,19 @@ test("a piece of writing is written on its page and reads as an article", async 
 	await page.getByLabel("Anthers Release Date").fill("2020-01-01T09:00");
 	await expect(saveRelease).toBeDisabled();
 
-	// The standfirst is the Description field, edited in place under the byline where a
-	// user reads it as prose.
+	// The standfirst is the Description field, edited in place in the spread's
+	// description slot where a user reads it as prose.
 	await page.getByRole("button", { name: "Cancel editing Title and Dates" }).click();
 	await page.getByRole("button", { name: "Edit Description" }).click();
 	await page.getByPlaceholder("Describe this Work…").fill("A standfirst for the walk.");
 	await page.getByRole("button", { name: "Save Description" }).click();
 
 	// And a piece of writing is its body, written in the media management card in the
-	// typography the read prints.
+	// typography the read prints. The card sits in the spread's 16:9 media stage with an
+	// internal scroller and sticky toolbars, so focus the editable surface directly
+	// rather than aiming a mouse click at a center point the clip can move off stage.
 	await page.getByRole("button", { name: "Edit Body" }).click();
-	await page.locator(".tiptap").click();
+	await page.locator(".tiptap").focus();
 	await page.keyboard.type("The first hard frost came early this year.");
 	await page.getByRole("button", { name: "Save Body" }).click();
 	await page.getByRole("button", { name: "Done" }).click();
@@ -349,7 +402,7 @@ test("a piece of writing is written on its page and reads as an article", async 
 	expect(await article.evaluate((el) => getComputedStyle(el).fontFamily)).toContain("Spectral");
 	// The standfirst sits above the body, under the headline, rather than after the Work.
 	// The writing's description is its standfirst in the stage and the description field
-	// under the byline, so the first of the two is the stage's, above the article.
+	// in its spread slot, so the first of the two is the stage's, above the article.
 	const standfirst = page.getByText("A standfirst for the walk.").first();
 	const [above, below] = await Promise.all([standfirst.boundingBox(), article.boundingBox()]);
 	expect(above && below && above.y < below.y).toBe(true);
@@ -646,11 +699,26 @@ test("a writing Work shows reading progress as a hairline at the top of the stag
 		).toBeLessThanOrEqual(2);
 	}
 
-	// At the top of a long piece the line already shows the first screen's depth; scrolling
-	// to the end brings it to full, and the stored scroll fraction agrees with it.
-	const opened = await writingHairlineFraction(page);
-	expect(opened, "a long article's opening depth").toBeGreaterThan(0.05);
-	expect(opened).toBeLessThan(0.95);
+	// At the top of a long piece the line shows the first screen's depth — checked by
+	// scrollDepthFraction's own formula (surface bottom against article top and height)
+	// so the expectation follows the spread's stage height — and scrolling to the end
+	// brings it to full, with the stored scroll fraction agreeing with it.
+	const expectedOpening = await page.evaluate(() => {
+		const scroller = document.querySelector("[data-media-scroll]") as HTMLElement;
+		const articleEl = scroller.querySelector("article") as HTMLElement;
+		const raw =
+			(scroller.getBoundingClientRect().bottom - articleEl.getBoundingClientRect().top) /
+			articleEl.offsetHeight;
+		return Math.min(1, Math.max(0, raw));
+	});
+	expect(
+		expectedOpening,
+		"the long article starts partway in view and mostly unread",
+	).toBeGreaterThan(0);
+	expect(expectedOpening).toBeLessThan(0.2);
+	await expect
+		.poll(() => writingHairlineFraction(page), { timeout: 5_000 })
+		.toBeCloseTo(expectedOpening, 2);
 	await page.evaluate(() => {
 		const scroller = document.querySelector("[data-media-scroll]")!;
 		scroller.scrollTo({ top: scroller.scrollHeight });

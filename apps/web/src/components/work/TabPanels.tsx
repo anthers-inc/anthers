@@ -27,6 +27,8 @@ export default function TabPanels({
 	tabs,
 	activeKey,
 	idPrefix,
+	className = "",
+	panelClassName = "",
 }: {
 	/** The group's tabs; only `key` and `content` matter this deep. */
 	tabs: { key: string; content: ReactNode }[];
@@ -35,6 +37,10 @@ export default function TabPanels({
 	/** The panels' id namespace — `work-tab`, matching the buttons'
 	 * `aria-controls` targets in the shell above. */
 	idPrefix: string;
+	/** Extra classes on the stack, for a bounded card that scrolls inside itself. */
+	className?: string;
+	/** Extra classes on each panel, such as its surface and internal scrolling. */
+	panelClassName?: string;
 }) {
 	// A panel that becomes active replays the shared fade-and-rise; the first render does
 	// not, so a page opening on its first tab arrives still. Every panel stays mounted, so
@@ -45,16 +51,21 @@ export default function TabPanels({
 		// The track is pinned to the container's width with `minmax(0,1fr)`, because an
 		// implicit `auto` track sizes to the widest panel's max-content and a wide table
 		// there (the rating matrix) would widen the whole page.
-		<div className="grid grid-cols-[minmax(0,1fr)]">
+		<div
+			className={
+				className ? `grid grid-cols-[minmax(0,1fr)] ${className}` : "grid grid-cols-[minmax(0,1fr)]"
+			}
+		>
 			{tabs.map((tab) => {
 				const active = tab.key === activeKey;
+				const stateClass = active ? (pulse.pulsing ? "animate-panel-in" : "") : "hidden";
 				return (
 					<div
 						key={tab.key}
 						role="tabpanel"
 						id={`${idPrefix}-${tab.key}`}
 						aria-labelledby={`${idPrefix}-button-${tab.key}`}
-						className={active ? (pulse.pulsing ? "animate-panel-in" : "") : "hidden"}
+						className={panelClassName ? `${stateClass} ${panelClassName}`.trim() : stateClass}
 						hidden={!active}
 					>
 						{tab.content}

@@ -855,7 +855,11 @@ export default function VideoPlayer({
 				onPointerMove={wakeControls}
 				onPointerLeave={() => isPlaying && setControlsVisible(false)}
 				aria-label="Video player"
-				className={`group/player relative overflow-hidden rounded-lg bg-black focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${fillsFrame ? "flex min-h-0 flex-1 flex-col" : ""}`}
+				className={
+					fillsFrame
+						? "@container group/player relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg bg-black focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+						: "@container group/player relative overflow-hidden rounded-lg bg-black focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+				}
 			>
 				<div
 					className={`relative ${fillsFrame ? "min-h-0 flex-1" : ""} ${isPlaying && !controlsVisible ? "cursor-none" : ""}`}
@@ -946,12 +950,11 @@ export default function VideoPlayer({
 				</div>
 
 				{chapters && chapters.length > 0 && (
-					// On a phone the 16:9 stage is barely 180px tall: the rail's 105px would
-					// leave the picture a 78px strip with the transport painted across it.
-					// The rail stands from `sm` up, where the stage has room for both; on a
-					// phone the picture takes the stage and the transport keeps the cues
-					// (the current chapter beside the clock, the segmented seek rail).
-					<div className={fillsFrame ? "max-sm:hidden" : "contents"}>
+					// The rail needs a genuinely wide player: at narrower container widths it
+					// would leave a picture short enough for the transport to cover its center.
+					// Compact players keep the current chapter beside the clock and the cues
+					// segmented into the seek rail; the full list returns at 30rem of player width.
+					<div className={fillsFrame ? "hidden @[30rem]:block" : "contents"}>
 						<ChapterList
 							chapters={chapters}
 							position={position}

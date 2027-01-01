@@ -45,6 +45,7 @@ import { PublicAccessWall } from "../components/media/PublicAccessNotice";
 import InlineUnlock from "../components/post/InlineUnlock";
 import ProjectDownloads from "../components/project/ProjectDownloads";
 import ProjectPricing from "../components/project/ProjectPricing";
+import ContentTypeBadge from "../components/ui/ContentTypeBadge";
 import CaptionsSummary from "../components/work/CaptionsSummary";
 import CoverCardStage, { CoverFallback } from "../components/work/CoverCardStage";
 import LockedWorkComposition from "../components/work/LockedWorkComposition";
@@ -53,6 +54,7 @@ import PreviewCarousel from "../components/work/PreviewCarousel";
 import SharedWorkNotice from "../components/work/SharedWorkNotice";
 import ShareLinkButton from "../components/work/ShareLinkButton";
 import { useTopBarViewAs } from "../components/work/ViewAs";
+import WorkCatalogSpread from "../components/work/WorkCatalogSpread";
 import WorkInfoTabs from "../components/work/WorkInfoTabs";
 import {
 	formatVersionDate,
@@ -61,14 +63,14 @@ import {
 	pageHoldsTheMeter,
 	WORK_DETAILS_HEADING_CLASS,
 	WorkAccessChip,
-	WorkByline,
-	WorkColumn,
 	WorkCredits,
 	WorkDeliverable,
 	WorkDescription,
 	type WorkDetail,
+	WorkIdentityCard,
 	WorkPlaceholder,
 	WorkRating,
+	WorkReleaseDates,
 } from "../components/work/WorkLayout";
 import WorkMediaFrame from "../components/work/WorkMediaFrame";
 import WorkReviewsSection from "../components/work/WorkReviewsSection";
@@ -121,9 +123,14 @@ function DownloadCard({
 				)
 			}
 		>
-			<div className="mx-auto w-full max-w-xl rounded-lg border border-base-300 bg-base-100 p-4 shadow-lg">
-				<p className="text-sm text-base-content/60">{creatorName}</p>
-				<h2 className="text-lg font-semibold">{work.title ?? "Untitled"}</h2>
+			<div
+				data-download-card
+				className="mx-auto w-full max-w-xl rounded-lg border border-base-300 bg-base-100 p-2 shadow-lg"
+			>
+				<div className="mb-1.5">
+					<p className="truncate text-xs leading-4 text-base-content/60">{creatorName}</p>
+					<h2 className="truncate text-base font-semibold leading-5">{work.title ?? "Untitled"}</h2>
+				</div>
 				<ProjectDownloads
 					assets={work.assets}
 					contentType={work.type}
@@ -135,7 +142,7 @@ function DownloadCard({
 	);
 }
 
-const WORK_SKELETON_INFO_TABS = ["details", "credits", "rating", "accessibility"];
+const WORK_SKELETON_INFO_TABS = ["details", "credits", "rating"];
 
 function WorkPageSkeleton() {
 	return (
@@ -468,33 +475,30 @@ export default function WorkPage() {
 		) : undefined;
 
 	return (
-		// One width everywhere, for every kind (the kinds pass, 2026-10-14 — the video
-		// rule propagated): the creator's editor, the unlocked visitor page and the
-		// locked one read the same, and the page starts tight under the topbar because
-		// the first thing on it is the Work itself. A piece of writing keeps its reading
-		// measure as its deliverable's own, centered inside the width.
-		<WorkColumn type={work.type} wide tight>
-			{work.visibility === "private" && isOwner && (
-				<div className="alert alert-warning">
-					<span>
-						This Work is still private — only you can see it. Release it from your Works page when
-						it's ready.
-					</span>
-				</div>
-			)}
-
-			{/* ── The deliverable, or the gate in front of it ── */}
-			<section ref={deliverableRef}>
-				{/*
-				 * The page's one media card (`WorkMediaFrame` — the media-frame task,
-				 * 2026-10-16, Parker): the video layout is canonical, and locked, processing,
-				 * purchased-unavailable and open branches all hold it, so the page's shape
-				 * never moves between kinds or between a gate and its opening. A piece of
-				 * writing's standfirst rides inside the card above its branches' content,
-				 * and the article renders inside it through `WorkDeliverable`'s lead slot.
-				 */}
-				{isGoods(work.type) ? (
-					/* 🚨 A goods Work's deliverable is the goods themselves (Parker,
+		<WorkCatalogSpread
+			work={work}
+			notice={
+				work.visibility === "private" && isOwner ? (
+					<div className="alert alert-warning">
+						<span>
+							This Work is still private — only you can see it. Release it from your Works page when
+							it's ready.
+						</span>
+					</div>
+				) : undefined
+			}
+			media={
+				<section ref={deliverableRef} className="min-w-0">
+					{/*
+					 * The page's one media card (`WorkMediaFrame` — the media-frame task,
+					 * 2026-10-16, Parker): the video layout is canonical, and locked, processing,
+					 * purchased-unavailable and open branches all hold it, so the page's shape
+					 * never moves between kinds or between a gate and its opening. A piece of
+					 * writing's standfirst rides inside the card above its branches' content,
+					 * and the article renders inside it through `WorkDeliverable`'s lead slot.
+					 */}
+					{isGoods(work.type) ? (
+						/* 🚨 A goods Work's deliverable is the goods themselves (Parker,
 					    2026-10-09): the store panel stands exactly where a player would,
 					    for owner, revisiting buyer, and signed-out visitor alike — the
 					    resolver's goods rule carries the verdicts this reads
@@ -502,216 +506,198 @@ export default function WorkPage() {
 					    verdicts for a hard-gated one, no `isFree` posture at all). The
 					    unlock card renders only under a badge or age gate, in which case
 					    the store is nobody's to read. */
-					access && !access.canAccess && !access.requiresPurchase ? (
-						<WorkMediaFrame>
-							<div className="w-full">
-								<InlineUnlock work={work} access={access} />
-							</div>
-						</WorkMediaFrame>
-					) : (
-						// `h-full` as the panel's own: the store's columns fill the media
-						// frame's whole profile — the picture column takes the height the
-						// composition gives it (the store-panel task, 2026-10-17), rather
-						// than a strip beside empty space.
-						<WorkMediaFrame>
-							<div className="h-full w-full">
-								<ProjectPricing
-									workId={work.id}
-									slug={work.slug ?? ""}
-									access={access ?? undefined}
-									title={work.title ?? "Untitled"}
-									creatorHandle={work.creator?.handle ?? ""}
-									creatorHasStripe={work.creatorHasStripe ?? false}
-									thumbnail={work.thumbnail}
-									workType={work.type}
-								/>
-							</div>
-						</WorkMediaFrame>
-					)
-				) : access?.reason === "pre_release" ? (
-					// The page is public while the Work is not: the coming-soon composition takes the
-					// locked page's place, the preview media stays behind it, and no purchase,
-					// download or play door exists. It fills the stage like every other stand-in.
-					supportsPreviewMedia(work.type) && (work.previewMedia?.length ?? 0) > 0 ? (
-						<PreviewCarousel
-							workTitle={work.title}
-							thumbnail={work.thumbnail}
-							previews={work.previewMedia ?? []}
-							slideZeroLabel="Coming soon"
-							slideZero={
+						access && !access.canAccess && !access.requiresPurchase ? (
+							<WorkMediaFrame>
+								<div className="w-full">
+									<InlineUnlock work={work} access={access} />
+								</div>
+							</WorkMediaFrame>
+						) : (
+							// `h-full` as the panel's own: the store's columns fill the media
+							// frame's whole profile — the picture column takes the height the
+							// composition gives it (the store-panel task, 2026-10-17), rather
+							// than a strip beside empty space.
+							<WorkMediaFrame>
+								<div className="h-full w-full">
+									<ProjectPricing
+										workId={work.id}
+										slug={work.slug ?? ""}
+										access={access ?? undefined}
+										title={work.title ?? "Untitled"}
+										creatorHandle={work.creator?.handle ?? ""}
+										creatorHasStripe={work.creatorHasStripe ?? false}
+										thumbnail={work.thumbnail}
+										workType={work.type}
+									/>
+								</div>
+							</WorkMediaFrame>
+						)
+					) : access?.reason === "pre_release" ? (
+						// The page is public while the Work is not: the coming-soon composition takes the
+						// locked page's place, the preview media stays behind it, and no purchase,
+						// download or play door exists. It fills the stage like every other stand-in.
+						supportsPreviewMedia(work.type) && (work.previewMedia?.length ?? 0) > 0 ? (
+							<PreviewCarousel
+								workTitle={work.title}
+								thumbnail={work.thumbnail}
+								previews={work.previewMedia ?? []}
+								slideZeroLabel="Coming soon"
+								slideZero={
+									<PreReleaseComposition work={work} access={access} creatorName={creatorName} />
+								}
+							/>
+						) : (
+							<WorkMediaFrame fill overlay={shareNotice}>
 								<PreReleaseComposition work={work} access={access} creatorName={creatorName} />
-							}
-						/>
-					) : (
-						<WorkMediaFrame fill overlay={shareNotice}>
-							<PreReleaseComposition work={work} access={access} creatorName={creatorName} />
-						</WorkMediaFrame>
-					)
-				) : !canAccess ? (
-					// A locked Work keeps the one 16:9 stage like every other state, and every
-					// kind wears the video gate's treatment: the cover fills the stage and the
-					// card is centered over it. `CoverCardStage` owns that shape. The carousel
-					// mounts only when the kind supports previews and the Work has any; with
-					// none, this is the same composition the carousel's first slide draws.
-					supportsPreviewMedia(work.type) && (work.previewMedia?.length ?? 0) > 0 ? (
-						<PreviewCarousel
-							workTitle={work.title}
-							thumbnail={work.thumbnail}
-							previews={work.previewMedia ?? []}
-							slideZero={
+							</WorkMediaFrame>
+						)
+					) : !canAccess ? (
+						// A locked Work keeps the one 16:9 stage like every other state, and every
+						// kind wears the video gate's treatment: the cover fills the stage and the
+						// card is centered over it. `CoverCardStage` owns that shape. The carousel
+						// mounts only when the kind supports previews and the Work has any; with
+						// none, this is the same composition the carousel's first slide draws.
+						supportsPreviewMedia(work.type) && (work.previewMedia?.length ?? 0) > 0 ? (
+							<PreviewCarousel
+								workTitle={work.title}
+								thumbnail={work.thumbnail}
+								previews={work.previewMedia ?? []}
+								slideZero={
+									<LockedWorkComposition work={work} access={access} creatorName={creatorName} />
+								}
+							/>
+						) : (
+							<WorkMediaFrame fill>
 								<LockedWorkComposition work={work} access={access} creatorName={creatorName} />
-							}
-						/>
-					) : (
-						<WorkMediaFrame fill>
-							<LockedWorkComposition work={work} access={access} creatorName={creatorName} />
-						</WorkMediaFrame>
-					)
-				) : spentOnThis ? (
-					<WorkMediaFrame overlay={shareNotice}>
-						{isWriting(work.type) && (
-							<div className="mx-auto w-full max-w-2xl">
-								<WorkDescription work={work} />
-							</div>
-						)}
-						{/* The server withheld the deliverable because the allowance is gone, so
+							</WorkMediaFrame>
+						)
+					) : spentOnThis ? (
+						<WorkMediaFrame overlay={shareNotice}>
+							{isWriting(work.type) && (
+								<div className="mx-auto w-full max-w-2xl">
+									<WorkDescription work={work} />
+								</div>
+							)}
+							{/* The server withheld the deliverable because the allowance is gone, so
 						    there is nothing to render in its place but the reason. `w-full` as
 						    everywhere in the frame: the wall's card has no width of its own. */}
-						<div className="w-full">
-							<PublicAccessWall budget={meterBudget} />
-						</div>
-					</WorkMediaFrame>
-				) : encoding && !playsOriginal ? (
-					// The processing block, held inside the media frame rather than replacing
-					// it (the placeholder task, 2026-10-16): the page's proportions do not move
-					// while the Work's processed deliverable is being made.
-					<WorkMediaFrame overlay={shareNotice}>
-						<WorkPlaceholder
-							type={work.type}
-							note=""
-							// A pending or processing file is still being prepared; a canceled job
-							// is stopped, so the read view may not claim progress is happening.
-							viewerState={
-								jobStatus === "pending" || jobStatus === "processing" ? "preparing" : "canceled"
-							}
-							status={
-								<TranscodingStatus
-									status={work.transcoding?.status ?? "pending"}
-									progress={work.transcoding?.progress ?? 0}
-									etaSeconds={work.transcoding?.etaSeconds ?? undefined}
-									errorMessage={work.transcoding?.errorMessage ?? undefined}
-								/>
-							}
-						/>
-					</WorkMediaFrame>
-				) : downloadsInMedia ? (
-					// A download-only Work has no browser deliverable, but it is not an empty
-					// Work: its media area carries the files, with the preview media behind
-					// them, exactly where a playable Work carries its player. The download
-					// card sits centered over the cover, the purchase card's own place.
-					supportsPreviewMedia(work.type) && (work.previewMedia?.length ?? 0) > 0 ? (
-						<PreviewCarousel
-							workTitle={work.title}
-							thumbnail={work.thumbnail}
-							previews={work.previewMedia ?? []}
-							slideZeroLabel="Downloads"
-							slideZero={
-								<DownloadCard work={work} creatorName={creatorName} canAccess={canAccess} />
-							}
-						/>
-					) : (
-						<WorkMediaFrame fill overlay={shareNotice}>
-							<DownloadCard work={work} creatorName={creatorName} canAccess={canAccess} />
+							<div className="w-full">
+								<PublicAccessWall budget={meterBudget} />
+							</div>
 						</WorkMediaFrame>
-					)
-				) : deliverableIsEmpty(work) ? (
-					// A draft the owner is previewing: the record renders the same silhouette
-					// the editor's deliverable draws — the page keeps its proportions and the
-					// box names what will fill it — rather than showing nothing at all
-					// (Parker, 2026-10-17, after a previewed unreleased video's media area
-					// was gone entirely). The read view draws no pencil or intake, and one
-					// muted line says what is true of the box without an editor's note.
-					<WorkMediaFrame overlay={shareNotice}>
-						{isWriting(work.type) && <WorkDescription work={work} />}
-						<WorkPlaceholder type={work.type} note="" viewerState="empty" />
-					</WorkMediaFrame>
-				) : (
-					<WorkDeliverable
-						work={work}
-						shareToken={shareToken}
-						onFrameActivity={reportExternalActivity}
-						startSeconds={startSeconds}
-						// The account's Use Persistent Miniplayer — an account-level
-						// setting, so null (never answered) reads as on. Signed-out, there
-						// is no bar preference at all and the page plays inline.
-						persistentMiniPlayer={isAuthenticated ? (user?.persistentMiniplayer ?? true) : false}
-						// A piece of writing's description is its standfirst, above the
-						// article where a user expects one; every other kind reads its
-						// description as prose under the byline (Parker, 2026-12-28).
-						lead={isWriting(work.type) ? <WorkDescription work={work} /> : undefined}
-						// A share link announces itself on arrival and then gets out of the way;
-						// see `shareNotice` above.
-						overlay={shareNotice}
-					/>
-				)}
-			</section>
-
-			{/* The byline strip, under the deliverable — every kind now (the kinds pass,
-			    2026-10-14): the title and the maker between the thing and its record, with
-			    Share and Save to the right, and the Access chip that names who may open it.
-			    ⚠️ Signed out there are no buttons to stand on the right, so the chip takes
-			    their side (Parker, 2026-10-19): the strip fans out symmetrically in both
-			    states rather than leaving the maker and the kind with nothing answering
-			    them. The signed-in strip is unchanged. */}
-			<WorkByline
-				work={work}
-				actions={
-					isAuthenticated ? (
-						<div className="flex shrink-0 items-center gap-1">
-							{!shareToken && <ShareLinkButton workId={work.id} slug={work.slug ?? ""} />}
-							<SaveButton workId={work.id} className="shrink-0" />
-						</div>
+					) : encoding && !playsOriginal ? (
+						// The processing block, held inside the media frame rather than replacing
+						// it (the placeholder task, 2026-10-16): the page's proportions do not move
+						// while the Work's processed deliverable is being made.
+						<WorkMediaFrame overlay={shareNotice}>
+							<WorkPlaceholder
+								type={work.type}
+								note=""
+								// A pending or processing file is still being prepared; a canceled job
+								// is stopped, so the read view may not claim progress is happening.
+								viewerState={
+									jobStatus === "pending" || jobStatus === "processing" ? "preparing" : "canceled"
+								}
+								status={
+									<TranscodingStatus
+										status={work.transcoding?.status ?? "pending"}
+										progress={work.transcoding?.progress ?? 0}
+										etaSeconds={work.transcoding?.etaSeconds ?? undefined}
+										errorMessage={work.transcoding?.errorMessage ?? undefined}
+									/>
+								}
+							/>
+						</WorkMediaFrame>
+					) : downloadsInMedia ? (
+						// A download-only Work has no browser deliverable, but it is not an empty
+						// Work: its media area carries the files, with the preview media behind
+						// them, exactly where a playable Work carries its player. The download
+						// card sits centered over the cover, the purchase card's own place.
+						supportsPreviewMedia(work.type) && (work.previewMedia?.length ?? 0) > 0 ? (
+							<PreviewCarousel
+								workTitle={work.title}
+								thumbnail={work.thumbnail}
+								previews={work.previewMedia ?? []}
+								slideZeroLabel="Downloads"
+								slideZero={
+									<DownloadCard work={work} creatorName={creatorName} canAccess={canAccess} />
+								}
+							/>
+						) : (
+							<WorkMediaFrame fill overlay={shareNotice}>
+								<DownloadCard work={work} creatorName={creatorName} canAccess={canAccess} />
+							</WorkMediaFrame>
+						)
+					) : deliverableIsEmpty(work) ? (
+						// A draft the owner is previewing: the record renders the same silhouette
+						// the editor's deliverable draws — the page keeps its proportions and the
+						// box names what will fill it — rather than showing nothing at all
+						// (Parker, 2026-10-17, after a previewed unreleased video's media area
+						// was gone entirely). The read view draws no pencil or intake, and one
+						// muted line says what is true of the box without an editor's note.
+						<WorkMediaFrame overlay={shareNotice}>
+							{isWriting(work.type) && <WorkDescription work={work} />}
+							<WorkPlaceholder type={work.type} note="" viewerState="empty" />
+						</WorkMediaFrame>
 					) : (
-						<WorkAccessChip access={access} />
-					)
-				}
-				chips={isAuthenticated ? <WorkAccessChip access={access} /> : undefined}
-			/>
-
-			{/* The description reads as prose under the byline, before any tab (Parker,
-			    2026-12-28) — the thing a visitor most wants, so it is not behind one. A piece
-			    of writing keeps its standfirst in the media stage above instead, where its
-			    article carries it; the gate's own branches render that standfirst too. */}
-			{!isWriting(work.type) && work.description && (
-				<div className="mx-auto w-full max-w-2xl">
-					<WorkDescription work={work} />
-				</div>
-			)}
-
-			{/* Every kind gets the SAME tab row its editor renders — a user's read-only
-			    version of the very same information (the kinds pass, 2026-10-14); the
-			    per-kind linear pages and the goods two-up are gone. An owner previewing
-			    keeps the View As control in the top bar, where it never moved. */}
-			<VisitorRecord
-				work={work}
-				refetch={refetch}
-				access={access}
-				canAccess={canAccess}
-				downloadsInMedia={downloadsInMedia}
-				versions={versionHistory}
-			/>
-		</WorkColumn>
+						<WorkDeliverable
+							work={work}
+							shareToken={shareToken}
+							onFrameActivity={reportExternalActivity}
+							startSeconds={startSeconds}
+							// The account's Use Persistent Miniplayer — an account-level
+							// setting, so null (never answered) reads as on. Signed-out, there
+							// is no bar preference at all and the page plays inline.
+							persistentMiniPlayer={isAuthenticated ? (user?.persistentMiniplayer ?? true) : false}
+							// A piece of writing's description is its standfirst, above the
+							// article where a user expects one; every other kind reads its
+							// description as prose under the byline (Parker, 2026-12-28).
+							lead={isWriting(work.type) ? <WorkDescription work={work} /> : undefined}
+							// A share link announces itself on arrival and then gets out of the way;
+							// see `shareNotice` above.
+							overlay={shareNotice}
+						/>
+					)}
+				</section>
+			}
+			identity={
+				<WorkIdentityCard
+					work={work}
+					title={work.title || "Untitled"}
+					actions={
+						isAuthenticated ? (
+							<>
+								{!shareToken && <ShareLinkButton workId={work.id} slug={work.slug ?? ""} />}
+								<SaveButton workId={work.id} className="shrink-0" />
+							</>
+						) : undefined
+					}
+					dates={<WorkReleaseDates work={work} />}
+				/>
+			}
+			record={
+				<VisitorRecord
+					work={work}
+					refetch={refetch}
+					access={access}
+					canAccess={canAccess}
+					downloadsInMedia={downloadsInMedia}
+					versions={versionHistory}
+				/>
+			}
+			description={
+				!isWriting(work.type) && work.description ? <WorkDescription work={work} /> : undefined
+			}
+			reviews={<WorkReviewsSection work={work} />}
+		/>
 	);
 }
 
 /**
- * A Work's information for a viewer — the same tab row its owner edits
- * (`WorkInfoTabs`), one column wide, with Reviews below it full width
- * (`WorkReviewsSection`), read-only, for every kind (the kinds pass, 2026-10-14;
- * the one tab row, 2026-12-28). The owner previewing their own Work sees the same
- * Record; the View As control that put them here stays in the top bar (Parker,
- * 2026-11-07). Rough views on purpose: Parker reviews the layout in screenshots and
- * the reads get tuned against what they look like, not a spec.
+ * A visitor's read-only Record: Details, Credits and Ratings in `WorkInfoTabs`, placed
+ * in the spread's Record rail. Reviews live in the spread's center column, and
+ * Accessibility sits below Tags inside Details. An owner previewing their own Work sees
+ * this same Record, with the View As control staying in the top bar.
  */
 function VisitorRecord({
 	work,
@@ -723,7 +709,7 @@ function VisitorRecord({
 }: {
 	work: WorkDetail;
 	refetch: () => void;
-	/** The user's own verdict — the access line's and the chip's truth, not the flag. */
+	/** The user's own verdict — the access chip's truth, not the setting behind it. */
 	access: AccessResult | null | undefined;
 	/** Whether this user may open the Work — the buyer files' own gate. */
 	canAccess: boolean;
@@ -739,109 +725,89 @@ function VisitorRecord({
 	const ratingGrid = gridFor(work.type);
 	const ratingRows = normalizeMaturityRows(work.maturityRows, ratingGrid);
 	return (
-		<>
-			{/* The record's hairline above (Parker, 2026-10-16) — the same two-pixel rule
-			    the page has always drawn, laid flat, so the tab row reads separately from
-			    the title's lines and the description above it; the column's `space-y-6`
-			    sets its air. */}
-			<div aria-hidden className="h-0.5 bg-base-content/20" />
-			<WorkInfoTabs
-				tabs={[
-					{
-						key: "details",
-						label: "Details",
-						content: (
-							// Named parts, as the creator's Details tab is (Parker, 2026-10-13):
-							// tags, when it changed and who may open it. The description lives
-							// above the tabs as prose now (Parker, 2026-12-28). The buyer's files
-							// ride at its end when the kind carries any: they are part of what
-							// owning this opens, and a record column had them wedged under a
-							// store panel before.
-							<div className="flex flex-col gap-6">
-								{(work.tags?.length ?? 0) > 0 && (
-									<section className="flex flex-col gap-2">
-										<h2 className={WORK_DETAILS_HEADING_CLASS}>Tags</h2>
-										<WorkTagChips tags={work.tags ?? []} />
-									</section>
-								)}
-								{versions.length > 0 && (
-									// Every version added since release, by name and date — the record.
-									// Nothing here opens a file or reaches an earlier original; those
-									// stay in the creator's media manager.
-									<section className="flex flex-col gap-2">
-										<h2 className={WORK_DETAILS_HEADING_CLASS}>Versions</h2>
-										<ol className="flex flex-col gap-1 text-sm">
-											{versions.map((version) => (
-												<li key={version.addedAt} className="flex flex-wrap items-baseline gap-2">
-													{version.versionLabel && (
-														<span className="font-medium">{version.versionLabel}</span>
-													)}
-													<time dateTime={version.addedAt} className="text-base-content/60">
-														{formatVersionDate(version.addedAt)}
-													</time>
-												</li>
-											))}
-										</ol>
-									</section>
-								)}
-								{/* The access terms. When the Work is not free and this user cannot open
-								    it, the unlock, buy or coming-soon control in the stage above already
-								    says what opens it, so the line is gone (Parker, 2026-12-28). */}
-								{(publicAccess || canAccess) && (
-									<section className="flex flex-col gap-2">
-										<h2 className={WORK_DETAILS_HEADING_CLASS}>Access</h2>
-										<p className="text-sm">
-											{publicAccess ? (
-												"Free to everyone."
-											) : (
-												<span className="text-base-content/60">Not free to everyone.</span>
-											)}
-										</p>
-									</section>
-								)}
-								{/* The buyer's files, when the kind carries any: they are part of what
+		<WorkInfoTabs
+			tabs={[
+				{
+					key: "details",
+					label: "Details",
+					content: (
+						<div className="flex flex-col gap-6">
+							<section className="flex flex-col gap-2">
+								<h2 className={WORK_DETAILS_HEADING_CLASS}>Type</h2>
+								<div>
+									<ContentTypeBadge contentType={work.type} />
+								</div>
+							</section>
+							<section className="flex flex-col gap-2">
+								<h2 className={WORK_DETAILS_HEADING_CLASS}>Access</h2>
+								<div>
+									<WorkAccessChip access={access} publicAccess={publicAccess} />
+								</div>
+							</section>
+							{(work.tags?.length ?? 0) > 0 && (
+								<section className="flex flex-col gap-2">
+									<h2 className={WORK_DETAILS_HEADING_CLASS}>Tags</h2>
+									<WorkTagChips tags={work.tags ?? []} />
+								</section>
+							)}
+							<section className="flex flex-col gap-2">
+								<h2 className={WORK_DETAILS_HEADING_CLASS}>Accessibility</h2>
+								<CaptionsSummary captions={work.captions ?? []} />
+							</section>
+							{versions.length > 0 && (
+								// Every version added since release, by name and date — the record.
+								// Nothing here opens a file or reaches an earlier original; those
+								// stay in the creator's media manager.
+								<section className="flex flex-col gap-2">
+									<h2 className={WORK_DETAILS_HEADING_CLASS}>Versions</h2>
+									<ol className="flex flex-col gap-1 text-sm">
+										{versions.map((version) => (
+											<li key={version.addedAt} className="flex flex-wrap items-baseline gap-2">
+												{version.versionLabel && (
+													<span className="font-medium">{version.versionLabel}</span>
+												)}
+												<time dateTime={version.addedAt} className="text-base-content/60">
+													{formatVersionDate(version.addedAt)}
+												</time>
+											</li>
+										))}
+									</ol>
+								</section>
+							)}
+							{/* The buyer's files, when the kind carries any: they are part of what
 							    owning this opens. No section heading of its own — `ProjectDownloads`
 							    names itself. */}
-								{work.assets.length > 0 && !downloadsInMedia && (
-									<ProjectDownloads
-										assets={work.assets}
-										contentType={work.type}
-										workId={work.id}
-										canAccess={canAccess}
-									/>
-								)}
-							</div>
-						),
-					},
-					{
-						key: "credits",
-						label: "Credits",
-						content: <WorkCredits work={work} onCreditDecided={refetch} />,
-					},
-					{
-						key: "rating",
-						label: "Ratings",
-						// The full table, read-only, whatever the Work is rated (Parker,
-						// 2026-10-16): the tab exists for the table, and a General Work's
-						// all-General table says the rating in the same shape the other rungs
-						// say theirs in. The badge above still carries the user-facing words.
-						content: (
-							<div className="flex flex-col gap-3">
-								{(rating === "mature" || rating === "adult") && <WorkRating work={work} />}
-								<RatingMatrixReadOnly grid={ratingGrid} rows={ratingRows} />
-							</div>
-						),
-					},
-					{
-						key: "accessibility",
-						label: "Accessibility",
-						content: <CaptionsSummary captions={work.captions ?? []} />,
-					},
-				]}
-			/>
-			{/* Reviews sits beneath the tab row, full width, and is always rendered —
-			    it is no longer a second tab group beside the record (Parker, 2026-12-28). */}
-			<WorkReviewsSection work={work} />
-		</>
+							{work.assets.length > 0 && !downloadsInMedia && (
+								<ProjectDownloads
+									assets={work.assets}
+									contentType={work.type}
+									workId={work.id}
+									canAccess={canAccess}
+								/>
+							)}
+						</div>
+					),
+				},
+				{
+					key: "credits",
+					label: "Credits",
+					content: <WorkCredits work={work} onCreditDecided={refetch} showOwners />,
+				},
+				{
+					key: "rating",
+					label: "Ratings",
+					// The full table, read-only, whatever the Work is rated (Parker,
+					// 2026-10-16): the tab exists for the table, and a General Work's
+					// all-General table says the rating in the same shape the other rungs
+					// say theirs in.
+					content: (
+						<div className="flex flex-col gap-3">
+							{(rating === "mature" || rating === "adult") && <WorkRating work={work} />}
+							<RatingMatrixReadOnly grid={ratingGrid} rows={ratingRows} />
+						</div>
+					),
+				},
+			]}
+		/>
 	);
 }

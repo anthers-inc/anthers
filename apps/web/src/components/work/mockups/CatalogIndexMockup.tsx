@@ -3,7 +3,7 @@
  * Catalog Index — one Work page laid out as an indexed catalog spread.
  *
  * Wide screens align three unequal columns under one shared running rule: identity
- * (kind, access, title, creator and collaborators, Share and Save, release facts),
+ * (Share and Save, title, creator and collaborators, release facts),
  * the deliverable (medium-specific media, then full left-aligned description and
  * reviews), and the record (Details, Credits, Ratings as native details disclosures,
  * Details open by default). The record rail and the description sit in separate grid
@@ -22,7 +22,6 @@ import {
 	ArrowPathIcon,
 	BackwardIcon,
 	BookmarkIcon,
-	BookOpenIcon,
 	CheckCircleIcon,
 	CheckIcon,
 	ChevronLeftIcon,
@@ -33,17 +32,14 @@ import {
 	DocumentTextIcon,
 	ExclamationTriangleIcon,
 	ForwardIcon,
-	GlobeAltIcon,
 	PauseIcon,
 	PlayIcon,
-	PuzzlePieceIcon,
 	ShareIcon,
 	ShieldCheckIcon,
 	SpeakerWaveIcon,
 	SpeakerXMarkIcon,
 	StarIcon,
 	TagIcon,
-	VideoCameraIcon,
 } from "@heroicons/react/24/outline";
 import { StarIcon as StarSolidIcon } from "@heroicons/react/24/solid";
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
@@ -71,7 +67,7 @@ import primingInterior5 from "../../../../public/images/work-mockups/priming-int
 import primingInterior6 from "../../../../public/images/work-mockups/priming-interior-6.svg";
 import { useWorkTheater } from "../../../lib/work-theater";
 import { CatalogTheaterButton, CatalogTheaterFrame } from "./CatalogRound2Shared";
-import type { MockCollaboratorProfile, MockReview, MockWork, MockWorkType } from "./workMockupData";
+import type { MockCollaboratorProfile, MockReview, MockWork } from "./workMockupData";
 
 /** Fixture public paths mapped to bundled asset URLs; unknown URLs pass through unchanged. */
 const BUNDLED_IMAGES: Record<string, string> = {
@@ -84,15 +80,6 @@ const BUNDLED_IMAGES: Record<string, string> = {
 function imageSrc(path: string): string {
 	return BUNDLED_IMAGES[path] ?? path;
 }
-
-type IconComponent = typeof PlayIcon;
-
-const KIND_ICONS: Record<MockWorkType, IconComponent> = {
-	video: VideoCameraIcon,
-	music: SpeakerWaveIcon,
-	game: PuzzlePieceIcon,
-	comic: BookOpenIcon,
-};
 
 /** Complete static Tailwind class strings per bar state, so no class name is assembled. */
 const WAVE_HEIGHTS = [
@@ -421,7 +408,6 @@ export function CatalogIdentityRail({
 	const [saved, setSaved] = useState(false);
 	const [shareOpen, setShareOpen] = useState(false);
 	const [copied, setCopied] = useState(false);
-	const KindIcon = KIND_ICONS[work.type];
 	const otherPeople = otherCollaboratorProfiles(work);
 	const shareUrl =
 		typeof window === "undefined"
@@ -449,55 +435,8 @@ export function CatalogIdentityRail({
 
 	return (
 		<div className="text-left">
-			<div className="flex flex-wrap items-center gap-2">
-				<span className="badge badge-sm gap-1">
-					<KindIcon aria-hidden="true" className="size-3" />
-					{work.kindLabel}
-				</span>
-				<span className="badge badge-sm badge-outline gap-1">
-					{work.access === "Public Access" ? (
-						<GlobeAltIcon aria-hidden="true" className="size-3" />
-					) : (
-						<CheckIcon aria-hidden="true" className="size-3" />
-					)}
-					{work.access}
-				</span>
-			</div>
-
-			{showTitle && (
-				<h1 className="mt-3.5 break-words text-balance font-sans text-2xl font-semibold leading-tight text-base-content">
-					{work.title}
-				</h1>
-			)}
-
-			<hr className="my-4 border-base-300" />
-
-			<div className="space-y-3">
-				<PersonIdentityRow
-					person={{ name: work.creator, handle: work.handle, avatar: work.avatar }}
-				/>
-				{otherPeople.map((person) => (
-					<PersonIdentityRow key={`${person.handle}-${person.name}`} person={person} compact />
-				))}
-			</div>
-
-			<hr className="my-4 border-base-300" />
-
 			<div>
 				<div className="flex flex-wrap gap-2">
-					<button
-						type="button"
-						className={saved ? "btn btn-sm btn-active gap-1.5" : "btn btn-sm gap-1.5"}
-						aria-pressed={saved}
-						onClick={() => setSaved((current) => !current)}
-					>
-						{saved ? (
-							<CheckIcon aria-hidden="true" className="size-4" />
-						) : (
-							<BookmarkIcon aria-hidden="true" className="size-4" />
-						)}
-						{saved ? "Saved" : "Save"}
-					</button>
 					<button
 						type="button"
 						className="btn btn-sm btn-outline gap-1.5"
@@ -510,6 +449,19 @@ export function CatalogIdentityRail({
 					>
 						<ShareIcon aria-hidden="true" className="size-4" />
 						Share
+					</button>
+					<button
+						type="button"
+						className={saved ? "btn btn-sm btn-active gap-1.5" : "btn btn-sm gap-1.5"}
+						aria-pressed={saved}
+						onClick={() => setSaved((current) => !current)}
+					>
+						{saved ? (
+							<CheckIcon aria-hidden="true" className="size-4" />
+						) : (
+							<BookmarkIcon aria-hidden="true" className="size-4" />
+						)}
+						{saved ? "Saved" : "Save"}
 					</button>
 				</div>
 
@@ -551,6 +503,26 @@ export function CatalogIdentityRail({
 						</p>
 					</div>
 				)}
+			</div>
+
+			{showTitle && (
+				<>
+					<hr className="my-4 border-base-300" />
+					<h1 className="break-words text-balance font-sans text-2xl font-semibold leading-tight text-base-content">
+						{work.title}
+					</h1>
+				</>
+			)}
+
+			<hr className="my-4 border-base-300" />
+
+			<div className="space-y-3">
+				<PersonIdentityRow
+					person={{ name: work.creator, handle: work.handle, avatar: work.avatar }}
+				/>
+				{otherPeople.map((person) => (
+					<PersonIdentityRow key={`${person.handle}-${person.name}`} person={person} compact />
+				))}
 			</div>
 
 			<hr className="my-4 border-base-300" />
@@ -1111,8 +1083,8 @@ function ComicStage({ work }: { work: MockWork }) {
 	const pages: ComicSpreadPage[] =
 		spread === 0
 			? [
-					{ key: "back-cover", src: primingBackCover, alt: `${work.title}, back cover` },
 					{ key: "front-cover", src: imageSrc(work.image), alt: `${work.title}, front cover` },
+					{ key: "back-cover", src: primingBackCover, alt: `${work.title}, back cover` },
 				]
 			: [firstPage, lastPage].map((pageNumber) => ({
 					key: `page-${pageNumber}`,
@@ -1280,6 +1252,18 @@ export function catalogRecordEntries(work: MockWork): CatalogRecordEntry[] {
 				<div className="space-y-4">
 					<dl className="space-y-2.5 text-sm">
 						<div>
+							<dt className="text-xs text-base-content/70">Type</dt>
+							<dd className="mt-0.5 font-medium text-base-content">
+								<span className="badge badge-sm">{work.kindLabel}</span>
+							</dd>
+						</div>
+						<div>
+							<dt className="text-xs text-base-content/70">Access</dt>
+							<dd className="mt-0.5 text-base-content">
+								<span className="badge badge-sm badge-outline">{work.access}</span>
+							</dd>
+						</div>
+						<div>
 							<dt className="text-xs text-base-content/70">Edition and Format</dt>
 							<dd className="mt-0.5 font-medium text-base-content">
 								{work.kindLabel} · {work.mediaLabel}
@@ -1292,12 +1276,6 @@ export function catalogRecordEntries(work: MockWork): CatalogRecordEntry[] {
 						<div>
 							<dt className="text-xs text-base-content/70">Version</dt>
 							<dd className="mt-0.5 text-base-content">{work.version}</dd>
-						</div>
-						<div>
-							<dt className="text-xs text-base-content/70">Access</dt>
-							<dd className="mt-0.5 text-base-content">
-								{work.access === "Public Access" ? "Free to everyone." : work.access}
-							</dd>
 						</div>
 					</dl>
 					{work.tags.length > 0 && (
@@ -1327,11 +1305,6 @@ export function catalogRecordEntries(work: MockWork): CatalogRecordEntry[] {
 									<kbd className="kbd kbd-sm">Tab</kbd>
 									<span>reaches page controls and slider</span>
 								</div>
-							)}
-							{work.type === "video" && (
-								<p className="text-xs leading-relaxed text-base-content/70">
-									Seek, speed, and mute controls accept keyboard input.
-								</p>
 							)}
 						</div>
 					</div>

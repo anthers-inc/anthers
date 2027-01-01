@@ -4,8 +4,8 @@
  *
  * Wide screens keep three tracks under shared breadcrumbs: a sticky, main-measured
  * identity card on the left, deliverable then description and reviews in the center, and
- * a sticky, main-measured tabbed Record card on the right whose card starts at its tab
- * tray. Intermediate widths flip identity to the right of media, stretched across the
+ * a sticky, main-measured tabbed Record card on the right whose lift tabs sit directly on
+ * its top edge. Intermediate widths flip identity to the right of media, stretched across the
  * media row, with the Record directly below it beside the description and reviews.
  * Mobile stacks media, identity, Record, description, and reviews in DOM order. Theater
  * mode drops the page cap and side columns so the shared media frame fills the measured
@@ -60,8 +60,11 @@ const ROOT_CLASS: Record<LayoutMode, string> = {
 };
 
 const GRID_CLASS: Record<LayoutMode, string> = {
-	wide: "grid grid-cols-1 items-start gap-y-10 md:grid-cols-[minmax(0,1fr)_19rem] md:gap-x-6 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[19.5rem_minmax(0,1fr)_22rem] xl:gap-x-8 2xl:grid-cols-[20rem_minmax(0,1fr)_24rem]",
-	mid: "grid grid-cols-1 items-start gap-y-10 md:grid-cols-[minmax(0,1fr)_19rem] md:gap-x-6 lg:grid-cols-[minmax(0,1fr)_21rem]",
+	// Rail breadths are fluid in the grid container's width (`%` of the spread box, which
+	// already reflects the signed-in sidebar), so wide clean canvases reach the 1.5x targets
+	// while narrower mains keep a usable media track without horizontal overflow.
+	wide: "grid grid-cols-1 items-start gap-y-10 md:grid-cols-[minmax(0,1fr)_clamp(17rem,47%,28.5rem)] md:gap-x-6 lg:grid-cols-[minmax(0,1fr)_clamp(18rem,50%,31.5rem)] xl:grid-cols-[clamp(19.5rem,28%,26rem)_minmax(0,1fr)_clamp(22rem,32%,29rem)] xl:gap-x-8 2xl:grid-cols-[clamp(21rem,31%,30rem)_minmax(0,1fr)_clamp(24rem,37.5%,36rem)]",
+	mid: "grid grid-cols-1 items-start gap-y-10 md:grid-cols-[minmax(0,1fr)_clamp(17rem,47%,28.5rem)] md:gap-x-6 lg:grid-cols-[minmax(0,1fr)_clamp(18rem,50%,31.5rem)]",
 	narrow: "grid grid-cols-1 items-start gap-y-10",
 	theater: "contents",
 };
@@ -88,10 +91,10 @@ const IDENTITY_CLASS: Record<LayoutMode, string> = {
 };
 
 const IDENTITY_CARD_CLASS: Record<LayoutMode, string> = {
-	wide: "flex h-full min-h-0 flex-col overflow-hidden rounded-box border border-base-300 bg-base-200 text-left",
-	mid: "flex h-full min-h-0 flex-col overflow-hidden rounded-box border border-base-300 bg-base-200 text-left",
-	narrow: "rounded-box border border-base-300 bg-base-200 p-4 text-left",
-	theater: "rounded-box border border-base-300 bg-base-200 p-4 text-left",
+	wide: "flex h-full min-h-0 flex-col overflow-hidden rounded-box border border-base-300 bg-base-200 p-2 text-left",
+	mid: "flex h-full min-h-0 flex-col overflow-hidden rounded-box border border-base-300 bg-base-200 p-2 text-left",
+	narrow: "rounded-box border border-base-300 bg-base-200 p-2 text-left",
+	theater: "rounded-box border border-base-300 bg-base-200 p-2 text-left",
 };
 
 const RECORD_CLASS: Record<LayoutMode, string> = {
@@ -224,11 +227,13 @@ function CatalogTabsSpread({ work }: { work: MockWork }) {
 				>
 					<div className={IDENTITY_CARD_CLASS[layoutMode]}>
 						{layoutMode === "wide" || layoutMode === "mid" ? (
-							<div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4">
+							<div className="min-h-0 min-w-0 flex-1 overflow-y-auto rounded-lg bg-base-100 p-4">
 								<CatalogIdentityRail work={work} />
 							</div>
 						) : (
-							<CatalogIdentityRail work={work} />
+							<div className="rounded-lg bg-base-100 p-4">
+								<CatalogIdentityRail work={work} />
+							</div>
 						)}
 					</div>
 				</div>
@@ -251,7 +256,7 @@ function CatalogTabsSpread({ work }: { work: MockWork }) {
 	);
 }
 
-/** The shared record entries as an accessible tablist on a surfaced Record card. */
+/** The shared record entries as an accessible lift tablist integrated into the Record card. */
 function TabbedRecord({ work, layoutMode }: { work: MockWork; layoutMode: LayoutMode }) {
 	const uid = useId();
 	const entries = catalogRecordEntries(work);
@@ -302,14 +307,14 @@ function TabbedRecord({ work, layoutMode }: { work: MockWork; layoutMode: Layout
 			<div
 				className={
 					bounded
-						? "flex h-full min-h-0 flex-col overflow-hidden rounded-box border border-base-300 bg-base-200 p-3.5 text-left sm:p-4"
-						: "rounded-box border border-base-300 bg-base-200 p-3.5 text-left sm:p-4"
+						? "flex h-full min-h-0 flex-col overflow-hidden rounded-box border border-base-300 bg-base-200 text-left"
+						: "overflow-hidden rounded-box border border-base-300 bg-base-200 text-left"
 				}
 			>
 				<div
 					role="tablist"
 					aria-label="Work Record"
-					className="tabs tabs-box grid w-full shrink-0 grid-cols-3 gap-1.5 rounded-lg border border-base-300 bg-base-300 p-1.5"
+					className="tabs tabs-lift w-full shrink-0 flex-nowrap"
 					onKeyDown={handleTabListKeyDown}
 				>
 					{entries.map((entry, index) => {
@@ -328,8 +333,8 @@ function TabbedRecord({ work, layoutMode }: { work: MockWork; layoutMode: Layout
 								tabIndex={active ? 0 : -1}
 								className={
 									active
-										? "tab tab-active h-auto min-h-10 min-w-0 whitespace-nowrap rounded-md border border-solid border-base-300 bg-base-100 px-2 text-sm font-semibold text-base-content shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-										: "tab h-auto min-h-10 min-w-0 whitespace-nowrap rounded-md border border-solid border-transparent px-2 text-sm font-medium text-base-content/80 hover:bg-base-100/60 hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+										? "tab tab-active min-w-0 flex-1 whitespace-nowrap bg-base-100 px-2 text-sm font-semibold text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+										: "tab min-w-0 flex-1 whitespace-nowrap px-2 text-sm font-medium hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
 								}
 								onClick={() => setActiveKey(entry.key)}
 							>
@@ -352,8 +357,8 @@ function TabbedRecord({ work, layoutMode }: { work: MockWork; layoutMode: Layout
 								!active
 									? "hidden"
 									: bounded
-										? "mt-3 min-h-0 min-w-0 flex-1 overflow-y-auto rounded-lg border border-base-300 bg-base-100 p-4 text-base-content"
-										: "mt-3 min-w-0 rounded-lg border border-base-300 bg-base-100 p-4 text-base-content"
+										? "min-h-0 min-w-0 flex-1 overflow-y-auto bg-base-100 p-4 text-base-content sm:p-5"
+										: "min-w-0 bg-base-100 p-4 text-base-content sm:p-5"
 							}
 						>
 							{entry.content}

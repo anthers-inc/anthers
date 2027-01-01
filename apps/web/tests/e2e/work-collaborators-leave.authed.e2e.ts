@@ -86,7 +86,13 @@ function ownerRow(page: import("@playwright/test").Page, personHandle: string) {
 
 async function openCollaborators(page: import("@playwright/test").Page, url: string) {
 	await page.goto(url);
-	await page.getByRole("tab", { name: "Collaborators", exact: true }).click();
+	// Collaborator management lives in the Credits tab (after the Publishing Creator and
+	// Collaborators lists); there is no separate Collaborators tab. A draft's Credits tab
+	// also carries the release warning in its accessible name, so match its prefix.
+	await page.getByRole("tab", { name: /^Credits/ }).click();
+	await expect(page.getByRole("tabpanel", { name: "Credits" })).toBeVisible();
+	await expect(page.getByRole("tab", { name: "Collaborators", exact: true })).toHaveCount(0);
+	await expect(page.getByRole("heading", { name: "Owners", exact: true })).toBeVisible();
 }
 
 test("the publisher's row carries Leave, and its confirmation names the next publisher", async ({
@@ -169,6 +175,10 @@ test("the only owner's confirmation says leaving deletes the Work, its page and 
 		.toBe(
 			"Leave this Work? Leaving deletes the Work, along with its page and its media, unless it has buyers or is in a user's Library.",
 		);
-	// Dismissed, so nothing was deleted and the editor is still on the Work.
-	await expect(page.getByRole("tab", { name: "Collaborators", exact: true })).toBeVisible();
+	// Dismissed, so nothing was deleted and the editor is still on the Work's Credits tab.
+	const creditsTab = page.getByRole("tab", { name: /^Credits/ });
+	await expect(creditsTab).toBeVisible();
+	await expect(creditsTab).toHaveAttribute("aria-selected", "true");
+	await expect(page.getByRole("tab", { name: "Collaborators", exact: true })).toHaveCount(0);
+	await expect(leave).toBeVisible();
 });

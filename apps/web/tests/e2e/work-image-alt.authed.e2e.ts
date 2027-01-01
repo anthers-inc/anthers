@@ -55,12 +55,22 @@ test("an image Work's description is authored on the creator side and announced 
 	await page.goto(draft.url);
 	await expect(page).toHaveURL(/\/works\/[a-z0-9-]+$/, { timeout: 15_000 });
 
-	// The alt text is the Accessibility tab's field (the kinds pass, 2026-10-14), edited
-	// where a screen reader meets the picture — before the picture exists as much as after.
-	// The tab's own pencil opens the section (Parker, 2026-11-07).
-	await page.getByRole("tab", { name: "Accessibility" }).click();
-	await page.getByRole("button", { name: "Edit Accessibility" }).click();
-	const field = page.getByRole("textbox", { name: "Alt text" });
+	// The alt text lives in Details' Accessibility section, edited where a screen reader
+	// meets the picture — before the picture exists as much as after. Details is the
+	// default tab (there is no Accessibility tab), and the section's own pencil opens it.
+	await expect(page.getByRole("tab", { name: "Details", exact: true })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+	await expect(page.getByRole("tab", { name: "Accessibility", exact: true })).toHaveCount(0);
+	const detailsPanel = page.getByRole("tabpanel", { name: "Details" });
+	const accessibilitySection = detailsPanel.getByRole("region", {
+		name: "Accessibility",
+		exact: true,
+	});
+	await expect(accessibilitySection).toBeVisible();
+	await accessibilitySection.getByRole("button", { name: "Edit Accessibility" }).click();
+	const field = accessibilitySection.getByRole("textbox", { name: "Alt text" });
 	await expect(field).toBeVisible();
 	await field.fill(DESCRIPTION);
 	await page.getByRole("button", { name: "Save Accessibility" }).click();

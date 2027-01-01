@@ -1,31 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * A **Work's editing surface, on the Work's own page** — the unified layout Parker
- * set in motion 2026-10-13 and propagated to every kind on 2026-10-14: the creator
- * and any user see the SAME page, and the creator's edit controls live inline in
- * the very places the user sees the result.
+ * A **Work's editing surface, on the Work's own page**: the creator and any user share
+ * the Catalog spread (`WorkCatalogSpread`), and the creator's edit controls live inline
+ * in the very places a user sees the result.
  *
  * ⭐ **The creator side ends at the Works list.** Editing one Work happens on its page, which is
- * a place users can see; the only things here a user never sees are the things carried in
- * styling that says so — the editing banner, the pencils, the working tables inside a
- * field's edit state, and the Media Status card.
+ * a place users can see; the only things here a user never sees are the pencils, the working
+ * controls inside a field's edit state, and the Media Status card.
  *
- * Below the deliverable the page is one column: the **Info tab row** (Details · Credits ·
- * Ratings · Accessibility, plus Collaborators for an owner) shared with the user's
- * rendering of the same page (`WorkInfoTabs`), with **Reviews** below it full width
- * (`WorkReviewsSection`). The description reads as prose under the byline, with its own
- * pencil, and is no longer inside the Details tab (Parker, 2026-12-28). The creator's
- * four ways to look at the page live in the **top bar's View As control**, not in a tab
- * (Parker, 2026-11-07). Each section the creator can edit has one pencil — the pair opens
- * and closes the section's fields as one act, and only the fields whose values moved are
- * sent; there is no page-wide Save.
+ * The spread places each finished slot: `media` holds the deliverable or its manager,
+ * `identity` holds `WorkIdentityCard` (Share and the Title and Dates pencil above the
+ * title, Publishing Creator and Collaborators, and `WorkReleaseDates` or the date
+ * inputs), `description` holds the prose `InlineField`, and `reviews` holds
+ * `WorkReviewsSection` beside the page-level error line. `record` is the same three-tab
+ * `WorkInfoTabs` card a visitor reads — **Details** (Type, Access with the release
+ * confirmation, Tags and Accessibility, the last two each with its own pencil), **Credits**
+ * (`WorkCredits` with `showOwners` and collaborator management, or `CreditsSection` while
+ * editing), and **Ratings**. The creator's ways to look at the page live in the **top
+ * bar's View As control**, and each editable section saves only the fields whose values
+ * moved; there is no page-wide Save.
  *
  * ⭐ **The pencils are always visible, and each section owns one** (Parker, 2026-11-07).
  * Hover-reveal was retired because an unfilled field left nothing to hover for it; every
  * section now renders its full structure at any value, so its pencil sits in the open.
- * The pencil's place is the pair's place: a tab's action column and the byline's action
- * slot both keep one rectangle across the read/edit switch, and the save check lands on
- * the pencil the creator just clicked.
+ * The pencil's place is the pair's place: a tab's action column, a Details section's
+ * header and the identity card's action row each keep one anchor across the read/edit
+ * switch, and the save check lands where the pencil was clicked.
  *
  * The deliverable is whatever the kind is: a rendered medium through `WorkDeliverable`,
  * or the store through `ProjectPricing` for the goods kinds, exactly where every user
@@ -171,29 +171,29 @@ import { formatTime } from "../media/transport/format";
 import SeekBar from "../media/transport/SeekBar";
 import TransportButton from "../media/transport/TransportButton";
 import ProjectPricing from "../project/ProjectPricing";
-import { contentTypeMeta } from "../ui/ContentTypeBadge";
+import ContentTypeBadge, { contentTypeMeta } from "../ui/ContentTypeBadge";
 import CaptionsSummary from "./CaptionsSummary";
 import { InlineField, SectionPencil, useSectionEdit } from "./Editing";
 import { LyricsBody } from "./LyricsPanel";
 import MediaStatusCard from "./MediaStatusCard";
 import PreviewMediaSection from "./PreviewMediaSection";
 import ShareLinkButton from "./ShareLinkButton";
+import WorkCatalogSpread from "./WorkCatalogSpread";
 import WorkInfoTabs, { type InfoTab } from "./WorkInfoTabs";
 import {
 	DescriptionBody,
 	isGoods,
 	isWriting,
+	useWorkCatalogLayoutMode,
 	WORK_DETAILS_HEADING_CLASS,
 	WORK_LYRICS_CLASS,
-	WorkByline,
-	WorkColumn,
 	WorkCredits,
-	WorkDateLine,
 	WorkDeliverable,
 	WorkDescription,
 	type WorkDetail,
+	WorkIdentityCard,
 	WorkPlaceholder,
-	workTitleTypography,
+	WorkReleaseDates,
 } from "./WorkLayout";
 import WorkMediaFrame from "./WorkMediaFrame";
 import WorkMediaManager, { type MediaManagerTab } from "./WorkMediaManager";
@@ -203,9 +203,6 @@ import WorkVersionsSection from "./WorkVersionsSection";
 
 // The Tiptap body editor loads only when a writing Work's body field opens for edit.
 const RichTextEditor = lazy(() => import("@anthers/web-shared/editor/RichTextEditor"));
-
-const IN_PLACE =
-	"rounded-md border border-transparent bg-transparent px-2 -mx-2 hover:border-base-300 focus:border-primary focus:outline-none";
 
 /** A text area that grows with what is in it, the way the text it stands in for would. */
 const GROWS = "resize-none [field-sizing:content]";
@@ -807,9 +804,10 @@ export default function OwnerWorkEditor({
 	/** The rating's other refusal: a complete rating at a rung Anthers is not taking today. */
 	const ratingRungRefusal = fromRows ? releaseRatingRefusal(fromRows) : null;
 
-	/** Open an Info tab and bring it into view from the floating checklist. */
+	/** Open an Info tab and bring it into view from the floating checklist, mapping retired tab keys. */
 	const openInfoTab = (key: string) => {
-		setActiveInfoTab(key);
+		const target = key === "accessibility" ? "details" : key === "collaborators" ? "credits" : key;
+		setActiveInfoTab(target);
 		requestAnimationFrame(() =>
 			document.getElementById("work-info-tabs")?.scrollIntoView({
 				behavior: "smooth",
@@ -1055,8 +1053,8 @@ export default function OwnerWorkEditor({
 				: current.sourceKey,
 		gallery: current.type === "image" ? (current.gallery ?? []).map(keyToPreview) : undefined,
 		thumbnail: thumbnailPreview ?? current.thumbnail,
-		// The API's creator (the publisher) and owner set; the byline reads `owners`
-		// and never stamps the signed-in user onto a co-owned Work.
+		// The API's creator (the publisher) and owner set; the identity card and credits
+		// read `owners` and never stamp the signed-in user onto a co-owned Work.
 		creator: current.creator,
 	};
 
@@ -1123,10 +1121,10 @@ export default function OwnerWorkEditor({
 	);
 
 	/**
-	 * The byline's one edit (Parker, 2026-11-07): the title and the three release dates
-	 * open together, and the action that opens them stands where the library Save button
-	 * was. On save, only the fields whose values actually moved are sent — the title and
-	 * each date are diffed against the row before the one PATCH is built.
+	 * The identity card's one edit (Parker, 2026-11-07): the title and the three release
+	 * dates open together from the pencil beside Share. On save, only the fields whose
+	 * values actually moved are sent — the title and each date are diffed against the row
+	 * before the one PATCH is built.
 	 */
 	const titleSection = useSectionEdit<{
 		title: string;
@@ -1180,20 +1178,12 @@ export default function OwnerWorkEditor({
 		},
 	});
 
-	const titleRead = (
-		<h1
-			className={`${workTitleTypography(current.type).className} truncate`}
-			style={workTitleTypography(current.type).style}
-		>
-			{title || "Untitled"}
-		</h1>
-	);
+	const titleRead = <span className="break-words">{title || "Untitled"}</span>;
 	const titleEdit = (
 		<textarea
 			aria-label="Title"
 			rows={1}
-			className={`${workTitleTypography(current.type).className} ${IN_PLACE} ${GROWS} mx-auto w-full max-w-3xl text-center`}
-			style={workTitleTypography(current.type).style}
+			className="rounded-md border border-transparent bg-transparent px-2 -mx-2 hover:border-base-300 focus:border-primary focus:outline-none resize-none [field-sizing:content] w-full text-left font-sans text-2xl font-semibold leading-tight"
 			value={titleSection.draft.title}
 			onChange={(e) =>
 				titleSection.setDraft({
@@ -1208,9 +1198,11 @@ export default function OwnerWorkEditor({
 		/>
 	);
 
-	// The read view is the one release line the page has always carried: the pre-release
-	// date belongs to the edit state only (Parker, 2026-11-07).
-	const datesRead = <WorkDateLine work={current} scheduled={current.scheduledReleaseAt ?? null} />;
+	// The read view carries the same release, schedule, record and original-date facts a
+	// visitor's card prints; the pre-release input belongs to the edit state.
+	const datesRead = (
+		<WorkReleaseDates work={asRead} scheduled={current.scheduledReleaseAt ?? null} />
+	);
 
 	const datesEdit = (() => {
 		const draft = titleSection.draft;
@@ -1219,8 +1211,8 @@ export default function OwnerWorkEditor({
 		const releasingNow =
 			draft.release !== releaseSaved && draftIso !== null && Date.parse(draftIso) <= Date.now();
 		return (
-			<div className="mx-auto flex w-full max-w-3xl flex-col gap-3 text-left">
-				<div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-3">
+			<div className="flex w-full flex-col gap-3 text-left">
+				<div className="grid w-full grid-cols-1 gap-3">
 					<div className="flex min-w-0 flex-col gap-1.5">
 						<div className="flex items-center gap-1.5">
 							<label className="text-sm" htmlFor="owner-anthers-pre-release">
@@ -1277,8 +1269,8 @@ export default function OwnerWorkEditor({
 					{releasingNow && !anyoneAllowed && (
 						<div className="alert alert-warning text-sm">
 							<span>
-								Nobody can open this. Released puts it in your Catalog; the Access tab is what lets
-								anyone in — allow <strong>Everyone</strong> at $0 to make it Public Access.
+								Nobody can open this. Released puts it in your Catalog; setting Access to{" "}
+								<strong>Everyone</strong> at $0 lets anyone in and makes it Public Access.
 							</span>
 						</div>
 					)}
@@ -1361,10 +1353,9 @@ export default function OwnerWorkEditor({
 	})();
 
 	/**
-	 * The Details tab's one edit (Parker, 2026-11-07): the tags, with the description now
-	 * edited in place under the byline where a user reads it (Parker, 2026-12-28). The
-	 * tab's action column carries the pencil/pair, so the read and edit views occupy the
-	 * same box.
+	 * Tags' own edit (Parker, 2026-11-07): the tags live in their own named section of
+	 * Details, and that section's header carries the pencil/pair so the read and edit
+	 * views share one anchor.
 	 */
 	const tagsEdit = useSectionEdit<string[]>({
 		label: "Tags",
@@ -1376,20 +1367,6 @@ export default function OwnerWorkEditor({
 			setTags(nextTags);
 		},
 	});
-
-	const detailsSectionContent = (
-		<div className="flex flex-col gap-6">
-			<section className="flex flex-col gap-2">
-				<h3 className={WORK_DETAILS_HEADING_CLASS}>Tags</h3>
-				{tagsEdit.editing ? (
-					<WorkTagPicker selected={tagsEdit.draft} onChange={tagsEdit.setDraft} />
-				) : (
-					<WorkTagChips tags={tags} />
-				)}
-			</section>
-			{tagsEdit.error && <p className="text-xs text-error">{tagsEdit.error}</p>}
-		</div>
-	);
 
 	// A song's words — edited where the user reads them: the deliverable's lyrics drawer
 	// takes this field, and the read view is the panel the user already sees.
@@ -1553,8 +1530,9 @@ export default function OwnerWorkEditor({
 	);
 
 	/**
-	 * The Credits tab's one edit (Parker, 2026-11-07): the row editor opens from the tab's
-	 * action column, and the save sends the credits only when they actually changed.
+	 * The Credits tab's one edit (Parker, 2026-11-07): the row editor opens from the
+	 * Credits tab's action column, and the save sends the credits only when they actually
+	 * changed.
 	 */
 	const creditsEdit = useSectionEdit<WorkCredit[]>({
 		label: "Credits",
@@ -1578,36 +1556,58 @@ export default function OwnerWorkEditor({
 		},
 	});
 
+	// PersonLine's truncated links are inline anchors in the shared panel; making them
+	// block-level in this rail lets `truncate` ellipsize names clear of the Publisher and
+	// Leave badges instead of painting over them.
+	const collaboratorManagement = (
+		<div className="[&_a.truncate]:block">
+			<WorkCollaboratorsPanel
+				workId={current.id}
+				workTitle={current.title || "this Work"}
+				onChanged={() => void onRefetch?.()}
+				onLeft={() => navigate(creatorUrl("/works"))}
+			/>
+		</div>
+	);
+
 	const creditsContent = (
-		<>
+		<div className="flex flex-col gap-4">
 			{creditsEdit.editing ? (
-				<CreditsSection
-					rows={creditsEdit.draft}
-					onChange={creditsEdit.setDraft}
-					showErrors={showCreditErrors}
-					selfIdentity={
-						user
-							? {
-									did: user.atprotoDid,
-									handle: user.handle,
-									displayName: user.displayName,
-									avatar: user.avatar,
-								}
-							: null
-					}
+				<div className="flex flex-col gap-6">
+					<CreditsSection
+						rows={creditsEdit.draft}
+						onChange={creditsEdit.setDraft}
+						showErrors={showCreditErrors}
+						selfIdentity={
+							user
+								? {
+										did: user.atprotoDid,
+										handle: user.handle,
+										displayName: user.displayName,
+										avatar: user.avatar,
+									}
+								: null
+						}
+					/>
+					{collaboratorManagement}
+				</div>
+			) : (
+				<WorkCredits
+					work={{ ...asRead, credits: creditRows }}
+					onCreditDecided={() => void onRefetch?.()}
+					showOwners
+					collaboratorManagement={collaboratorManagement}
 				/>
-			) : creditRows.length === 0 ? (
-				// The full structure, at its empty value (Parker, 2026-10-16): credits are a
-				// list, so an empty one is said where its lines would sit, not as an absent
-				// field — a creator hunting for the release floor finds it at first glance.
+			)}
+			{/* Credits are a list, so an empty one says its release floor in the open where
+			    its rows would sit, for a creator hunting for why release waits. */}
+			{!creditsEdit.editing && creditRows.length === 0 && (
 				<p className="text-sm text-base-content/40">
 					A Work needs at least one Created credit naming a human before it can be released.
 				</p>
-			) : (
-				<WorkCredits work={{ ...asRead, credits: creditRows }} />
 			)}
 			{creditsEdit.error && <p className="text-xs text-error">{creditsEdit.error}</p>}
-		</>
+		</div>
 	);
 
 	// The changing-kind save — the row's kind is page-resolved in the batch editor; here
@@ -1628,9 +1628,9 @@ export default function OwnerWorkEditor({
 	};
 
 	/**
-	 * The kind, edited from the chip in the byline strip (Parker, 2026-10-29): the chip a
-	 * user reads is the door a draft's kind is changed through, the same shape as the
-	 * access chip beside it, and no separate Kind control stands anywhere else.
+	 * The kind, edited from the Details tab's Type chip (Parker, 2026-10-29): for a draft
+	 * that could still be another kind, the chip a user reads is the door to the kinds
+	 * dialog, and no separate Kind select stands anywhere else.
 	 */
 	const kindField = (
 		<OwnerKindChipEditor
@@ -1642,10 +1642,9 @@ export default function OwnerWorkEditor({
 	);
 
 	/**
-	 * The access, edited from the chip in the byline strip (Parker's fourth pass,
-	 * 2026-10-13): the Details tab loses its Access section — the chip below the video
-	 * already names it — and for the creator the chip is the door: it opens the access
-	 * table and the delivery switches in a modal, and the same save they made commits it.
+	 * The access, edited from the Details tab's Access chip: the chip opens the access
+	 * table, delivery switches and sales in a modal, and the same save commits them. The
+	 * short-lived release confirmation stands beside the chip when a release lands.
 	 */
 	const accessField = (
 		<OwnerAccessChipEditor
@@ -1719,10 +1718,9 @@ export default function OwnerWorkEditor({
 		</div>
 	);
 
-	// Accessibility, per kind: a video's caption tracks (the editor manages its own acts);
-	// an image's alt text — the description its picture announces to a screen reader, which
-	// is this tab's fact for the kind; kinds with nothing to offer yet say so in one line,
-	// the same silence a tab's absence would have been, named rather than blank.
+	// Accessibility, per kind, in Details below Tags: a video's caption tracks (the editor
+	// manages its own acts); an image's alt text, the description its picture announces to
+	// a screen reader; kinds with nothing to offer yet say so in one line rather than blank.
 	const accessibilityEditable = current.type === "video" || current.type === "image";
 	const accessibilityEdit = useSectionEdit<string | null>({
 		label: "Accessibility",
@@ -1790,12 +1788,59 @@ export default function OwnerWorkEditor({
 		</div>
 	) : null;
 
+	const detailsSectionContent = (
+		<div className="flex flex-col gap-6">
+			<dl className="flex flex-col gap-4">
+				<div className="flex flex-col gap-2">
+					<dt className={WORK_DETAILS_HEADING_CLASS}>Type</dt>
+					<dd>{kindChangeable ? kindField : <ContentTypeBadge contentType={current.type} />}</dd>
+				</div>
+				<div className="flex flex-col gap-2">
+					<dt className={WORK_DETAILS_HEADING_CLASS}>Access</dt>
+					<dd className="flex flex-wrap items-center gap-2">
+						{accessField}
+						<ReleaseConfirmation
+							confirming={releaseBeat.confirming}
+							leaving={releaseBeat.leaving}
+						/>
+					</dd>
+				</div>
+			</dl>
+			<section aria-labelledby="owner-details-tags-heading" className="flex flex-col gap-2">
+				<div className="flex items-start justify-between gap-2">
+					<h2 id="owner-details-tags-heading" className={WORK_DETAILS_HEADING_CLASS}>
+						Tags
+					</h2>
+					{tagsEdit.actions}
+				</div>
+				{tagsEdit.editing ? (
+					<WorkTagPicker selected={tagsEdit.draft} onChange={tagsEdit.setDraft} />
+				) : (
+					<WorkTagChips tags={tags} />
+				)}
+				{tagsEdit.error && <p className="text-xs text-error">{tagsEdit.error}</p>}
+			</section>
+			<section
+				aria-labelledby="owner-details-accessibility-heading"
+				className="flex flex-col gap-2"
+			>
+				<div className="flex items-start justify-between gap-2">
+					<h2 id="owner-details-accessibility-heading" className={WORK_DETAILS_HEADING_CLASS}>
+						Accessibility
+					</h2>
+					{accessibilityEditable ? accessibilityEdit.actions : null}
+				</div>
+				{accessibilityContent}
+				{accessibilityEdit.error && <p className="text-xs text-error">{accessibilityEdit.error}</p>}
+			</section>
+		</div>
+	);
+
 	const infoTabs: InfoTab[] = [
 		{
 			key: "details",
 			label: "Details",
 			content: detailsSectionContent,
-			action: tagsEdit.actions,
 		},
 		{
 			key: "credits",
@@ -1810,24 +1855,6 @@ export default function OwnerWorkEditor({
 			content: ratingsContent,
 			action: ratingsEdit.actions,
 			warning: !fromRows ? RELEASE_WARNING : undefined,
-		},
-		{
-			key: "accessibility",
-			label: "Accessibility",
-			content: accessibilityContent,
-			action: accessibilityEditable ? accessibilityEdit.actions : undefined,
-		},
-		{
-			key: "collaborators",
-			label: "Collaborators",
-			content: (
-				<WorkCollaboratorsPanel
-					workId={current.id}
-					workTitle={current.title || "this Work"}
-					onChanged={() => void onRefetch?.()}
-					onLeft={() => navigate(creatorUrl("/works"))}
-				/>
-			),
 		},
 	];
 
@@ -2023,248 +2050,220 @@ export default function OwnerWorkEditor({
 	}
 
 	return (
-		<WorkColumn type={current.type} wide tight>
-			{/* The editing banner is gone (Parker, 2026-10-16): editing is inline, the
-			    pencil is the only edit affordance, and the mode a creator is in is what the
-			    page itself is — the top bar's View As control carries the previewing. */}
-
-			{/* ── The Work itself, full width, inside the page's one media card
-			    (WorkMediaFrame — the media-frame task, 2026-10-16: the video layout is
-			    canonical and every kind holds it). Nothing sits above the work (Parker's
-			    third pass, 2026-10-13, and the upload banner's retirement, 2026-10-25): a
-			    player wants no header block above it, and a file's progress reads where
-			    the file is — in the media frame's own box, or the media manager's Source
-			    tab. What a Work is and who made it reads under it, between the thing and
-			    its record. A piece of writing reads at its measure centered inside the
-			    card; a good's deliverable is the store panel, exactly where every user
-			    meets it. ── */}
-			<section id="work-media-area" className="relative">
-				{!writing && !isGoods(current.type) && !mediaManaging && fileMissing && (
-					// The same warning the refusal reads: no file, no release — and it sits
-					// beside the media it is about, where the fix lands, as well as in the
-					// floating checklist that tracks the whole set.
-					<span
-						className="absolute right-14 top-4 z-10 flex size-8 items-center justify-center rounded-full bg-base-100/80 text-warning backdrop-blur"
-						title={RELEASE_WARNING}
-					>
-						<ExclamationTriangleIcon aria-hidden="true" className="size-4" />
-						<span className="sr-only">{RELEASE_WARNING}</span>
-					</span>
-				)}
-				{!mediaManaging && (
-					<div className="absolute right-4 top-4 z-10">
-						<SectionPencil
-							label={writing ? "Body" : isGoods(current.type) ? "Details" : "Media"}
-							onClick={() => {
-								// The kinds with one concern open on it; the media kinds keep the
-								// last tab they were on, unless a kind change left that tab behind.
-								if (writing) setMediaTab("body");
-								else if (isGoods(current.type)) setMediaTab("details");
-								else if (!mediaManagerTabs.some((tab) => tab.key === mediaTab)) {
-									setMediaTab("delivery");
-								}
-								setMediaManaging((open) => !open);
-							}}
-						/>
-					</div>
-				)}
-				{mediaManaging ? (
-					<WorkMediaManager
-						title={writing ? "Body" : isGoods(current.type) ? "Fulfillment Details" : undefined}
-						tabs={mediaManagerTabs}
-						active={mediaTab}
-						onActive={setMediaTab}
-						onDone={() => setMediaManaging(false)}
-					/>
-				) : isGoods(current.type) ? (
-					// The creator's copy of the user's store panel: it mounts without a
-					// verdict, the same absence a creator's own visit has always read.
-					// `w-full` as on the user page: the panel has no width of its own and
-					// would shrink-to-fit in the frame's centered column.
-					// `h-full` as on the user page: the store's columns fill the media
-					// frame's whole profile (the store-panel task, 2026-10-17).
-					<WorkMediaFrame>
-						<div className="h-full w-full">
-							<ProjectPricing
-								workId={current.id}
-								slug={current.slug ?? ""}
-								title={current.title ?? "Untitled"}
-								creatorHandle={asRead.creator?.handle ?? ""}
-								thumbnail={current.thumbnail}
-								workType={current.type}
-								owner
-							/>
-						</div>
-					</WorkMediaFrame>
-				) : deliverableEmpty ? (
-					// The silhouette: where the Work will be, at the media frame's one
-					// profile, so the page below it doesn't move when the file lands.
-					// And, for the kinds whose deliverable is a picked-up file, the
-					// dropper rides IN the box (the dropper task, 2026-10-17) — the act
-					// of filling the Work happens where the Work will be. It goes quiet
-					// itself while an upload climbs; the note and the aside say so. The
-					// creator's intake grows taller than 16:9 on a phone (`tallOnPhone`),
-					// because the dropper and the facts card together do not fit a slit.
-					<WorkMediaFrame tallOnPhone={Boolean(deliverableIntake)}>
-						{writing && <WorkDescription work={asRead} />}
-						<WorkPlaceholder
-							type={current.type}
-							note={deliverableNote}
-							action={deliverableIntake ? mediaIntake : undefined}
-						/>
-					</WorkMediaFrame>
-				) : kindWaiting ? (
-					// The processing the landed file started, held INSIDE the media frame
-					// (the placeholder task, 2026-10-16): the card keeps the one profile and
-					// the progress rides in it, rather than the box being replaced by a
-					// status card. The visitor's page shows the same shape through its own
-					// call site.
-					<WorkMediaFrame>
-						{writing && <WorkDescription work={asRead} />}
-						<WorkPlaceholder
-							type={current.type}
-							note=""
-							status={
-								<TranscodingStatus
-									status={current.transcoding?.status ?? "pending"}
-									progress={current.transcoding?.progress ?? 0}
-									etaSeconds={current.transcoding?.etaSeconds ?? undefined}
-									errorMessage={current.transcoding?.errorMessage ?? undefined}
-								/>
-							}
-						/>
-					</WorkMediaFrame>
-				) : (
-					<WorkDeliverable
-						work={asRead}
-						lead={writing ? <WorkDescription work={asRead} /> : undefined}
-						lyrics={current.type === "music" ? lyricsField : undefined}
-					/>
-				)}
-			</section>
-
-			{/* The build's landing, said where the media card is not: adding the first build
-			    swaps the card to the deliverable, so the editor that announced it is gone. */}
-			{buildMessage && (
-				<div className="alert alert-success text-sm" role="status">
-					<span className="flex-1">{buildMessage}</span>
-					<button
-						type="button"
-						className="btn btn-ghost btn-xs"
-						onClick={() => setBuildMessage(null)}
-					>
-						Dismiss
-					</button>
-				</div>
-			)}
-
-			{/* ── The byline strip: the title (editable as one section with the dates) on the
-			    first line, the creator with the kind and access chips on the second. The
-			    rating line is not here — it is the Ratings tab's fact, already above where
-			    the tabs name it (Parker's third pass, 2026-10-13). ── */}
-			<WorkByline
+		<>
+			<WorkCatalogSpread
 				work={asRead}
-				dates={
-					<>
-						{titleSection.editing ? (
-							datesEdit
-						) : (
-							// The status line's words flip from Unreleased to Released on a
-							// confirmed release; keying it on the beat lets the tick play once
-							// for the arrival and never on opening an already-released Work.
-							<span
-								key={releaseBeat.key}
-								className={releaseBeat.pulsing ? "inline-flex animate-tick" : "inline-flex"}
-							>
-								{datesRead}
-							</span>
+				media={
+					<div className="flex flex-col gap-4">
+						{/* The Work itself inside the page's one media card: nothing sits above the
+						    medium, and a file's progress reads where the file is. Kind and access
+						    controls live in the Record's Details tab rather than around the stage. */}
+						<section id="work-media-area" className="relative">
+							{!writing && !isGoods(current.type) && !mediaManaging && fileMissing && (
+								// The same warning the refusal reads: no file, no release — and it sits
+								// beside the media it is about, where the fix lands, as well as in the
+								// floating checklist that tracks the whole set.
+								<span
+									className="absolute right-14 top-4 z-10 flex size-8 items-center justify-center rounded-full bg-base-100/80 text-warning backdrop-blur"
+									title={RELEASE_WARNING}
+								>
+									<ExclamationTriangleIcon aria-hidden="true" className="size-4" />
+									<span className="sr-only">{RELEASE_WARNING}</span>
+								</span>
+							)}
+							{!mediaManaging && (
+								<div className="absolute right-4 top-4 z-10">
+									<SectionPencil
+										label={writing ? "Body" : isGoods(current.type) ? "Details" : "Media"}
+										onClick={() => {
+											// The kinds with one concern open on it; the media kinds keep the
+											// last tab they were on, unless a kind change left that tab behind.
+											if (writing) setMediaTab("body");
+											else if (isGoods(current.type)) setMediaTab("details");
+											else if (!mediaManagerTabs.some((tab) => tab.key === mediaTab)) {
+												setMediaTab("delivery");
+											}
+											setMediaManaging((open) => !open);
+										}}
+									/>
+								</div>
+							)}
+							{mediaManaging ? (
+								<WorkMediaManager
+									title={
+										writing ? "Body" : isGoods(current.type) ? "Fulfillment Details" : undefined
+									}
+									tabs={mediaManagerTabs}
+									active={mediaTab}
+									onActive={setMediaTab}
+									onDone={() => setMediaManaging(false)}
+								/>
+							) : isGoods(current.type) ? (
+								// The creator's copy of the user's store panel: it mounts without a
+								// verdict, the same absence a creator's own visit has always read.
+								// `w-full` as on the user page: the panel has no width of its own and
+								// would shrink-to-fit in the frame's centered column.
+								// `h-full` as on the user page: the store's columns fill the media
+								// frame's whole profile (the store-panel task, 2026-10-17).
+								<WorkMediaFrame>
+									<div className="h-full w-full">
+										<ProjectPricing
+											workId={current.id}
+											slug={current.slug ?? ""}
+											title={current.title ?? "Untitled"}
+											creatorHandle={asRead.creator?.handle ?? ""}
+											thumbnail={current.thumbnail}
+											workType={current.type}
+											owner
+										/>
+									</div>
+								</WorkMediaFrame>
+							) : deliverableEmpty ? (
+								// The silhouette: where the Work will be, at the media frame's one
+								// profile, so the page below it doesn't move when the file lands.
+								// And, for the kinds whose deliverable is a picked-up file, the
+								// dropper rides IN the box (the dropper task, 2026-10-17) — the act
+								// of filling the Work happens where the Work will be. It goes quiet
+								// itself while an upload climbs; the note and the aside say so. The
+								// creator's intake grows taller than 16:9 on a phone (`tallOnPhone`),
+								// because the dropper and the facts card together do not fit a slit.
+								<WorkMediaFrame tallOnPhone={Boolean(deliverableIntake)}>
+									{writing && <WorkDescription work={asRead} />}
+									<WorkPlaceholder
+										type={current.type}
+										note={deliverableNote}
+										action={deliverableIntake ? mediaIntake : undefined}
+									/>
+								</WorkMediaFrame>
+							) : kindWaiting ? (
+								// The processing the landed file started, held INSIDE the media frame
+								// (the placeholder task, 2026-10-16): the card keeps the one profile and
+								// the progress rides in it, rather than the box being replaced by a
+								// status card. The visitor's page shows the same shape through its own
+								// call site.
+								<WorkMediaFrame>
+									{writing && <WorkDescription work={asRead} />}
+									<WorkPlaceholder
+										type={current.type}
+										note=""
+										status={
+											<TranscodingStatus
+												status={current.transcoding?.status ?? "pending"}
+												progress={current.transcoding?.progress ?? 0}
+												etaSeconds={current.transcoding?.etaSeconds ?? undefined}
+												errorMessage={current.transcoding?.errorMessage ?? undefined}
+											/>
+										}
+									/>
+								</WorkMediaFrame>
+							) : (
+								<WorkDeliverable
+									work={asRead}
+									lead={writing ? <WorkDescription work={asRead} /> : undefined}
+									lyrics={current.type === "music" ? lyricsField : undefined}
+								/>
+							)}
+						</section>
+						{/* The build's landing, said beside the media card: adding the first build
+						    swaps the card to the deliverable, so the editor that announced it is gone. */}
+						{buildMessage && (
+							<div className="alert alert-success text-sm" role="status">
+								<span className="flex-1">{buildMessage}</span>
+								<button
+									type="button"
+									className="btn btn-ghost btn-xs"
+									onClick={() => setBuildMessage(null)}
+								>
+									Dismiss
+								</button>
+							</div>
 						)}
-						{titleSection.error && <p className="text-xs text-error">{titleSection.error}</p>}
-					</>
-				}
-				// Share rides the maker's line for the creator too (Parker, 2026-10-13), and
-				// the Title section's pencil takes the library Save button's place (Parker,
-				// 2026-11-07) — a creator's own Work is going to be saved to their Library
-				// automatically, so the Save verb is not the creator's to press.
-				actions={
-					<div className="flex shrink-0 items-center gap-1">
-						<ShareLinkButton workId={current.id} slug={asRead.slug ?? ""} />
-						{/* The Save button's footprint, kept: the pencil sits at the slot's
-						    right edge, so the save check lands on the pencil's rectangle when
-						    the section opens (Parker, 2026-11-07). */}
-						<div className="flex w-[5.5rem] shrink-0 items-center justify-end">
-							{titleSection.actions}
-						</div>
 					</div>
 				}
-				title={titleSection.editing ? titleEdit : titleRead}
-				// The kind chip is the same chip a user sees, with its own pencil: only a
-				// draft that could still be another kind gets the door (Parker, 2026-10-29).
-				kindChip={kindChangeable ? kindField : undefined}
-				chips={
-					<>
-						{accessField}
-						<ReleaseConfirmation
-							confirming={releaseBeat.confirming}
-							leaving={releaseBeat.leaving}
-						/>
-					</>
+				identity={
+					<WorkIdentityCard
+						work={asRead}
+						// Share and the Title and Dates pencil ride the card's action row (Parker,
+						// 2026-11-07); a creator's own Work is not theirs to Save to a Library.
+						actions={
+							<>
+								<ShareLinkButton workId={current.id} slug={asRead.slug ?? ""} />
+								{titleSection.actions}
+							</>
+						}
+						title={titleSection.editing ? titleEdit : titleRead}
+						dates={
+							<div className="flex w-full flex-col gap-2">
+								{titleSection.editing ? (
+									datesEdit
+								) : (
+									// The release facts flip on a confirmed release; keying on the beat
+									// lets the tick play once for the arrival and never on opening.
+									<div
+										key={releaseBeat.key}
+										className={releaseBeat.pulsing ? "animate-tick" : undefined}
+									>
+										{datesRead}
+									</div>
+								)}
+								{titleSection.error && <p className="text-xs text-error">{titleSection.error}</p>}
+							</div>
+						}
+					/>
+				}
+				record={
+					<OwnerRecord
+						tabs={infoTabs}
+						activeKey={activeInfoTab}
+						onActiveChange={setActiveInfoTab}
+					/>
+				}
+				description={
+					<InlineField<string>
+						label="Description"
+						saved={description}
+						className="w-full"
+						renderRead={() =>
+							description ? (
+								writing ? (
+									<DescriptionBody description={description} />
+								) : (
+									<WorkDescription work={asRead} />
+								)
+							) : (
+								<p className="text-sm text-base-content/40">Nothing written yet.</p>
+							)
+						}
+						renderEdit={(draft, setDraft) => (
+							<div>
+								<textarea
+									aria-label="Description"
+									className={description ? DESCRIPTION_FIELD : DESCRIPTION_FIELD_EMPTY}
+									value={draft}
+									onChange={(e) => setDraft(e.target.value)}
+									rows={3}
+									placeholder="Describe this Work…"
+								/>
+								<p className="text-xs text-base-content/50">
+									Shown to everyone, including people who haven't unlocked this.
+								</p>
+							</div>
+						)}
+						save={async (draft) => {
+							const next = draft.trim();
+							if (next === description) return;
+							await saveFields({ description: next });
+							setDescription(next);
+						}}
+					/>
+				}
+				reviews={
+					<div className="flex flex-col gap-4">
+						<WorkReviewsSection work={current} />
+						{error && <p className="text-sm text-error">{error}</p>}
+					</div>
 				}
 			/>
-
-			{/* The description sits as prose under the byline, where a user reads it, and
-			    carries its own pencil (Parker, 2026-12-28). It was the Details tab's field
-			    before the description moved out of the tab and onto the page. */}
-			<div className="mx-auto w-full max-w-2xl">
-				<InlineField<string>
-					label="Description"
-					saved={description}
-					className="w-full"
-					renderRead={() =>
-						description ? (
-							writing ? (
-								<DescriptionBody description={description} />
-							) : (
-								<WorkDescription work={asRead} />
-							)
-						) : (
-							<p className="text-sm text-base-content/40">Nothing written yet.</p>
-						)
-					}
-					renderEdit={(draft, setDraft) => (
-						<div>
-							<textarea
-								aria-label="Description"
-								className={description ? DESCRIPTION_FIELD : DESCRIPTION_FIELD_EMPTY}
-								value={draft}
-								onChange={(e) => setDraft(e.target.value)}
-								rows={3}
-								placeholder="Describe this Work…"
-							/>
-							<p className="text-xs text-base-content/50">
-								Shown to everyone, including people who haven't unlocked this.
-							</p>
-						</div>
-					)}
-					save={async (draft) => {
-						const next = draft.trim();
-						if (next === description) return;
-						await saveFields({ description: next });
-						setDescription(next);
-					}}
-				/>
-			</div>
-
-			{/* ── The record, one column: the Info tab row the visitor reads, with Reviews
-			    beneath it full width (Parker, 2026-12-28). Above it, the same hair the
-			    visitor's page draws (Parker, 2026-10-16). ── */}
-			<div aria-hidden className="h-0.5 bg-base-content/20" />
-			<div id="work-info-tabs">
-				<WorkInfoTabs tabs={infoTabs} activeKey={activeInfoTab} onActiveChange={setActiveInfoTab} />
-			</div>
-			<WorkReviewsSection work={current} />
-
-			{error && <p className="text-sm text-error">{error}</p>}
 
 			{/* The frame picker and the framing dialog. Each is an overlay, so opening one
 			    changes nothing about the page's height — the scroll-keeper's concern is the
@@ -2303,11 +2302,41 @@ export default function OwnerWorkEditor({
 					<SetupChecklist title={checklist.title} intro={checklist.intro} items={checklist.items} />
 				</div>
 			)}
-		</WorkColumn>
+		</>
 	);
 }
 
 /* ── The read views and small controls the tabs and header use ─────────────── */
+
+/**
+ * The spread's Record slot: `#work-info-tabs` around the three-tab `WorkInfoTabs` card.
+ * In wide and mid modes the card fills a bounded track and the active panel scrolls
+ * inside it. `contain-size` keeps a tall panel's intrinsic height out of mid's
+ * auto-sized grid rows, so switching tabs never changes the outer Record height;
+ * narrow and theater leave size containment off so the card takes natural height.
+ */
+function OwnerRecord({
+	tabs,
+	activeKey,
+	onActiveChange,
+}: {
+	tabs: InfoTab[];
+	activeKey: string;
+	onActiveChange: (key: string) => void;
+}) {
+	const layoutMode = useWorkCatalogLayoutMode();
+	const bounded = layoutMode === "wide" || layoutMode === "mid";
+	return (
+		<div
+			id="work-info-tabs"
+			className={
+				bounded ? "flex min-h-0 w-full flex-1 flex-col contain-size" : "flex w-full flex-col"
+			}
+		>
+			<WorkInfoTabs tabs={tabs} activeKey={activeKey} onActiveChange={onActiveChange} />
+		</div>
+	);
+}
 
 /**
  * The thumbnail's **frame picker** — its own player over the Work's original, seekable
@@ -2530,7 +2559,7 @@ function DeliverySwitches({
 }
 
 /** The access read view — what being able to open this Work means, in a line. The chip
- *  itself lives in the byline strip; this line says the terms. */
+ *  itself lives in the Details tab's Access field; this line says the terms. */
 export function AccessSummary({
 	publicAccess,
 	anyoneAllowed,
@@ -2554,11 +2583,10 @@ export function AccessSummary({
 }
 
 /**
- * The creator's kind chip (Parker, 2026-10-29): the Work's kind as the byline strip's
- * chip, and for a draft that could still be another kind the chip is the door — it
- * opens the kinds in a dialog, asked for deliberately. It replaced the Kind select: the
- * chip a user reads is the control a creator changes it with, the same shape as the
- * access chip beside it.
+ * The creator's kind chip (Parker, 2026-10-29): the Work's kind as the Details tab's Type
+ * chip, and for a draft that could still be another kind the chip is the door — it opens
+ * the kinds in a dialog, asked for deliberately. It replaced the Kind select: the chip a
+ * user reads is the control a creator changes it with, the same shape as the access chip.
  */
 function OwnerKindChipEditor({
 	type,
@@ -2735,9 +2763,10 @@ function newSaleDraft(existing: SaleDraft[]): SaleDraft {
 
 /**
  * The creator's access chip (Parker, 2026-10-13): the Work's access as a chip in the
- * byline strip, and for the creator the chip is the door — it opens the Access table
- * and the delivery switches in a modal, asked for deliberately. The chip's look comes
- * from the rows themselves, so a save answers it the way it answers every read.
+ * Details tab's Access field, and for the creator the chip is the door — it opens the
+ * Access table, delivery switches and sales in a modal, asked for deliberately. The
+ * chip's look comes from the rows themselves, so a save answers it the way it answers
+ * every read.
  */
 function OwnerAccessChipEditor({
 	rows,
