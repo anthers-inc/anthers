@@ -149,20 +149,22 @@ export function ImageSourceFiles({ work }: { work: Work }) {
 					</button>
 				</div>
 			)}
+			{/* Narrow center tracks wrap a row's controls onto their own line so the filename
+			    keeps a real width beside the thumbnail and never collapses to zero. */}
 			{rows && rows.length > 0 && (
 				<div className="flex flex-col gap-2 mb-2">
 					{rows.map((row, index) => (
 						<div
 							key={row.id}
-							className="flex items-center gap-2 rounded-lg bg-base-200 p-2 text-sm"
+							className="flex flex-wrap items-center gap-2 rounded-lg bg-base-200 p-2 text-sm"
 						>
 							<span className="font-mono text-xs text-base-content/50">{index + 1}</span>
 							<img
 								src={row.file}
 								alt=""
-								className="h-10 w-10 rounded border border-base-300 object-cover"
+								className="h-10 w-10 shrink-0 rounded border border-base-300 object-cover"
 							/>
-							<span className="flex-1 truncate">{rowLabel(row, index, upload)}</span>
+							<span className="min-w-32 flex-1 truncate">{rowLabel(row, index, upload)}</span>
 							<span className="text-xs text-base-content/50">{humanBytes(row.fileSize)}</span>
 							{!released && (
 								<>

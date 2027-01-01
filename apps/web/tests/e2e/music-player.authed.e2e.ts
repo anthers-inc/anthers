@@ -28,8 +28,8 @@ import {
 	mediaFixtureWork,
 } from "@anthers/db/media-fixture";
 import { creatorProjectUrl } from "@anthers/web-shared/profile";
-import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import type { Locator, Page } from "@playwright/test";
+import { expect, signInAsWalker, test } from "./fixtures";
 
 /**
  * ⚠️ **A project is addressed under its creator, and there is no `/projects/:slug` route.**
@@ -324,4 +324,309 @@ test("the transport centers the play cluster in the stage", async ({ page }) => 
 	const stageCenter = stageBox.x + stageBox.width / 2;
 	const playCenter = playBox.x + playBox.width / 2;
 	expect(Math.abs(playCenter - stageCenter)).toBeLessThan(8);
+});
+
+interface Rect {
+	left: number;
+	right: number;
+	top: number;
+	bottom: number;
+	width: number;
+	height: number;
+}
+
+async function rectOf(locator: Locator): Promise<Rect> {
+	const box = await locator.boundingBox();
+	if (!box) throw new Error("expected a laid-out element to measure");
+	return {
+		left: box.x,
+		right: box.x + box.width,
+		top: box.y,
+		bottom: box.y + box.height,
+		width: box.width,
+		height: box.height,
+	};
+}
+
+/** Intersection area in px² — 0 when two boxes do not overlap. */
+function overlapArea(a: Rect, b: Rect): number {
+	return (
+		Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) *
+		Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))
+	);
+}
+
+/**
+ * Bounding-rectangle non-overlap between the right edge controls (and their row's
+ * box) and the skip/time cluster. Every control is asserted visible with a non-zero
+ * box first, so the overlap check can never pass on hidden or collapsed controls.
+ */
+async function expectStageControlsDoNotOverlap(page: Page) {
+	const player = page.locator("[data-testid=audio-player]");
+	const edges: Record<string, Locator> = {
+		lyrics: player.getByRole("button", { name: "Lyrics", exact: true }),
+		mute: player.getByRole("button", { name: /^(Mute|Unmute)$/ }),
+		stageControls: player.getByTestId("stage-controls"),
+	};
+	const middles: Record<string, Locator> = {
+		skipBack: player.getByRole("button", { name: "Skip back 10 seconds", exact: true }),
+		play: player.getByRole("button", { name: /^(Play|Pause)$/ }),
+		skipFwd: player.getByRole("button", { name: "Skip forward 10 seconds", exact: true }),
+		elapsed: player.getByTestId("audio-elapsed"),
+		remaining: player.getByTestId("audio-remaining"),
+	};
+	for (const loc of [...Object.values(edges), ...Object.values(middles)]) {
+		await expect(loc).toBeVisible();
+	}
+
+	const edgeBoxes = Object.fromEntries(
+		await Promise.all(Object.entries(edges).map(async ([k, loc]) => [k, await rectOf(loc)])),
+	) as Record<string, Rect>;
+	const middleBoxes = Object.fromEntries(
+		await Promise.all(Object.entries(middles).map(async ([k, loc]) => [k, await rectOf(loc)])),
+	) as Record<string, Rect>;
+	for (const [k, b] of Object.entries(edgeBoxes)) {
+		expect(b.width, `${k} has non-zero width`).toBeGreaterThan(0);
+		expect(b.height, `${k} has non-zero height`).toBeGreaterThan(0);
+	}
+	for (const [ek, eb] of Object.entries(edgeBoxes)) {
+		for (const [mk, mb] of Object.entries(middleBoxes)) {
+			expect(
+				overlapArea(eb, mb),
+				`${ek} (${JSON.stringify(eb)}) must not overlap ${mk} (${JSON.stringify(mb)})`,
+			).toBe(0);
+		}
+	}
+
+	// The play cluster itself must stay horizontally centered on the stage.
+	const stageBox = await rectOf(page.locator("[data-media-stage]"));
+	const playBox = middleBoxes.play!;
+	expect(
+		Math.abs(playBox.left + playBox.width / 2 - (stageBox.left + stageBox.width / 2)),
+	).toBeLessThan(8);
+}
+
+async function setPageTheme(page: Page, theme: "light" | "dark"): Promise<void> {
+	await page.evaluate((next) => {
+		document.documentElement.setAttribute("data-theme", next);
+	}, theme);
+	await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+	await page.evaluate(
+		() =>
+			new Promise<void>((resolve) => {
+				requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+			}),
+	);
+	await page.waitForTimeout(180);
+}
+
+test("stage transport non-overlap holds at 1440 and 390 and mobile Lyrics stays above the fold", async ({
+	page,
+	context,
+}) => {
+	await signInAsWalker(context);
+	await page.setViewportSize({ width: 1440, height: 1100 });
+	await page.goto(`/works/${FREE_WITH_LYRICS.slug}-${FREE_WITH_LYRICS.publicId}`);
+
+	const player = page.locator("[data-testid=audio-player]");
+	const lyrics = player.getByRole("button", { name: "Lyrics", exact: true });
+	const mute = player.getByRole("button", { name: /^(Mute|Unmute)$/ });
+	const seek = player.getByRole("slider", { name: "Seek audio" });
+	await expect(player).toBeVisible();
+	// One scrubber, painted with real bar heights, never a collapsed or duplicate slider.
+	await expect(seek).toHaveCount(1);
+	await expect(seek).toBeVisible();
+	await expect.poll(async () => (await rectOf(seek)).height).toBeGreaterThan(24);
+
+	// Ordinary wide layout: narrow actual center track on a desktop viewport.
+	await expectStageControlsDoNotOverlap(page);
+	// Focusing the volume slider expands it — the expanded control must still clear the cluster.
+	await player.getByRole("slider", { name: "Volume" }).focus();
+	await page.waitForTimeout(260);
+	const volBox = await rectOf(player.getByRole("slider", { name: "Volume" }));
+	expect(volBox.width).toBeGreaterThan(0);
+	const focusOverlapTargets = [
+		lyrics,
+		mute,
+		player.getByRole("button", { name: "Skip forward 10 seconds", exact: true }),
+		player.getByTestId("audio-remaining"),
+	];
+	for (const target of focusOverlapTargets) {
+		expect(overlapArea(volBox, await rectOf(target))).toBe(0);
+	}
+	await player.focus();
+	await page.waitForTimeout(60);
+
+	// Mobile narrow: reset the stage's inner scroll to its initial fold and measure.
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect(page.locator("[data-layout-mode]")).toHaveAttribute("data-layout-mode", "narrow");
+	await expect(seek).toBeVisible();
+	await expectStageControlsDoNotOverlap(page);
+
+	const fold = await page.locator("[data-media-scroll]").evaluate((el) => {
+		const r = el.getBoundingClientRect();
+		return {
+			top: r.top + el.clientTop,
+			bottom: r.top + el.clientTop + el.clientHeight,
+			scrollTop: el.scrollTop,
+		};
+	});
+	expect(fold.scrollTop, "stage scroll sits at its initial position").toBeLessThanOrEqual(1);
+	const stageBox = await rectOf(page.locator("[data-media-stage]"));
+	for (const [name, loc] of [
+		["Lyrics", lyrics],
+		["Mute", mute],
+		["Seek audio", seek],
+	] as const) {
+		const box = await rectOf(loc);
+		expect(box.top, `${name} starts inside the visible stage`).toBeGreaterThanOrEqual(
+			stageBox.top - 1,
+		);
+		expect(box.bottom, `${name} ends inside the visible stage`).toBeLessThanOrEqual(
+			stageBox.bottom + 1,
+		);
+		expect(box.bottom, `${name} ends inside the unscrolled fold`).toBeLessThanOrEqual(
+			fold.bottom + 1,
+		);
+	}
+	await expect(lyrics).toBeInViewport();
+
+	// Lyrics opens from the visible toggle and its words are readable inside the stage.
+	await lyrics.click();
+	await expect(lyrics).toHaveAttribute("aria-expanded", "true");
+	await expect(page.getByTestId("stage-aside")).toHaveAttribute("aria-hidden", "false");
+	const verse = page.getByText("First verse, second line");
+	await expect(verse).toBeVisible();
+	const verseBox = await rectOf(verse);
+	expect(verseBox.top).toBeGreaterThanOrEqual(stageBox.top - 1);
+	expect(verseBox.bottom).toBeLessThanOrEqual(stageBox.bottom + 1);
+	await player.getByRole("button", { name: "Close lyrics", exact: true }).click();
+	await expect(lyrics).toHaveAttribute("aria-expanded", "false");
+	await expectStageControlsDoNotOverlap(page);
+});
+
+test("music stage semantic surface and readable contrast hold in ordinary and theater themes", async ({
+	page,
+	context,
+}) => {
+	await signInAsWalker(context);
+	await page.setViewportSize({ width: 1440, height: 1100 });
+	await page.goto(`/works/${FREE_WITH_LYRICS.slug}-${FREE_WITH_LYRICS.publicId}`);
+	const player = page.locator("[data-testid=audio-player]");
+	await expect(player.getByTestId("stage-title")).toHaveText(FREE_WITH_LYRICS.title);
+	await expect(page.locator("[data-layout-mode]")).toHaveAttribute("data-layout-mode", "wide");
+
+	const measureSurface = () =>
+		page.evaluate(() => {
+			const p = document.querySelector('[data-testid="audio-player"]') as HTMLElement;
+			const stage = document.querySelector("[data-media-stage]") as HTMLElement;
+			const frame = stage.parentElement as HTMLElement;
+			const probe = document.createElement("div");
+			probe.className = "bg-base-100 text-base-content";
+			document.body.appendChild(probe);
+			const probeBg = getComputedStyle(probe).backgroundColor;
+			const probeColor = getComputedStyle(probe).color;
+			probe.remove();
+
+			const playerBg = getComputedStyle(p).backgroundColor;
+			const toComposite = (fg: string, bg: string) => {
+				const c = document.createElement("canvas");
+				c.width = 1;
+				c.height = 1;
+				const ctx = c.getContext("2d")!;
+				ctx.fillStyle = bg;
+				ctx.fillRect(0, 0, 1, 1);
+				ctx.fillStyle = fg;
+				ctx.fillRect(0, 0, 1, 1);
+				return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+			};
+			const lum = (rgb: number[]) => {
+				const f = (v: number) => {
+					const s = v / 255;
+					return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+				};
+				return 0.2126 * f(rgb[0]!) + 0.7152 * f(rgb[1]!) + 0.0722 * f(rgb[2]!);
+			};
+			const contrast = (fg: string) => {
+				const l1 = lum(toComposite(fg, playerBg));
+				const l2 = lum(toComposite(playerBg, playerBg));
+				return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+			};
+			const title = p.querySelector('[data-testid="stage-title"]') as HTMLElement;
+			const creator = p.querySelector('[data-testid="stage-creator"]') as HTMLElement;
+			const elapsed = p.querySelector('[data-testid="audio-elapsed"]') as HTMLElement;
+			const toggle = [...p.querySelectorAll("button")].find((b) =>
+				b.textContent?.trim().startsWith("Lyrics"),
+			) as HTMLElement;
+			const tr = p.querySelector('[data-testid="stage-transport"] > div') as HTMLElement;
+			const play = [...p.querySelectorAll("button")].find(
+				(b) => b.getAttribute("aria-label") === "Play",
+			) as HTMLElement;
+			const sb = stage.getBoundingClientRect();
+			const pb = play.getBoundingClientRect();
+			return {
+				frameBg: getComputedStyle(frame).backgroundColor,
+				stageBg: getComputedStyle(stage).backgroundColor,
+				playerBg,
+				probeBg,
+				playerColor: getComputedStyle(p).color,
+				probeColor,
+				titleContrast: contrast(getComputedStyle(title).color),
+				creatorContrast: contrast(getComputedStyle(creator).color),
+				elapsedContrast: contrast(getComputedStyle(elapsed).color),
+				lyricsContrast: contrast(getComputedStyle(toggle).color),
+				transportDisplay: getComputedStyle(tr).display,
+				playOffset: Math.abs(pb.left + pb.width / 2 - (sb.left + sb.width / 2)),
+			};
+		});
+
+	for (const theme of ["light", "dark"] as const) {
+		await setPageTheme(page, theme);
+		const ordinary = await measureSurface();
+		expect(ordinary.playerBg).toBe(ordinary.probeBg);
+		expect(ordinary.playerColor).toBe(ordinary.probeColor);
+		expect(ordinary.titleContrast).toBeGreaterThanOrEqual(4.5);
+		expect(ordinary.creatorContrast).toBeGreaterThanOrEqual(4.5);
+		expect(ordinary.elapsedContrast).toBeGreaterThanOrEqual(4.5);
+		expect(ordinary.lyricsContrast).toBeGreaterThanOrEqual(4.5);
+		await expectStageControlsDoNotOverlap(page);
+
+		// Enter theater with the page-level `t` shortcut.
+		await page.evaluate(() => {
+			if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+		});
+		await page.keyboard.press("t");
+		await expect(page.locator("[data-layout-mode]")).toHaveAttribute("data-theater", "active");
+		await expect
+			.poll(async () =>
+				page.evaluate(() => {
+					const stage = document.querySelector("[data-media-stage]");
+					return stage?.parentElement ? getComputedStyle(stage.parentElement).backgroundColor : "";
+				}),
+			)
+			.toBe("rgb(0, 0, 0)");
+
+		const theater = await measureSurface();
+		// Outer frame and stage stay black; the music composition paints its own surface on them.
+		expect(theater.frameBg).toBe("rgb(0, 0, 0)");
+		expect(theater.stageBg).toBe("rgb(0, 0, 0)");
+		expect(theater.playerBg).toBe(theater.probeBg);
+		expect(theater.playerColor).toBe(theater.probeColor);
+		expect(theater.titleContrast).toBeGreaterThanOrEqual(4.5);
+		expect(theater.creatorContrast).toBeGreaterThanOrEqual(4.5);
+		expect(theater.elapsedContrast).toBeGreaterThanOrEqual(4.5);
+		expect(theater.lyricsContrast).toBeGreaterThanOrEqual(4.5);
+		// Theater's actual container is wide: `1fr auto 1fr` grid with the cluster centered.
+		expect(theater.transportDisplay).toBe("grid");
+		expect(theater.playOffset).toBeLessThan(8);
+		await expectStageControlsDoNotOverlap(page);
+
+		// Exit theater back to ordinary before the next theme pass.
+		await page.evaluate(() => {
+			if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+		});
+		await page.keyboard.press("t");
+		await expect(page.locator("[data-layout-mode]")).toHaveAttribute("data-theater", "inactive");
+		await page.waitForTimeout(150);
+	}
 });

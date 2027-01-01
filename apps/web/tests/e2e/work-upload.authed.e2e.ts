@@ -215,19 +215,30 @@ test("a folder of an export becomes a hosted build from the media card", async (
 
 		// The card tells the creator what a browser build needs, and the downloadable
 		// lane's picker is not what Web offers.
+		const mediaArea = page.locator("#work-media-area");
+		const mediaScroll = mediaArea.locator("[data-media-scroll]");
 		await page.getByRole("combobox", { name: "Platform" }).selectOption("web");
 		await expect(page.getByRole("region", { name: "What a browser build needs" })).toContainText(
 			"index.html",
 		);
 		await expect(page.getByText("Drop a build or click to browse")).toHaveCount(0);
 
-		// The Hosted Build section takes the export folder and guesses its entry.
-		await page.getByRole("button", { name: "Add browser build" }).click();
-		await page.locator('input[type="file"][webkitdirectory]').setInputFiles(folder);
-		await expect(page.getByPlaceholder("index.html")).toHaveValue("web/index.html");
-		await page.getByRole("button", { name: "Upload build" }).click();
+		// The Hosted Build section takes the export folder and guesses its entry. The media
+		// card's own scroll area brings the buttons into view; both clicks are ordinary clicks.
+		const addBrowser = mediaArea.getByRole("button", { name: "Add browser build" });
+		await addBrowser.scrollIntoViewIfNeeded();
+		await expectInsideBox(addBrowser, mediaScroll);
+		await addBrowser.click();
+		await mediaArea.locator('input[type="file"][webkitdirectory]').setInputFiles(folder);
+		await expect(mediaArea.getByPlaceholder("index.html")).toHaveValue("web/index.html");
+		const uploadBuild = mediaArea.getByRole("button", { name: "Upload build" });
+		await uploadBuild.scrollIntoViewIfNeeded();
+		await expectInsideBox(uploadBuild, mediaScroll);
+		await uploadBuild.click();
 
-		await expect(page.getByRole("heading", { name: "Hosted Build", exact: true })).toBeVisible();
+		await expect(
+			mediaArea.getByRole("heading", { name: "Hosted Build", exact: true }),
+		).toBeVisible();
 
 		// The build lands with the export's own paths, the entry it guessed, and every
 		// file the folder carried.
@@ -259,6 +270,27 @@ test("a folder of an export becomes a hosted build from the media card", async (
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+/** Assert a scrolled target lands wholly inside its media scroll container's box. */
+async function expectInsideBox(
+	target: import("@playwright/test").Locator,
+	scrollBoxLocator: import("@playwright/test").Locator,
+) {
+	await expect(target).toBeVisible();
+	const [targetBox, scrollBox] = await Promise.all([
+		target.boundingBox(),
+		scrollBoxLocator.boundingBox(),
+	]);
+	expect(targetBox).not.toBeNull();
+	expect(scrollBox).not.toBeNull();
+	if (!targetBox || !scrollBox) return;
+	expect(targetBox.width).toBeGreaterThan(0);
+	expect(targetBox.height).toBeGreaterThan(0);
+	expect(targetBox.y).toBeGreaterThanOrEqual(scrollBox.y);
+	expect(targetBox.y + targetBox.height).toBeLessThanOrEqual(scrollBox.y + scrollBox.height + 1);
+	expect(targetBox.x).toBeGreaterThanOrEqual(scrollBox.x);
+	expect(targetBox.x + targetBox.width).toBeLessThanOrEqual(scrollBox.x + scrollBox.width + 1);
+}
 
 const rowFor = (page: import("@playwright/test").Page) =>
 	page.locator("tbody tr").filter({ hasText: STEM });
@@ -429,10 +461,11 @@ for (const source of [
 		// stripped by the rowLabel rule. The set editor is the manager's Source section
 		// once the set exists.
 		await page.getByRole("button", { name: "Edit Media" }).click();
-		await page.getByRole("tab", { name: "Source" }).click();
+		const sections = page.getByRole("tablist", { name: "Media management sections" });
+		await sections.getByRole("tab", { name: "Source & Versions", exact: true }).click();
+		const panel = page.getByRole("tabpanel", { name: "Source & Versions", exact: true });
 		await expect(
-			page
-				.getByRole("tabpanel")
+			panel
 				.locator("span.flex-1.truncate")
 				.filter({ hasText: new RegExp(`${STEM} ${source.type}`) }),
 		).toBeVisible({ timeout: 30_000 });
@@ -485,9 +518,11 @@ test("a Work's page and the Works list follow its processing", async ({ page, co
 	// media manager's Source section, where the file's machinery lives (2026-10-23).
 	await expect(page).toHaveURL(/\/works\/[^/?]+$/);
 	await page.getByRole("button", { name: "Edit Media" }).click();
-	await page.getByRole("tab", { name: "Source" }).click();
-	await expect(page.getByText("43%", { exact: true })).toBeVisible();
-	await expect(page.getByText("About 3 minutes left")).toBeVisible();
+	const sections = page.getByRole("tablist", { name: "Media management sections" });
+	await sections.getByRole("tab", { name: "Source & Versions", exact: true }).click();
+	const sourcePanel = page.getByRole("tabpanel", { name: "Source & Versions", exact: true });
+	await expect(sourcePanel.getByText("43%", { exact: true })).toBeVisible();
+	await expect(sourcePanel.getByText("About 3 minutes left")).toBeVisible();
 
 	// The row shows the same chips the media manager's Source & Versions tab does
 	// (Parker, 2026-10-17): the original and the ladder — each yellow while the run has
@@ -502,7 +537,7 @@ test("a Work's page and the Works list follow its processing", async ({ page, co
 	// The fresh page opens on the Work's own page; the processing lives in the media
 	// manager's Source section, which each visit opens on Delivery.
 	await page.getByRole("button", { name: "Edit Media" }).click();
-	await page.getByRole("tab", { name: "Source" }).click();
+	await sections.getByRole("tab", { name: "Source & Versions", exact: true }).click();
 
 	// The page re-reads the job on its own. An audio or ebook job has no estimate, and the page
 	// says nothing about one rather than an empty "left".
@@ -510,14 +545,14 @@ test("a Work's page and the Works list follow its processing", async ({ page, co
 		.update(workTranscodingJobs)
 		.set({ progress: 80, etaSeconds: null })
 		.where(eq(workTranscodingJobs.workId, work.id));
-	await expect(page.getByText("80%", { exact: true })).toBeVisible({ timeout: 15_000 });
-	await expect(page.getByText(/ left$/)).toHaveCount(0);
+	await expect(sourcePanel.getByText("80%", { exact: true })).toBeVisible({ timeout: 15_000 });
+	await expect(sourcePanel.getByText(/ left$/)).toHaveCount(0);
 
 	await db
 		.update(workTranscodingJobs)
 		.set({ status: "completed", progress: 100, updatedAt: new Date() })
 		.where(eq(workTranscodingJobs.workId, work.id));
-	await expect(page.getByText("Processing…")).toHaveCount(0, { timeout: 15_000 });
+	await expect(sourcePanel.getByText("Processing…")).toHaveCount(0, { timeout: 15_000 });
 });
 
 /**
@@ -536,7 +571,10 @@ test("a downloadable build reports its progress and confirms the row that landed
 	const fileName = `${STEM} build.zip`;
 	await page.goto(draft.url);
 
-	const section = page.getByRole("heading", { name: "Downloadable Builds" }).locator("..");
+	const section = page
+		.locator("#work-media-area")
+		.getByRole("heading", { name: "Downloadable Builds" })
+		.locator("..");
 	await expect(section).toBeVisible();
 
 	let release = () => {};
@@ -570,6 +608,8 @@ test("a downloadable build reports its progress and confirms the row that landed
 	).toContainText(`${fileName} is in the builds table.`, { timeout: 15_000 });
 	await page.getByRole("button", { name: "Edit Media" }).click();
 	// A game's build lives on Downloads; Source & Versions is the file kinds' tab.
-	await page.getByRole("tab", { name: "Downloads" }).click();
-	await expect(page.getByRole("table")).toContainText(fileName);
+	const sections = page.getByRole("tablist", { name: "Media management sections" });
+	await sections.getByRole("tab", { name: "Downloads", exact: true }).click();
+	const downloadsPanel = page.getByRole("tabpanel", { name: "Downloads", exact: true });
+	await expect(downloadsPanel.getByRole("table")).toContainText(fileName);
 });
