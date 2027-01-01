@@ -676,7 +676,7 @@ const PERK_ROWS: PerkRow[] = [
 		// which is the rung's full allowance at the vendor's rate: it is **reserved**, and
 		// whatever of it a month does not use pours into Anthers Support. The cell stays a
 		// size rather than a price, because the allowance is not charged to the user.
-		desc: "Free storage for your creator catalog or your user files together. From the Root Badge onwards, you can also top-up with additional storage at-cost from our provider, if you need an in-between amount or want more than Blossom provides. BYO storage is also available.",
+		desc: "Free storage for your creator catalog or your user files together. From the Root Badge onwards, you can also top-up with additional storage at-cost from our provider, if you need an in-between amount or want more than Blossom provides.",
 		cell: (amount) => ({ value: `${storageGibFor(amount)} GiB` }),
 	},
 	{
