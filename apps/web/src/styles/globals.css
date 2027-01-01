@@ -4,7 +4,7 @@
    @anthers/web-shared. Its :root overrides are unlayered, so they win over DaisyUI's
    @layer-based theme regardless of import order (kept first to satisfy the CSS
    @import-position rule). The consumer-only wiki `.prose` styling below stays here —
-   the Studio has no wiki. */
+   the creator side has no wiki. */
 @import "../../../../packages/web-shared/src/styles/theme.css";
 @plugin "@tailwindcss/typography";
 @plugin "daisyui" {

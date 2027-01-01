@@ -20,20 +20,22 @@ export { isDesktop, isMobile, isNative };
  * Where the desktop app opens after sign-in.
  *
  * A **per-install** preference rather than an account setting, deliberately: the same
- * person reasonably wants the Studio on the machine they author on and the user's tabs on
+ * person reasonably wants the creator side on the machine they author on and the user's tabs on
  * the one they read on, and an account-level setting would force one answer onto both.
  * That is also why it lives in `localStorage` beside `anthers_theme` rather than on the
  * user record. ⭐ **Which tab on the user side is the account's answer, not this one's** —
  * `homeDefaultTab` decides that, and this only decides between the user's tabs and the
- * Studio.
+ * creator side.
  *
  * Meaningless in a browser — nothing reads it there, because the browser has a real
  * homepage and an address bar.
  */
-export type DesktopHome = "user" | "studio";
+export type DesktopHome = "user" | "creator";
 
 const HOME_KEY = "anthers_desktop_home";
-const HOMES: readonly DesktopHome[] = ["user", "studio"];
+const HOMES: readonly DesktopHome[] = ["user", "creator"];
+/** The value installs wrote for the creator side before the surface was renamed. */
+const LEGACY_CREATOR = "studio";
 
 /**
  * The stored preference, defaulting to the user's tabs.
@@ -47,12 +49,20 @@ const HOMES: readonly DesktopHome[] = ["user", "studio"];
  * mean "not set".
  *
  * ⚠️ **`"feed"` is the value installs wrote before the user side was renamed** (2026-10-20),
- * when the choice was between a feed and the Studio. It reads as never answered, which
+ * when the choice was between a feed and the creator side. It reads as never answered, which
  * today means the same place: the user's tabs, starting at the account's chosen tab.
+ *
+ * ⚠️ **Installs also wrote the legacy creator-side value before the surface was renamed**, and
+ * it reads as the creator side and is rewritten to the new value once, so an install that chose
+ * the creator side is not dropped onto the user's tabs by the deploy that renamed it.
  */
 export function desktopHome(): DesktopHome {
 	try {
 		const raw = globalThis.localStorage?.getItem(HOME_KEY);
+		if (raw === LEGACY_CREATOR) {
+			globalThis.localStorage?.setItem(HOME_KEY, "creator");
+			return "creator";
+		}
 		return HOMES.includes(raw as DesktopHome) ? (raw as DesktopHome) : "user";
 	} catch {
 		// Storage can throw outright (Safari private mode, a locked-down webview). A
@@ -70,9 +80,34 @@ export function setDesktopHome(home: DesktopHome): void {
 /** Whether the enrolled token survives a restart — the shell reports this honestly. */
 export type Persistence = "keychain" | "memoryOnly";
 
+/**
+ * What a shell's sign-in commands answer.
+ *
+ * A shell that holds the session natively omits `token` (or answers null/empty): the web
+ * client treats the sign-in as complete and does not call `setToken`. An older shell still
+ * returns the token string, which `awaitSignIn` and `completeSignIn` hand to its injected
+ * `setToken`.
+ */
+export interface SignInResult {
+	token?: string | null;
+	persistence: Persistence;
+}
+
 /** The runtime the shell injected, for the parts of sign-in that write the token back. */
 function bridge() {
 	return nativeRuntime();
+}
+
+/**
+ * Hand a sign-in token to a shell that still expects one in JavaScript.
+ *
+ * 🚨 **An absent, null or empty token means the shell holds the session natively.** Calling
+ * `setToken(null)` there would wipe the session the shell just stored, so nothing is handed
+ * over; a holding shell has no `setToken` to receive it anyway.
+ */
+function handSignInToken(token: string | null | undefined): void {
+	if (typeof token !== "string" || token.trim() === "") return;
+	bridge()?.setToken?.(token);
 }
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -113,9 +148,9 @@ export function beginSignIn(
  * shell itself registered makes the browser just a place to type a password: whenever the app
  * is running, it finds the approval on its own.
  */
-export function awaitSignIn(): Promise<{ token: string; persistence: Persistence }> {
-	return invoke<{ token: string; persistence: Persistence }>("await_sign_in").then((result) => {
-		bridge()?.setToken?.(result.token);
+export function awaitSignIn(): Promise<SignInResult> {
+	return invoke<SignInResult>("await_sign_in").then((result) => {
+		handSignInToken(result.token);
 		return result;
 	});
 }
@@ -126,16 +161,13 @@ export function hasPendingSignIn(): Promise<boolean> {
 }
 
 /**
- * Redeem a callback code for the session token and hand it to the running app, so the
- * next API call is authenticated without a reload.
+ * Redeem a callback code. A shell that still returns a token has it handed to `setToken`,
+ * so the next request is authenticated without a reload; a holding shell returns none and
+ * its transport already carries the session.
  */
-export async function completeSignIn(
-	code: string,
-): Promise<{ token: string; persistence: Persistence }> {
-	const result = await invoke<{ token: string; persistence: Persistence }>("complete_sign_in", {
-		code,
-	});
-	bridge()?.setToken?.(result.token);
+export async function completeSignIn(code: string): Promise<SignInResult> {
+	const result = await invoke<SignInResult>("complete_sign_in", { code });
+	handSignInToken(result.token);
 	return result;
 }
 
@@ -152,7 +184,7 @@ export async function desktopSignOut(): Promise<void> {
 
 /**
  * Subscribe to codes delivered while the app is already running — the common case,
- * since the creator usually leaves the Studio open while confirming in their browser.
+ * since the creator usually leaves the creator side open while confirming in their browser.
  * Cold starts are covered by `takePendingCode()` instead. Returns an unsubscribe.
  */
 export function onAuthCode(handler: (code: string) => void): () => void {

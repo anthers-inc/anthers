@@ -490,6 +490,8 @@ function ReleaseCard({
 				>
 					{release.thumbnail ? (
 						<img
+							loading="lazy"
+							decoding="async"
 							src={release.thumbnail}
 							alt=""
 							className="aspect-square w-full rounded-lg object-cover shadow-sm transition-shadow group-hover:shadow-lg"

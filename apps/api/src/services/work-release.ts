@@ -23,10 +23,12 @@ import { db } from "@anthers/db/client";
 import { type works, workTranscodingJobs } from "@anthers/db/schema";
 import { isEmptyWriting, processingFor, workNeedsFile } from "@anthers/shared/content";
 import {
+	contentNoteLabel,
 	gridFor,
 	isRatingComplete,
 	type MaturityRating,
 	maturityLabel,
+	notPublishedRow,
 	releaseRatingRefusal,
 } from "@anthers/shared/content-rating";
 import { desc, inArray } from "drizzle-orm";
@@ -125,7 +127,7 @@ async function refusalFor(
 	const standing = await publishRefusal(creator, "release");
 	if (standing) return { ...standing, resolves: "creator" };
 
-	// 🚨 **The file has to have arrived before its processing can be waited on.** The Studio
+	// 🚨 **The file has to have arrived before its processing can be waited on.** The Creator side
 	// creates a Work the moment its file is picked and uploads into it afterwards, so a video with
 	// no source is an upload in flight or one that never finished — and `unreadyWorks` reads only
 	// transcoding jobs, which a Work with no file never has, so without this it would read as ready
@@ -196,6 +198,45 @@ async function refusalFor(
 	// The rating, and the only condition a creator can satisfy instantly. A Work is born `unrated`
 	// and release is what makes it somebody else's business, so this is the moment to have asked.
 	//
+	// 🚨 **The rating standard's not-published line is asked FIRST, because it is above every
+	// rung rather than one of them.** A row answered at the line makes the matrix add up to no
+	// rating at all, so reading the rating column first would answer a Work that is not
+	// published here with "answer every row" or "this rung is closed" — both of which are
+	// false, and the second of which would invite the creator to lower a rating that is
+	// already right. The wiki's *Content Standards* § Beyond Adult, Work Is Not Published and
+	// *The Rating Standard* § What Each Rung Costs You both name the line, and the reason
+	// names the ROW so the creator knows which answer put it there.
+	const grid = gridFor(work.type);
+	const line = notPublishedRow(work.maturityRows, grid);
+	if (line) {
+		const rowLabel = contentNoteLabel(line);
+		return {
+			status: 409,
+			body: {
+				error: `This Work can't be released: its ${rowLabel} row is answered at the not-published line. Content made for the purpose of sexual gratification isn't published on Anthers.`,
+				code: "maturity_not_published",
+				row: line,
+			},
+			resolves: "creator",
+		};
+	}
+
+	// A Work an operator removed at that line stays removed until the removal is lifted: an
+	// appeal is the way back, and this refusal is where a creator told to release it again
+	// learns that. Checked here beside the line itself so a scheduled release is cleared with
+	// the same sentence the route answers.
+	if (work.notPublishedAt != null) {
+		return {
+			status: 409,
+			body: {
+				error:
+					"An operator removed this Work for reaching the rating standard's not-published line, so it can't be released. If you think that call is wrong, appeal the removal.",
+				code: "not_published_removed",
+			},
+			resolves: "creator",
+		};
+	}
+
 	// 🚨 **It asks two questions rather than one, and the second is not the same question later.**
 	// Whether a rating has been *declared* is about the creator; whether the declared rung is one
 	// Anthers currently *accepts* is about Anthers, and a Work can fail the second while answering

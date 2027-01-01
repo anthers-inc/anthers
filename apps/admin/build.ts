@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Build the admin app into `dist/`, for the static site that serves `admin.anthers.org`.
+ * Build the admin app into `dist/`, for the server that serves `admin.anthers.org`.
  *
  * The same shape as `apps/web/build.ts`, including its repair of Bun's splitting output, and
  * without its `public/` copy: the admin app ships no webfonts and falls back to the theme's system

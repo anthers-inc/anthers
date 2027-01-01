@@ -48,7 +48,9 @@ beforeAll(async () => {
 afterAll(async () => {
 	restore("HOSTED_PDS_URL", before.url);
 	restore("HOSTED_ACCOUNT_KEY", before.key);
-	await db.delete(handleHistory).where(like(handleHistory.did, `did:plc:${RUN}%`));
+	// The DID comes from the session's PLC directory and carries no run tag; the address it
+	// stopped answering to does, and it is what the row is reachable by.
+	await db.delete(handleHistory).where(like(handleHistory.oldHandle, `${RUN}%`));
 	await db.delete(hostedIdentities).where(like(hostedIdentities.did, `did:plc:${RUN}%`));
 	await db.delete(hostedAccounts).where(like(hostedAccounts.did, `did:plc:${RUN}%`));
 	await db.delete(users).where(like(users.email, `${RUN}%`));

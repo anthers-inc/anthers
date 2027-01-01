@@ -61,8 +61,8 @@ test("a piece of writing is rated on the light grid, where its language can make
 		bodyHtml: "<p>Words a creator would call explicit.</p>",
 	});
 
-	await page.goto(`/studio/works/${work.publicId}/edit`);
-	// The Studio route is a redirect for every kind now (the kinds pass, 2026-10-14);
+	await page.goto(`/creator/works/${work.publicId}/edit`);
+	// The creator-side route is a redirect for every kind now (the kinds pass, 2026-10-14);
 	// the Ratings tab opens on the visitor's read-only table, and its pencil enters the
 	// edit state (Parker, 2026-11-07).
 	await page.getByRole("tab", { name: "Ratings" }).click();
@@ -117,7 +117,7 @@ test("a game is rated on the visual grid, where language never rates", async ({
 	session = await signInAsMediaFixture(context);
 	const work = await create({ type: "game", title: `${STEM} game` });
 
-	await page.goto(`/studio/works/${work.publicId}/edit`);
+	await page.goto(`/creator/works/${work.publicId}/edit`);
 	// Same redirect, same tab: the visual grid asserts itself in the read-only table.
 	await page.getByRole("tab", { name: "Ratings" }).click();
 	const matrix = page.getByRole("tabpanel", { name: "Ratings" }).locator("table");
@@ -134,4 +134,37 @@ test("a game is rated on the visual grid, where language never rates", async ({
 	// Language never rates here, so its Mature and Adult cells are dashed; with Self-Harm's
 	// and Horror's Adult cells, four cells on this grid say N/A.
 	await expect(matrix.getByText("N/A")).toHaveCount(4);
+});
+
+test("the rating matrix fits its panel at a 1440-wide window with the sidebar open", async ({
+	page,
+	context,
+}) => {
+	session = await signInAsMediaFixture(context);
+	const work = await create({ type: "text", title: `${STEM} fit` });
+
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto(`/creator/works/${work.publicId}/edit`);
+	await page.getByRole("tab", { name: "Ratings" }).click();
+	const panel = page.getByRole("tabpanel", { name: "Ratings" });
+	await expect(panel.locator("table")).toBeVisible();
+
+	// The matrix is wider than a phone, not than the panel it sits in: at the editor's
+	// common 1440 window, with the signed-in sidebar open, every column is readable
+	// without the panel scrolling sideways and the table's right edge stays in the panel.
+	expect(
+		await panel.evaluate((el) => {
+			const table = el.querySelector("table");
+			const scroller = table?.parentElement;
+			const panelBox = el.getBoundingClientRect();
+			const tableBox = table?.getBoundingClientRect();
+			return {
+				sidebarOpen:
+					(document.querySelector("#app-sidebar")?.getBoundingClientRect().width ?? 0) > 100,
+				scrollsSideways: (scroller?.scrollWidth ?? 0) > (scroller?.clientWidth ?? 0),
+				tableInsidePanel: (tableBox?.right ?? Number.POSITIVE_INFINITY) <= panelBox.right + 0.5,
+			};
+		}),
+		"at 1440 wide with the sidebar open, the ratings matrix should fit its panel",
+	).toEqual({ sidebarOpen: true, scrollsSideways: false, tableInsidePanel: true });
 });

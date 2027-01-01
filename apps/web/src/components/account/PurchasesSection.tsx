@@ -17,7 +17,10 @@ import { RequestFailure, useResource } from "@anthers/web-shared/request-state";
 import { Link } from "@anthers/web-shared/router";
 import { client } from "@anthers/web-shared/rpc";
 import type { Purchase } from "@anthers/web-shared/types";
+import EmptyState from "@anthers/web-shared/ui/EmptyState";
+import { ReceiptPercentIcon } from "@heroicons/react/24/outline";
 import { useState } from "react";
+import TabHeader from "../layout/TabHeader";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -112,6 +115,8 @@ function PurchaseRow({ purchase: p }: { purchase: Purchase }) {
 						{p.work?.thumbnail && to ? (
 							<Link to={to}>
 								<img
+									loading="lazy"
+									decoding="async"
 									src={p.work.thumbnail}
 									alt=""
 									className="w-12 h-12 rounded object-cover flex-shrink-0"
@@ -207,17 +212,13 @@ export default function PurchasesSection() {
 
 	return (
 		<section aria-labelledby="purchases-section-heading">
-			<div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-4">
-				<div>
-					<h2 id="purchases-section-heading" className="text-xl font-bold">
-						Purchases
-					</h2>
-					<p className="text-sm text-base-content/70">
-						Everything you've bought outright, by the month you bought it.
-					</p>
-				</div>
-				<MonthSelector month={selectedMonth} onChange={handleMonthChange} />
-			</div>
+			<TabHeader
+				id="purchases-section-heading"
+				icon={ReceiptPercentIcon}
+				title="Purchases"
+				subtitle="Everything you've bought outright, by the month you bought it."
+				actions={<MonthSelector month={selectedMonth} onChange={handleMonthChange} />}
+			/>
 
 			{resource.error && <RequestFailure message={resource.error} onRetry={resource.reload} />}
 
@@ -250,23 +251,20 @@ export default function PurchasesSection() {
 								<span>{fmt(totalCreator)}</span>
 							</div>
 							<p className="text-[11px] text-base-content/70 mt-1">
-								You pay the listed price plus sales tax, and nothing else. Card processing comes out
-								of that price at cost — Anthers takes no cut. Downloads are free, forever, on any
-								number of devices.
+								You pay the listed price plus sales tax, and nothing else. Card processing and,
+								where Stripe Tax calculates sales tax, its 0.5% tax-calculation fee come out of that
+								price at cost — Anthers takes no cut. Downloads are free, forever, on any number of
+								devices.
 							</p>
 						</div>
 					)}
 				</>
 			) : failed ? null : (
-				<div className="card bg-base-200">
-					<div className="card-body text-center text-base-content/70">
-						<p>No purchases in {monthLabel(selectedMonth)}.</p>
-						<p className="text-sm mt-1">
-							Direct purchases show up here — games, music downloads, digital goods, and other
-							one-time items.
-						</p>
-					</div>
-				</div>
+				<EmptyState
+					icon={<ReceiptPercentIcon className="w-12 h-12" />}
+					title={`No purchases in ${monthLabel(selectedMonth)}`}
+					description="Direct purchases show up here — games, music downloads, digital goods, and other one-time items."
+				/>
 			)}
 		</section>
 	);

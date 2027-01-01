@@ -64,7 +64,7 @@ const ZERO_SUM_TRANSFER_PREFIX = "tr_local_zerosum_";
  * Whether this creator wants their copy of one kind of transaction email.
  *
  * A missing map, a missing key and a row that has never been written all read as on —
- * the registry's default, stated once in `@anthers/shared/creator-emails`. The Studio's
+ * the registry's default, stated once in `@anthers/shared/creator-emails`. The Creator side's
  * Communications table writes only the kinds somebody has turned off.
  */
 export async function creatorWantsEmail(
@@ -155,14 +155,34 @@ function lineOf(row: PurchaseRow): ReceiptLine {
 	};
 }
 
-/** The sums a purchase or refund receipt's closing rows show, off the rows themselves. */
+/**
+ * The sums a purchase or refund receipt's closing rows show, off the rows themselves.
+ *
+ * A physical good's row carries `shippingAmount` — what the buyer paid for the parcel,
+ * which the charge collected beside the goods price and the tax. The total is everything
+ * the card was charged for the line, so a receipt that left shipping out would show less
+ * than the buyer paid. A row that shipped nothing (every digital row, and a good that
+ * ships free) adds zero, and `shipping` comes back undefined so no shipping line is drawn.
+ */
 function sumsOf(rows: PurchaseRow[]) {
 	const tax = rows.reduce((acc, r) => acc.plus(new Decimal(r.salesTax)), new Decimal(0));
-	const total = rows.reduce(
-		(acc, r) => acc.plus(new Decimal(r.amount).plus(new Decimal(r.salesTax))),
+	const shipping = rows.reduce(
+		(acc, r) => acc.plus(new Decimal(r.shippingAmount ?? 0)),
 		new Decimal(0),
 	);
-	return { tax: tax.toFixed(2), total: total.toFixed(2) };
+	const total = rows.reduce(
+		(acc, r) =>
+			acc
+				.plus(new Decimal(r.amount))
+				.plus(new Decimal(r.shippingAmount ?? 0))
+				.plus(new Decimal(r.salesTax)),
+		new Decimal(0),
+	);
+	return {
+		tax: tax.toFixed(2),
+		shipping: shipping.isZero() ? undefined : shipping.toFixed(2),
+		total: total.toFixed(2),
+	};
 }
 
 /**
@@ -181,7 +201,7 @@ export async function sendPurchaseReceipts(rows: PurchaseRow[]): Promise<void> {
 	if (rows.length === 0) return;
 	const intentId = rows[0].stripePaymentIntentId;
 	const date = rows[0].updatedAt;
-	const { tax, total } = sumsOf(rows);
+	const { tax, shipping, total } = sumsOf(rows);
 	const buyerId = rows[0].buyerId;
 
 	const buyerEmail = await emailOf(buyerId);
@@ -200,6 +220,7 @@ export async function sendPurchaseReceipts(rows: PurchaseRow[]): Promise<void> {
 					reference: intentId,
 					date,
 					lines: rows.map(lineOf),
+					shipping,
 					tax,
 					total,
 				}),
@@ -264,10 +285,11 @@ export async function sendRefundReceipts(rows: PurchaseRow[]): Promise<void> {
 	if (rows.length === 0) return;
 	const row = rows[0];
 	const date = row.refundedAt ?? row.updatedAt;
-	const { tax, total } = sumsOf(rows);
+	const { tax, shipping, total } = sumsOf(rows);
 	const negated = (s: string) =>
 		new Decimal(s).isZero() ? s : new Decimal(s).negated().toFixed(2);
 	const negTax = negated(tax);
+	const negShipping = shipping === undefined ? undefined : negated(shipping);
 	const negTotal = negated(total);
 
 	// The refund's own identity is the latch, not the payment's: a charge could in
@@ -296,6 +318,7 @@ export async function sendRefundReceipts(rows: PurchaseRow[]): Promise<void> {
 					reference: refundRef,
 					date,
 					lines: rows.map(lineOf),
+					shipping: negShipping,
 					tax: negTax,
 					total: negTotal,
 				}),
@@ -454,7 +477,7 @@ export async function sendSupportReceipt(invoiceRow: InvoiceRow): Promise<void> 
  * The dedupe key latches on the transfer's own Stripe id: a re-run that replays the same
  * idempotency key finds Stripe returning the original transfer, whose row is already
  * covered — and the redelivered job then lands on this row's conflict and sends nothing.
- * The reference is the transfer id, which is also the identifier on the Studio Payments
+ * The reference is the transfer id, which is also the identifier on the Creator Payments
  * page's transfer record, so the email and the page name the same movement.
  *
  * The creator's payout-email preference (`creatorWantsEmail(…, "payout")`) is honored — this is

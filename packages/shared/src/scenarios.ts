@@ -29,15 +29,10 @@ import {
 	PUBLIC_ACCESS_PRICE,
 	stickerBudgetFor,
 	storageReserveFor,
+	supportAmount,
 	thresholdForBadge,
 } from "./constants.js";
-import {
-	anthersSupportBreakdown,
-	calculateFees,
-	estimateStorageCost,
-	paymentsSplit,
-	supportBreakdown,
-} from "./fees.js";
+import { calculateFees, estimateStorageCost, paymentsSplit, supportBreakdown } from "./fees.js";
 import { DEFAULT_PLAN_PHASES, PLAN_DEFAULTS, planLedgerFor } from "./financial-plan.js";
 import {
 	affordable,
@@ -101,20 +96,24 @@ export interface BadgeRow {
 export function badgeTable(): BadgeRow[] {
 	return BADGE_ORDER.filter((b) => thresholdForBadge(b) > 0).map((badge) => {
 		const n = thresholdForBadge(badge);
-		// Nothing directed at creators in this scenario, so the whole card fee sits here.
-		const payments = paymentsSplit(n, 0).anthers;
-		const b = anthersSupportBreakdown(n, { payments });
+		// Nothing directed at creators in this scenario, so the whole card fee and the
+		// worst-case Stripe tax-service fee sit on the Anthers side.
+		const b = supportBreakdown({
+			anthersDollars: n,
+			creatorDollars: 0,
+			taxCalculated: true,
+		});
 		const stickers = stickerBudgetFor(n);
 		const storage = storageReserveFor(n);
 		return {
 			badge: badge.charAt(0).toUpperCase() + badge.slice(1),
 			monthly: n,
-			charge: money(b.given),
+			charge: money(new Decimal(supportAmount(n))),
 			timePool: money(b.timePool),
 			timePoolByTime: money(b.timePool.minus(stickers)),
 			stickers: money(new Decimal(stickers)),
 			storage: money(new Decimal(storage)),
-			payments: money(b.payments),
+			payments: money(b.payments.plus(b.taxService)),
 			remainder: money(b.foundation),
 			support: money(b.foundation.minus(storage)),
 		};
@@ -135,12 +134,14 @@ export interface ReceiptScenario {
 	stickers: string;
 	/** Storage reserved at the rung's full allowance. */
 	storage: string;
-	/** The WHOLE card fee on the batched charge. */
+	/** The WHOLE at-cost payments line on the batched charge: card fee and tax-service fee. */
 	payments: string;
 	/** This side's share of it — what the Anthers block must show, or it double-counts. */
 	paymentsAnthers: string;
 	/** The creator side's share, already deducted from `directedNet`. */
 	paymentsCreator: string;
+	/** The tax-service portion of `payments` (included in the two shares above). */
+	taxService: string;
 	/** The remainder after creators and the card fee, before the storage reserve. */
 	remainder: string;
 	/** What is left for Anthers after the reserve too — the receipt's own worst case. */
@@ -161,12 +162,16 @@ export interface ReceiptScenario {
  * as a line inside the amounts, never beneath the subtotal.
  */
 export function sampleReceipt(anthersDollars = 6, creatorDollars = 6): ReceiptScenario {
-	const s = supportBreakdown({ anthersDollars, creatorDollars });
+	const subtotal = new Decimal(supportAmount(anthersDollars)).plus(supportAmount(creatorDollars));
+	const salesTax = subtotal.mul(ILLUSTRATIVE_SALES_TAX_RATE).toDecimalPlaces(2);
+	const s = supportBreakdown({
+		anthersDollars,
+		creatorDollars,
+		taxCalculated: true,
+		tax: salesTax,
+	});
 	const split = paymentsSplit(anthersDollars, creatorDollars);
-	const anthers = anthersSupportBreakdown(anthersDollars, { payments: split.anthers });
-	const salesTax = new Decimal(s.supportSubtotal)
-		.mul(ILLUSTRATIVE_SALES_TAX_RATE)
-		.toDecimalPlaces(2);
+	const taxAnthers = s.taxService.minus(s.taxCreator);
 	return {
 		anthersDollars,
 		creatorDollars,
@@ -176,11 +181,12 @@ export function sampleReceipt(anthersDollars = 6, creatorDollars = 6): ReceiptSc
 		timePoolByTime: money(s.timePool.minus(stickerBudgetFor(anthersDollars))),
 		stickers: money(new Decimal(stickerBudgetFor(anthersDollars))),
 		storage: money(new Decimal(storageReserveFor(anthersDollars))),
-		payments: money(split.total),
-		paymentsAnthers: money(split.anthers),
-		paymentsCreator: money(split.creator),
-		remainder: money(anthers.foundation),
-		support: money(anthers.foundation.minus(storageReserveFor(anthersDollars))),
+		payments: money(split.total.plus(s.taxService)),
+		paymentsAnthers: money(split.anthers.plus(taxAnthers)),
+		paymentsCreator: money(split.creator.plus(s.taxCreator)),
+		taxService: money(s.taxService),
+		remainder: money(s.foundation),
+		support: money(s.foundation.minus(storageReserveFor(anthersDollars))),
 		supportSubtotal: money(s.supportSubtotal),
 		salesTax: money(salesTax),
 		totalBilled: money(s.supportSubtotal.plus(salesTax)),
@@ -194,6 +200,7 @@ export interface SaleScenario {
 	sizeGiB: number;
 	creatorReceives: string;
 	cardFee: string;
+	taxServiceFee: string;
 }
 
 /**
@@ -217,13 +224,17 @@ export const SALE_SCENARIOS: { label: string; price: number; sizeGiB: number }[]
 
 export function saleTable(): SaleScenario[] {
 	return SALE_SCENARIOS.map(({ label, price, sizeGiB }) => {
-		const r = calculateFees(new Decimal(price), { type: sizeGiB > 0 ? "digital" : "physical" });
+		const r = calculateFees(new Decimal(price), {
+			type: sizeGiB > 0 ? "digital" : "physical",
+			taxCalculated: true,
+		});
 		return {
 			label,
 			price: money(new Decimal(price)),
 			sizeGiB,
 			creatorReceives: money(r.creatorEarnings),
 			cardFee: money(r.processingFee),
+			taxServiceFee: money(r.taxServiceFee),
 		};
 	});
 }
@@ -237,7 +248,7 @@ export interface PurchaseExample extends SaleScenario {
 }
 
 /**
- * The creator-facing worked examples — the single-item worst case Studio quotes.
+ * The creator-facing worked examples — the single-item worst case the Creator side quotes.
  *
  * Single-item on purpose: a multi-item cart amortizes the fixed $0.30 and only ever
  * pays the creator more, so quoting the cart price would be quoting a best case. The
@@ -261,7 +272,7 @@ export const PURCHASE_EXAMPLES: {
 export function purchaseExamples(): PurchaseExample[] {
 	return PURCHASE_EXAMPLES.map(({ item, price, sizeGiB, sizeLabel }) => {
 		const list = new Decimal(price);
-		const r = calculateFees(list, { type: "digital" });
+		const r = calculateFees(list, { type: "digital", taxCalculated: true });
 		const deduction = list.minus(r.creatorEarnings).dividedBy(list).times(100);
 		return {
 			label: item,
@@ -271,6 +282,7 @@ export function purchaseExamples(): PurchaseExample[] {
 			sizeGiB,
 			creatorReceives: money(r.creatorEarnings),
 			cardFee: money(r.processingFee),
+			taxServiceFee: money(r.taxServiceFee),
 			// One decimal reads right for most rows; the sub-5% rows need two, or the
 			// large-game case rounds to a suspiciously round 4.7%.
 			deductionPct: `${deduction.toFixed(deduction.lessThan(5) ? 2 : 1)}%`,
@@ -343,7 +355,7 @@ export function creatorReceipt(grossEarnings = 1575, libraryGiB = 69) {
  * 🚨 **It is `growth.ts`'s mix now, and that unification was the point** (2026-08-16).
  * 🚨 **One mix, and there were two in circulation once.** A hand-typed set here and a
  * geometric decay in the growth ladder put two different **floor paying shares** into
- * published documents, and 61.01 had to carry a warning naming which one governed. That
+ * published documents, and one page had to carry a warning naming which one governed. That
  * is a typed figure beside a generated one wearing different clothes: two descriptions of
  * one fact, drifting.
  */
@@ -404,7 +416,7 @@ function marginalProgramsPerAccount(share: number): number {
  * 🚨 **This reads `growth.ts` now** (2026-08-16). It used to carry its own two-term
  * model — a paying user's remainder against the free pot, and a `FIXED_MONTHLY_OVERHEAD`
  * of $12,600 that nothing sourced — while the growth ladder ran a fuller one. The two
- * published **different floors** for the same question, so 61.01 carried a warning saying
+ * published **different floors** for the same question, so one page carried a warning saying
  * which governed, and the ladder could only be re-derived by reviving a retired file.
  *
  * Two things changed in the merge and both make the number *more* honest:
@@ -416,7 +428,7 @@ function marginalProgramsPerAccount(share: number): number {
  * - **`FIXED_MONTHLY_OVERHEAD` is gone.** A named staffing level replaces it, so "solvent"
  *   means something you can point at on the ladder instead of a constant with no
  *   derivation. The table reports the no-salary line (the platform stops costing Parker
- *   money) beside the full-time line (61.01's inflection 1), which is the pair the two
+ *   money) beside the full-time line (the ladder's inflection 1), which is the pair the two
  *   documents were implicitly comparing all along.
  */
 export function selfSufficiency() {
@@ -458,7 +470,7 @@ export function selfSufficiency() {
 }
 
 /**
- * The storefronts 62.04's headline table compares us against, and their revenue share.
+ * The storefronts the wiki's *What You Keep on Each Platform* compares us against, and their revenue share.
  *
  * ⚠️ **These rates are PERISHABLE** — checked 2026-08-03, and a competitor can change
  * one without telling us. Re-check before anything ships. They live here rather than
@@ -718,8 +730,9 @@ export interface TakeHomeRow {
 export function takeHomeComparison(): TakeHomeRow[] {
 	return PURCHASE_EXAMPLES.map(({ price }) => {
 		const list = new Decimal(price);
-		const card = calculateFees(list, { type: "digital" }).processingFee;
-		const anthers = list.minus(card);
+		const fees = calculateFees(list, { type: "digital", taxCalculated: true });
+		const card = fees.processingFee;
+		const anthers = fees.creatorEarnings;
 		const rivals = RIVAL_STOREFRONTS.map((r) => {
 			if (r.maxPrice !== undefined && price > r.maxPrice) return { name: r.name, net: null };
 			const afterShare = list.times(1 - r.share);
@@ -736,9 +749,9 @@ export function takeHomeComparison(): TakeHomeRow[] {
 	});
 }
 
-// ── The growth ladder (61.01) ────────────────────────────────────────────────
+// ── The growth ladder ────────────────────────────────────────────────────────
 /**
- * The paying share the ladder is modeled at. 61.01 calls it the model default and the
+ * The paying share the ladder is modeled at. The model calls it the default and the
  * single biggest input to where inflection 1 falls — and the one thing the early rungs
  * exist to *measure*, since nothing in the product has ever observed it.
  */
@@ -747,11 +760,11 @@ export const MODELLED_PAYING_SHARE = 0.3;
 /**
  * Each rung's ceiling, and what the books look like standing on it.
  *
- * The ceilings are **policy** — chosen in 61.01, not derived — which is what makes them
+ * The ceilings are **policy** — chosen as policy, not derived — which is what makes them
  * safe to quote. What is derived is the verdict beside each one: whether that rung's own
  * planned staffing is affordable and charity-healthy at the ceiling it may grow to.
  *
- * Rungs 1–3 come back unhealthy on purpose. That is Parker's subsidy, and 61.01 accepts
+ * Rungs 1–3 come back unhealthy on purpose. That is Parker's subsidy, and the model accepts
  * it explicitly — a model that hid it by sizing the plan to the ceiling would only ever
  * confirm itself.
  */
@@ -805,7 +818,7 @@ export function salaryLandmarks(): Landmark[] {
 	];
 }
 
-/** The paying shares 61.01 sweeps inflection 1 against. */
+/** The paying shares `payingShareSensitivity` sweeps inflection 1 against. */
 export const SENSITIVITY_SHARES = [0.3, 0.25, 0.2, 0.18, 0.16, 0.15, 0.12, 0.1, 0.09];
 
 /**
@@ -825,7 +838,7 @@ export function payingShareSensitivity() {
 }
 
 /**
- * Inflection 1 against what an average payer gives — 61.01's flattening risk.
+ * Inflection 1 against what an average payer gives — the flattening risk.
  *
  * 🚨 **This is the single biggest risk to the ladder, and it is not an economic one.**
  * Binary Public Access removes the reason to give Anthers more than its price, so
@@ -836,7 +849,7 @@ export function payingShareSensitivity() {
 /**
  * Average monthly support per payer, for the flattening-risk sweep.
  *
- * ⚠️ **Dollars, and deliberately not round ones.** They are 61.01's recorded landmarks
+ * ⚠️ **Dollars, and deliberately not round ones.** They are the recorded landmarks
  * re-denominated rather than re-chosen, because these rows exist to be compared against
  * that recorded sensitivity — picking tidier numbers would have quietly broken the
  * comparison while looking like an improvement.
@@ -947,7 +960,7 @@ export function creatorSegments(accounts = 80_000) {
 }
 
 // ⚠️ **`paIncentiveCeiling()` was removed on 2026-08-30 along with its subject.** It priced
-// the Public Access storage exemption against `PA_INCENTIVE_CEILING` and rendered 61.01's
+// the Public Access storage exemption against `PA_INCENTIVE_CEILING` and rendered the
 // `growth-pa-ceiling` block. With the exemption retired the function reported 0.00% at every
 // rung — a generated table saying nothing, which is worse than no table, because a user
 // takes a published figure as evidence that something was measured. The ceiling itself is
@@ -955,11 +968,16 @@ export function creatorSegments(accounts = 80_000) {
 
 /** A lone $3 to one creator — the worst case, and the figure creator-facing copy quotes. */
 export function directedSupportWorstCase(monthly = PUBLIC_ACCESS_PRICE) {
-	const s = supportBreakdown({ anthersDollars: 0, creatorDollars: monthly });
+	const s = supportBreakdown({
+		anthersDollars: 0,
+		creatorDollars: monthly,
+		taxCalculated: true,
+	});
 	return {
 		gross: money(new Decimal(monthly)),
 		net: money(s.creatorNet),
 		cardFee: money(s.payments),
+		taxServiceFee: money(s.taxService),
 	};
 }
 
@@ -974,7 +992,7 @@ export function directedSupportWorstCase(monthly = PUBLIC_ACCESS_PRICE) {
 //
 // Only the **Anthers** side belongs here. What a rival charges is research, dated and
 // perishable, and both pages say so in their own words — see `RIVAL_STOREFRONTS` for
-// the storefront rates and 62.04 in the vault for the sourcing discipline.
+// the storefront rates and the wiki's *What You Keep on Each Platform* for the sourcing discipline.
 
 /**
  * A user's month, as the public case studies state it.
@@ -991,7 +1009,11 @@ export const USER_CASES: { name: string; anthers: number; creators: number; note
 
 export function userCases() {
 	return USER_CASES.map(({ name, anthers, creators, note }) => {
-		const b = supportBreakdown({ anthersDollars: anthers, creatorDollars: creators });
+		const b = supportBreakdown({
+			anthersDollars: anthers,
+			creatorDollars: creators,
+			taxCalculated: true,
+		});
 		return {
 			name,
 			note,
@@ -1021,12 +1043,13 @@ export function userCases() {
 export function purchaseCase(prices = [30, 60], rivalCut = 0.3) {
 	const rows = prices.map((price) => {
 		const list = new Decimal(price);
-		const r = calculateFees(list, { type: "digital" });
+		const r = calculateFees(list, { type: "digital", taxCalculated: true });
 		return {
 			price: money(list),
 			buyerPays: money(list.times(1 + ILLUSTRATIVE_SALES_TAX_RATE)),
 			creatorReceives: money(r.creatorEarnings),
 			cardFee: money(r.processingFee),
+			taxServiceFee: money(r.taxServiceFee),
 			rivalReceives: money(list.times(1 - rivalCut)),
 			rivalCut: money(list.times(rivalCut)),
 		};
@@ -1036,7 +1059,7 @@ export function purchaseCase(prices = [30, 60], rivalCut = 0.3) {
 	let p = new Decimal(CARD_FLAT).dividedBy(new Decimal(rivalCut).minus(CARD_RATE));
 	p = p.toDecimalPlaces(2, Decimal.ROUND_CEIL);
 	for (let i = 0; i < 200; i++) {
-		const mine = calculateFees(p, { type: "digital" }).creatorEarnings;
+		const mine = calculateFees(p, { type: "digital", taxCalculated: true }).creatorEarnings;
 		if (mine.greaterThanOrEqualTo(p.times(1 - rivalCut))) break;
 		p = p.plus(0.01);
 	}

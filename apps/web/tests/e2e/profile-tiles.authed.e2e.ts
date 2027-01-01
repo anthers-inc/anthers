@@ -20,7 +20,7 @@ import {
 	GAUNTLET_WALKER_USERNAME,
 	gauntletHandle,
 } from "@anthers/db/gauntlet";
-import { MEDIA_FIXTURE_USERNAME } from "@anthers/db/media-fixture";
+import { MEDIA_FIXTURE_USERNAME, mediaFixtureWork } from "@anthers/db/media-fixture";
 import { profileUrl } from "@anthers/web-shared/profile";
 import { API_URL, expect, test, WEB_ORIGIN } from "./fixtures";
 
@@ -49,6 +49,43 @@ test("the profile's timeline renders the feed's tiles carrying the creator's own
 	const project = tiles(page).filter({ hasText: "An album that really plays" });
 	await expect(project, "the project renders the shared tile").toHaveCount(1);
 	await expect(project).toContainText("Project");
+});
+
+/**
+ * A gated Work's tile stays its kind and names what opens it.
+ *
+ * The media fixture's third track is gated for the walker. Its tile is the one locked
+ * Work on the fixture creator's page: it keeps the music poster under the dimmed cover
+ * instead of collapsing to a gray block, its cover carries the Badge rather than the
+ * retired membership wording, and its one target link says both in its accessible name.
+ */
+test("a gated Work's tile keeps its kind's poster and names the Badge that opens it", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	const handle = await gauntletHandle(API_URL, MEDIA_FIXTURE_USERNAME);
+	await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}`);
+
+	const track = mediaFixtureWork("track3");
+	const locked = tiles(page).filter({ hasText: track.title });
+	await expect(locked, "the gated track's tile renders on the creator's page").toHaveCount(1);
+
+	await expect(
+		locked.locator('[data-testid="work-poster"][data-work-type="music"]'),
+		"the locked tile keeps the music poster instead of a gray block",
+	).toBeVisible();
+	await expect(locked).toContainText("Locked");
+	await expect(
+		locked.getByText("Badge", { exact: true }),
+		"the access chip names the Badge that opens the Work",
+	).toBeVisible();
+	await expect(locked.getByText("Members")).toHaveCount(0);
+
+	// Still one tile target — a focusable link — and its name says the Work is locked and
+	// what opens it.
+	const link = locked.getByRole("link", { name: /Locked\. Opens with a Badge/ });
+	await expect(link).toBeVisible();
+	await expect(link).toHaveAttribute("href", `/works/${track.slug}-${track.publicId}`);
 });
 
 test("the timeline splits into month sections, each with a heading and a rule", async ({
@@ -121,21 +158,22 @@ test("the creator's own profile leads with a create tile", async ({ page }) => {
 	await expect(menu).toBeVisible();
 	await expect(menu.getByRole("menuitem", { name: "New Post" })).toHaveAttribute(
 		"href",
-		"/studio/posts/new",
+		"/creator/posts/new",
 	);
 	await expect(menu.getByRole("menuitem", { name: "New Work" })).toHaveAttribute(
 		"href",
-		"/studio/works/new",
+		"/creator/works/new",
 	);
 	// The menu's backdrop is the click-outside dismiss; close it before switching tabs.
 	await page.getByRole("button", { name: "Close the new content menu" }).click();
 	await expect(menu).toHaveCount(0);
 
-	// The Posts tab's tile is the direct one: one destination, named for the tab.
-	await page.getByRole("button", { name: "Posts", exact: true }).click();
+	// The Posts focused view's tile is the direct one: one destination, named for the
+	// content it creates. The legacy `?tab=posts` address still opens that focused view.
+	await page.goto(`${WEB_ORIGIN}${profileUrl(handle)}?tab=posts`);
 	await expect(page.getByTestId("profile-create-tile")).toContainText("New Post");
 	await expect(page.getByTestId("profile-create-tile")).toHaveAttribute(
 		"href",
-		"/studio/posts/new",
+		"/creator/posts/new",
 	);
 });

@@ -17,6 +17,7 @@
 
 import { useState } from "react";
 import { useAuth } from "../../lib/auth";
+import { useChangePulse } from "../../lib/motion";
 import { profileUrl } from "../../lib/profile";
 import { INTERACTION_PERMISSION_HINT, useInteractionPermissionMissing } from "../../lib/publishing";
 import { Link } from "../../lib/router";
@@ -44,6 +45,7 @@ export default function CreatorCard({
 	const { isAuthenticated, user } = useAuth();
 	const [isFollowing, setIsFollowing] = useState(creator.isFollowing ?? false);
 	const [followerCount, setFollowerCount] = useState(creator.followerCount);
+	const followPulse = useChangePulse(isFollowing);
 	const isOwnProfile = user?.handle === creator.handle;
 	const permissionMissing = useInteractionPermissionMissing(isAuthenticated) === true;
 	const name = creator.displayName || creator.handle;
@@ -79,14 +81,16 @@ export default function CreatorCard({
 			className={`rounded-box flex items-start gap-3 border border-base-300 bg-base-200/40 p-3 transition-colors hover:border-base-content/25 ${className ?? ""}`}
 		>
 			{creator.avatar ? (
-				<img
-					src={creator.avatar}
-					alt={name}
-					className="size-12 shrink-0 rounded-full object-cover"
-				/>
+				<div className="avatar shrink-0">
+					<div className="size-12 rounded-full">
+						<img loading="lazy" decoding="async" src={creator.avatar} alt={name} />
+					</div>
+				</div>
 			) : (
-				<div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-base-300 text-lg font-bold text-base-content/40">
-					{name.charAt(0).toUpperCase()}
+				<div className="avatar avatar-placeholder shrink-0">
+					<div className="size-12 rounded-full bg-base-300 text-base-content text-lg font-bold">
+						<span>{name.charAt(0).toUpperCase()}</span>
+					</div>
 				</div>
 			)}
 			<div className="min-w-0 flex-1">
@@ -104,7 +108,12 @@ export default function CreatorCard({
 							disabled={!isFollowing && permissionMissing}
 							title={!isFollowing && permissionMissing ? INTERACTION_PERMISSION_HINT : undefined}
 						>
-							{isFollowing ? "Following" : "Follow"}
+							<span
+								key={followPulse.key}
+								className={`inline-block ${followPulse.pulsing ? "animate-tick" : ""}`}
+							>
+								{isFollowing ? "Following" : "Follow"}
+							</span>
 						</button>
 					)}
 				</div>

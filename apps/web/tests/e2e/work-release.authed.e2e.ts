@@ -4,7 +4,7 @@
  *
  * This is the path everything else in the Catalog rests on, and until 2026-08-13 it did
  * not exist: a Work is born `private` with an access table that admits nobody
- * (`defaultSeedAccess()`), and the Studio had no control for either. So a creator could
+ * (`defaultSeedAccess()`), and the creator side had no control for either. So a creator could
  * upload a complete catalog and publish exactly none of it, with nothing anywhere
  * saying so.
  *
@@ -15,7 +15,7 @@
  * published, its page loads for the person checking, and no user can get in.
  *
  * Runs in the `authed` project. A signed-out version of these assertions would pass
- * whether or not any of it works — see the note at the top of `studio-routes.authed.e2e.ts`
+ * whether or not any of it works — see the note at the top of `creator-routes.authed.e2e.ts`
  * for why that vacuity is worth avoiding rather than tolerating.
  *
  * Uses a writing Work throughout: it needs no media, so nothing here waits on ffmpeg or
@@ -24,7 +24,15 @@
  */
 import { gauntletHandle } from "@anthers/db/gauntlet";
 import { MEDIA_FIXTURE_USERNAME } from "@anthers/db/media-fixture";
-import { API_URL, expect, signInAsMediaFixture, test, WEB_ORIGIN } from "./fixtures";
+import { rowsRatedAs } from "@anthers/shared/content-rating-fixtures";
+import {
+	API_URL,
+	CREATED_CREDIT,
+	expect,
+	signInAsMediaFixture,
+	test,
+	WEB_ORIGIN,
+} from "./fixtures";
 
 /**
  * Unique per run, so a leftover row from a crashed run can never satisfy an assertion.
@@ -56,12 +64,12 @@ test.describe.configure({ mode: "serial" });
  * 🚨 **This walk borrows `media_fixture`, and not owning the creator is what it must not
  * do.** It used to create its own account, and that could not work.
  *
- * `StudioAuthGate.tsx` redirects a signed-in non-creator to `/settings`, and `PATCH
+ * `CreatorAuthGate.tsx` redirects a signed-in non-creator to `/settings`, and `PATCH
  * /api/accounts/me` refuses `creatorMode: true` unless `emailVerified` (routes/accounts.ts),
  * which a spec cannot satisfy without receiving an email. So an account the spec signs up
- * is a user the Studio bounces to /settings — the Studio never renders, and every
- * assertion below fails at the first `goto("/studio/works")`. The handoff that tried it
- * landed on that redirect, which reads as a Studio bug and is a test-harness one.
+ * is a user the creator side bounces to /settings — the creator side never renders, and every
+ * assertion below fails at the first `goto("/creator/works")`. The handoff that tried it
+ * landed on that redirect, which reads as a creator-side bug and is a test-harness one.
  *
  * The earlier cause was the opposite mistake — borrowing `gauntlet_creator`. The
  * `gauntlet` project's `beforeAll` runs `deleteGauntletPosts`, which removes **every Work
@@ -114,7 +122,7 @@ async function sweepReleaseWalkWorks(session: string): Promise<void> {
 	}
 }
 
-test("a creator creates, releases and re-gates a Work from the Studio", async ({
+test("a creator creates, releases and re-gates a Work from the Creator side", async ({
 	page,
 	context,
 }) => {
@@ -136,14 +144,14 @@ test("a creator creates, releases and re-gates a Work from the Studio", async ({
 	// the Work's own page, since `POST /works` refuses `visibility: "released"` outright. The
 	// walk asserts on each step's heading because the heading is the claim that the flow asked
 	// its question.
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 	await expect(page.getByRole("heading", { name: "Works", exact: true })).toBeVisible();
 
 	await page
 		.getByRole("link", { name: /new work/i })
 		.first()
 		.click();
-	await expect(page).toHaveURL(/\/studio\/works\/new$/);
+	await expect(page).toHaveURL(/\/creator\/works\/new$/);
 	await expect(page.getByRole("heading", { name: "New Work" })).toBeVisible();
 
 	// Nothing on the way in asks the questions the Work's page owns.
@@ -169,12 +177,9 @@ test("a creator creates, releases and re-gates a Work from the Studio", async ({
 	// Release appears on the far side of create, in the byline under the media, at a URL
 	// that can be linked to — the Work's own page is the editing surface (the kinds pass).
 	await expect(page.getByText("Unreleased", { exact: true })).toBeVisible();
-	// The Details tab carries what the Work is and the tags that describe it; the dates
-	// live in the byline now (Parker, 2026-11-06).
-	await expect(page.getByRole("tabpanel", { name: "Details" }).locator("h3")).toHaveText([
-		"Description",
-		"Tags",
-	]);
+	// The Details tab carries the tags that describe the Work; the description is prose
+	// under the byline and the dates live in the byline (Parker, 2026-12-28).
+	await expect(page.getByRole("tabpanel", { name: "Details" }).locator("h3")).toHaveText(["Tags"]);
 
 	// ── Unrated, and therefore unreleasable ─────────────────────────────────
 	// A Work is born `unrated` and the server refuses to release one (`maturity_undeclared`),
@@ -185,7 +190,7 @@ test("a creator creates, releases and re-gates a Work from the Studio", async ({
 	await expect(page.getByRole("button", { name: "Save Title and Dates" })).toBeDisabled();
 	await page.getByRole("button", { name: "Cancel editing Title and Dates" }).click();
 
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 	// Born private. Not a detail — it is why a Release control has to exist at all.
 	await expect(rowsFor(page)).toContainText("Private");
 
@@ -204,7 +209,7 @@ test("a creator creates, releases and re-gates a Work from the Studio", async ({
 	// title already names the same link, so it is found by its place on the row, not by role.
 	await rowsFor(page).locator('a[aria-hidden="true"]').click();
 	await expect(page).toHaveURL(/\/works\/[a-z0-9-]+$/);
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 
 	// ── Rate it ─────────────────────────────────────────────────────────────
 	// ⭐ The row's blocked-release hint is a LINK now rather than a tooltip. It could not be
@@ -266,7 +271,7 @@ test("a creator creates, releases and re-gates a Work from the Studio", async ({
 	await page.getByRole("button", { name: "Edit Title and Dates" }).click();
 	await page.getByRole("textbox", { name: "Original release date" }).fill("2015-01-15");
 	await page.getByRole("button", { name: "Save Title and Dates" }).click();
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 
 	// ── Release ─────────────────────────────────────────────────────────────
 	await rowsFor(page).getByRole("button", { name: "Edit Release Date" }).click();
@@ -336,7 +341,7 @@ test("a creator creates, releases and re-gates a Work from the Studio", async ({
 	await expect(page.getByRole("dialog").getByLabel("Price for Everyone")).toBeDisabled();
 
 	await page.getByRole("button", { name: "Save Changes" }).click();
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 	await expect(rowsFor(page)).toContainText("Nobody Can Open");
 
 	// Still released, and now genuinely shut: the server drops it from what a user sees.
@@ -354,5 +359,60 @@ test("a creator creates, releases and re-gates a Work from the Studio", async ({
 	// Same helper as the opening sweep: delete every Release-walk Work this creator owns,
 	// which includes the one this run just created. A failed assertion above must not leave
 	// a row behind that outlives this run — and a shared fixture must come back to empty.
+	await sweepReleaseWalkWorks(session);
+});
+
+/**
+ * Releasing from the Work's own page — the date field's save, the path a creator takes
+ * when they open the Work to finish it.
+ *
+ * The release is confirmed by the server before anything moves (a refused save never
+ * adopts the row), so the beat can only ever follow a release that actually landed: the
+ * status line flips from Unreleased to the release date with its short tick, and the
+ * confirmation sits beside the access chip until it fades.
+ */
+test("releasing from the Work's page settles the status line and confirms it", async ({
+	page,
+	context,
+}) => {
+	const session = await signInAsMediaFixture(context);
+	await sweepReleaseWalkWorks(session);
+
+	const title = `${TITLE_PREFIX}page ${Date.now()}`;
+	const created = await fetch(`${API_URL}/api/content/works`, {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			Cookie: `session=${session}`,
+			Origin: WEB_ORIGIN,
+		},
+		body: JSON.stringify({
+			type: "service",
+			title,
+			maturityRows: rowsRatedAs("general"),
+			credits: CREATED_CREDIT,
+		}),
+	});
+	expect(created.status).toBe(201);
+	const { work } = (await created.json()) as { work: { id: number; publicId: number } };
+
+	await page.goto(`/creator/works/${work.publicId}/edit`);
+	await expect(page).toHaveURL(/\/works\/[a-z0-9-]+$/, { timeout: 15_000 });
+	await expect(page.getByText("Unreleased", { exact: true })).toBeVisible();
+
+	await page.getByRole("button", { name: "Edit Title and Dates" }).click();
+	await page.getByLabel("Anthers Release Date").fill("2020-01-01T09:00");
+	await page.getByRole("button", { name: "Save Title and Dates" }).click();
+
+	// The status line takes the release's words and the tick plays once for the arrival.
+	await expect(page.getByText(/^Released [A-Z][a-z]+ \d/)).toBeVisible({ timeout: 15_000 });
+	await expect(page.locator(".animate-tick")).toHaveCount(1);
+	// The confirmation sits beside the access chip and fades out on its own.
+	const confirmation = page.getByRole("status").filter({ hasText: /^Released$/ });
+	await expect(confirmation).toBeVisible();
+	await expect(confirmation).toHaveCount(0, { timeout: 10_000 });
+	await expect(page.locator(".animate-tick")).toHaveCount(0);
+
+	// The server holds the released row all along.
 	await sweepReleaseWalkWorks(session);
 });

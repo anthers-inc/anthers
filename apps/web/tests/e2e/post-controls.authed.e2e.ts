@@ -6,7 +6,7 @@
  * subject is one page's control set: the owner's Publish/Unpublish and Pin/Unpin pack at
  * the title's right, each confirmation answering before anything changes; Share and Save
  * at the reaction row's right end; and the edit history opening in a modal rather than
- * shifting the page under it. Delete is deliberately absent from the page — the Studio's
+ * shifting the page under it. Delete is deliberately absent from the page — the creator side's
  * Posts table is where a post is deleted — so the walk pins that absence too.
  */
 
@@ -107,7 +107,7 @@ test("the owner's controls are one pack, and every confirmation asks first", asy
 	await page.goto(`/posts/${draft.slug}-${draft.publicId}`);
 	await expect(page.getByRole("button", { name: "Publish", exact: true })).toBeVisible();
 	await expect(page.getByRole("button", { name: "Pin", exact: true })).toBeVisible();
-	// Delete left the page with the pack; the Studio's Posts table keeps the door.
+	// Delete left the page with the pack; the creator side's Posts table keeps the door.
 	await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
 
 	// ── Publish, then Unpublish's confirmation in both directions. ──

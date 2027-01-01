@@ -10,7 +10,7 @@
  * full Works payload.
  *
  * ⚠️ **Stopping a gate keeps the row and clears `allow`.** The Access table is one row per
- * rung, and the Studio's editor re-materializes it; deleting the row would come back as the
+ * rung, and the Creator side's editor re-materializes it; deleting the row would come back as the
  * same row with the same false flag on the next save.
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";

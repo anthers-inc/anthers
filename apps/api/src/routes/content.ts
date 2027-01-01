@@ -49,7 +49,13 @@ import {
 	supportsPreviewMedia,
 } from "@anthers/shared/content";
 import { requiresAdultVerification } from "@anthers/shared/content-rating";
-import { dailyCapFor, type LimitWindow, spentWindow } from "@anthers/shared/parental-controls";
+import {
+	type ConsumedSeconds,
+	dailyCapsFor,
+	type LimitWindow,
+	type ParentalPolicy,
+	spentWindow,
+} from "@anthers/shared/parental-controls";
 import type { PublicAccessBudget } from "@anthers/shared/public-access";
 import {
 	isVoteDirection,
@@ -58,10 +64,11 @@ import {
 	type VoteDirection,
 	type VoteTally,
 } from "@anthers/shared/votes";
-import { and, desc, eq, inArray, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { JOB_OPTIONS, QUEUE_BY_MEDIA_TYPE, QUEUES, queue } from "../jobs/queue.js";
 import { refreshQueuePositions } from "../jobs/queue-position.js";
+import { localOrigin } from "../lib/local-origin.js";
 import { routePagedIngest } from "../lib/paged-ingest.js";
 import { pgWorkEmbedPattern } from "../lib/post-work-links.js";
 import { MEDIA_TOKEN_TTL_SECONDS, mintMediaToken } from "../lib/web-build.js";
@@ -89,6 +96,7 @@ import { loadPublicAccessBudget, loadShareLinkBudget } from "../services/public-
 import { resolveShareToken } from "../services/share-links.js";
 import { isLocalStorage } from "../services/storage/index.js";
 import { urlToKey } from "../services/storage/keys.js";
+import { localizeStoredMediaUrl } from "../services/storage/localize.js";
 import { resolveThumbnailUrl } from "../services/thumbnails.js";
 import { isWorkOwner, workOwnedBy } from "../services/work-owners.js";
 import type { PreviewMediaRow } from "../services/work-preview-media.js";
@@ -476,7 +484,7 @@ export async function resolveWorkThumbnail(item: WorkRow): Promise<void> {
 }
 
 /**
- * Resolve the Projects whose thumbnail is one of their Works.
+ * Resolve the thumbnail each of these Projects shows to the address a browser renders.
  *
  * ⭐ **A Project's thumbnail-by-Work is a reference, not a copy** (`projects.thumbnail_work_id`):
  * the Project follows the Work's own thumbnail, and the Work's visibility and rating decide
@@ -484,6 +492,11 @@ export async function resolveWorkThumbnail(item: WorkRow): Promise<void> {
  * to a stranger, Adult-rated to somebody who has not opted in, blocked by a guardian —
  * contributes no thumbnail at all, so the Project falls back to its uploaded `thumbnail`
  * rather than leaking the thing the viewer may not see.
+ *
+ * ⚠️ **The uploaded `thumbnail` is resolved through `resolveThumbnailUrl` too**, for the same
+ * reason a Work's is: the column holds either a URL or — in rows written before Project image
+ * adoption stopped storing the bare key — a storage key, and a key in an `<img src>` resolves
+ * as a relative path rather than the picture.
  *
  * ⚠️ **Membership is part of the query, not an assumption about the write path.** A Project's
  * thumbnail Work must be in its list; joining through `project_items` means a row left behind
@@ -498,6 +511,13 @@ export async function resolveProjectThumbnails(
 ): Promise<Map<number, string>> {
 	const thumbnails = new Map<number, string>();
 	if (rows.length === 0) return thumbnails;
+
+	await Promise.all(
+		rows.map(async (row) => {
+			const url = await resolveThumbnailUrl(row.thumbnail);
+			if (url) thumbnails.set(row.id, url);
+		}),
+	);
 
 	const wanted = rows.filter((row) => row.thumbnailWorkId != null);
 	if (wanted.length === 0) return thumbnails;
@@ -517,6 +537,13 @@ export async function resolveProjectThumbnails(
 			options.userId != null
 				? (or(eq(works.visibility, "released"), workOwnedBy(options.userId)) as SQL)
 				: eq(works.visibility, "released"),
+		);
+		// A Work removed at the rating standard's not-published line dresses no Project's
+		// card: its thumbnail is what the listing shows, and the listing is gone.
+		conditions.push(
+			options.userId != null
+				? (or(isNull(works.notPublishedAt), workOwnedBy(options.userId)) as SQL)
+				: isNull(works.notPublishedAt),
 		);
 		conditions.push(
 			and(
@@ -592,6 +619,10 @@ async function publicWorkRow(param: string): Promise<typeof works.$inferSelect |
 	const work = await findWorkRow(param);
 	if (!work) return null;
 	if (work.visibility !== "released") return null;
+	// 🚨 A Work removed at the rating standard's not-published line is not published at all,
+	// so it is absent from the card and the reader body too — an unfurl describes a Work to a
+	// stranger and a crawler, which is the public reach the removal takes away.
+	if (work.notPublishedAt != null) return null;
 	if (requiresAdultVerification(work.maturity)) return null;
 	if (work.creatorId != null && (await isSuspendedAccount(work.creatorId))) return null;
 	return work;
@@ -717,6 +748,12 @@ export async function serializeWork(
 		maturityRows: item.maturityRows ?? {},
 		/** Whether an operator set the rating — what tells the creator an appeal is the route. */
 		maturityLocked: item.maturitySource === "operator",
+		/**
+		 * When an operator removed this Work at the rating standard's not-published line, or
+		 * null while nothing has. Owner-facing: the state itself and the appeal that lifts it
+		 * are the creator's to see, and a user never needs to be told which removal it was.
+		 */
+		notPublishedAt: item.notPublishedAt,
 		originallyReleased: item.originallyReleased,
 		streamEnabled: item.streamEnabled,
 		downloadEnabled: item.downloadEnabled,
@@ -825,7 +862,10 @@ export { urlToKey };
  * bodies' own work links (`pgWorkEmbedPattern`) — a post is not asked to store anything,
  * so "has it been posted" reads what the post actually says.
  */
-export async function postsUsingWork(workId: number): Promise<
+export async function postsUsingWork(
+	workId: number,
+	knownPublicId?: number,
+): Promise<
 	Array<{
 		slug: string;
 		title: string | null;
@@ -833,12 +873,16 @@ export async function postsUsingWork(workId: number): Promise<
 		postedAt: Date | null;
 	}>
 > {
-	const [work] = await db
-		.select({ publicId: works.publicId })
-		.from(works)
-		.where(eq(works.id, workId))
-		.limit(1);
-	if (!work) return [];
+	let publicId = knownPublicId;
+	if (publicId === undefined) {
+		const [work] = await db
+			.select({ publicId: works.publicId })
+			.from(works)
+			.where(eq(works.id, workId))
+			.limit(1);
+		if (!work) return [];
+		publicId = work.publicId;
+	}
 	return await db
 		.selectDistinct({
 			slug: posts.slug,
@@ -847,7 +891,7 @@ export async function postsUsingWork(workId: number): Promise<
 			postedAt: posts.publishedAt,
 		})
 		.from(posts)
-		.where(sql`${posts.body} ~ ${pgWorkEmbedPattern(work.publicId)}`);
+		.where(sql`${posts.body} ~ ${pgWorkEmbedPattern(publicId)}`);
 }
 
 /**
@@ -1051,9 +1095,18 @@ export function userTranscoding(
 			// nothing, and the player state reads that.
 			return job;
 		}
-		// No delivery context means local storage, where every object is served unsigned —
-		// the row's URLs are already the playable ones.
-		if (!delivery) return job;
+		// No delivery context means local storage, where every object is served unsigned.
+		// Persisted URLs can carry an origin from another session shape (the media fixture
+		// seeds before portless assigns its named origin, and a browser session takes a
+		// fresh API port), so re-origin stored local `/content/` URLs here; CDN fixture
+		// URLs pass through untouched.
+		if (!delivery) {
+			return {
+				...job,
+				hlsManifestUrl: await localizeStoredMediaUrl(job.hlsManifestUrl),
+				outputFileUrl: await localizeStoredMediaUrl(job.outputFileUrl),
+			};
+		}
 
 		if (job.mediaType === "video" && job.hlsManifestUrl) {
 			return {
@@ -1264,6 +1317,42 @@ export async function publicAccessGate(
  *
  * Returns null when delivery may proceed, or the 403 body when the window is spent.
  */
+function parentalTimeRefusal(window: LimitWindow) {
+	return {
+		error:
+			window === "day"
+				? "That's the time set for today. There'll be more tomorrow."
+				: `That's the time set for this ${window}.`,
+		code: "parental_time_limit",
+		window,
+	};
+}
+
+async function timeLimitWindowFor(
+	policy: ParentalPolicy,
+	subject: { creatorId: number | null; workType: string | null },
+	consumedFor: () => Promise<ConsumedSeconds>,
+): Promise<LimitWindow | null> {
+	const caps = dailyCapsFor(policy, subject);
+	// Nothing to measure against — skip the query entirely, which is the common case for every
+	// account that has a pin but no limits.
+	if (
+		caps.whole == null &&
+		caps.creator == null &&
+		caps.type == null &&
+		policy.limits.weekly == null &&
+		policy.limits.monthly == null
+	) {
+		return null;
+	}
+	const consumed = await consumedFor();
+	// Each scoped cap is daily and counts only its own dimension. Both may apply at once, so
+	// each is checked rather than letting the tighter threshold hide the other population.
+	if (caps.creator != null && (consumed.creatorDay ?? 0) >= caps.creator) return "day";
+	if (caps.type != null && (consumed.typeDay ?? 0) >= caps.type) return "day";
+	return spentWindow(policy, consumed, null);
+}
+
 export async function parentalTimeGate(
 	userId: number | null,
 	work: WorkRow,
@@ -1273,27 +1362,121 @@ export async function parentalTimeGate(
 	if (!policy.enabled) return null;
 
 	const subject = { creatorId: work.creatorId, workType: work.type };
-	const cap = dailyCapFor(policy, subject);
-	// Nothing to measure against — skip the query entirely, which is the common case for every
-	// account that has a pin but no limits.
-	if (
-		cap == null &&
-		policy.limits.daily == null &&
-		policy.limits.weekly == null &&
-		policy.limits.monthly == null
-	) {
-		return null;
-	}
+	const window = await timeLimitWindowFor(policy, subject, () => consumedSeconds(userId, subject));
+	return window ? parentalTimeRefusal(window) : null;
+}
 
-	const window = spentWindow(policy, await consumedSeconds(userId, subject), cap);
-	if (!window) return null;
+/**
+ * Whether a guardian's time limit is spent for each Work in a listing response.
+ *
+ * The listing routes already hold the viewer's policy on `AccessContext.parental`, so the
+ * batch helper takes it rather than reading the account again per Work. Consumption is
+ * cached per creator/type scope, which keeps an ordinary Catalog page at one measurement
+ * rather than one per card.
+ */
+export async function parentalTimeGatesForWorks(
+	userId: number | null,
+	works: Pick<WorkRow, "id" | "creatorId" | "type">[],
+	policy?: ParentalPolicy,
+): Promise<Map<number, boolean>> {
+	const limited = new Map<number, boolean>();
+	if (userId == null || works.length === 0) return limited;
+	const effectivePolicy = policy ?? (await parentalPolicyFor(userId));
+	if (!effectivePolicy.enabled) return limited;
+
+	const consumedByScope = new Map<string, Promise<ConsumedSeconds>>();
+	await Promise.all(
+		works.map(async (work) => {
+			const subject = { creatorId: work.creatorId, workType: work.type };
+			const key = `${subject.creatorId ?? ""}|${subject.workType ?? ""}`;
+			const window = await timeLimitWindowFor(effectivePolicy, subject, () => {
+				let consumed = consumedByScope.get(key);
+				if (!consumed) {
+					consumed = consumedSeconds(userId, subject);
+					consumedByScope.set(key, consumed);
+				}
+				return consumed;
+			});
+			if (window) limited.set(work.id, true);
+		}),
+	);
+	return limited;
+}
+
+/**
+ * The per-Work facts the serializer needs beyond access.
+ *
+ * The three booleans are required so a new call site must state them explicitly; the rest
+ * carry defaults for the listing surfaces that serialize cards without a reader, player or
+ * gallery.
+ */
+export interface SerializeWorkOptions {
+	/**
+	 * Whether a guardian's **time limit** has run out on this account.
+	 *
+	 * Passed explicitly at every call site now, including listings — a missed limit on a
+	 * listing would serve the Work's prose, lyrics or play path to an account whose household
+	 * has already spent its time.
+	 */
+	timeLimited: boolean;
+	/**
+	 * Whether the Work carries a completed primary browser build — loaded with the Work by
+	 * `loadWorkBundles`'s builds map, never queried per Work here (this function serializes
+	 * batches; a per-Work lookup would be an N+1 on every Catalog page).
+	 *
+	 * Sets `webPlayable`, which gates the play button the same way `embedUrl`'s validity
+	 * gates the external embed. The build's files ride nowhere in this payload.
+	 */
+	hasPrimaryBuild: boolean;
+	/** Whether that primary build declared cross-origin isolation (threaded export). */
+	primaryRequiresIsolation: boolean;
+	/**
+	 * How many pages an ebook has, or 0.
+	 *
+	 * ⚠️ The COUNT is public even when the Work is locked, and the page *keys* never are.
+	 * "48 pages" is the sort of thing a locked Work has to be able to say — it is the
+	 * shape of the thing, like a video's duration, which this serializer has always sent
+	 * regardless of access. What it must not leak is a pointer at any page.
+	 */
+	pageCount?: number;
+	/**
+	 * How many **reflow** sections an ebook's EPUB ingest extracted, or 0 — the fixed
+	 * shape's `pageCount` sibling. This is the only ingest-produced signal the user
+	 * needs to pick its view: sections exist → reflow (`work_sections`, foliate);
+	 * none → fixed (`work_pages`, the page reader). Same publicity rule as `pageCount` —
+	 * a count is the book's shape, never a pointer into it.
+	 */
+	sectionCount?: number;
+	/**
+	 * The Work's caption tracks, loaded by `loadWorkBundles` — empty (never loaded) at the
+	 * call sites that serialize cards and listings, where no player renders.
+	 *
+	 * The URL list rides `canAccess`, exactly like `originalUrl`: withheld from a user who
+	 * cannot reach the Work, enforced again at the captions endpoint for whoever holds a
+	 * stale URL. Withheld is an EMPTY list rather than a null field — the type is one
+	 * array either way.
+	 */
+	captions?: CaptionTrackRow[];
+	/**
+	 * The Work's storefront preview set, loaded only by the Work detail route.
+	 *
+	 * 🚨 **Deliberately NOT gated on `canAccess`.** The locked viewer is this feature's
+	 * audience, so the list travels beside `access` rather than behind it — and the
+	 * reachability ladder the detail route already ran is what stops it reaching somebody
+	 * the Work is invisible to. The delivery route enforces that ladder again per request.
+	 */
+	previews?: PreviewMediaRow[];
+	previewCaptions?: Map<number, PreviewCaptionTrackRow[]>;
+}
+
+/** Build flags for a batch of Works, read off `loadWorkBundles`'s builds map. */
+export function buildFlagsFromBuilds(
+	builds: Pick<WebBuildWithFiles, "isPrimary" | "requiresIsolation">[] | undefined,
+): Pick<SerializeWorkOptions, "hasPrimaryBuild" | "primaryRequiresIsolation"> {
+	const primary = builds?.find((b) => b.isPrimary);
 	return {
-		error:
-			window === "day"
-				? "That's the time set for today. There'll be more tomorrow."
-				: `That's the time set for this ${window}.`,
-		code: "parental_time_limit",
-		window,
+		hasPrimaryBuild: primary != null,
+		primaryRequiresIsolation: primary?.requiresIsolation ?? false,
 	};
 }
 
@@ -1337,66 +1520,18 @@ export async function serializeWorkForUser(
 	 * has to decide who is asking, and the compiler is what makes them.
 	 */
 	userId: number | null,
-	/**
-	 * How many pages an ebook has, or 0.
-	 *
-	 * ⚠️ The COUNT is public even when the Work is locked, and the page *keys* never are.
-	 * "48 pages" is the sort of thing a locked Work has to be able to say — it is the
-	 * shape of the thing, like a video's duration, which this serializer has always sent
-	 * regardless of access. What it must not leak is a pointer at any page.
-	 */
-	pageCount = 0,
-	/**
-	 * How many **reflow** sections an ebook's EPUB ingest extracted, or 0 — the fixed
-	 * shape's `pageCount` sibling. This is the only ingest-produced signal the user
-	 * needs to pick its view: sections exist → reflow (`work_sections`, foliate);
-	 * none → fixed (`work_pages`, the page reader). Same publicity rule as `pageCount` —
-	 * a count is the book's shape, never a pointer into it.
-	 */
-	sectionCount = 0,
-	/**
-	 * Whether a guardian's **time limit** has run out on this account.
-	 *
-	 * ⚠️ **Optional where `allowanceSpent` is required, and the asymmetry is deliberate.** A
-	 * missed allowance check serves the commons free forever, which is a defect; a missed time
-	 * check on a listing serves a card to somebody who cannot open the Work anyway, because
-	 * the four delivery routes and this branch both refuse independently. The default is
-	 * therefore the safe one at every call site that has no user to ask about — a Catalog
-	 * page, a project's list, a post's references.
-	 */
-	timeLimited = false,
-	/**
-	 * Whether the Work carries a completed primary browser build — loaded with the
-	 * Work by `loadWorkBundles`'s builds map, never queried per Work here (this function
-	 * serializes batches; a per-Work lookup would be an N+1 on every Catalog page).
-	 *
-	 * Sets `webPlayable`, which gates the play button the same way `embedUrl`'s validity
-	 * gates the external embed. The build's files ride nowhere in this payload.
-	 */
-	hasPrimaryBuild = false,
-	/** Whether that primary build declared cross-origin isolation (threaded export). */
-	primaryRequiresIsolation = false,
-	/**
-	 * The Work's caption tracks, loaded by `loadWorkBundles` — empty (never loaded) at the
-	 * call sites that serialize cards and listings, where no player renders.
-	 *
-	 * The URL list rides `canAccess`, exactly like `originalUrl`: withheld from a user who
-	 * cannot reach the Work, enforced again at the captions endpoint for whoever holds a
-	 * stale URL. Withheld is an EMPTY list rather than a null field — the type is one
-	 * array either way.
-	 */
-	captions: CaptionTrackRow[] = [],
-	/**
-	 * The Work's storefront preview set, loaded only by the Work detail route.
-	 *
-	 * 🚨 **Deliberately NOT gated on `canAccess`.** The locked viewer is this feature's
-	 * audience, so the list travels beside `access` rather than behind it — and the
-	 * reachability ladder the detail route already ran is what stops it reaching somebody
-	 * the Work is invisible to. The delivery route enforces that ladder again per request.
-	 */
-	previews: PreviewMediaRow[] = [],
-	previewCaptions: Map<number, PreviewCaptionTrackRow[]> = new Map(),
+	options: SerializeWorkOptions,
 ) {
+	const {
+		pageCount = 0,
+		sectionCount = 0,
+		timeLimited,
+		hasPrimaryBuild,
+		primaryRequiresIsolation,
+		captions = [],
+		previews = [],
+		previewCaptions = new Map(),
+	} = options;
 	const canAccess = access.canAccess;
 
 	/**
@@ -1762,12 +1897,10 @@ export async function loadWorkBundles(workIds: number[]): Promise<{
 export function publicOrigin(): string {
 	const configured = (process.env.FRONTEND_URL ?? "").trim().replace(/\/+$/, "");
 	if (configured) return configured;
-	// A browser session (and CI's copy of one) runs the API on its own port, not on the
-	// SPA's `:3000`. Absolute media URLs have to name the API, so fall back to the port
-	// this process is actually listening on rather than the dev SPA default. Production
-	// always names FRONTEND_URL, so this branch is local and CI only.
-	const port = process.env.API_PORT ?? process.env.PORT ?? "8000";
-	return `http://localhost:${port}`;
+	// Local dev and CI: under portless the reachable origin is the named https host in
+	// PORTLESS_URL; a browser session names its API port in API_PORT; the direct escape
+	// falls back to PORT or :8000. Production always names FRONTEND_URL.
+	return localOrigin();
 }
 
 /**

@@ -34,6 +34,7 @@ import { plcDirectoryUrl } from "../lib/atproto-network.js";
 import { publicOrigin } from "../lib/deployment.js";
 import { WORK_COLLECTION } from "./atproto-repo.js";
 import { clientJwks } from "./client-attestation.js";
+import { oauthClientAuthKey, oauthClientJwks, oauthClientKeyset } from "./oauth-client-key.js";
 import { open, seal, secretBoxConfigured } from "./secret-box.js";
 
 /** How long a half-finished authorization stays resumable. */
@@ -478,15 +479,20 @@ export function buildClientMetadata() {
 /**
  * The discoverable document: a client id that is the URL this document is served from.
  *
- * `jwks` is the app's attestation key, published so a space authority can verify the client
- * attestation before it asks the managing app anything. It is absent only when this process
- * has no key — a deployment that has not been given `ATPROTO_CLIENT_JWK`, where attestation is
- * refused rather than published unverifiable. The token-auth method stays `none`: the app's
- * own OAuth flows use DPoP, and this key signs attestations rather than token requests.
+ * `jwks` carries both of the app's public keys when they are present: the Space attestation
+ * key, published so a space authority can verify the client attestation before it asks the
+ * managing app anything, and the OAuth client-authentication key, published so authorization
+ * servers can verify the `private_key_jwt` assertion. Each is absent only when this process has
+ * no key for that role. With an OAuth key the client declares `private_key_jwt` and a two-year
+ * session ceiling; without one it falls back to a public client with `none` and two-week
+ * sessions. DPoP still binds every access token to its per-session key.
  */
 function discoverableClientMetadata(clientId: string, baseUrl: string) {
 	const origin = new URL(clientId);
-	const jwks = clientJwks();
+	const attestationJwks = clientJwks();
+	const oauthJwks = oauthClientJwks();
+	const keys = [...(attestationJwks?.keys ?? []), ...(oauthJwks?.keys ?? [])];
+	const confidential = oauthClientAuthKey() !== null;
 	// RFC 8252 refuses `localhost` as a redirect host; a checkout's client id may still use
 	// it, so the redirect names the loopback IP while the identity keeps the hostname.
 	const redirectHost = origin.hostname === "localhost" ? "127.0.0.1" : origin.hostname;
@@ -501,10 +507,11 @@ function discoverableClientMetadata(clientId: string, baseUrl: string) {
 		scope: DECLARED_SCOPE,
 		grant_types: ["authorization_code", "refresh_token"] as ["authorization_code", "refresh_token"],
 		response_types: ["code"] as ["code"],
-		token_endpoint_auth_method: "none" as const,
+		token_endpoint_auth_method: confidential ? ("private_key_jwt" as const) : ("none" as const),
+		...(confidential ? { token_endpoint_auth_signing_alg: "ES256" as const } : {}),
 		application_type: "web" as const,
 		dpop_bound_access_tokens: true as const,
-		...(jwks ? { jwks } : {}),
+		...(keys.length > 0 ? { jwks: { keys } } : {}),
 	};
 }
 
@@ -549,8 +556,14 @@ export function localNetworkOptions(
  */
 export function getAtprotoClient(): OAuthClient {
 	if (client) return client;
+	const clientMetadata = buildClientMetadata();
+	const keyset =
+		clientMetadata.token_endpoint_auth_method === "private_key_jwt"
+			? oauthClientKeyset()
+			: undefined;
 	client = new OAuthClient({
-		clientMetadata: buildClientMetadata(),
+		clientMetadata,
+		...(keyset ? { keyset } : {}),
 		responseMode: "query",
 		// The directory `did:plc` identities resolve in, which a local network points at its own.
 		plcDirectoryUrl: plcDirectoryUrl(),

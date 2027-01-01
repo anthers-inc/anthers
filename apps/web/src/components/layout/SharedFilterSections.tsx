@@ -30,7 +30,11 @@
  * outlived Browse's retired filter machinery.
  */
 
-import { sidebarRowClass } from "@anthers/web-shared/sidebar-row-class";
+import {
+	activeMenuRowClass,
+	menuRowFocusClass,
+	unavailableRowClass,
+} from "@anthers/web-shared/sidebar-row-class";
 import InfoTip from "@anthers/web-shared/ui/InfoTip";
 import {
 	CubeTransparentIcon,
@@ -55,7 +59,7 @@ export const SHARED_FILTER_TYPES = [
 ] as const;
 
 const sectionHeadingClass =
-	"text-xs font-semibold uppercase tracking-wider text-base-content/40 flex items-center gap-1.5";
+	"text-xs font-semibold uppercase tracking-wider text-base-content/70 flex items-center gap-1.5";
 const sectionTitleRowClass = "flex items-center gap-1.5 mb-2";
 
 export default function SharedFilterSections({
@@ -119,22 +123,31 @@ export default function SharedFilterSections({
 					/>
 				</div>
 				<div className="flex flex-col gap-0.5">
-					{SHARED_FILTER_TYPES.map((typeItem) => {
-						const grayed = unavailableTypes?.has(typeItem.id) ?? false;
-						return (
-							<button
-								key={typeItem.id}
-								type="button"
-								disabled={grayed}
-								aria-disabled={grayed || undefined}
-								className={`${sidebarRowClass(type === typeItem.id)} ${grayed ? "opacity-40 pointer-events-none" : ""}`}
-								onClick={() => onType(typeItem.id)}
-							>
-								<typeItem.icon className="w-5 h-5 shrink-0" />
-								{typeItem.label}
-							</button>
-						);
-					})}
+					<ul className="menu w-full gap-0.5 p-0 [--menu-active-bg:color-mix(in_oklch,var(--color-primary)_10%,transparent)] [--menu-active-fg:var(--color-primary)]">
+						{SHARED_FILTER_TYPES.map((typeItem) => {
+							const grayed = unavailableTypes?.has(typeItem.id) ?? false;
+							return (
+								<li key={typeItem.id}>
+									<button
+										type="button"
+										disabled={grayed}
+										aria-disabled={grayed || undefined}
+										className={
+											grayed
+												? unavailableRowClass
+												: type === typeItem.id
+													? activeMenuRowClass
+													: menuRowFocusClass
+										}
+										onClick={() => onType(typeItem.id)}
+									>
+										<typeItem.icon className="w-5 h-5 shrink-0" />
+										{typeItem.label}
+									</button>
+								</li>
+							);
+						})}
+					</ul>
 				</div>
 			</section>
 
@@ -165,12 +178,19 @@ export default function SharedFilterSections({
 						))}
 					</div>
 				)}
-				<label className="input input-bordered input-xs flex items-center gap-1.5 w-full">
-					<MagnifyingGlassIcon className="w-3 h-3 text-base-content/40" />
+				{/* The field carries daisyUI's `input` class itself rather than sitting inside a
+				    `label.input`: daisyUI draws the focus outline on the wrapping label and
+				    suppresses the inner input's own outline, so the focused element reported no
+				    indicator. The class on the input keeps the same field box and puts the ring on
+				    the control that receives focus; the icon sits in the input's left padding. */}
+				<div className="relative w-full">
+					<MagnifyingGlassIcon className="pointer-events-none absolute left-[0.8125rem] top-1/2 w-3 h-3 -translate-y-1/2 text-base-content/40" />
 					<input
 						type="text"
-						className="grow min-w-0 bg-transparent text-xs outline-none"
+						className="input input-bordered input-xs w-full pl-[1.875rem] pr-3 text-xs"
 						placeholder="Search tags…"
+						// The field's only visible content is a placeholder hint, so it needs a real name.
+						aria-label="Search tags"
 						value={query}
 						onChange={(e) => setQuery(e.target.value)}
 						// Enter on a typed token that names no suggestion adds it anyway — a
@@ -182,7 +202,7 @@ export default function SharedFilterSections({
 							}
 						}}
 					/>
-				</label>
+				</div>
 				{matches.length > 0 && (
 					<div className="flex flex-wrap gap-1.5 mt-2">
 						{matches.map((t) => (

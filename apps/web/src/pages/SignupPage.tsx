@@ -103,6 +103,7 @@ import {
 	storageGibFor,
 	storageReserveFor,
 	supportLineFor,
+	taxServiceFeeDisplay,
 	thresholdForBadge,
 	timePoolByTimeFor,
 } from "@anthers/shared/constants";
@@ -243,7 +244,7 @@ function StepHeading({ title, children }: { title: React.ReactNode; children?: R
 				{title}
 			</h2>
 			{children && (
-				<p className="mx-auto mt-4 max-w-3xl text-lg leading-relaxed text-base-content/65">
+				<p className="mx-auto mt-4 max-w-3xl text-lg leading-relaxed text-base-content/70">
 					{children}
 				</p>
 			)}
@@ -359,18 +360,18 @@ function SupportBreakdown({
 				<span className="font-bold">Total</span>
 				<span className="text-xl font-bold tabular-nums">{money(total)}/mo</span>
 			</div>
-			<p className="text-right text-xs text-base-content/45">plus any applicable tax</p>
+			<p className="text-right text-xs text-base-content/70">plus any applicable tax</p>
 			<div className="mt-3 grid">
 				{sizers?.map((alt) => (
 					<p
 						key={alt.note}
 						aria-hidden="true"
-						className="invisible col-start-1 row-start-1 text-xs leading-relaxed text-base-content/50"
+						className="invisible col-start-1 row-start-1 text-xs leading-relaxed text-base-content/70"
 					>
 						{alt.note}
 					</p>
 				))}
-				<p className="col-start-1 row-start-1 text-xs leading-relaxed text-base-content/50">
+				<p className="col-start-1 row-start-1 text-xs leading-relaxed text-base-content/70">
 					{note}
 				</p>
 			</div>
@@ -445,12 +446,12 @@ function anthersReading(
 				},
 				{
 					tone: "pay",
-					amount: cardFeeDisplay(amount),
+					amount: cardFeeDisplay(amount) + taxServiceFeeDisplay(amount),
 					label: "Payments",
-					desc: "card & processing, at cost, paid to the processor",
+					desc: "card processing and Stripe's tax service where it calculates tax, both at cost, paid to the processor",
 				},
 			],
-			note: `${money(entryPrice)} a month lifts your monthly limit, and nothing above it buys more access: what climbs is what your time pays creators, what you can hand out yourself, the storage you can use, and what keeps other people's accounts free. Shown at the worst case: this alone on the charge, with your whole storage allowance used. Back a creator too and the fixed card fee spreads across both.`,
+			note: `${money(entryPrice)} a month lifts your monthly limit, and nothing above it buys more access: what climbs is what your time pays creators, what you can hand out yourself, the storage you can use, and what keeps other people's accounts free. Shown at the worst case: this alone on the charge, with your whole storage allowance used. Back a creator too and the payment-processing fees spread across both.`,
 		};
 	}
 	return {
@@ -506,7 +507,7 @@ function SegmentLegendRow({ segment }: { segment: Segment }) {
 			/>
 			<span className="leading-snug">
 				<span className="text-base-content/80">{segment.label}</span>
-				<span className="block text-xs text-base-content/45">{segment.desc}</span>
+				<span className="block text-xs text-base-content/70">{segment.desc}</span>
 			</span>
 			<strong className="ml-auto shrink-0 tabular-nums">{money(segment.amount)}</strong>
 		</li>
@@ -596,11 +597,11 @@ function NotBuiltYet() {
 }
 
 /**
- * The perk set, one row per perk — the ladder the wiki's *21.02 Anthers Badges* publishes,
+ * The perk set, one row per perk — the ladder the wiki's *23.04 Anthers Badges* publishes,
  * in the same order, so the page a user meets first and the page they are sent to cannot
  * describe two different ladders.
  *
- * 🚨 **The canon is the document, not this array.** `21.02` is hand-written and reconciled
+ * 🚨 **The canon is the document, not this array.** `23.04` is hand-written and reconciled
  * by review (Parker, 2026-10-25), so a row added or removed here is a row the wiki has to
  * agree with — the figures are derived, the *set* is not.
  *
@@ -689,24 +690,27 @@ const PERK_ROWS: PerkRow[] = [
 		// all — the figure in the Time Pool row beside it is money the user did not give.
 		// Figures derive from the same helper the breakdown panel and the generated tables
 		// compose from, so this cannot drift from the model; nothing here is typed.
-		desc: "The part of your monthly amount that stays with Anthers, funding the charitable programs (free access included) and Anthers' own costs. A nonprofit takes no profit, so this is where every kept dollar goes — and it is a floor, since storage you don't use pours into it too.",
+		desc: "The part of your monthly amount that stays with Anthers after card processing and, where Stripe Tax calculates sales tax, its 0.5% tax-calculation fee, funding the charitable programs (free access included) and Anthers' own costs. A nonprofit takes no profit, so this is where every kept dollar goes — and it is a floor, since storage you don't use pours into it too.",
 		cell: (amount) => ({
 			value: amount > 0 ? columnMoney(supportLineFor(amount)) : NOT_CARRIED,
 		}),
 	},
 	{
-		title: "Card Processing",
-		// ⚠️ **A matrix row, never a "what this rung adds" row.** The fee moves at every
-		// rung by a few cents, so listing it on each card as a gain over the rung below
-		// would be noise in a list whose job is to show what a choice buys. It is here
-		// because the column has to add up rather than because it is a perk.
+		title: "Card Processing and Tax Service",
+		// ⚠️ **A matrix row, never a "what this rung adds" row.** The fees move at every
+		// rung by a few cents, so listing them on each card as a gain over the rung below
+		// would be noise in a list whose job is to show what a choice buys. They are here
+		// because the column has to add up rather than because they are a perk.
 		//
-		// 🚨 It is the fee on the Badge's own charge, taken out at cost — not a fee on
+		// 🚨 They are the fees on the Badge's own charge, taken out at cost — not a fee on
 		// anything a user buys from a creator, which is that purchase's own line.
 		matrixOnly: true,
-		desc: "What the card processor charges to move your monthly payment, taken out at cost and paid to the processor rather than kept. It is inside your amount rather than added on top.",
+		desc: "What the card processor charges to move your monthly payment, plus Stripe's 0.5% tax-service fee where it calculates tax. Both are taken out at cost and paid to the processor rather than kept, inside your amount rather than added on top.",
 		cell: (amount) => ({
-			value: amount > 0 ? columnMoney(cardFeeDisplay(amount)) : NOT_CARRIED,
+			value:
+				amount > 0
+					? columnMoney(cardFeeDisplay(amount) + taxServiceFeeDisplay(amount))
+					: NOT_CARRIED,
 		}),
 	},
 ];
@@ -1016,7 +1020,7 @@ function BadgeMatrix({
 										<span style={serif} className="block text-base font-medium">
 											{rungName(key)}
 										</span>
-										<span className="mt-0.5 block text-sm tabular-nums text-base-content/60">
+										<span className="mt-0.5 block text-sm tabular-nums text-base-content/70">
 											{rungPrice(amount)}
 										</span>
 									</label>
@@ -1044,7 +1048,7 @@ function BadgeMatrix({
 										{row.title}
 										{row.notBuilt && <NotBuiltYet />}
 									</span>
-									<span className="mt-0.5 block text-xs leading-snug text-base-content/55">
+									<span className="mt-0.5 block text-xs leading-snug text-base-content/70">
 										{row.desc}
 									</span>
 								</th>
@@ -1075,7 +1079,7 @@ function BadgeMatrix({
 											{!carried && <span className="sr-only">not carried</span>}
 											{cell.info && <InfoTip text={cell.info} />}
 											{shownNote && (
-												<span className="mt-0.5 block text-xs font-normal text-base-content/45">
+												<span className="mt-0.5 block text-xs font-normal text-base-content/70">
 													{shownNote}
 												</span>
 											)}
@@ -1139,19 +1143,19 @@ function BadgeCards({
 								<span style={serif} className="block text-lg font-medium">
 									{rungName(key)}
 								</span>
-								<span className="block text-sm tabular-nums text-base-content/60">
+								<span className="block text-sm tabular-nums text-base-content/70">
 									{rungPrice(amount)}
 								</span>
 							</span>
 						</label>
 						<div className="border-t border-base-content/10 px-4 py-3">
-							<p className="text-xs font-semibold uppercase tracking-wide text-base-content/45">
+							<p className="text-xs font-semibold uppercase tracking-wide text-base-content/70">
 								{previousKey === null
 									? "What a free account carries"
 									: `What ${rungName(key)} adds over ${rungName(previousKey)}`}
 							</p>
 							{rows.length === 0 ? (
-								<p className="mt-2 text-sm text-base-content/55">
+								<p className="mt-2 text-sm text-base-content/70">
 									The same as {previousKey === null ? "Free" : rungName(previousKey)}.
 								</p>
 							) : (
@@ -1170,7 +1174,7 @@ function BadgeCards({
 														{cell.value}
 														{cell.info && <InfoTip text={cell.info} align="right" />}
 														{shownNote && (
-															<span className="block text-xs font-normal text-base-content/45">
+															<span className="block text-xs font-normal text-base-content/70">
 																{shownNote}
 															</span>
 														)}
@@ -1178,7 +1182,7 @@ function BadgeCards({
 												</span>
 												{/* Said once, on the card where the perk first appears. */}
 												{amount === firstRungCarrying(row) && (
-													<span className="mt-1 block text-xs leading-snug text-base-content/55">
+													<span className="mt-1 block text-xs leading-snug text-base-content/70">
 														{row.desc}
 													</span>
 												)}
@@ -1258,7 +1262,7 @@ function accountLineFor(amount: number): PickLine {
 const SUMMARY_ACCOUNT_SIZERS = RUNG_AMOUNTS.map(accountLineFor);
 
 const DROP_LABEL = "Remove";
-const DROP_CLASS = "text-xs text-base-content/45 underline";
+const DROP_CLASS = "text-xs text-base-content/70 underline";
 
 /**
  * One row of an echo — the real answer, or an invisible copy of it holding the box open.
@@ -1275,7 +1279,7 @@ function EchoRow({ line, onDrop }: { line: PickLine; onDrop?: (key: string) => v
 		<li className="flex items-baseline gap-3 text-sm">
 			<span className="min-w-0">
 				<span className="font-semibold">{line.label}</span>
-				<span className="block text-xs text-base-content/50">{line.sub}</span>
+				<span className="block text-xs text-base-content/70">{line.sub}</span>
 			</span>
 			<span className="ml-auto flex shrink-0 items-baseline gap-3">
 				<strong className="tabular-nums">
@@ -1352,7 +1356,7 @@ function SectionEcho({
 				    sizers reserved, rather than against the top of it. */}
 				<div className="col-start-1 row-start-1 self-center">
 					{lines.length === 0 ? (
-						<p className="text-center text-sm text-base-content/50">{empty}</p>
+						<p className="text-center text-sm text-base-content/70">{empty}</p>
 					) : (
 						<>
 							<ul className="space-y-2">
@@ -1435,10 +1439,10 @@ function FreeInclusions() {
 					    paragraphs start at five different heights reads as five loose blocks
 					    rather than as one row. It applies only where the items sit side by
 					    side; stacked, the reserved space is just a gap. */}
-					<h3 style={serif} className="mb-1 text-base font-medium text-balance lg:min-h-8">
+					<h2 style={serif} className="mb-1 text-base font-medium text-balance lg:min-h-8">
 						{item.label}
-					</h3>
-					<p className="text-xs leading-relaxed text-base-content/55">{item.sub}</p>
+					</h2>
+					<p className="text-xs leading-relaxed text-base-content/70">{item.sub}</p>
 				</Reveal>
 			))}
 		</ul>
@@ -1806,7 +1810,7 @@ function SignupForm({
 			className={`flex flex-1 items-center justify-center gap-2 border-base-300 px-4 py-3 text-sm font-semibold transition-colors not-first:border-l ${
 				shown === value
 					? "bg-base-200/60 text-base-content"
-					: "bg-base-300/60 text-base-content/50 hover:text-base-content/75"
+					: "bg-base-300/60 text-base-content/70 hover:text-base-content/90"
 			}`}
 			onClick={() => onDoorChange(value)}
 		>
@@ -1903,7 +1907,7 @@ function SignupForm({
 							<p
 								key={alt}
 								aria-hidden="true"
-								className="invisible col-start-1 row-start-1 text-center text-xs leading-relaxed text-base-content/45"
+								className="invisible col-start-1 row-start-1 text-center text-xs leading-relaxed text-base-content/70"
 							>
 								{alt}
 							</p>
@@ -1913,7 +1917,7 @@ function SignupForm({
 						    arrives it would name the wrong door. The invisible sizers above keep the
 						    space, so nothing moves when it appears. */}
 						{doorsAnswered && (
-							<p className="col-start-1 row-start-1 text-center text-xs leading-relaxed text-base-content/45">
+							<p className="col-start-1 row-start-1 text-center text-xs leading-relaxed text-base-content/70">
 								{note}
 							</p>
 						)}
@@ -1936,7 +1940,7 @@ function SummaryRowBody({ line, onDrop }: { line: PickLine; onDrop?: (key: strin
 		<>
 			<span className="min-w-0">
 				<span className="font-semibold">{line.label}</span>
-				<span className="block text-xs text-base-content/45">{line.sub}</span>
+				<span className="block text-xs text-base-content/70">{line.sub}</span>
 			</span>
 			<span className="ml-auto flex shrink-0 items-baseline gap-3">
 				<strong className="tabular-nums">{line.amount ? money(line.amount) : "Free"}</strong>
@@ -1944,13 +1948,13 @@ function SummaryRowBody({ line, onDrop }: { line: PickLine; onDrop?: (key: strin
 					(onDrop ? (
 						<button
 							type="button"
-							className="text-xs text-base-content/40 underline"
+							className="text-xs text-base-content/70 underline"
 							onClick={() => onDrop(line.key as string)}
 						>
 							{DROP_LABEL}
 						</button>
 					) : (
-						<span className="text-xs text-base-content/40 underline">{DROP_LABEL}</span>
+						<span className="text-xs text-base-content/70 underline">{DROP_LABEL}</span>
 					))}
 			</span>
 		</>
@@ -2023,7 +2027,7 @@ function Summary({
 				    panel whose total reads $0 must not print a charge-shaped sentence under it. */}
 				<p
 					aria-hidden={total === 0}
-					className={`text-right text-xs text-base-content/45 ${total > 0 ? "" : "invisible"}`}
+					className={`text-right text-xs text-base-content/70 ${total > 0 ? "" : "invisible"}`}
 				>
 					plus any applicable tax
 				</p>
@@ -2525,7 +2529,7 @@ export default function SignupPage() {
 				<div className="mx-auto min-w-0 w-full max-w-[88rem] px-6 pt-12 pb-16 sm:pt-16 sm:pb-20">
 					<Reveal>
 						<div className="text-center">
-							<p className="text-xs font-semibold uppercase tracking-[0.2em] text-base-content/45">
+							<p className="text-xs font-semibold uppercase tracking-[0.2em] text-base-content/70">
 								A nonprofit · no ads, no shareholders, no expiry
 							</p>
 							<h1
@@ -2534,7 +2538,7 @@ export default function SignupPage() {
 							>
 								Anthers is free. Forever.
 							</h1>
-							<p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-base-content/65">
+							<p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-base-content/70">
 								No card required, no trial period, no ads or sneaky charges. We believe amazing
 								creative and educational content should be free for all, with no expiry.
 							</p>
@@ -2550,7 +2554,7 @@ export default function SignupPage() {
 							>
 								If that sounds good, sign up for free below and let&rsquo;s get started.
 							</p>
-							<p className="mx-auto mt-3 max-w-xl text-balance text-base leading-relaxed text-base-content/60">
+							<p className="mx-auto mt-3 max-w-xl text-balance text-base leading-relaxed text-base-content/70">
 								You can create a new ATProto identity on Anthers, or use your existing Bluesky
 								identity if you already have one.
 							</p>
@@ -2570,7 +2574,7 @@ export default function SignupPage() {
 						    pointed into. The remaining ask needs no door: it is the next band down, and
 						    a sentence that named a direction the screen already shows would be filler. */}
 						<div className="mt-14">
-							<p className="mx-auto max-w-2xl text-center text-lg leading-relaxed text-base-content/65">
+							<p className="mx-auto max-w-2xl text-center text-lg leading-relaxed text-base-content/70">
 								<strong>Everything above is free forever</strong>. Supporting Anthers is optional;
 								you can give a Badge now, or at any point in the future.
 							</p>
@@ -2648,7 +2652,7 @@ export default function SignupPage() {
 						<h2 style={serif} className="text-center text-3xl font-light leading-tight sm:text-4xl">
 							Ready when you are
 						</h2>
-						<p className="mx-auto mt-4 max-w-2xl text-center text-lg leading-relaxed text-base-content/65">
+						<p className="mx-auto mt-4 max-w-2xl text-center text-lg leading-relaxed text-base-content/70">
 							Everything you chose along the way, in one place.
 						</p>
 						<Summary {...summaryProps} />
@@ -2657,7 +2661,7 @@ export default function SignupPage() {
 						    long page reads as a copy bug; what belongs *here* is not the mechanism
 						    but the reassurance, at the one moment somebody is deciding whether
 						    they have chosen enough. They have. */}
-						<p className="mx-auto mt-5 max-w-xl text-center text-xs leading-relaxed text-base-content/45">
+						<p className="mx-auto mt-5 max-w-xl text-center text-xs leading-relaxed text-base-content/70">
 							Choosing nothing here is a complete answer; a free account still pays creators for the
 							time you give them.
 						</p>
@@ -2668,7 +2672,7 @@ export default function SignupPage() {
 						<h2 style={serif} className="mb-4 text-2xl font-light sm:text-3xl">
 							Why nonprofit
 						</h2>
-						<p className="mx-auto max-w-2xl text-sm leading-relaxed text-base-content/60">
+						<p className="mx-auto max-w-2xl text-sm leading-relaxed text-base-content/70">
 							Anthers is a nonprofit because the only way to guarantee that our platform always
 							serves creators is to make it legally impossible for it to act otherwise. Anthers
 							cannot distribute profits to insiders, cannot be acquired, and cannot have its mission

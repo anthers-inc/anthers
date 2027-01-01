@@ -448,6 +448,9 @@ export async function eraseAccount(
 			id: users.id,
 			avatar: users.avatar,
 			bannerImage: users.bannerImage,
+			// A profile page background image lives in the layout document, and the
+			// storage sweep needs the key before the row is gone.
+			profileLayout: users.profileLayout,
 			// Read here because it is about to cascade away, and a DID we no longer hold is a
 			// grant we can never find to revoke.
 			atprotoDid: users.atprotoDid,

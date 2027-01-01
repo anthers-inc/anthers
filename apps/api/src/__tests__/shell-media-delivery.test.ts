@@ -202,7 +202,7 @@ async function runShellMediaSuite(): Promise<void> {
 		});
 
 		it("puts a media token on the transcoding poll's URLs too", async () => {
-			// The Studio's player reads this route while a transcode runs, so the same
+			// The Creator side's player reads this route while a transcode runs, so the same
 			// bearer-only rule applies to it. It resolves auth through `getOptionalUserId`
 			// rather than `requireAuth`, which is why the route has to pass the account on.
 			const res = await req(`/api/content/works/${audioId}/transcoding`, {

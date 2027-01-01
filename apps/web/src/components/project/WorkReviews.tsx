@@ -227,6 +227,7 @@ export default function WorkReviews({
 	// A review is a record in the reviewer's own repository, refused without the permission.
 	const permissionMissing = useInteractionPermissionMissing(isAuthenticated) === true;
 	const [agg, setAgg] = useState<ReviewAggregate | null>(null);
+	const [loadingMore, setLoadingMore] = useState(false);
 	const [window, setWindow] = useState<ReviewWindow>("month");
 	const [sort, setSort] = useState<ReviewSort>("helpful");
 	const [filter, setFilter] = useState<VerdictFilter>("all");
@@ -268,6 +269,32 @@ export default function WorkReviews({
 	useEffect(() => {
 		fetchReviews(window, versionFilter);
 	}, [fetchReviews, window, versionFilter]);
+
+	const loadMoreReviews = useCallback(async () => {
+		if (!agg?.nextCursor || loadingMore) return;
+		setLoadingMore(true);
+		try {
+			const res = await client.api.content.works[":id"].reviews.$get({
+				param: { id: String(workId) },
+				query: { window, version: versionFilter, cursor: agg.nextCursor },
+			});
+			if (!res.ok) return;
+			const page = (await res.json()) as unknown as ReviewAggregate;
+			setAgg((current) => {
+				if (!current) return page;
+				const seen = new Set(current.reviews.map((review) => review.id));
+				return {
+					...current,
+					reviews: [...current.reviews, ...page.reviews.filter((review) => !seen.has(review.id))],
+					nextCursor: page.nextCursor ?? null,
+				};
+			});
+		} catch (err) {
+			console.error(err);
+		} finally {
+			setLoadingMore(false);
+		}
+	}, [agg?.nextCursor, loadingMore, workId, window, versionFilter]);
 
 	// The section is waiting on something the server decides, so it listens for the one
 	// change that arrives from this tab: attention starting on this Work. `startedWorkId`
@@ -428,9 +455,9 @@ export default function WorkReviews({
 		<div>
 			{isAuthenticated && (
 				<section aria-labelledby="your-review-heading" className="mb-6 flex flex-col gap-2">
-					<h3 id="your-review-heading" className={WORK_DETAILS_HEADING_CLASS}>
+					<h2 id="your-review-heading" className={WORK_DETAILS_HEADING_CLASS}>
 						Your Review
-					</h3>
+					</h2>
 					{/* One card, one floor, three modes: closed with the reason, open for a new
 					    review, and holding the review already written. The composer is the
 					    tallest, so the other two borrow its height — a section that grew only
@@ -581,9 +608,9 @@ export default function WorkReviews({
 			)}
 
 			<section aria-labelledby="other-reviews-heading" className="flex flex-col gap-4">
-				<h3 id="other-reviews-heading" className={WORK_DETAILS_HEADING_CLASS}>
+				<h2 id="other-reviews-heading" className={WORK_DETAILS_HEADING_CLASS}>
 					Other Reviews
-				</h3>
+				</h2>
 
 				{/* The review bar (Parker, 2026-11-07): the two shares and the controls that read
 				    the words below them, one card under the composer. The shares used to share a
@@ -742,6 +769,8 @@ export default function WorkReviews({
 							<div key={review.id} className="flex gap-3">
 								{review.avatar ? (
 									<img
+										loading="lazy"
+										decoding="async"
 										src={review.avatar}
 										alt={review.handle}
 										className="w-8 h-8 rounded-full object-cover flex-shrink-0"
@@ -824,6 +853,18 @@ export default function WorkReviews({
 								</div>
 							</div>
 						))}
+					</div>
+				)}
+				{agg.nextCursor && (
+					<div className="flex justify-center">
+						<button
+							type="button"
+							className="btn btn-outline btn-sm"
+							onClick={() => void loadMoreReviews()}
+							disabled={loadingMore}
+						>
+							{loadingMore ? "Loading…" : "Load more reviews"}
+						</button>
 					</div>
 				)}
 			</section>

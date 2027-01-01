@@ -44,7 +44,7 @@ test("a missing interaction permission keeps a recovery action when no grant is 
 		offered: false,
 	});
 
-	await page.goto("/studio/settings?tab=atproto");
+	await page.goto("/creator/settings?tab=atproto");
 
 	await expect(
 		page.getByText(
@@ -71,7 +71,7 @@ test("a creator who has published nothing gets an empty state, not rows of zeroe
 		],
 	});
 
-	await page.goto("/studio/settings?tab=atproto");
+	await page.goto("/creator/settings?tab=atproto");
 
 	await expect(page.getByText(/Connected as @gauntlet-creator\.anthers\.test/i)).toBeVisible();
 	await expect(
@@ -87,7 +87,7 @@ test("an account with no identity shows an unavailable state and a Retry", async
 	await signInAsCreator(context);
 	await mockPublishing(page, { route: "none", interactions: "none" });
 
-	await page.goto("/studio/settings?tab=atproto");
+	await page.goto("/creator/settings?tab=atproto");
 
 	await expect(page.getByText(/couldn't find the identity behind this account/i)).toBeVisible();
 	await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
@@ -104,11 +104,11 @@ test("the permission banner stays on the tabs that do not state the condition", 
 		offered: true,
 	});
 
-	await page.goto("/studio/settings?tab=general");
-	await expect(page.getByText(/Anthers doesn't have your permission to write to/i)).toBeVisible();
+	await page.goto("/creator/settings?tab=general");
+	await expect(page.getByText(/has expired or lost its write permission/i)).toBeVisible();
 
-	await page.goto("/studio/settings?tab=atproto");
-	await expect(page.getByText(/Anthers doesn't have your permission to write to/i)).toHaveCount(0);
+	await page.goto("/creator/settings?tab=atproto");
+	await expect(page.getByText(/has expired or lost its write permission/i)).toHaveCount(0);
 	await expect(page.getByRole("button", { name: "Give Permission" })).toBeVisible();
 });
 
@@ -123,13 +123,13 @@ test("the grant return leg lands on a canonical tab URL with its notice kept onc
 		offered: true,
 	});
 
-	await page.goto("/studio/settings?publishing=declined");
+	await page.goto("/creator/settings?publishing=declined");
 
-	await expect(page).toHaveURL(/\/studio\/settings\?tab=atproto$/);
+	await expect(page).toHaveURL(/\/creator\/settings\?tab=atproto$/);
 	await expect(page.getByText("No permission was given.")).toBeVisible();
 	await expect(page.getByRole("button", { name: "Give Permission" })).toBeVisible();
 
 	await page.reload();
-	await expect(page).toHaveURL(/\/studio\/settings\?tab=atproto$/);
+	await expect(page).toHaveURL(/\/creator\/settings\?tab=atproto$/);
 	await expect(page.getByRole("button", { name: "Give Permission" })).toBeVisible();
 });

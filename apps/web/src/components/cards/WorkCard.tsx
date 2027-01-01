@@ -10,6 +10,7 @@ import {
 } from "@anthers/web-shared/content-preferences";
 import ComboAvatar from "@anthers/web-shared/creator/ComboAvatar";
 import {
+	gatedAtBadge,
 	LockedCover,
 	lockedByBadge,
 	presentsAsLocked,
@@ -17,7 +18,7 @@ import {
 } from "@anthers/web-shared/post/unlock";
 import { workUrl } from "@anthers/web-shared/postUrl";
 import { Link } from "@anthers/web-shared/router";
-import { isAccessResult, type Work } from "@anthers/web-shared/types";
+import { type AccessResult, isAccessResult, type Work } from "@anthers/web-shared/types";
 import { hasSeveralOwners, ownerNames } from "@anthers/web-shared/work-owners";
 import { PlayIcon } from "@heroicons/react/24/solid";
 import ContentTypeBadge from "../ui/ContentTypeBadge";
@@ -28,6 +29,17 @@ import CreatorLink from "./CreatorLink";
 function cardCreatorName(work: WorkCardItem): string {
 	if (hasSeveralOwners(work.owners)) return ownerNames(work.owners);
 	return work.creator?.displayName || work.creator?.handle || "this creator";
+}
+
+/**
+ * One line naming what opens a locked card: the Badge that gates it, or the purchase its
+ * price needs. Any other lock — a takedown, a quarantine — says nothing here, since the
+ * cover's own Locked chip carries the state without promising a way in.
+ */
+function lockBlurb(access: AccessResult, creator: string): string | null {
+	if (access.requiresPurchase) return `Available to buy from ${creator}.`;
+	if (gatedAtBadge(access)) return `Gated at a Badge from ${creator}.`;
+	return null;
 }
 
 /** A Work as the Catalog lists it, plus the creator the listing joins on. */
@@ -80,6 +92,7 @@ export default function WorkCard({ work: post }: { work: WorkCardItem }) {
 	const locked = presentsAsLocked(access) && !(isGoods && access?.reason === "payment_required");
 	/* Whatever the creator gave this Work to show. */
 	const coverArt = post.thumbnail;
+	const lockedCopy = locked && access ? lockBlurb(access, cardCreatorName(post)) : null;
 
 	// What this user asked to meet at this rung, and for each kind of content in it. **A veil is
 	// not a lock**: a veiled Work is listed, reachable and earning, and the user can uncover it
@@ -98,6 +111,7 @@ export default function WorkCard({ work: post }: { work: WorkCardItem }) {
 					thumbnail={coverArt}
 					className="aspect-video"
 					lockedBy={access ? lockedByBadge(access, cardCreatorName(post)) : null}
+					poster={<WorkPoster type={post.type} className="h-full w-full" />}
 				/>
 			) : cover ? (
 				<MaturityVeil
@@ -109,7 +123,13 @@ export default function WorkCard({ work: post }: { work: WorkCardItem }) {
 					className="z-10 aspect-video"
 				>
 					{coverArt ? (
-						<img src={coverArt} alt="" className="w-full h-full object-cover" />
+						<img
+							loading="lazy"
+							decoding="async"
+							src={coverArt}
+							alt=""
+							className="w-full h-full object-cover"
+						/>
 					) : (
 						<WorkPoster type={post.type} className="h-full w-full" />
 					)}
@@ -119,7 +139,13 @@ export default function WorkCard({ work: post }: { work: WorkCardItem }) {
 				   the creator's picture, or the kind's poster when they left none. */
 				<div className="relative aspect-video bg-base-300">
 					{coverArt ? (
-						<img src={coverArt} alt="" className="w-full h-full object-cover" />
+						<img
+							loading="lazy"
+							decoding="async"
+							src={coverArt}
+							alt=""
+							className="w-full h-full object-cover"
+						/>
 					) : (
 						<WorkPoster type={post.type} className="h-full w-full" />
 					)}
@@ -130,11 +156,17 @@ export default function WorkCard({ work: post }: { work: WorkCardItem }) {
 					</div>
 				</div>
 			) : coverArt ? (
-				<img src={coverArt} alt="" className="w-full aspect-video object-cover" />
+				<img
+					loading="lazy"
+					decoding="async"
+					src={coverArt}
+					alt=""
+					className="w-full aspect-video object-cover"
+				/>
 			) : (
 				/* No picture: the kind's own poster, so a card never reads as a broken
 				   thumbnail. A goods Work's store mockup, where the store has one, wins
-				   above: a shirt with no photo is a setup gap the Studio owns. */
+				   above: a shirt with no photo is a setup gap the creator side owns. */
 				<WorkPoster type={post.type} className="aspect-video" />
 			)}
 
@@ -146,14 +178,21 @@ export default function WorkCard({ work: post }: { work: WorkCardItem }) {
 					{hasSeveralOwners(post.owners) ? (
 						<ComboAvatar owners={post.owners ?? []} size={24} />
 					) : post.creator?.avatar ? (
-						<img
-							src={post.creator.avatar}
-							alt={post.creator.handle}
-							className="w-6 h-6 rounded-full object-cover"
-						/>
+						<div className="avatar">
+							<div className="w-6 rounded-full">
+								<img
+									loading="lazy"
+									decoding="async"
+									src={post.creator.avatar}
+									alt={post.creator.handle}
+								/>
+							</div>
+						</div>
 					) : (
-						<div className="w-6 h-6 rounded-full bg-base-300 flex items-center justify-center text-xs font-bold">
-							{(post.creator?.handle ?? "?").charAt(0).toUpperCase()}
+						<div className="avatar avatar-placeholder">
+							<div className="w-6 rounded-full bg-base-300 text-base-content text-xs font-bold">
+								<span>{(post.creator?.handle ?? "?").charAt(0).toUpperCase()}</span>
+							</div>
 						</div>
 					)}
 					{hasSeveralOwners(post.owners) ? (
@@ -173,9 +212,9 @@ export default function WorkCard({ work: post }: { work: WorkCardItem }) {
 
 				{locked && access ? (
 					<>
-						<p className="text-xs text-base-content/40 italic line-clamp-2">
-							Members-only work from this creator.
-						</p>
+						{lockedCopy && (
+							<p className="text-xs text-base-content/40 italic line-clamp-2">{lockedCopy}</p>
+						)}
 						{/* Visual affordance only — the whole card opens the unlock modal. */}
 						<span className="btn btn-sm btn-outline btn-block mt-1 pointer-events-none">
 							{unlockLabel(access, cardCreatorName(post))}

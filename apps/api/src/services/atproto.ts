@@ -42,7 +42,7 @@ import {
 } from "./atproto-record-plan.js";
 import { WORK_COLLECTION } from "./atproto-repo.js";
 import { scopeAllowsWriting, scopeCoversCollection } from "./atproto-scope.js";
-import { type PdsHealth, pdsHealth } from "./pds-health.js";
+import { type PdsHealth, type PdsHealthOptions, pdsHealth } from "./pds-health.js";
 
 export interface AtprotoIdentity {
 	did: string;
@@ -252,24 +252,25 @@ async function publishingRouteFor(userId: number): Promise<{
 }
 
 /**
- * What the Studio should say about publishing, for one account.
+ * What the Creator side should say about publishing, for one account.
  *
  * 🚨 **`ungranted` is a problem to warn about, never an offer.** An identity Anthers can write
  * to is mandatory (Parker, 2026-09-12), so a creator in this state cannot publish anything, and
  * {@link publishingPermissionRefusal} refuses them. Everything that renders it owes a warning
- * and the one button that fixes it — the banner at the top of the site, the Studio settings
+ * and the one button that fixes it — the banner at the top of the site, the Creator Settings
  * card, and the publish controls, which all read this.
  *
  * ⭐ **`recheck` asks the creator's authorization server whether a grant on file still holds.**
  * The stored scope only changes when something tries to use it, so a creator who took the
  * permission back at their own server would otherwise read as granted until their next release
  * was refused — the frustration the banner exists to head off. See `recheckPublishingGrant`. The
- * same read asks whether an identity's server is answering (`pds-health.ts`), which the banner
- * shows as a delay rather than a problem to fix.
+ * same read reports whether an identity's server is having a durable outage worth announcing
+ * (`pds-health.ts`): brief failures Anthers is retrying through never set `server.reachable` to
+ * false, and the probe itself runs in the background rather than holding up this read.
  */
 export async function publishingStateFor(
 	userId: number,
-	opts: { recheck?: boolean } = {},
+	opts: { recheck?: boolean; pds?: PdsHealthOptions } = {},
 ): Promise<PublishingState> {
 	let found = await publishingRouteFor(userId);
 	if (
@@ -288,7 +289,7 @@ export async function publishingStateFor(
 	const { pdsUrl, ...rest } = found;
 	const server =
 		opts.recheck && found.route !== "hosted" && found.route !== "none" && pdsUrl
-			? await pdsHealth(pdsUrl)
+			? await pdsHealth(pdsUrl, opts.pds)
 			: null;
 	// A database read, never a network call: whether a credential is on file is knowable now, and
 	// whether the node will still honor it is not. Imported for the same cycle reason as
@@ -344,7 +345,7 @@ export async function publishingPermissionRefusal(
 	return {
 		status: 409,
 		body: {
-			error: `Anthers doesn't have your permission to publish to ${where}, so it can't ${act} anything for you. Give it under Studio settings and you'll be able to ${act} straight away.`,
+			error: `Anthers doesn't have your permission to publish to ${where}, so it can't ${act} anything for you. Give it under Creator Settings and you'll be able to ${act} straight away.`,
 			code: "publishing_permission_required",
 		},
 	};
@@ -396,7 +397,7 @@ export async function interactionPermissionRefusal(
  *
  * ⚠️ **A decline leaves the creator unable to publish**, exactly as a permission that lapsed
  * would, and is reported to them as that rather than as an error. Nothing is recorded as
- * broken, because nothing is: they said no, and the Studio says what that means.
+ * broken, because nothing is: they said no, and the Creator side says what that means.
  */
 export type PublishGrantResult =
 	| { status: "granted"; queued: number }

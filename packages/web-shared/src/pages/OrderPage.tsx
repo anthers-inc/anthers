@@ -178,6 +178,45 @@ export default function OrderPage({ orderId }: { orderId: number }) {
 			<section className="card bg-base-200 border border-base-300">
 				<div className="card-body gap-3">
 					<p className="text-sm">{stateSentence(order)}</p>
+					<ul
+						className="steps steps-vertical sm:steps-horizontal w-full text-xs"
+						aria-label="Shipment progress"
+					>
+						<li className="step step-primary" title={`Ordered ${dateSentence(order.purchasedAt)}`}>
+							Ordered
+							<span className="sr-only"> on {dateSentence(order.purchasedAt)}</span>
+						</li>
+						<li
+							className={order.shipment.shippedAt ? "step step-primary" : "step"}
+							title={
+								order.shipment.shippedAt
+									? `Shipped ${dateSentence(order.shipment.shippedAt)}`
+									: "Not shipped yet"
+							}
+						>
+							Shipped
+							<span className="sr-only">
+								{order.shipment.shippedAt
+									? ` on ${dateSentence(order.shipment.shippedAt)}`
+									: " — not yet"}
+							</span>
+						</li>
+						<li
+							className={order.shipment.deliveredAt ? "step step-primary" : "step"}
+							title={
+								order.shipment.deliveredAt
+									? `Delivered ${dateSentence(order.shipment.deliveredAt)}`
+									: "Not delivered yet"
+							}
+						>
+							Delivered
+							<span className="sr-only">
+								{order.shipment.deliveredAt
+									? ` on ${dateSentence(order.shipment.deliveredAt)}`
+									: " — not yet"}
+							</span>
+						</li>
+					</ul>
 					{order.shipment.trackingUrl && (
 						<p className="text-sm">
 							<a

@@ -13,7 +13,7 @@
  * ## Two ownership modes, and only one renders an element
  *
  * - **Local** (default): the page owns a `<audio>` element, a claim, resume writes and
- *   the meter's wall — the Studio preview's mode, and the Work page's when the account's
+ *   the meter's wall — the creator-side preview's mode, and the Work page's when the account's
  *   Use Persistent Miniplayer is off.
  * - **Bar-driven** (`persistent` set to the Work's queue track): pressing play queues
  *   the track into `MediaPlayerProvider` — the persistent footer bar, which survives
@@ -44,8 +44,9 @@ import { publicAccessSpent, refreshBudget, useMeteredBudget } from "../../lib/pu
 import { SPOKEN_RATE_EVENT, stepSpokenRate, useSpokenRate } from "../../lib/spoken-rate";
 import { useBindPlayerSeek } from "../../lib/work-player";
 import ChapterList from "./ChapterList";
+import { StageIdentity, StageTransport } from "./ListenStage";
 import { PublicAccessFooter, PublicAccessWall } from "./PublicAccessNotice";
-import { formatRemaining, formatTime } from "./transport/format";
+import { formatTime } from "./transport/format";
 import SeekBar from "./transport/SeekBar";
 import SpeedMenu from "./transport/SpeedMenu";
 import TransportButton from "./transport/TransportButton";
@@ -77,12 +78,12 @@ interface SpokenPlayerProps {
 	stage?: boolean;
 	/**
 	 * Restore from a remembered position and persist as it moves. Off only where resume
-	 * would be a lie — the Studio's own preview, which is not the listening the Work is for.
+	 * would be a lie — the creator side's own preview, which is not the listening the Work is for.
 	 */
 	remember?: boolean;
 	/**
 	 * Whose Time Pool minutes this playback earns. Omit on surfaces where playback
-	 * shouldn't be credited (previews, the Studio); the player then just plays.
+	 * shouldn't be credited (previews, the creator side); the player then just plays.
 	 * Bar-driven playback claims through the bar instead, so this never double-claims.
 	 */
 	attention?: { creatorId: number | null; workId: number | null };
@@ -93,8 +94,21 @@ interface SpokenPlayerProps {
 	publicAccess?: boolean;
 	/** The Work's chapters, parsed from its description — the list under the transport. */
 	chapters?: WorkChapter[];
+	/** What the stage names: the Work's title, creator and cover art. */
+	title?: string | null;
+	creator?: string | null;
+	thumbnail?: string | null;
+	/**
+	 * The Work's known length, so the stage shows it before anything plays — the
+	 * bar-driven mode owns no `<audio>` element to read metadata from, and a local
+	 * element has none until its metadata arrives. Zero or absent falls back to the
+	 * element's own duration.
+	 */
+	durationSeconds?: number | null;
 	/** Where the Work opens — the `?t` a timestamp link put in the address. */
 	startSeconds?: number | null;
+	/** Start playing as soon as the element is ready (a creator's Work Embed autoplay). */
+	autoPlay?: boolean;
 }
 
 export default function SpokenPlayer({
@@ -107,7 +121,12 @@ export default function SpokenPlayer({
 	attention,
 	publicAccess = false,
 	chapters,
+	title = null,
+	creator = null,
+	thumbnail = null,
+	durationSeconds = null,
 	startSeconds = null,
+	autoPlay = false,
 }: SpokenPlayerProps) {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const audioRef = useRef<HTMLAudioElement>(null);
@@ -131,11 +150,18 @@ export default function SpokenPlayer({
 	const onBar = persistent != null && player.currentTrack?.workId === persistent.workId;
 
 	// Local mode reads the element; bar-driven mode reads the bar. When the bar holds
-	// some *other* track, the transport reads zeros — nothing is playing *here* — and
-	// its play button queues this Work.
+	// some *other* track, the transport reads no progress — nothing is playing *here* —
+	// and its play button queues this Work. The Work's own known length fills the
+	// duration until the engine carrying it reports the same fact itself: the bar loads
+	// nothing before play, and an element has no duration before its metadata lands.
 	const isPlaying = persistent ? onBar && player.isPlaying : elPlaying;
 	const progress = persistent ? (onBar ? player.progress : 0) : elProgress;
-	const duration = persistent ? (onBar ? player.duration : 0) : elDuration;
+	const knownDuration = durationSeconds && durationSeconds > 0 ? durationSeconds : 0;
+	const duration = persistent
+		? onBar && player.duration > 0
+			? player.duration
+			: knownDuration
+		: elDuration || knownDuration;
 
 	/*
 	 * Decided from the budget, not from the element's error.
@@ -240,6 +266,15 @@ export default function SpokenPlayer({
 		audio.muted = volume.muted;
 	}, [effectiveVolume, volume.muted]);
 
+	// A creator's Work Embed can ask the player to start on its own. The attempt is
+	// best-effort: a browser refusing autoplay without a gesture leaves the transport
+	// right there for the viewer to press.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a different src is a fresh element and gets a fresh autoplay attempt even though the effect only reads `autoPlay`.
+	useEffect(() => {
+		if (!autoPlay || persistent) return;
+		void audioRef.current?.play().catch(() => {});
+	}, [autoPlay, persistent, src]);
+
 	// The shared spoken preference — see `lib/spoken-rate.ts` for why it persists — and a
 	// rate changed in the persistent bar lands here too, so both surfaces stay in step.
 	useEffect(() => {
@@ -329,13 +364,15 @@ export default function SpokenPlayer({
 	// The landed `?t`, applied once the element has a duration to seek into, once —
 	// re-applied after a rate change or a stall it would be a second entry point, not one.
 	// (Bar-driven playback opens at it through `playTracks`' `startAt` instead — and
-	// a seek naming a moment starts the bar there, via seekTo above.)
+	// a seek naming a moment starts the bar there, via seekTo above.) The element's own
+	// duration gates this, never the Work's known length: a seek lands only when the
+	// media can accept one.
 	const [startApplied, setStartApplied] = useState(false);
 	useEffect(() => {
-		if (persistent || startApplied || startSeconds == null || !duration) return;
+		if (persistent || startApplied || startSeconds == null || !elDuration) return;
 		setStartApplied(true);
 		seekTo(startSeconds);
-	}, [persistent, duration, startSeconds, startApplied, seekTo]);
+	}, [persistent, elDuration, startSeconds, startApplied, seekTo]);
 
 	const skipBy = useCallback(
 		(seconds: number) => {
@@ -378,11 +415,12 @@ export default function SpokenPlayer({
 	if (spent && budget) return <PublicAccessWall budget={budget} />;
 
 	const skipCluster = (
-		<>
+		<div className="flex items-center gap-1">
 			<TransportButton
 				label={`Skip back ${SPOKEN_SKIP_BACK_SECONDS} seconds`}
 				icon={ArrowUturnLeftIcon}
 				onClick={() => skipBy(-SPOKEN_SKIP_BACK_SECONDS)}
+				size="lg"
 				badge={
 					<span className="absolute right-0 top-0 text-[8px] font-bold leading-none">
 						{SPOKEN_SKIP_BACK_SECONDS}
@@ -394,18 +432,20 @@ export default function SpokenPlayer({
 				icon={isPlaying ? PauseIcon : PlayIcon}
 				onClick={togglePlay}
 				tone="primary"
+				size="lg"
 			/>
 			<TransportButton
 				label={`Skip forward ${SPOKEN_SKIP_FORWARD_SECONDS} seconds`}
 				icon={ArrowUturnRightIcon}
 				onClick={() => skipBy(SPOKEN_SKIP_FORWARD_SECONDS)}
+				size="lg"
 				badge={
 					<span className="absolute right-0 top-0 text-[8px] font-bold leading-none">
 						{SPOKEN_SKIP_FORWARD_SECONDS}
 					</span>
 				}
 			/>
-		</>
+		</div>
 	);
 
 	if (stage) {
@@ -415,7 +455,7 @@ export default function SpokenPlayer({
 				ref={containerRef}
 				onKeyDown={onKeyDown}
 				data-testid="spoken-player"
-				className="flex h-full min-h-0 w-full flex-col gap-3 focus-visible:outline-primary/50 sm:gap-4"
+				className="flex h-full min-h-0 w-full flex-col gap-2 focus-visible:outline-primary/50 sm:gap-4"
 				tabIndex={-1}
 			>
 				{/* Bar-driven mode renders no element — the bar owns the one <audio>. */}
@@ -423,6 +463,10 @@ export default function SpokenPlayer({
 					// biome-ignore lint/a11y/useMediaCaption: Anthers has no caption tracks to offer yet — the `captions` roadmap entry. The element has no native controls; everything a person uses is the transport below.
 					<audio ref={audioRef} src={src} preload="metadata" />
 				)}
+
+				{/* What is playing: the Work's cover, its title and its creator, inside the
+				    stage rather than only in the byline under it. */}
+				<StageIdentity type="audio" title={title} creator={creator} thumbnail={thumbnail} />
 
 				{/* The hero: the waveform is the page's reading surface, filling the media
 				    frame's profile; the phone keeps the strip in the transport below. */}
@@ -440,19 +484,14 @@ export default function SpokenPlayer({
 				</div>
 
 				{/*
-				 * The transport, at the stage's foot: the skips, the rate the listener sets
-				 * once (the reason spoken does not share music's player), the times, and
-				 * the strip only on the phone.
+				 * The transport, at the stage's foot — the shared row (`StageTransport`),
+				 * with the play cluster centered between the times and this player's own
+				 * controls at the right: the rate the listener sets once (the reason spoken
+				 * does not share music's player), then volume. The waveform strip above it
+				 * is the phone's, where the hero does not stand.
 				 */}
-				<div className="flex w-full flex-wrap items-center gap-x-4 gap-y-3">
-					{skipCluster}
-					<span
-						className="min-w-[4rem] text-xs tabular-nums text-base-content/60"
-						data-testid="spoken-elapsed"
-					>
-						{formatTime(progress)}
-					</span>
-					<div className="min-w-[10rem] flex-1 sm:hidden">
+				<div className="flex w-full flex-col gap-2 sm:gap-3">
+					<div className="min-w-0 sm:hidden">
 						<SeekBar
 							position={progress}
 							duration={duration}
@@ -467,20 +506,22 @@ export default function SpokenPlayer({
 							}
 						/>
 					</div>
-					<div className="hidden flex-1 sm:block" />
-					<span
-						className="min-w-[4rem] text-right text-xs tabular-nums text-base-content/60"
-						data-testid="spoken-remaining"
-					>
-						{formatRemaining(progress, duration)}
-					</span>
-					<div className="flex items-center gap-1">
-						{/* The speed menu is shared with the persistent bar, so both read the same. */}
-						<SpeedMenu rate={rate} onRate={setRate} />
-						<div className="hidden sm:block">
-							<VolumeControl collapsible size="xs" />
-						</div>
-					</div>
+					<StageTransport
+						progress={progress}
+						duration={duration}
+						elapsedTestId="spoken-elapsed"
+						remainingTestId="spoken-remaining"
+						cluster={skipCluster}
+						controls={
+							<>
+								{/* The speed menu is shared with the persistent bar, so both read the same. */}
+								<SpeedMenu rate={rate} onRate={setRate} />
+								<div className="hidden sm:block">
+									<VolumeControl collapsible size="xs" />
+								</div>
+							</>
+						}
+					/>
 				</div>
 
 				{/* The creator's chapters, inside the transport — the list that answers "what

@@ -45,10 +45,14 @@
  *     A refund that moves money without a ledger row is the silent version of the
  *     gross-vs-net bug that cost ~$0.39 on every lone directed charge.
  *
- *   • **The cap counts refunds after DOWNLOAD, and only buyer-initiated ones.** A
- *     takedown or a defect refunds someone who may well have downloaded, and must
+ *   • **The cap counts refunds after DELIVERY, and only buyer-initiated ones.** A
+ *     takedown or a defect refunds someone who may well have received the Work, and must
  *     not consume the allowance they'd want for a purchase that was genuinely
- *     their own choice. `refund_initiator` is what keeps those apart.
+ *     their own choice. `refund_initiator` is what keeps those apart. "Delivered" is the
+ *     `downloaded_at` stamp, written the first time any full-content route hands the Work
+ *     over — downloading an asset, streaming audio or video, reading a page or a reflow
+ *     section, or opening a text or image Work — so a buyer who read or streamed is
+ *     counted exactly as one who pulled a file.
  *
  * Access revocation needs no code here: `resolveAccess` counts only `completed`
  * purchases, so flipping the status is what takes the unlock away.
@@ -56,11 +60,23 @@
 
 import { db } from "@anthers/db/client";
 import { badgeCharges, charitableLedger, purchases } from "@anthers/db/schema";
-import { REFUND_AUTO_CAP, REFUND_CAP_WINDOW_MONTHS } from "@anthers/shared/constants";
+import {
+	cents,
+	DISPUTE_FEE,
+	REFUND_AUTO_CAP,
+	REFUND_CAP_WINDOW_MONTHS,
+} from "@anthers/shared/constants";
 import Decimal from "decimal.js";
-import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
-import { createTransferReversal, issueRefund, paymentsConfigured } from "../lib/processor.js";
+import { and, asc, eq, gte, isNotNull, sql } from "drizzle-orm";
+import type Stripe from "stripe";
+import {
+	createTransferReversal,
+	issueRefund,
+	paymentsConfigured,
+	retrieveCharge,
+} from "../lib/processor.js";
 import { oweAccessReceipt } from "./access-receipts.js";
+import { recordEarlyFraudWarning } from "./disputes.js";
 import { recordNettingForRefund } from "./netting.js";
 import { type SaleCreditRefundState, settleSaleCreditOnRefund } from "./purchase-split.js";
 import { purchaseShares } from "./purchase-splits.js";
@@ -101,11 +117,12 @@ function capWindowStart(now: Date): Date {
 /**
  * How many automatic refunds this buyer has left.
  *
- * Counts only refunds that were **buyer-initiated** and **after download**, which
+ * Counts only refunds that were **buyer-initiated** and **after delivery**, which
  * is exactly the population the Terms describe: "refunds after download are
- * automatic for your first three in any twelve months". A refund of something
- * never downloaded is uncapped, because the bytes the cap exists to bound were
- * never sent.
+ * automatic for your first three in any twelve months". The stamp is `downloaded_at`,
+ * which every full-content route writes (download, stream or read — see the module
+ * docblock). A refund of something never delivered is uncapped, because the Work the
+ * cap exists to bound was never handed over.
  */
 export async function refundsAfterDownloadInWindow(
 	buyerId: number,
@@ -268,6 +285,11 @@ export async function refundPurchase(
 	 * so refunding it in full hands every cent back. The no-amount call is the
 	 * long-tested path for the overwhelmingly common case, and there is no reason to
 	 * move it onto a new one for symmetry's sake.
+	 *
+	 * 🚨 **A physical row's share includes its shipping.** `shippingAmount` is on top of
+	 * the goods price and is part of what the buyer paid for that line (and of what the
+	 * creator's earnings carry — the creator pays the carrier), so leaving it out of a
+	 * cart refund returns the goods and the tax while keeping the shipping.
 	 */
 	// 🚨 **A Badge line is a sibling too.** The test used to count only `purchases`, so a
 	// cart of one Work and one Badge looked like a lone purchase and the refund returned
@@ -287,7 +309,12 @@ export async function refundPurchase(
 	const siblingCount = purchaseSiblings.length + badgeSiblings.length;
 	const itemCents =
 		siblingCount > 1
-			? Math.round(new Decimal(purchase.amount).plus(purchase.salesTax).toNumber() * 100)
+			? new Decimal(purchase.amount)
+					.plus(purchase.shippingAmount ?? 0)
+					.plus(purchase.salesTax)
+					.times(100)
+					.toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+					.toNumber()
 			: undefined;
 
 	let refundId: string;
@@ -383,9 +410,11 @@ export async function refundPurchase(
  * exactly their earnings and never below zero, because the netting amount is the share's
  * own earnings and the netting ledger itself never bills.
  *
- * The netting is written only when the flip succeeds (not on `alreadyRefunded`), so the
- * row's own status predicate is the netting's latch against a double webhook delivery —
- * the same reason the shortfall books inside the same conditional.
+ * The status flip, the receipt owed, every netting row and the shortfall booking are one
+ * transaction: a failure after the flip rolls all of it back, leaving the purchase
+ * `completed` so Stripe's redelivery (or a retry of our route) settles it whole. The
+ * `alreadyRefunded` branch only repairs the receipt and books nothing, so a double
+ * delivery cannot duplicate the ledger or netting rows.
  */
 export async function settleRefundedPurchase(
 	purchase: Purchase,
@@ -407,75 +436,257 @@ export async function settleRefundedPurchase(
 ): Promise<RefundResult> {
 	const now = opts.now ?? new Date();
 
-	// Conditional on `completed`, so this is the idempotency latch: our own route
-	// and the webhook Stripe fires for the refund that route just made both run it, and
-	// only the first one writes.
-	const [updated] = await db
-		.update(purchases)
-		.set({
-			status: "refunded",
-			refundedAt: now,
-			refundInitiator: opts.initiator,
-			refundReason: opts.reason ?? null,
-			stripeRefundId: opts.stripeRefundId ?? null,
-			updatedAt: now,
-		})
-		.where(and(eq(purchases.id, purchase.id), eq(purchases.status, "completed")))
-		.returning();
+	return db.transaction(async (tx) => {
+		// Conditional on `completed`, so this is the idempotency latch: our own route
+		// and the webhook Stripe fires for the refund that route just made both run it,
+		// and only the first one writes.
+		const [updated] = await tx
+			.update(purchases)
+			.set({
+				status: "refunded",
+				refundedAt: now,
+				refundInitiator: opts.initiator,
+				refundReason: opts.reason ?? null,
+				stripeRefundId: opts.stripeRefundId ?? null,
+				updatedAt: now,
+			})
+			.where(and(eq(purchases.id, purchase.id), eq(purchases.status, "completed")))
+			.returning();
 
-	// The refund event is owed by the user's space whether this call settled the row or a
-	// previous one did: a redelivery is the repair path for an insert that failed after the
-	// money moved. `oweAccessReceipt` is idempotent on (purchase, kind).
-	if (!updated) {
-		await oweAccessReceipt(purchase.id, "refund");
-		return { ok: true, purchase, shortfall: new Decimal(0), alreadyRefunded: true };
-	}
-	await oweAccessReceipt(updated.id, "refund");
+		// The refund event is owed by the user's space whether this call settled the row or
+		// a previous one did; a redelivery still repairs a receipt missing from an older
+		// partial settle. `oweAccessReceipt` is idempotent on (purchase, kind).
+		if (!updated) {
+			await oweAccessReceipt(purchase.id, "refund", now, tx);
+			return { ok: true, purchase, shortfall: new Decimal(0), alreadyRefunded: true };
+		}
+		await oweAccessReceipt(updated.id, "refund", now, tx);
 
-	// Each owner's share that did not come back at Stripe is recovered from their later
-	// earnings instead, one netting row per owner so the ledger names who owes what. The
-	// refund id is the netting row's own identity, so a replayed or redelivered anything
-	// finds the row and changes nothing. Skipped for a share that never reached its owner
-	// (`creatorWasPaid` false): recovering money somebody never received is the one netting
-	// write that would bill the creator for a sale that paid them nothing.
-	for (const clawback of opts.clawbacks ?? []) {
-		if (clawback.reversed || !clawback.creatorWasPaid) continue;
-		await recordNettingForRefund(
-			updated,
-			opts.stripeRefundId ?? updated.stripeRefundId,
-			now,
-			clawback,
-		);
-	}
+		// Each owner's share that did not come back at Stripe is recovered from their later
+		// earnings instead, one netting row per owner so the ledger names who owes what. The
+		// refund id is the netting row's own identity, so a replayed or redelivered anything
+		// finds the row and changes nothing. Skipped for a share that never reached its owner
+		// (`creatorWasPaid` false): recovering money somebody never received is the one netting
+		// write that would bill the creator for a sale that paid them nothing.
+		for (const clawback of opts.clawbacks ?? []) {
+			if (clawback.reversed || !clawback.creatorWasPaid) continue;
+			await recordNettingForRefund(
+				updated,
+				opts.stripeRefundId ?? updated.stripeRefundId,
+				now,
+				clawback,
+				tx,
+			);
+		}
 
-	// The remainder absorbs what could not be recovered. Negative, because this is
-	// money leaving the charitable pool — the honest reason the Terms give for the
-	// cap, and it can only stay honest if the ledger records it. The
-	// shortfall is the sunk processing fee alone since the delivery column died —
-	// see `refundShortfall` — so the "and delivered bytes" clause has nothing to
-	// name any more.
-	const shortfall = refundShortfall(updated);
-	if (shortfall.greaterThan(0)) {
-		await db.insert(charitableLedger).values({
-			amount: shortfall.negated().toFixed(2),
-			purchaseId: updated.id,
-			description: `Refund shortfall (${opts.initiator}-initiated) — sunk card processing on purchase #${updated.id}`,
-		});
-	}
+		// The remainder absorbs what could not be recovered. Negative, because this is
+		// money leaving the charitable pool — the honest reason the Terms give for the
+		// cap, and it can only stay honest if the ledger records it. The
+		// shortfall is the sunk processing fee alone since the delivery column died —
+		// see `refundShortfall` — so the "and delivered bytes" clause has nothing to
+		// name any more.
+		const shortfall = refundShortfall(updated);
+		if (shortfall.greaterThan(0)) {
+			await tx.insert(charitableLedger).values({
+				amount: shortfall.negated().toFixed(2),
+				purchaseId: updated.id,
+				description: `Refund shortfall (${opts.initiator}-initiated) — sunk card processing on purchase #${updated.id}`,
+			});
+		}
 
-	return { ok: true, purchase: updated, shortfall, alreadyRefunded: false };
+		return { ok: true, purchase: updated, shortfall, alreadyRefunded: false };
+	});
+}
+
+/** One refund object as the webhook reads it off Stripe: its id and, when present, its amount in cents. */
+export interface ChargeRefundRef {
+	id: string;
+	amount?: number | null;
 }
 
 /**
- * Stamp the first time this buyer pulled the payload down, if they reached it
- * through a purchase of their own.
+ * Reconcile a PARTIAL refund on a charge against the purchases it paid.
  *
- * Best-effort and deliberately not awaited by the download route: a failure here
- * must never cost someone the file they paid for. The consequence of losing a
- * stamp is that a refund is treated as pre-download — generous to the buyer,
+ * `charge.refunded` fires for a partial refund with `refunded: false`. The webhook's whole
+ * branch handles the whole-charge case; this handles the reachable partial case: an
+ * operator refunds **one item's full amount** from the Stripe dashboard on a cart charge,
+ * so the money goes back for that item and its row must go `refunded` (revoking access,
+ * reversing that creator's share, booking the shortfall) while its siblings stay
+ * `completed`. Nothing in a charge names which item was meant, so the refund's own
+ * `amount` is the only evidence there is: a refund whose cents equal exactly one completed
+ * row's buyer total (goods + shipping + tax) settles that row, through the same
+ * `reverseCreatorShares` and `settleRefundedPurchase` the whole-charge branch and the
+ * route use. A refund that already names a row (`stripeRefundId`) is skipped — this is
+ * what keeps our own route's per-item refund event from matching an identical sibling.
+ *
+ * ⚠️ **A partial refund of PART of one item is not handled, and cannot be.** The refund
+ * model forbids it ("full refunds only" means full refunds of an item); settling it here
+ * would reverse the creator's whole share for a refund that returned only part of it —
+ * billing the creator for money the buyer never got back. An amount matching no row, or
+ * matching several (identical items), is logged as an operator action to settle by hand
+ * and left alone, so the money and the record never disagree silently.
+ *
+ * Returns the rows this call settled, for the caller's receipts. Idempotent: a redelivered
+ * event finds `stripeRefundId` on the row and settles nothing twice.
+ */
+export async function reconcilePartialRefund(
+	intentId: string,
+	refunds: readonly ChargeRefundRef[],
+	now: Date = new Date(),
+): Promise<Purchase[]> {
+	if (refunds.length === 0) return [];
+	const rows = await db
+		.select()
+		.from(purchases)
+		.where(eq(purchases.stripePaymentIntentId, intentId));
+	if (rows.length === 0) return [];
+
+	const settled: Purchase[] = [];
+	for (const refund of refunds) {
+		if (
+			typeof refund.amount !== "number" ||
+			!Number.isInteger(refund.amount) ||
+			refund.amount <= 0
+		) {
+			continue;
+		}
+		// Already accounted for by whichever door settled it.
+		if (rows.some((row) => row.stripeRefundId === refund.id)) continue;
+		const amountCents = new Decimal(refund.amount);
+		const matches = rows.filter(
+			(row) =>
+				row.status === "completed" &&
+				new Decimal(row.amount)
+					.plus(row.shippingAmount ?? 0)
+					.plus(row.salesTax)
+					.times(100)
+					.toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+					.equals(amountCents),
+		);
+		if (matches.length !== 1) {
+			console.error(
+				`partial refund ${refund.id} of ${refund.amount}¢ on charge ${intentId} matched ${matches.length} completed purchases — ${
+					matches.length === 0
+						? "a partial refund of part of an item is forbidden by the refund model; settle it by hand"
+						: "the amount is ambiguous between items; settle it by hand"
+				}`,
+			);
+			continue;
+		}
+		const [purchase] = matches;
+		if (!purchase) continue;
+		const saleCredits = await settleSaleCreditOnRefund(purchase.id);
+		const clawbacks = await reverseCreatorShares(purchase, { saleCredits });
+		const result = await settleRefundedPurchase(purchase, {
+			initiator: "platform",
+			reason: "Refunded at Stripe",
+			stripeRefundId: refund.id,
+			clawbacks,
+			now,
+		});
+		if (result.ok && !result.alreadyRefunded) settled.push(result.purchase);
+	}
+	return settled;
+}
+
+/** What one early fraud warning did, for the webhook's log and the tests. */
+export type EarlyFraudWarningOutcome = "refunded" | "flagged" | "ignored";
+
+/** The id half of a Stripe reference, which arrives as either a string or an object. */
+function stripeRefId(ref: string | { id: string } | null | undefined): string | null {
+	if (ref == null) return null;
+	return typeof ref === "string" ? ref : ref.id;
+}
+
+/**
+ * An early fraud warning, handled the way Parker decided on 2026-09-14: Anthers never
+ * contests a chargeback, and a warning on a small charge is refunded without anybody
+ * having to look.
+ *
+ * ⭐ **"Small" is the charge at or below `DISPUTE_FEE`** — Stripe's own dispute fee, and
+ * Stripe's own suggested point, because a refund costs the sunk card processing while a
+ * chargeback costs that fee and counts against the account whether or not anyone contests
+ * it. The refund goes through `refundPurchase`, platform-initiated: the buyer's automatic
+ * allowance is untouched, and each creator's share is reversed by exactly that reversal
+ * and no more.
+ *
+ * 🚨 **A cart refunds as a cart.** The warning is about the CHARGE, and a charge can
+ * carry several purchases (a cart) — every purchase on it is refunded, one
+ * `refundPurchase` call each, which names that item's own share (goods, shipping and
+ * tax) so each row settles and each share reverses exactly. The lookup is the whole
+ * branch's (`stripePaymentIntentId`), not `.limit(1)` on the first row.
+ *
+ * A warning on a charge ABOVE the line is not refunded: `recordEarlyFraudWarning` puts it
+ * on the admin dispute list with the `fraud-warning` flag for a person to decide, beside
+ * the dispute flags already there. The same is true of a charge with no purchase on it
+ * (a support charge, or one we cannot tie to a purchase): the automatic refund applies to
+ * a purchase charge, and anything outside it is a person's call rather than a guess. A
+ * non-actionable warning — Stripe marks one that has already been disputed or fully
+ * refunded — changes nothing.
+ *
+ * Idempotent from both directions: a redelivered warning finds the purchases `refunded`,
+ * so `refundPurchase` no-ops before any Stripe call (and its idempotency key is a second
+ * latch), and finds the attention row already recorded by the warning's own Stripe id.
+ */
+export async function handleEarlyFraudWarning(
+	warning: Stripe.Radar.EarlyFraudWarning,
+	now: Date = new Date(),
+): Promise<EarlyFraudWarningOutcome> {
+	// Non-actionable means Stripe has already seen the charge disputed or fully refunded;
+	// there is nothing left for a refund or a person to do.
+	if (!warning.actionable) return "ignored";
+
+	// The warning event carries the charge id, not the charge — and the amount decision
+	// turns on the charge's own cents, so read it through the processor boundary. The
+	// read is deliberately not caught: a transient failure fails the delivery and Stripe
+	// redelivers rather than deciding on a missing amount.
+	const charge =
+		typeof warning.charge === "object" ? warning.charge : await retrieveCharge(warning.charge, {});
+	if (!charge) throw new Error(`early fraud warning ${warning.id}: the charge could not be read`);
+
+	const intentId = stripeRefId(charge.payment_intent) ?? stripeRefId(warning.payment_intent);
+	const purchaseRows = intentId
+		? await db
+				.select()
+				.from(purchases)
+				.where(eq(purchases.stripePaymentIntentId, intentId))
+				.orderBy(asc(purchases.id))
+		: [];
+
+	if (purchaseRows.length > 0 && charge.amount <= cents(DISPUTE_FEE)) {
+		for (const purchase of purchaseRows) {
+			const result = await refundPurchase(purchase, {
+				initiator: "platform",
+				reason: "Early fraud warning",
+				now,
+			});
+			// A row that cannot refund (already disputed, still pending, Stripe refused)
+			// is logged rather than thrown: the other items on a cart still refund, and
+			// the refusal is a fact for a person to read rather than a delivery Stripe
+			// should retry forever.
+			if (!result.ok) {
+				console.error(
+					`early fraud warning ${warning.id}: purchase #${purchase.id} was not refunded (${result.code}): ${result.message}`,
+				);
+			}
+		}
+		return "refunded";
+	}
+
+	await recordEarlyFraudWarning(warning, charge);
+	return "flagged";
+}
+
+/**
+ * Stamp the first time this buyer received the Work's content, if they reached it
+ * through a purchase of their own — a download, a stream, a page read or a gallery.
+ *
+ * Best-effort and deliberately not awaited by the delivery routes: a failure here
+ * must never cost someone the Work they paid for. The consequence of losing a
+ * stamp is that a refund is treated as pre-delivery — generous to the buyer,
  * which is the right way for this to fail.
  *
- * Only the first download is recorded (`downloaded_at IS NULL` in the predicate);
+ * Only the first delivery is recorded (`downloaded_at IS NULL` in the predicate);
  * the column answers "has this been delivered at all", not "how often".
  */
 export async function markPurchaseDownloaded(

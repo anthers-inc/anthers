@@ -40,16 +40,17 @@ import { apiFetch, client } from "@anthers/web-shared/rpc";
 import { useSidebar } from "@anthers/web-shared/sidebar";
 import { sidebarRowClass } from "@anthers/web-shared/sidebar-row-class";
 import type { NotificationDeliveryMode } from "@anthers/web-shared/types";
-import { InformationCircleIcon } from "@heroicons/react/24/outline";
+import { Cog6ToothIcon, InformationCircleIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import BlueskyMark from "../components/auth/BlueskyMark";
+import TabHeader from "../components/layout/TabHeader";
 import MusicPlayerSection from "../components/settings/MusicPlayerSection";
 import ParentalControlsSection from "../components/settings/ParentalControlsSection";
 import PaymentInfoSection from "../components/settings/PaymentInfoSection";
 import { identityKind } from "../lib/identity-kind";
 import { isApplePlatform } from "../lib/platform";
-import { generateRecoveryKey, type RecoveryKeypair } from "../lib/recovery-key";
+import type { RecoveryKeypair } from "../lib/recovery-key";
 import {
 	setPreviewAudio,
 	setPreviewsEnabled,
@@ -117,7 +118,7 @@ function StartingTabSection() {
 	};
 
 	return (
-		<div className="card bg-base-200 mb-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mb-6">
 			<div className="card-body">
 				<h3 id="where-you-start" tabIndex={-1} className="card-title text-lg">
 					Where You Start
@@ -177,7 +178,7 @@ function DesktopHomeSection() {
 	};
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">When Anthers Opens</h3>
 				<p className="text-sm text-base-content/70">
@@ -206,11 +207,11 @@ function DesktopHomeSection() {
 							type="radio"
 							name="desktop-home"
 							className="radio radio-sm"
-							checked={home === "studio"}
-							onChange={() => choose("studio")}
+							checked={home === "creator"}
+							onChange={() => choose("creator")}
 						/>
 						<span className="label-text">
-							<span className="font-medium">The Studio</span>
+							<span className="font-medium">The Creator side</span>
 							<span className="block text-xs text-base-content/70">
 								Your Catalog, uploads and drafts
 							</span>
@@ -236,7 +237,7 @@ function MediaPlaySection() {
 	const audioHintId = useId();
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body">
 				<h3 id="media-play" tabIndex={-1} className="card-title text-lg">
 					Media &amp; Play
@@ -309,7 +310,7 @@ function MediaPlaySection() {
  * which survives navigation, instead of leaving it in the Work page's own player, which
  * dies on it. Account-level on purpose: where a person's playback lives is *how they
  * listen*, so it follows the account beside the theme and the nav order rather than this
- * browser — an embedded frame has no bar, and the Studio preview stays inline regardless.
+ * browser — an embedded frame has no bar, and the creator-side preview stays inline regardless.
  */
 function MiniPlayerSection() {
 	const { user, refreshUser } = useAuth();
@@ -337,7 +338,7 @@ function MiniPlayerSection() {
 	};
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body">
 				<h3 id="miniplayer" tabIndex={-1} className="card-title text-lg">
 					The Miniplayer
@@ -409,7 +410,7 @@ function DevicesSection() {
 	};
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Devices</h3>
 				<p className="text-sm text-base-content/70">
@@ -585,7 +586,7 @@ function RatingControlsSection() {
 			: "Save payment info in Account settings to unlock Adult content, or complete creator payouts.";
 
 	return (
-		<div className="card bg-base-200 mb-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mb-6">
 			<div className="card-body gap-4">
 				<div>
 					<h3 id="rating-controls" tabIndex={-1} className="card-title text-lg">
@@ -725,7 +726,7 @@ function ContentControlsSection() {
 	const { busy, error, setDisplay } = useContentDisplayWriter();
 
 	return (
-		<div className="card bg-base-200 mb-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mb-6">
 			<div className="card-body gap-4">
 				<div>
 					<h3 id="content-controls" tabIndex={-1} className="card-title text-lg">
@@ -959,7 +960,7 @@ function HiddenFromDiscoverySection() {
 	const rowClass = "flex items-center gap-3 py-3";
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body gap-4">
 				<div>
 					<h3 className="card-title text-lg">Hidden from Discovery</h3>
@@ -1146,7 +1147,7 @@ function BlockedSection() {
 	};
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body">
 				<h3 id="blocked-accounts" tabIndex={-1} className="card-title text-lg">
 					Blocked Accounts
@@ -1313,7 +1314,7 @@ function IdentitySection() {
  */
 function IdentityCheckingCard() {
 	return (
-		<div className="card bg-base-200">
+		<div className="card bg-base-200 ring-1 ring-base-content/5">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Your Identity</h3>
 				<p className="text-sm text-base-content/70">Checking how this identity is set up…</p>
@@ -1331,7 +1332,7 @@ function IdentityCheckingCard() {
  */
 function IdentityUnavailableCard({ message, onRetry }: { message: string; onRetry: () => void }) {
 	return (
-		<div className="card bg-base-200">
+		<div className="card bg-base-200 ring-1 ring-base-content/5">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Your Identity</h3>
 				<p className="text-sm text-base-content/70">
@@ -1347,7 +1348,7 @@ function IdentityUnavailableCard({ message, onRetry }: { message: string; onRetr
 /** The recovery-key card while its first read is in flight. */
 function RecoveryKeyCheckingCard() {
 	return (
-		<div className="card bg-base-200">
+		<div className="card bg-base-200 ring-1 ring-base-content/5">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Your Recovery Key</h3>
 				<p className="text-sm text-base-content/70">Checking whether you hold a recovery key…</p>
@@ -1370,7 +1371,7 @@ function RecoveryKeyUnavailableCard({
 	onRetry: () => void;
 }) {
 	return (
-		<div className="card bg-base-200">
+		<div className="card bg-base-200 ring-1 ring-base-content/5">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Your Recovery Key</h3>
 				<p className="text-sm text-base-content/70">
@@ -1446,7 +1447,7 @@ function IdentityServerCard({
 	}
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Your Identity Server</h3>
 
@@ -1710,7 +1711,7 @@ function HostedPasswordForm({ handle }: { handle: string }) {
  * Works, posts and projects Anthers published out of the repository *before* it revokes, because
  * deleting a record needs the permission being returned, and revoking an OAuth session ends every
  * write rather than only publishing. The confirmation that says both halves is
- * `AtprotoDisconnect`, shared with the Studio's ATProto tab so the two surfaces cannot describe
+ * `AtprotoDisconnect`, shared with the creator side's ATProto tab so the two surfaces cannot describe
  * the same action differently.
  *
  * ⚠️ **A hosted identity sees no card.** `hosted_accounts` answers that in `route`, and there is
@@ -1744,7 +1745,7 @@ function ConnectedAppsCard() {
 	};
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Connected Apps</h3>
 				<p className="text-sm text-base-content/70">
@@ -1858,7 +1859,7 @@ function DomainHandleCard({ handle, did }: { handle: string; did: string }) {
 	};
 
 	return (
-		<div className="card bg-base-200">
+		<div className="card bg-base-200 ring-1 ring-base-content/5">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Use a Domain You Own</h3>
 
@@ -1981,6 +1982,9 @@ function RecoveryKeyCard({
 	const begin = async () => {
 		setError(null);
 		setBusy(true);
+		// The secp256k1 key generator is only needed on this press, so fetch it alongside
+		// the request rather than carrying it in every Settings visit.
+		const keyModule = import("../lib/recovery-key");
 		try {
 			const res = await client.api.atproto["recovery-key"].request.$post();
 			const body = await res.json();
@@ -1988,6 +1992,7 @@ function RecoveryKeyCard({
 				setError(body.error);
 				return;
 			}
+			const { generateRecoveryKey } = await keyModule;
 			setPair(generateRecoveryKey());
 		} catch {
 			setError("Couldn't reach Anthers. Please try again.");
@@ -2024,7 +2029,7 @@ function RecoveryKeyCard({
 
 	if (state.didKey) {
 		return (
-			<div className="card bg-base-200">
+			<div className="card bg-base-200 ring-1 ring-base-content/5">
 				<div className="card-body">
 					<h3 className="card-title text-lg">Your Recovery Key</h3>
 					<div className="flex items-center gap-2">
@@ -2051,7 +2056,7 @@ function RecoveryKeyCard({
 	}
 
 	return (
-		<div className="card bg-base-200">
+		<div className="card bg-base-200 ring-1 ring-base-content/5">
 			<div className="card-body">
 				<h3 className="card-title text-lg">A Recovery Key</h3>
 
@@ -2162,7 +2167,7 @@ function AnthersHandleCard({
 }) {
 	const { user } = useAuth();
 	return (
-		<div className="card bg-base-200">
+		<div className="card bg-base-200 ring-1 ring-base-content/5">
 			<div className="card-body">
 				<h3 className="card-title text-lg">Your Anthers Handle</h3>
 
@@ -2198,12 +2203,12 @@ function AnthersHandleCard({
  * without its identity, and swapping it for another is not built.
  *
  * ⚠️ **The copy is easy to overclaim.** It names the identity and what it is for, and says
- * nothing about what Anthers publishes into it — that is the Studio's publishing card. The
+ * nothing about what Anthers publishes into it — that is the creator side's publishing card. The
  * framing has drifted onto pages it did not belong on before, so the copy stays here.
  */
 function BroughtIdentityCard({ handle, did }: { handle: string; did: string }) {
 	return (
-		<div className="card bg-base-200">
+		<div className="card bg-base-200 ring-1 ring-base-content/5">
 			<div className="card-body">
 				<h3 className="card-title text-lg">
 					<BlueskyMark />
@@ -2353,7 +2358,7 @@ function NotificationsSection() {
 	};
 
 	return (
-		<div className="card bg-base-200 mb-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mb-6">
 			<div className="card-body">
 				<h3 id="notifications" tabIndex={-1} className="card-title text-lg">
 					Notifications
@@ -2594,7 +2599,7 @@ function DataSection() {
 	}, [identityReady, p?.hasRecentExport]);
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body">
 				<h3 id="your-data" tabIndex={-1} className="card-title text-lg">
 					Your Data
@@ -2872,7 +2877,7 @@ export default function SettingsPage() {
 	/**
 	 * The active tab. Defaults to Account.
 	 *
-	 * ⚠️ **`?creator=1` is an inbound redirect from `StudioAuthGate`, not a tab.** It
+	 * ⚠️ **`?creator=1` is an inbound redirect from `CreatorAuthGate`, not a tab.** It
 	 * asks for the toggle it names, which now lives on the Account tab, so the param
 	 * swaps itself for `tab=account` on arrival rather than fighting the tab bar.
 	 */
@@ -2895,9 +2900,9 @@ export default function SettingsPage() {
 	}, [settingsParams, setSettingsParams]);
 
 	/**
-	 * Somebody the Studio's gate sent here, rather than somebody who came to change a setting.
+	 * Somebody the creator side's gate sent here, rather than somebody who came to change a setting.
 	 *
-	 * ⚠️ **The redirect was right and silent.** `StudioAuthGate` bounces a signed-in
+	 * ⚠️ **The redirect was right and silent.** `CreatorAuthGate` bounces a signed-in
 	 * non-creator to this page because creator mode is enabled here — but arriving with no
 	 * explanation reads as a dead end, and this page has a dozen switches, only one of which
 	 * is the one they wanted. Gone as soon as they turn it on, so it never becomes furniture.
@@ -2906,7 +2911,7 @@ export default function SettingsPage() {
 	 * immediately (the effect below), so a live re-read of the param would un-explain the
 	 * visit the moment the effect ran.
 	 */
-	const [sentFromStudio] = useState(
+	const [sentFromCreator] = useState(
 		() => settingsParams.get("creator") === "1" && !user?.creatorMode,
 	);
 
@@ -3009,7 +3014,7 @@ export default function SettingsPage() {
 			await refreshUser();
 
 			// ⭐ **Setting up to publish is the moment to ask for the one permission publishing
-			// needs**, rather than leaving it as a switch to discover in the Studio later. This is
+			// needs**, rather than leaving it as a switch to discover on the creator side later. This is
 			// how permissions work everywhere else: you authorize an application for what it does
 			// when you connect it, and then stop thinking about it.
 			if (checked && (await handOverToPublishingGrant())) return;
@@ -3077,7 +3082,11 @@ export default function SettingsPage() {
 	// `whitespace-normal` to let them wrap.
 	return (
 		<div className="max-w-3xl mx-auto px-4 py-8">
-			<h1 className="text-2xl font-bold mb-6">Settings</h1>
+			<TabHeader
+				icon={Cog6ToothIcon}
+				title="Settings"
+				subtitle="How your account behaves, what this browser remembers, and the content you choose to see."
+			/>
 
 			{/* The section selector at narrow widths and in the desktop rail, where the sidebar
 			    list is a drawer or has no labels. One labeled control, the same sections the
@@ -3123,12 +3132,12 @@ export default function SettingsPage() {
 				</div>
 			)}
 
-			{sentFromStudio && !creatorMode && (
+			{sentFromCreator && !creatorMode && (
 				<div className="alert alert-info mb-4">
 					<span>
 						{user && !user.emailVerified
-							? "The Studio is for creators, but creator mode needs a confirmed email address. The address on this account is not confirmed yet."
-							: "The Studio is for creators, so we brought you here. Turn on creator mode below and it opens."}
+							? "The Creator side is for creators, but creator mode needs a confirmed email address. The address on this account is not confirmed yet."
+							: "The Creator side is for creators, so we brought you here. Turn on creator mode below and it opens."}
 					</span>
 				</div>
 			)}
@@ -3144,7 +3153,7 @@ export default function SettingsPage() {
 
 					{/* Creator mode toggle */}
 					<div
-						className={`card mb-6 ${sentFromStudio && !creatorMode ? "bg-base-200 ring-2 ring-info" : "bg-base-200"}`}
+						className={`card mb-6 ${sentFromCreator && !creatorMode ? "bg-base-200 ring-2 ring-info" : "bg-base-200"}`}
 					>
 						<div className="card-body">
 							{/* The heading is the anchor rather than the toggle: the toggle is disabled
@@ -3194,7 +3203,7 @@ export default function SettingsPage() {
 
 					{/* Records the account keeps, not preferences: the support page and the
 					    receipts. Settings links to them rather than carrying them. */}
-					<div className="card bg-base-200 mb-6">
+					<div className="card bg-base-200 ring-1 ring-base-content/5 mb-6">
 						<div className="card-body">
 							<h3 className="card-title text-lg">Support and Records</h3>
 							<p className="text-sm text-base-content/70">
@@ -3256,7 +3265,7 @@ export default function SettingsPage() {
 					{/* The account's identity on the network — issued here, or brought from elsewhere. */}
 					<IdentitySection />
 
-					{/* Signed-in devices — revocation for browsers and the desktop Studio. */}
+					{/* Signed-in devices — revocation for browsers and the desktop creator side. */}
 					<DevicesSection />
 				</div>
 			)}
@@ -3495,14 +3504,6 @@ function KeyboardShortcutsSection() {
 			label: "Toggle the sidebar",
 			hint: "Collapses it to its rail on a wide screen, and closes the drawer over the page on a phone.",
 		},
-		previousRecipe: {
-			label: "Previous recipe",
-			hint: "Steps back through Discovery's recipes, wrapping from the first to the last.",
-		},
-		nextRecipe: {
-			label: "Next recipe",
-			hint: "Steps forward through Discovery's recipes, wrapping from the last to the first.",
-		},
 		fullscreen: {
 			label: "Full screen",
 			hint: "Hands the work the whole monitor through the browser's own full-screen mode.",
@@ -3514,7 +3515,7 @@ function KeyboardShortcutsSection() {
 	};
 
 	return (
-		<div className="card bg-base-200 mt-6">
+		<div className="card bg-base-200 ring-1 ring-base-content/5 mt-6">
 			<div className="card-body">
 				<h3 id="keyboard-shortcuts" tabIndex={-1} className="card-title text-lg">
 					Keyboard Shortcuts

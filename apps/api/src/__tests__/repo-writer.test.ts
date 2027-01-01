@@ -34,8 +34,9 @@ let grantedScope = "";
 let restoreFails = false;
 /** How many times the OAuth route asked for a session. */
 let restored = 0;
-/** Every XRPC call the OAuth-backed writer made. */
+/** Every XRPC call the OAuth-backed writer made, with its request init. */
 const handled: string[] = [];
+const handledInits: Array<RequestInit | undefined> = [];
 const dids: string[] = [];
 
 beforeAll(() => {
@@ -46,8 +47,9 @@ beforeAll(() => {
 			return {
 				did,
 				getTokenInfo: async () => ({ aud: "http://localhost:2584", scope: grantedScope }),
-				fetchHandler: async (path: string) => {
+				fetchHandler: async (path: string, init?: RequestInit) => {
 					handled.push(path);
+					handledInits.push(init);
 					return new Response("{}");
 				},
 			};
@@ -86,6 +88,7 @@ async function account(
 function reset(): void {
 	restored = 0;
 	handled.length = 0;
+	handledInits.length = 0;
 	restoreFails = false;
 	grantedScope = GRANTED;
 }
@@ -112,6 +115,8 @@ describe("an account with a recorded grant", () => {
 		expect(restored).toBe(1);
 		if (opened.writer) await opened.writer.deleteRecord(WORK_COLLECTION, "3kexample");
 		expect(handled).toEqual(["/xrpc/com.atproto.repo.deleteRecord"]);
+		// A repository write carries its own timeout signal so a stalled PDS cannot hold a job lane.
+		expect(handledInits[0]?.signal).toBeInstanceOf(AbortSignal);
 	});
 
 	it("respects a grant that does not cover what is being written", async () => {

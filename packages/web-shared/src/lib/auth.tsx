@@ -2,7 +2,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { awaitSignIn, beginSignIn, deviceLabel, isNative } from "./desktop";
 import { refreshPublishingState } from "./publishing";
-import { client, nativeRuntime } from "./rpc";
+import { clearShellSession, client, nativeRuntime } from "./rpc";
 import { applyTheme, storeTheme, type Theme, themeForValue } from "./theme";
 
 /**
@@ -33,7 +33,7 @@ export interface User {
 	 * Whether this account is a creator — completed creator setup, answered on the server by
 	 * `services/creator-standing` and never written by a client.
 	 *
-	 * ⚠️ **Not the same claim as `creatorMode`.** Mode says the person turned the Studio on;
+	 * ⚠️ **Not the same claim as `creatorMode`.** Mode says the person turned the creator side on;
 	 * this says they finished setting it up.
 	 */
 	isCreator: boolean;
@@ -51,6 +51,7 @@ export interface User {
 	bannerImageCrop?: import("@anthers/shared/image-frame").ImageCrop | null;
 	websiteUrl: string | null;
 	location: string | null;
+	profileLayout?: import("@anthers/shared/profile-layout").ProfileLayoutDocument | null;
 	emailVerified: boolean | null;
 	themePreference: Theme | null;
 	/**
@@ -97,7 +98,7 @@ export interface User {
 	 * whether one exists.
 	 */
 	readerChecklistDismissedAt: string | null;
-	/** The same, for the creator follow-up checklist on the Studio's Works page. */
+	/** The same, for the creator follow-up checklist on the creator side's Works page. */
 	creatorChecklistDismissedAt: string | null;
 	/** Every account holds exactly one ATProto identity, so it is always present. */
 	atprotoDid: string;
@@ -185,7 +186,7 @@ interface AuthContextValue {
 	 * hand over read access to their email address.
 	 */
 	signUpWithBluesky: (handle: string, next?: string | null) => Promise<void>;
-	/** `next` is where to land afterwards; without it the round trip ends on Studio settings. */
+	/** `next` is where to land afterwards; without it the round trip ends on Creator Settings. */
 	grantPublishing: (next?: string) => Promise<void>;
 	refreshUser: () => Promise<void>;
 }
@@ -245,9 +246,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 		// app's real page replaces. The token went with it, the page asked "who am I" without
 		// one, and a perfectly good session rendered as a signed-out app. Pulling on boot
 		// cannot be mistimed: this page is the one that exists.
+		//
+		// ⚠️ **Only an older Android shell that has no transport needs this pull.** A holding
+		// shell supplies `fetch` and keeps the session natively, so asking for `session_token`
+		// would hand the token into JavaScript for no reason; its `refreshUser` goes through
+		// the transport and already carries the bearer.
 		void (async () => {
 			const native = nativeRuntime();
-			if (native?.platform === "android") {
+			if (native?.platform === "android" && !native.fetch) {
 				try {
 					const { invoke } = await import("@tauri-apps/api/core");
 					const token = await invoke<string | null>("session_token");
@@ -276,6 +282,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 			const body = (await res.json().catch(() => null)) as { error?: string } | null;
 			throw new Error(body?.error ?? "Couldn't sign out. Try again.");
 		}
+		// Only after the server confirms: the sign-out request itself rides the shell's
+		// session, and a refused or unreachable sign-out keeps the local session as before.
+		// Now end the shell's stored credential too, best-effort, so nothing native outlives
+		// the sign-out.
+		await clearShellSession();
 		setUser(null);
 	}, []);
 
@@ -300,6 +311,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 				throw new Error(await errorText(res, fallback));
 			}
 			const { authorization_url } = (await res.json()) as { authorization_url: string };
+			// Signing in as another account (login or signup) ends any shell-held session
+			// before leaving for the identity server, so the previous account's credential
+			// does not survive the switch. A publishing grant stays on the same account and
+			// keeps its session. Best-effort: a browser has no shell to clear.
+			if (json.intent !== "publish") await clearShellSession();
 			window.location.href = authorization_url;
 		},
 		[],

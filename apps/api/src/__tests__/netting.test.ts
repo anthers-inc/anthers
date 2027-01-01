@@ -52,7 +52,7 @@ import {
 	disputes,
 	purchases,
 } from "@anthers/db/schema";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray } from "drizzle-orm";
 import type Stripe from "stripe";
 import StripeSdk from "stripe";
 import app from "../index";
@@ -71,6 +71,30 @@ import { insertWork } from "./work-fixtures.js";
 
 // Every account this suite creates is taken back afterward, on success or failure.
 purgeAccountsCreatedHere();
+
+/**
+ * High-water marks for the children that outlive the account purge in id only.
+ *
+ * `purgeAccountsCreatedHere` runs before this file's teardown, and its deletes set
+ * `creator_id`/`purchase_id`/`dispute_id` to null — so the rows can only be found by the
+ * serial ids above these marks, never by the columns they pointed at.
+ */
+const water = (async () => {
+	const [n, t, d] = await Promise.all([
+		db
+			.select({ id: creatorNettings.id })
+			.from(creatorNettings)
+			.orderBy(desc(creatorNettings.id))
+			.limit(1),
+		db
+			.select({ id: creatorTransfers.id })
+			.from(creatorTransfers)
+			.orderBy(desc(creatorTransfers.id))
+			.limit(1),
+		db.select({ id: disputes.id }).from(disputes).orderBy(desc(disputes.id)).limit(1),
+	]);
+	return { nettings: n[0]?.id ?? 0, transfers: t[0]?.id ?? 0, disputes: d[0]?.id ?? 0 };
+})();
 
 const testFetch = app.fetch;
 const WEBHOOK_SECRET = "whsec_test_secret_for_netting_signatures";
@@ -284,40 +308,26 @@ afterAll(async () => {
 	if (previousWebhookSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
 	else process.env.STRIPE_WEBHOOK_SECRET = previousWebhookSecret;
 
-	// This suite's dispute rows are swept with the accounts — `disputes.user_id` is
-	// `set null`, so purging the accounts would orphan them, and an orphaned dispute lands
-	// in the admin panel's trailing window where it breaks the standing suite's
-	// `before + 1` count (a leak this suite shipped and the suite scheduling hid until
-	// the billing pass shifted the timing). Every insert here uses a `dp_`-prefixed
-	// synthetic id, so the sweep is keyed on the prefix rather than a high-water mark.
-	await db.delete(disputes).where(sql`${disputes.stripeDisputeId} LIKE 'dp\_%'`);
-
-	// The netting rows outlive their accounts by design (set-null creator), so they are
-	// swept by creator before the accounts — the same shape the transfer suite's teardown
-	// follows, in dependency order: applications, nettings, coverage, transfers. Scoped to
-	// this suite's creators rather than the whole table, because the session's database is
-	// shared with every other suite in the run.
-	if (madeUserIds.length > 0) {
-		const ours = await db
-			.select({ id: creatorNettings.id })
-			.from(creatorNettings)
-			.where(inArray(creatorNettings.creatorId, madeUserIds));
-		if (ours.length > 0) {
-			await db.delete(creatorNettingApplications).where(
-				inArray(
-					creatorNettingApplications.nettingId,
-					ours.map((o) => o.id),
-				),
-			);
-			await db.delete(creatorNettings).where(inArray(creatorNettings.creatorId, madeUserIds));
-		}
-	}
-	if (madeTransferIds.length > 0) {
-		await db
-			.delete(creatorTransferCredits)
-			.where(inArray(creatorTransferCredits.transferId, madeTransferIds));
-		await db.delete(creatorTransfers).where(inArray(creatorTransfers.id, madeTransferIds));
-	}
+	const mark = await water;
+	// These rows outlive their accounts by design (set-null columns), and the account purge
+	// ran first, so every child above the marks is found by id rather than by a column the
+	// purge has already nulled. Deleting a netting cascades its applications.
+	await db.delete(creatorNettings).where(gt(creatorNettings.id, mark.nettings));
+	// Disputes too: `disputes.user_id` is `set null` and an orphaned dispute lands in the
+	// admin panel's trailing window where it breaks another suite's count.
+	await db.delete(disputes).where(gt(disputes.id, mark.disputes));
+	await db
+		.delete(creatorTransferCredits)
+		.where(
+			inArray(
+				creatorTransferCredits.transferId,
+				db
+					.select({ id: creatorTransfers.id })
+					.from(creatorTransfers)
+					.where(gt(creatorTransfers.id, mark.transfers)),
+			),
+		);
+	await db.delete(creatorTransfers).where(gt(creatorTransfers.id, mark.transfers));
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -376,6 +386,65 @@ describe("writing netting rows", () => {
 			.from(creatorNettings)
 			.where(eq(creatorNettings.creatorId, creatorId));
 		expect(reversed.reversedAt).not.toBeNull();
+	});
+
+	it("🚨 a basket dispute nets EVERY purchase on the charge, one row per creator", async () => {
+		// A cart puts several purchases on one PaymentIntent, and the chargeback takes the
+		// whole charge — every creator's share moved out at completion, so every creator's
+		// share is unrecovered. The dispute row links one purchase (its single column); the
+		// netting must cover all of them, with a creator's two purchases summed into the
+		// one (dispute, creator) row the ledger allows.
+		const { userId: firstCreatorId } = await makeCreator();
+		const { userId: secondCreatorId } = await makeCreator();
+		const buyer = await createAccount(`${tag}_buyer_basket`);
+		madeUserIds.push(buyer.userId);
+		const firstWork = await insertWork({
+			creatorId: firstCreatorId,
+			type: "game",
+			title: `Basket work A ${uid()}`,
+		});
+		const secondWork = await insertWork({
+			creatorId: secondCreatorId,
+			type: "game",
+			title: `Basket work B ${uid()}`,
+		});
+		const intentId = `pi_${uid()}`;
+		const first = await completedPurchase(firstCreatorId, buyer.userId, firstWork.id, "4.55");
+		const second = await completedPurchase(secondCreatorId, buyer.userId, secondWork.id, "3.00");
+		const third = await completedPurchase(firstCreatorId, buyer.userId, firstWork.id, "2.00");
+		for (const row of [first, second, third]) {
+			await db
+				.update(purchases)
+				.set({ stripePaymentIntentId: intentId })
+				.where(eq(purchases.id, row.id));
+		}
+
+		const dispute = {
+			id: `dp_${uid()}`,
+			object: "dispute",
+			amount: 1000,
+			charge: `ch_${uid()}`,
+			created: Math.floor(Date.now() / 1000),
+			currency: "usd",
+			payment_intent: intentId,
+			reason: "fraudulent",
+			status: "needs_response",
+			evidence_details: { due_by: 1_800_000_000 },
+		};
+		expect((await sendWebhook(stripeEvent("charge.dispute.created", dispute))).status).toBe(200);
+
+		const [disputeRow] = await db
+			.select()
+			.from(disputes)
+			.where(eq(disputes.stripeDisputeId, dispute.id));
+		const rows = await db
+			.select()
+			.from(creatorNettings)
+			.where(eq(creatorNettings.disputeId, disputeRow.id));
+		expect(rows).toHaveLength(2);
+		const byCreator = new Map(rows.map((r) => [r.creatorId, r.amount] as const));
+		expect(byCreator.get(firstCreatorId)).toBe("6.55");
+		expect(byCreator.get(secondCreatorId)).toBe("3.00");
 	});
 
 	it("🚨 a dispute on a purchase nets the row's EARNINGS, not the buyer's charge", async () => {

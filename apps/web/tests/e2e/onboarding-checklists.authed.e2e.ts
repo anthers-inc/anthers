@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * The two onboarding checklists in the browser: the user's floating in the shell's
- * lower-right corner, and the creator's on the Studio's Works page.
+ * lower-right corner, and the creator's on the creator side's Works page.
  *
  * 🚨 **What this spec pins is the vocabulary and the whole loop.** Both cards are the same
  * floating `SetupChecklist` the Work page already uses: expanded on arrival, collapsible to
@@ -10,7 +10,7 @@
  * a card kept away in `localStorage` would pass the click and fail here.
  *
  * ⚠️ **Both cards are page-scoped, and that is part of the rule.** The user's belongs to
- * Discovery, the page a session starts on, and the creator's to the Studio's Works page;
+ * Discovery, the page a session starts on, and the creator's to the creator side's Works page;
  * neither follows a person onto a Work, the cart or a player, where an overlay would sit on
  * somebody else's controls. The Library absence below is the user half of that. The
  * accounts are throwaways made with `db:local-account`, so neither card is meeting state
@@ -109,7 +109,7 @@ test.describe("the onboarding checklists", () => {
 		// The vocabulary's own gesture — the card folds into the round button and back.
 		await page.getByRole("button", { name: "Collapse the Getting Around Anthers" }).click();
 		const collapsed = page.getByRole("button", {
-			name: "Open the Getting Around Anthers: 0 of 4 done",
+			name: "Open the Getting Around Anthers: 0/4 done",
 		});
 		await expect(collapsed).toBeVisible();
 		await collapsed.click();
@@ -139,12 +139,19 @@ test.describe("the onboarding checklists", () => {
 		await enablePayoutsFor(creator.id);
 		await signInAs(page, creator.id, "anthers e2e first steps");
 
-		await page.goto("/studio/works");
+		await page.goto("/creator/works");
 
 		const card = page.getByRole("region", { name: "Creator First Steps" });
 		await expect(card).toBeVisible();
-		await expect(card.getByText("0 of 5 done")).toBeVisible();
-		await expect(card.getByRole("listitem")).toHaveCount(5);
+		await expect(card.getByText("0 of 6 done")).toBeVisible();
+		await expect(card.getByRole("listitem")).toHaveCount(6);
+		await expect(card.getByRole("link", { name: "Set up your profile page" })).toHaveAttribute(
+			"href",
+			expect.stringContaining("?edit=1"),
+		);
+		await expect(
+			card.getByText("Set up Badges as monthly support tiers for your fans"),
+		).toBeVisible();
 		// The guide leaves the app for the walkthrough that covers the whole path.
 		await expect(card.getByRole("link", { name: "Follow the full walkthrough" })).toHaveAttribute(
 			"href",
@@ -156,10 +163,10 @@ test.describe("the onboarding checklists", () => {
 		// The same collapse gesture as the user's card.
 		await page.getByRole("button", { name: "Collapse the Creator First Steps" }).click();
 		await expect(
-			page.getByRole("button", { name: "Open the Creator First Steps: 0 of 5 done" }),
+			page.getByRole("button", { name: "Open the Creator First Steps: 0/6 done" }),
 		).toBeVisible();
 
-		await page.getByRole("button", { name: "Open the Creator First Steps: 0 of 5 done" }).click();
+		await page.getByRole("button", { name: "Open the Creator First Steps: 0/6 done" }).click();
 
 		const dismissed = page.waitForResponse(
 			(res) =>
@@ -172,5 +179,34 @@ test.describe("the onboarding checklists", () => {
 
 		await page.reload();
 		await expect(page.getByRole("region", { name: "Creator First Steps" })).toHaveCount(0);
+	});
+
+	test("a phone meets the checklist folded, and the drawer clears it", async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		const reader = await makeAccount(`e2e_phone_orientation_${stamp}`);
+		created.push(reader.id);
+		await signInAs(page, reader.id, "anthers e2e phone orientation");
+
+		await page.goto("/discovery");
+		const card = page.getByRole("region", { name: "Getting Around Anthers" });
+		// A phone starts with the card folded to its corner button rather than under a 20rem
+		// card that covers most of the page.
+		await expect(card).toHaveCount(0);
+		const pill = page.getByRole("button", {
+			name: "Open the Getting Around Anthers: 0/4 done",
+		});
+		await expect(pill).toBeVisible();
+
+		await pill.click();
+		await expect(card).toBeVisible();
+
+		// The drawer takes over the screen it opens over; the checklist does not paint above it.
+		await page.getByRole("button", { name: "Toggle sidebar" }).click();
+		await expect(page.getByRole("button", { name: "Close sidebar" })).toBeVisible();
+		await expect(card).toHaveCount(0);
+		await page
+			.getByRole("button", { name: "Close sidebar" })
+			.click({ position: { x: 350, y: 300 } });
+		await expect(card).toBeVisible();
 	});
 });

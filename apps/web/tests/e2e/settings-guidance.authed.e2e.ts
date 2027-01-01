@@ -3,7 +3,7 @@
  * Guidance sits beside the decision, and arrival notices leave once they are answered.
  *
  * The review found long protocol and computation notes in front of the controls they explain,
- * a Creator Settings paragraph that repeated the tab list, a Studio arrival notice that stayed
+ * a Creator Settings paragraph that repeated the tab list, a creator-side arrival notice that stayed
  * after creator mode was on, and a Badge checkout return that announced success on the
  * parameter's presence rather than on the account it refreshed.
  */
@@ -79,7 +79,9 @@ async function mockBadgeReads(page: Page, paid: () => boolean) {
 	);
 }
 
-test("a Studio arrival stops explaining the toggle once the toggle is on", async ({ page }) => {
+test("a creator-side arrival stops explaining the toggle once the toggle is on", async ({
+	page,
+}) => {
 	let creatorMode = false;
 	await page.route("**/api/auth/me", async (route) => {
 		if (route.request().method() !== "GET") return route.fallback();
@@ -100,7 +102,7 @@ test("a Studio arrival stops explaining the toggle once the toggle is on", async
 	);
 
 	await page.goto("/settings?creator=1");
-	const notice = page.getByText(/The Studio is for creators, so we brought you here/);
+	const notice = page.getByText(/The Creator side is for creators, so we brought you here/);
 	await expect(notice).toBeVisible();
 	await expect(page).toHaveURL(/\/settings\?tab=account$/);
 
@@ -175,11 +177,11 @@ test("Creator Settings drops the tour and folds the Atmosphere note away", async
 		}),
 	);
 
-	await page.goto("/studio/settings?tab=communications");
+	await page.goto("/creator/settings?tab=communications");
 	await expect(page.getByRole("heading", { name: "Creator Settings" })).toBeVisible();
 	await expect(page.getByText(/Earnings live on Payments/)).toHaveCount(0);
 
-	await page.goto("/studio/settings?tab=atproto");
+	await page.goto("/creator/settings?tab=atproto");
 	await expect(page.getByRole("heading", { name: "Your ATProto Connection" })).toBeVisible();
 	const atmosphere = page.getByText(/an open format for social data/);
 	await expect(atmosphere).not.toBeVisible();

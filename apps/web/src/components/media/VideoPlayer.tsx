@@ -20,17 +20,27 @@
  */
 
 import type { WorkChapter } from "@anthers/shared/chapters";
+import { EASE_SETTLE, MOTION, useReducedMotion } from "@anthers/web-shared/motion";
 import { apiFetch } from "@anthers/web-shared/rpc";
 import type { WorkCaptionTrack } from "@anthers/web-shared/types";
+import Appear from "@anthers/web-shared/ui/Appear";
 import { PlayIcon } from "@heroicons/react/24/solid";
 import type HlsInstance from "hls.js";
-import { type MutableRefObject, useCallback, useEffect, useRef, useState } from "react";
+import {
+	type MutableRefObject,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { useAttentionClaim } from "../../lib/attention";
 import { useExclusivePlayback } from "../../lib/playback";
 import { publicAccessSpent, refreshBudget, useMeteredBudget } from "../../lib/public-access";
 import { useBindPlayerSeek } from "../../lib/work-player";
 import { useWorkTheater } from "../../lib/work-theater";
 import ChapterList from "./ChapterList";
+import { chapterCrossing } from "./chapter-announcement";
 import { PublicAccessFooter, PublicAccessWall } from "./PublicAccessNotice";
 import { useMediaShortcuts } from "./transport/useMediaShortcuts";
 import { useVolume } from "./transport/volume";
@@ -38,6 +48,9 @@ import VideoControls, { PLAYBACK_RATES, type QualityLevel } from "./VideoControl
 
 /** How long the controls linger after the pointer stops moving, while playing. */
 const CONTROLS_IDLE_MS = 2500;
+
+/** How long a chapter's title card stays before it settles away. */
+const CHAPTER_ANNOUNCE_MS = 2200;
 
 /**
  * The remembered captions choice — on/off only, shared across every video the app plays,
@@ -77,7 +90,7 @@ interface VideoPlayerProps {
 	fillsFrame?: boolean;
 	/**
 	 * Whose Time Pool minutes this playback earns. Omit on surfaces where playback
-	 * shouldn't be credited (previews, the Studio); the player then just plays.
+	 * shouldn't be credited (previews, the creator side); the player then just plays.
 	 */
 	attention?: { creatorId: number | null; workId: number | null };
 	/**
@@ -120,7 +133,9 @@ interface VideoPlayerProps {
 	/**
 	 * The Work's chapters, parsed from its description by the shared parser — the rows
 	 * the seek bar segments over and the list this player mounts beneath the picture.
-	 * Absent or empty leaves both out; the transport reads unchanged.
+	 * Inside the page's fixed stage the list stands from `sm` up; a phone's 16:9 stage
+	 * holds only the picture and its transport. Absent or empty leaves both out; the
+	 * transport reads unchanged.
 	 */
 	chapters?: WorkChapter[];
 	/**
@@ -129,6 +144,83 @@ interface VideoPlayerProps {
 	 * the spoken player's resume yields to it.
 	 */
 	startSeconds?: number | null;
+}
+
+/**
+ * The big idle play affordance, faded and scale-settled in and out rather than cut.
+ *
+ * `pointer-events-none` is load-bearing: the picture underneath is the play button, so
+ * the glyph must never swallow the click it advertises. The wrapper stays mounted
+ * through its exit the way `<Appear>` does, because React would otherwise unmount the
+ * glyph on the same frame playback starts; reduced motion lands both ends instantly.
+ */
+function PlayOverlay({ show }: { show: boolean }) {
+	const reduce = useReducedMotion();
+	const [mounted, setMounted] = useState(show);
+	const ref = useRef<HTMLDivElement>(null);
+
+	useLayoutEffect(() => {
+		if (show && !mounted) {
+			setMounted(true);
+			return;
+		}
+		if (!mounted) return;
+
+		const element = ref.current;
+		if (!element) return;
+
+		if (reduce) {
+			if (!show) setMounted(false);
+			return;
+		}
+
+		if (show) {
+			const animation = element.animate(
+				[
+					{ opacity: 0, transform: "scale(0.92)" },
+					{ opacity: 1, transform: "none" },
+				],
+				{ duration: MOTION.base, easing: EASE_SETTLE, fill: "backwards" },
+			);
+			// A canceled entrance is a quick re-hide or an unmount, not a failure; read the
+			// rejection so canceling never leaves one unhandled.
+			animation.finished.catch(() => {});
+			return () => animation.cancel();
+		}
+
+		const animation = element.animate(
+			[
+				{ opacity: 1, transform: "none" },
+				{ opacity: 0, transform: "scale(0.96)" },
+			],
+			{ duration: MOTION.fast, easing: EASE_SETTLE, fill: "forwards" },
+		);
+		let canceled = false;
+		animation.finished
+			.then(() => {
+				if (!canceled) setMounted(false);
+			})
+			.catch(() => {
+				// A canceled exit is a re-show, not a failure.
+			});
+		return () => {
+			canceled = true;
+			animation.cancel();
+		};
+	}, [show, mounted, reduce]);
+
+	if (!mounted) return null;
+	return (
+		<div
+			ref={ref}
+			data-testid="play-overlay"
+			className="pointer-events-none absolute inset-0 flex items-center justify-center"
+		>
+			<span className="flex h-16 w-24 items-center justify-center rounded-2xl bg-primary/90 text-primary-content shadow-lg transition-transform duration-200 ease-settle group-hover/player:scale-105">
+				<PlayIcon className="ml-1 size-8" />
+			</span>
+		</div>
+	);
 }
 
 export default function VideoPlayer({
@@ -215,7 +307,7 @@ export default function VideoPlayer({
 	 *
 	 * ⚠️ This is deliberate rather than a `<track src="/api…">` direct: in production the
 	 * API is same-origin and the direct form would work, but everywhere the page does NOT
-	 * share the API's origin — the Studio preview, a desktop app, any future split — a
+	 * share the API's origin — the creator-side preview, a desktop app, any future split — a
 	 * native text-track fetch runs CORS-anonymous, dropping the session cookie and 401ing,
 	 * which reads on screen as "captions are missing" instead of "fetch failed". `apiFetch`
 	 * is the one place credentials are resolved; the menu's bytes then belong to whatever
@@ -228,14 +320,20 @@ export default function VideoPlayer({
 			return;
 		}
 		let dead = false;
+		const controller = new AbortController();
 		const urls: Record<number, string> = {};
 		void (async () => {
 			for (const t of captions) {
+				if (dead) return;
 				try {
-					const res = await apiFetch(t.url);
+					const res = await apiFetch(t.url, { signal: controller.signal });
+					if (dead) return;
 					if (!res.ok) continue;
-					urls[t.id] = URL.createObjectURL(new Blob([await res.text()], { type: "text/vtt" }));
+					const text = await res.text();
+					if (dead) return;
+					urls[t.id] = URL.createObjectURL(new Blob([text], { type: "text/vtt" }));
 				} catch {
+					if (dead) return;
 					// A track that cannot be read is skipped: the menu loses a language, it
 					// does not error the page — the degraded case the user still controls.
 				}
@@ -244,6 +342,7 @@ export default function VideoPlayer({
 		})();
 		return () => {
 			dead = true;
+			controller.abort();
 			for (const url of Object.values(urls)) URL.revokeObjectURL(url);
 		};
 	}, [captions]);
@@ -389,6 +488,7 @@ export default function VideoPlayer({
 	useEffect(() => {
 		const video = videoRef.current;
 		if (!video || !playedSrc) return;
+		let dead = false;
 
 		const isHls = playedSrc.endsWith(".m3u8");
 
@@ -396,6 +496,7 @@ export default function VideoPlayer({
 			// Try HLS.js first (most browsers)
 			import("hls.js")
 				.then(({ default: Hls }) => {
+					if (dead) return;
 					if (Hls.isSupported()) {
 						const hls = new Hls({
 							maxBufferLength: 30,
@@ -480,6 +581,7 @@ export default function VideoPlayer({
 					}
 				})
 				.catch(() => {
+					if (dead) return;
 					// hls.js not available, try native
 					video.src = playedSrc;
 				});
@@ -498,6 +600,7 @@ export default function VideoPlayer({
 		}
 
 		return () => {
+			dead = true;
 			if (hlsRef.current) {
 				hlsRef.current.destroy();
 				hlsRef.current = null;
@@ -549,6 +652,44 @@ export default function VideoPlayer({
 
 	// The page's timestamp links — description and reviews both — seek through here.
 	useBindPlayerSeek(seekTo);
+
+	// ── Chapter announcement ──────────────────────────────────────────────────
+
+	/**
+	 * The quiet title card for the chapter the playhead has just entered. The card is
+	 * `<Appear>` so it settles in and out (and lands instantly under reduced motion);
+	 * what lives here is the crossing that triggers it and the hold before it goes.
+	 * The reading the player settles on at load is a baseline, never an announcement.
+	 */
+	const [announcement, setAnnouncement] = useState<{ title: string; visible: boolean } | null>(
+		null,
+	);
+	const lastChapter = useRef<number | null>(null);
+	const announceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	useEffect(() => {
+		if (!chapters?.length) {
+			lastChapter.current = null;
+			return;
+		}
+		const crossing = chapterCrossing(chapters, lastChapter.current, position);
+		lastChapter.current = crossing.index;
+		if (crossing.kind === "announce") {
+			setAnnouncement({ title: crossing.title, visible: true });
+			if (announceTimer.current) clearTimeout(announceTimer.current);
+			announceTimer.current = setTimeout(() => {
+				setAnnouncement((current) => (current ? { ...current, visible: false } : current));
+			}, CHAPTER_ANNOUNCE_MS);
+		} else if (crossing.kind === "clear") {
+			if (announceTimer.current) clearTimeout(announceTimer.current);
+			setAnnouncement((current) => (current ? { ...current, visible: false } : current));
+		}
+	}, [chapters, position]);
+	useEffect(
+		() => () => {
+			if (announceTimer.current) clearTimeout(announceTimer.current);
+		},
+		[],
+	);
 
 	/**
 	 * A landed `?t` — a shared link or a clicked timestamp. Applied once the element
@@ -734,6 +875,7 @@ export default function VideoPlayer({
 					<video
 						ref={videoRef}
 						poster={poster}
+						autoPlay={autoPlay}
 						playsInline
 						// Clicking the picture plays/pauses AND focuses the container, which is
 						// what makes the keyboard shortcuts reachable without a visible hint.
@@ -760,13 +902,20 @@ export default function VideoPlayer({
 					{/* The big idle affordance. Only while paused, and it never eats the click —
 					    the picture underneath is the button. A buffering element is not paused,
 					    so the play glyph stays away until there is something to play. */}
-					{!isPlaying && !buffering && (
-						<div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-							<span className="flex h-16 w-24 items-center justify-center rounded-2xl bg-primary/90 text-primary-content shadow-lg transition-transform duration-200 group-hover/player:scale-105">
-								<PlayIcon className="ml-1 size-8" />
-							</span>
-						</div>
-					)}
+					<PlayOverlay show={!isPlaying && !buffering} />
+
+					{/* The chapter announce card: a quiet title at the picture's top-left when
+					    playback crosses into a new chapter. `pointer-events-none` so a click
+					    through it is still the picture's play/pause, and absolutely positioned
+					    so nothing around it moves. Compact at phone widths. */}
+					<Appear
+						show={announcement?.visible ?? false}
+						distance={4}
+						className="pointer-events-none absolute left-2 top-2 max-w-[60%] rounded-md bg-black/60 px-2 py-1 text-xs text-white shadow sm:left-3 sm:top-3 sm:max-w-xs sm:px-3 sm:py-1.5 sm:text-sm"
+						data-testid="chapter-announcement"
+					>
+						{announcement && <span className="line-clamp-2">{announcement.title}</span>}
+					</Appear>
 
 					<VideoControls
 						playing={isPlaying}
@@ -797,13 +946,20 @@ export default function VideoPlayer({
 				</div>
 
 				{chapters && chapters.length > 0 && (
-					<ChapterList
-						chapters={chapters}
-						position={position}
-						duration={duration}
-						onSeek={seekTo}
-						dark
-					/>
+					// On a phone the 16:9 stage is barely 180px tall: the rail's 105px would
+					// leave the picture a 78px strip with the transport painted across it.
+					// The rail stands from `sm` up, where the stage has room for both; on a
+					// phone the picture takes the stage and the transport keeps the cues
+					// (the current chapter beside the clock, the segmented seek rail).
+					<div className={fillsFrame ? "max-sm:hidden" : "contents"}>
+						<ChapterList
+							chapters={chapters}
+							position={position}
+							duration={duration}
+							onSeek={seekTo}
+							dark
+						/>
+					</div>
 				)}
 			</section>
 			{publicAccess && <PublicAccessFooter />}

@@ -1,77 +1,114 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Whether the server holding somebody's identity is answering, when Anthers does not run it.
+ * Whether to tell somebody that the server holding their identity is down, when Anthers does
+ * not run that server.
  *
- * ⭐ **Anthers made a third party's server load-bearing for its users, so noticing that server is
- * down is Anthers' job** (Parker, 2026-09-12): *"Being able to quickly let users/creators know
- * that their external PDS is having issues, what we know about when it might be back, and where
- * they can check the outage for themselves will buy us a lot of good will."* A creator on
- * bsky.social whose server is down sees every release succeed and every listing quietly queue
- * and retry, which is the right behavior and, told to nobody, the wrong experience.
+ * ⭐ **The backend's job is to bridge a bad moment; the banner is only for an outage it cannot
+ * bridge.** Records are written by queued jobs with retries and backoff, not inside a release
+ * or comment request, so a short timeout or a brief network drop to a PDS costs a person
+ * nothing — their records wait and then go out on their own. Telling them their server is down
+ * over one of those blips teaches them the connection is fragile when it isn't.
  *
- * 🚨 **This informs and never blocks.** Publishing is a job rather than part of a release
- * precisely so a release never depends on the uptime of a machine the creator may not run — the
- * wiki's *Where the Data Is Canonical*. Nothing here is read by a refusal.
+ * 🚨 **This informs and never blocks.** `reachable` is false only when an outage is durable
+ * enough to tell a person about, and nothing in a refusal may read it.
  *
- * ⚠️ **Our own pings, not a status feed.** The probe asks
- * `com.atproto.server.describeServer`, a door every PDS owes its own Lexicon and the same one
- * Anthers writes records through, so a server that answers it is a server this deployment can
- * publish to; the reference server's `/xrpc/_health` was the older door and is a diagnostic one
- * rather than an API each host has to serve. Bluesky's status page is linked for the servers it
- * runs, as the place somebody can see what is known about when it will be back.
+ * **`reachable: false` requires all three of these:**
  *
- * The same read asks whether the server serves its `/account` page, because Settings links
- * there for an identity Anthers does not host and a link is a claim that a page exists.
+ * 1. **Continuous failure across at least {@link PDS_OUTAGE_NOTICE_AFTER_MS}** (5 minutes), with
+ *    background probes every {@link PDS_HEALTH_RETRY_MS} (30 seconds) across that window. One
+ *    successful probe ends the streak: a server that keeps coming back is being bridged by our
+ *    retries, not an outage. Never two timeouts inside a single request.
+ * 2. **A failed probe that completed recently**, so an old failure remembered from before a long
+ *    stretch with no readers is never announced without checking the server now.
+ *
+ * **Reads answer from memory and never wait on a network probe.** A due probe runs in the
+ * background, deduplicated per origin, which keeps `GET /api/atproto/publishing` off the PDS's
+ * latency. Bluesky-run servers (`bsky.social`, `*.bsky.network`) carry `statusUrl` pointing at
+ * Bluesky's status page for `Check Its Status`; other servers carry null. `accountPage` rides
+ * the same background probe for Settings' account-page link.
  */
 
-/** How long one server's answer stands, per process. */
+import { fetchPublicUrl } from "../lib/atproto-fetch.js";
+
+/** How long an up answer stands before the next read refreshes it in the background. */
 export const PDS_HEALTH_TTL_MS = 5 * 60 * 1000;
 
-/** How long one attempt waits before it is abandoned. */
-const PING_TIMEOUT_MS = 5000;
+/** How often a server whose probes are failing is asked again. */
+export const PDS_HEALTH_RETRY_MS = 30 * 1000;
 
 /**
- * The unauthenticated XRPC door the probe asks.
+ * How long a server must fail every probe without a break before anybody is told it is down.
  *
- * ⚠️ **A door the server's own Lexicon guarantees, not a diagnostic endpoint.** The probe read
- * `/xrpc/_health` until 2026-10-23, which is a convenience the reference server happens to
- * expose and no host is obliged to — and a false "down" is the expensive direction here: it
- * tells a creator somebody else's server is broken, in the middle of releasing a Work.
- * `describeServer` is required of every PDS and is the door a record write goes through.
+ * ⚠️ **Well past a minute on purpose.** Something our queue and retries ride out in a minute or
+ * a few minutes is our job to handle, not news for the person using the site. Five unbroken
+ * minutes of failure is an outage we cannot bridge in a moment.
+ */
+export const PDS_OUTAGE_NOTICE_AFTER_MS = 5 * 60 * 1000;
+
+/** How recent the last failed probe must be to call a server down now. */
+const RECENT_PROBE_MS = 90 * 1000;
+
+/** How long one probe attempt waits before it is abandoned. */
+const PING_TIMEOUT_MS = 5000;
+
+/** A pause between the two attempts inside one probe, so one micro-blip fails neither. */
+const PROBE_RETRY_PAUSE_MS = 1000;
+
+/**
+ * The unauthenticated XRPC door the probe asks: required of every PDS by its own Lexicon and
+ * the door a record write goes through, unlike a diagnostic `_health` convenience.
  */
 const PROBE_PATH = "/xrpc/com.atproto.server.describeServer";
 
-/** Bluesky's own status page, for the servers Bluesky runs. */
+/** Bluesky's own status page, linked for the servers Bluesky runs. */
 export const BLUESKY_STATUS_URL = "https://status.bsky.app";
 
 export interface PdsHealth {
 	/**
-	 * False only when the server did not answer at all, or answered with a 5xx — after a retry.
-	 * A 4xx is a server that answered and refused this ask, which is a server that is up.
+	 * False only after a durable outage — continuous probe failure past the notice window — so a
+	 * brief failure being retried through never draws a banner. Informational only.
 	 */
 	reachable: boolean;
-	/** When this process first saw it down, for as long as it stays down. */
+	/** When a reported outage began, or null whenever `reachable` is true. */
 	downSince: string | null;
-	/** Where to see what is known about an outage, or null when we know of nowhere. */
+	/** Bluesky's status page for Bluesky-run servers, or null where we know no status page. */
 	statusUrl: string | null;
 	/**
-	 * Whether the server answers `/account`, the account page the reference PDS ships.
-	 *
-	 * ⚠️ **Asked rather than assumed, because a link is a claim that there is a page.** Every
-	 * PDS built on the reference server since v0.4.5006 answers it, and one still on an older
-	 * release does not, so the only way to know which a stranger's server is is to ask it.
+	 * Whether the server answered `/account`, so Settings only links to an account page that
+	 * exists. Starts false until a background probe has answered; kept through failed probes.
 	 */
 	accountPage: boolean;
+}
+
+export interface PdsHealthOptions {
+	now?: number;
+	fetchImpl?: typeof fetch;
+	/**
+	 * By default a due probe runs in the background and this function answers from memory at once.
+	 * Pass `false` in a test to await the probe and read its answer in the returned value.
+	 */
+	background?: boolean;
+	/** Pause between the two attempts inside one probe; defaults to 0 under an injected fetch. */
+	retryPauseMs?: number;
+	/** Address guard override for suites using fake hostnames offline; defaults to `assertPublicUrl`. */
+	assertUrl?: (url: URL) => Promise<void>;
 }
 
 interface Remembered {
-	reachable: boolean;
+	lastProbeAt: number;
+	lastProbeOk: boolean;
+	/** Start of the current unbroken failing streak, or null after any successful probe. */
+	failingSince: number | null;
 	accountPage: boolean;
-	checkedAt: number;
-	downSince: number | null;
+	detail: string;
+	/** Whether `reachable: false` has been emitted for this streak (for the transition log). */
+	downReported: boolean;
 }
 
 const byOrigin = new Map<string, Remembered>();
+
+/** A probe already in progress, shared by every read of the same origin. */
+const inFlight = new Map<string, Promise<Remembered>>();
 
 /**
  * The status page for a server, when we know one.
@@ -89,15 +126,16 @@ export function statusPageFor(pdsUrl: string): string | null {
 }
 
 /**
- * Ask whether an identity's server is up, at most once per {@link PDS_HEALTH_TTL_MS} per server.
+ * Ask whether an identity's server is having a durable outage worth telling the person about,
+ * refreshing in the background and answering from memory.
  *
- * ⚠️ **Per server, not per person.** Thousands of creators share one bsky.social host, and an
- * outage is a fact about the host, so the answer is remembered by origin. The memory is per
- * process, so another instance may ask again sooner, which costs one small request.
+ * ⚠️ **Per origin, not per person.** Thousands of creators share one Bluesky PDS host, and an
+ * outage is a fact about the host, so its failure streak is remembered by origin. The memory is
+ * per process, so another instance may probe on its own schedule, which costs one small request.
  */
 export async function pdsHealth(
 	pdsUrl: string,
-	opts: { now?: number; fetchImpl?: typeof fetch } = {},
+	opts: PdsHealthOptions = {},
 ): Promise<PdsHealth | null> {
 	let origin: string;
 	try {
@@ -107,37 +145,122 @@ export async function pdsHealth(
 	}
 	const now = opts.now ?? Date.now();
 	const statusUrl = statusPageFor(pdsUrl);
+	const doFetch = opts.fetchImpl ?? fetch;
+	const retryPauseMs = opts.retryPauseMs ?? (opts.fetchImpl ? 0 : PROBE_RETRY_PAUSE_MS);
 
 	let remembered = byOrigin.get(origin);
-	if (!remembered || now - remembered.checkedAt >= PDS_HEALTH_TTL_MS) {
-		const [health, accountPage] = await Promise.all([
-			answeringProbe(origin, opts.fetchImpl ?? fetch),
-			answersAccountPage(origin, opts.fetchImpl ?? fetch),
-		]);
-		if (!health.ok) {
-			// 🚨 **A down report has to leave a trace**, because there is nothing else to read
-			// afterwards: the notice is a sentence about somebody else's server, and a creator
-			// asking "is that true?" could only be answered by pinging it again (2026-10-23).
-			console.warn(
-				`[pds-health] ${origin} is not answering ${PROBE_PATH} (${health.detail}) — ` +
-					`reporting it down for the next ${Math.round(PDS_HEALTH_TTL_MS / 60_000)} minutes`,
-			);
+	const due =
+		!remembered ||
+		now < remembered.lastProbeAt || // A clock rewinding re-asks rather than trusts.
+		now - remembered.lastProbeAt >=
+			(remembered.lastProbeOk ? PDS_HEALTH_TTL_MS : PDS_HEALTH_RETRY_MS);
+
+	if (due) {
+		let pending = inFlight.get(origin);
+		if (!pending) {
+			pending = runProbe(origin, doFetch, now, retryPauseMs, opts.assertUrl).finally(() => {
+				if (inFlight.get(origin) === pending) inFlight.delete(origin);
+			});
+			inFlight.set(origin, pending);
 		}
-		remembered = {
-			reachable: health.ok,
-			accountPage,
-			checkedAt: now,
-			downSince: health.ok ? null : (remembered?.downSince ?? now),
-		};
-		byOrigin.set(origin, remembered);
+		if (opts.background === false) {
+			remembered = await pending;
+		} else {
+			// `runProbe` handles its own errors; this is only a backstop against an unhandled rejection.
+			pending.catch(() => {});
+		}
 	}
 
+	if (!remembered) {
+		// A cold cache never calls a server down: a background probe is finding out now.
+		return { reachable: true, downSince: null, statusUrl, accountPage: false };
+	}
+
+	const probeRecent =
+		now - remembered.lastProbeAt >= 0 && now - remembered.lastProbeAt <= RECENT_PROBE_MS;
+	const failingLongEnough =
+		remembered.failingSince !== null && now - remembered.failingSince >= PDS_OUTAGE_NOTICE_AFTER_MS;
+	const reportDown = !remembered.lastProbeOk && failingLongEnough && probeRecent;
+
+	if (!reportDown) {
+		remembered.downReported = false;
+		return {
+			reachable: true,
+			downSince: null,
+			statusUrl,
+			accountPage: remembered.accountPage,
+		};
+	}
+
+	if (!remembered.downReported) {
+		console.warn(
+			`[pds-health] ${origin} has failed every probe for ${Math.round(
+				(now - (remembered.failingSince ?? now)) / 60_000,
+			)} minutes (${remembered.detail}) — reporting the delay`,
+		);
+	}
+	remembered.downReported = true;
 	return {
-		reachable: remembered.reachable,
-		downSince: remembered.downSince === null ? null : new Date(remembered.downSince).toISOString(),
+		reachable: false,
+		downSince: new Date(remembered.failingSince ?? now).toISOString(),
 		statusUrl,
 		accountPage: remembered.accountPage,
 	};
+}
+
+async function runProbe(
+	origin: string,
+	doFetch: typeof fetch,
+	now: number,
+	retryPauseMs: number,
+	assertUrl?: (url: URL) => Promise<void>,
+): Promise<Remembered> {
+	const previous = byOrigin.get(origin);
+	const [health, accountPage] = await Promise.all([
+		answeringProbe(origin, doFetch, retryPauseMs, assertUrl),
+		answersAccountPage(origin, doFetch, assertUrl),
+	]);
+
+	let next: Remembered;
+	if (health.ok) {
+		if (previous && !previous.lastProbeOk) {
+			console.log(
+				`[pds-health] ${origin} answered again (${health.detail})` +
+					`${previous.downReported ? " — clearing the notice" : " — blip bridged, no notice was shown"}`,
+			);
+		}
+		next = {
+			lastProbeAt: now,
+			lastProbeOk: true,
+			failingSince: null,
+			accountPage: previous?.accountPage || accountPage,
+			detail: health.detail,
+			downReported: false,
+		};
+	} else {
+		const continuing =
+			previous !== undefined && !previous.lastProbeOk && previous.failingSince !== null;
+		if (!continuing) {
+			// Log once when a failure streak starts, not on every 30-second recheck.
+			console.warn(
+				`[pds-health] ${origin} failed ${PROBE_PATH} (${health.detail}) — ` +
+					`bridging quietly and rechecking in the background`,
+			);
+		}
+		next = {
+			lastProbeAt: now,
+			lastProbeOk: false,
+			failingSince: continuing ? previous.failingSince : now,
+			// Keep the last known account page through a failed probe rather than losing a link
+			// the server does serve over one bad connection.
+			accountPage: previous?.accountPage || accountPage,
+			detail: health.detail,
+			downReported: previous?.downReported ?? false,
+		};
+	}
+
+	byOrigin.set(origin, next);
+	return next;
 }
 
 /** One attempt's answer: whether the server answered, and what it said for the log line. */
@@ -150,15 +273,22 @@ interface Probe {
  * Ask the probe door, once.
  *
  * ⚠️ **Any answer below 500 means the server is answering.** A 4xx is a live server refusing
- * this particular ask, not a server that is missing, and counting it as down is how a working
- * PDS produced a false outage notice on 2026-10-23. A 5xx is a server that answered and could
- * not serve, which is down for the purpose this answers.
+ * this particular ask (a 429 rate limit is not an outage), and a 3xx is a live server pointing
+ * somewhere else (`redirect: "manual"` through `fetchPublicUrl`, so no redirect is followed).
+ * A 5xx is a server that answered and could not serve. `fetchPublicUrl` also refuses a private
+ * or link-local PDS address before connecting.
  */
-async function probe(origin: string, doFetch: typeof fetch): Promise<Probe> {
+async function probe(
+	origin: string,
+	doFetch: typeof fetch,
+	assertUrl?: (url: URL) => Promise<void>,
+): Promise<Probe> {
 	try {
-		const res = await doFetch(`${origin}${PROBE_PATH}`, {
-			signal: AbortSignal.timeout(PING_TIMEOUT_MS),
-		});
+		const res = await fetchPublicUrl(
+			`${origin}${PROBE_PATH}`,
+			{ keepalive: false },
+			{ fetchImpl: doFetch, timeoutMs: PING_TIMEOUT_MS, allowRedirect: true, assertUrl },
+		);
 		// The body is worth nothing here, and leaving it unread holds the connection.
 		await res.body?.cancel();
 		return res.status < 500
@@ -169,33 +299,38 @@ async function probe(origin: string, doFetch: typeof fetch): Promise<Probe> {
 	}
 }
 
-/**
- * The server's answer, with one retry before a failure is believed.
- *
- * ⚠️ **A single refused or reset connection is not an outage**, and the memory below makes the
- * wrong answer stick for five minutes. A second attempt costs one small request and keeps one
- * dropped connection from telling a creator their identity's server is broken.
- */
-async function answeringProbe(origin: string, doFetch: typeof fetch): Promise<Probe> {
-	const first = await probe(origin, doFetch);
-	return first.ok ? first : probe(origin, doFetch);
+/** One probe is two attempts with a breath between them, so one dropped packet fails neither. */
+async function answeringProbe(
+	origin: string,
+	doFetch: typeof fetch,
+	retryPauseMs: number,
+	assertUrl?: (url: URL) => Promise<void>,
+): Promise<Probe> {
+	const first = await probe(origin, doFetch, assertUrl);
+	if (first.ok) return first;
+	if (retryPauseMs > 0) {
+		await new Promise((resolve) => setTimeout(resolve, retryPauseMs));
+	}
+	return probe(origin, doFetch, assertUrl);
 }
 
 /**
  * Whether a server serves the account page, asked of the page itself.
  *
- * ⚠️ **A redirect counts, and the redirect is not followed.** A server may send `/account` to a
- * sign-in page, or to its own `/` , and either way the page exists; following it, though, would
- * let a DID document point this process at a host it should not reach, which is why the answer
- * is read off the first response.
+ * A redirect counts and is not followed: a server may send `/account` to a sign-in page and the
+ * page still exists, while following it could steer this process at another host.
  */
-async function answersAccountPage(origin: string, doFetch: typeof fetch): Promise<boolean> {
+async function answersAccountPage(
+	origin: string,
+	doFetch: typeof fetch,
+	assertUrl?: (url: URL) => Promise<void>,
+): Promise<boolean> {
 	try {
-		const res = await doFetch(`${origin}/account`, {
-			signal: AbortSignal.timeout(PING_TIMEOUT_MS),
-			redirect: "manual",
-		});
-		// The body is worth nothing here, and leaving it unread holds the connection.
+		const res = await fetchPublicUrl(
+			`${origin}/account`,
+			{ keepalive: false },
+			{ fetchImpl: doFetch, timeoutMs: PING_TIMEOUT_MS, allowRedirect: true, assertUrl },
+		);
 		await res.body?.cancel();
 		return res.status >= 200 && res.status < 400;
 	} catch {

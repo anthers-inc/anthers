@@ -373,6 +373,9 @@ const uploadsRoutes = new Hono()
 				case "header":
 					key = `${prefix}/banners/${uuid}.${ext}`;
 					break;
+				case "background":
+					key = `${prefix}/backgrounds/${uuid}.${ext}`;
+					break;
 				case "cover":
 					key = `${prefix}/covers/${entityId ?? "unknown"}/${uuid}.${ext}`;
 					break;
@@ -403,9 +406,11 @@ const uploadsRoutes = new Hono()
 				const folder =
 					mediaType === "banner" || mediaType === "header"
 						? "banners"
-						: mediaType === "avatar"
-							? "avatars"
-							: "thumbnails";
+						: mediaType === "background"
+							? "backgrounds"
+							: mediaType === "avatar"
+								? "avatars"
+								: "thumbnails";
 				key = `${prefix}/sources/${folder}/${uuid}.${ext}`;
 			}
 			const acl = purpose === "source" && isImage ? "private" : aclForMediaType(mediaType);
@@ -623,6 +628,8 @@ const uploadsRoutes = new Hono()
 		if (!Number.isInteger(trackId) || trackId <= 0) return c.json({ error: "Not found" }, 404);
 		const work = await findWorkRow(c.req.param("id"));
 		if (!work) return c.json({ error: "Work not found" }, 404);
+		const reach = await workReachability(c, work, { skipAdult: true });
+		if ("refusal" in reach) return reach.refusal;
 		const access = await workAccessFor(c, work);
 		if (!access.canAccess) return c.json({ error: "Access required", access }, 403);
 		const limited = await parentalTimeGate(await getOptionalUserId(c), work);
@@ -919,7 +926,7 @@ const uploadsRoutes = new Hono()
 
 /**
  * One caption track as its consumer needs it: the play-facing URL beside the row's shape.
- * The owner shape keeps the counts (the Studio's editor shows them); the read shape is
+ * The owner shape keeps the counts (the Creator side's editor shows them); the read shape is
  * what a `<track>` element wants and nothing more (the serializers).
  */
 export function serializeCaptionRow(row: CaptionTrackRow, workId: number, ctx: DeliveryCtx) {

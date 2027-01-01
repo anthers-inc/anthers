@@ -23,7 +23,7 @@
 import { expect, test } from "@playwright/test";
 import { API_URL, WEB_ORIGIN } from "./fixtures";
 
-const ROWS = "nav[aria-label='Anthers'] > a";
+const ROWS = "nav[aria-label='Anthers'] a";
 
 /** The nav labels, in the order they render. Settings joined below the three tabs on 2026-10-23. */
 const labels = (page: import("@playwright/test").Page) =>
@@ -64,11 +64,17 @@ test("the nav items read as rows — icon beside label at the nav's small size",
 	await expect(link).toBeVisible();
 	expect(await labels(page)).toEqual(ORDER);
 
-	// The item carries its real classes (the regression shipped a function's source
-	// as the className — nothing applied, and the row collapsed into stacked text).
-	const cls = await link.getAttribute("class");
-	expect(cls).toContain("text-sm");
-	expect(cls).toContain("flex");
+	// The item is laid out as a row with its real styles (the regression shipped a
+	// function's source as the className — nothing applied, and the row collapsed into
+	// stacked text). Computed styles rather than class strings: the row is a daisyUI
+	// `menu` item now, so its display and size come from the component, not from
+	// utility classes written on the anchor.
+	const styles = await link.evaluate((el) => ({
+		display: getComputedStyle(el).display,
+		fontSize: getComputedStyle(el).fontSize,
+	}));
+	expect(["flex", "grid"]).toContain(styles.display);
+	expect(styles.fontSize).toBe("14px");
 
 	// The icon sits beside the label, not above it, at the nav's 14px — the broken
 	// sidebar had the icon above a full-size label.
@@ -173,18 +179,12 @@ test("the retired Network address lands on the My Network recipe", async ({ page
 	await page.goto(`${WEB_ORIGIN}/network`);
 	await expect(page).toHaveURL(/\/discovery\?window=all&candidates=network&mix=straight/);
 	await expect(page.getByRole("heading", { name: "Discovery", exact: true })).toBeVisible();
-	await expect(page.getByRole("button", { name: "My Network" })).toHaveAttribute(
-		"aria-pressed",
-		"true",
-	);
+	await expect(page.getByRole("button", { name: "From: My Network" })).toBeVisible();
 	// Arriving by link is an override, not a preference: it must not rewrite the account.
 	// The next bare visit is the one that proves it, and the walker's stored recipe is
-	// untouched by this file, so `/discovery` opens on the default preset.
+	// untouched by this file, so `/discovery` opens on the default recipe.
 	await page.goto(`${WEB_ORIGIN}/discovery`);
-	await expect(page.getByRole("button", { name: "My Network" })).toHaveAttribute(
-		"aria-pressed",
-		"true",
-	);
+	await expect(page.getByRole("button", { name: "From: My Network" })).toBeVisible();
 });
 
 test.afterAll(async ({ browser }) => {

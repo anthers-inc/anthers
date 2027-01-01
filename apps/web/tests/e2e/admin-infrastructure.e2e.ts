@@ -174,6 +174,40 @@ function resources(hasSnapshots: boolean, latest: Record<string, unknown> | null
 
 const PRESERVATION = { works: 12, bytes: 8 * 1024 ** 3, monthlyCost: 1.5 };
 
+const HEALTH = {
+	state: "operational",
+	components: {
+		database: { state: "operational", ms: 2 },
+		jobQueue: { state: "operational", ms: 3 },
+	},
+	queueDepths: [],
+	memory: {
+		rssBytes: 200 * 1024 ** 2,
+		limitBytes: null,
+		ratio: null,
+		sampledAt: "2026-12-02T09:00:00.000Z",
+	},
+	checkedAt: "2026-12-02T09:00:00.000Z",
+	memoryAlertRatio: 0.85,
+};
+
+const ERROR_ISSUES = {
+	issues: [],
+	summary: { total: 0, seenLast24h: 0, bySource: {} },
+	limit: 100,
+};
+
+const STATUS_RECORD = {
+	heartbeat: { state: "operational", lastReportAt: "2026-12-02T09:00:00.000Z" },
+	history: {
+		windowDays: 90,
+		since: null,
+		components: [],
+		incidents: [],
+		generatedAt: "2026-12-02T09:00:00.000Z",
+	},
+};
+
 function workRecord(id: number, title: string, description: string) {
 	return {
 		$type: "org.anthers.work",
@@ -313,7 +347,14 @@ test.describe
 			const jobs = healthyJobs();
 			let jobsStatus = 200;
 			let resourcesBody = resources(false);
-			const calls = { jobs: 0, preservation: 0, resources: 0 };
+			const calls = {
+				jobs: 0,
+				preservation: 0,
+				resources: 0,
+				health: 0,
+				errors: 0,
+				status: 0,
+			};
 			await page.route("**/api/admin/jobs", async (route) => {
 				calls.jobs++;
 				await route.fulfill(
@@ -329,6 +370,18 @@ test.describe
 			await page.route("**/api/admin/infrastructure/resources", async (route) => {
 				calls.resources++;
 				await route.fulfill({ json: resourcesBody });
+			});
+			await page.route("**/api/admin/infrastructure/health", async (route) => {
+				calls.health++;
+				await route.fulfill({ json: HEALTH });
+			});
+			await page.route("**/api/admin/infrastructure/errors", async (route) => {
+				calls.errors++;
+				await route.fulfill({ json: ERROR_ISSUES });
+			});
+			await page.route("**/api/admin/infrastructure/status", async (route) => {
+				calls.status++;
+				await route.fulfill({ json: STATUS_RECORD });
 			});
 
 			await page.getByRole("link", { name: "Jobs and Services", exact: true }).click();
@@ -354,12 +407,15 @@ test.describe
 			await expect(resourcesSection.getByText("in a day").first()).toBeVisible();
 			await expect(resourcesSection).toContainText("make resource-snapshot");
 
-			// The page's one Refresh reloads all three reads, not just the queues.
+			// The page's one Refresh reloads every read, not just the queues.
 			const before = { ...calls };
 			await page.getByRole("button", { name: "Refresh" }).click();
 			await expect.poll(() => calls.jobs).toBeGreaterThan(before.jobs);
 			await expect.poll(() => calls.preservation).toBeGreaterThan(before.preservation);
 			await expect.poll(() => calls.resources).toBeGreaterThan(before.resources);
+			await expect.poll(() => calls.health).toBeGreaterThan(before.health);
+			await expect.poll(() => calls.errors).toBeGreaterThan(before.errors);
+			await expect.poll(() => calls.status).toBeGreaterThan(before.status);
 
 			// A reading renders in its own unit: a percentage with a sign, a count as an integer.
 			resourcesBody = resources(true, {
@@ -403,6 +459,15 @@ test.describe
 				route.fulfill({
 					json: resources(true, { cpuPct: 10, memoryPct: 20, restartCount: 0, notes: "" }),
 				}),
+			);
+			await page.route("**/api/admin/infrastructure/health", (route) =>
+				route.fulfill({ json: HEALTH }),
+			);
+			await page.route("**/api/admin/infrastructure/errors", (route) =>
+				route.fulfill({ json: ERROR_ISSUES }),
+			);
+			await page.route("**/api/admin/infrastructure/status", (route) =>
+				route.fulfill({ json: STATUS_RECORD }),
 			);
 
 			await page.getByRole("link", { name: "Jobs and Services", exact: true }).click();

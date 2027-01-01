@@ -15,13 +15,19 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
-import { attentionEvents, stripeConnectAccounts, userPreferences } from "@anthers/db/schema";
+import {
+	attentionEvents,
+	stripeConnectAccounts,
+	userPreferences,
+	users,
+	works,
+} from "@anthers/db/schema";
 import { reverseParentalListDirection } from "@anthers/shared/parental-controls";
 import { eq, sql } from "drizzle-orm";
 import app from "../index";
 import { createAccount } from "./account-fixture";
 import { insertAttentionRange } from "./attention-fixture.js";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountIds, purgeAccountsCreatedHere } from "./cleanup";
 import { handleOf, userIdByName } from "./handles";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 import { insertWork } from "./work-fixtures.js";
@@ -82,6 +88,9 @@ describe("Parental controls", () => {
 	let videoId: number;
 	let textId: number;
 	let otherTextId: number;
+	let gameId: number;
+	let otherGameId: number;
+	let orphanGameId: number;
 
 	beforeAll(async () => {
 		await db.execute(
@@ -123,15 +132,51 @@ describe("Parental controls", () => {
 				...OPEN,
 			})
 		).id;
+		gameId = (
+			await insertWork({
+				creatorId,
+				type: "game",
+				title: "A game",
+				bodyHtml: "<p>game-prose</p>",
+				streamEnabled: true,
+				...OPEN,
+			})
+		).id;
+		otherGameId = (
+			await insertWork({
+				creatorId: otherCreatorId,
+				type: "game",
+				title: "Another game",
+				bodyHtml: "<p>other-game-prose</p>",
+				streamEnabled: true,
+				...OPEN,
+			})
+		).id;
+		orphanGameId = (
+			await insertWork({
+				creatorId,
+				type: "game",
+				title: "A game whose creator is gone",
+				bodyHtml: "<p>orphan-game-prose</p>",
+				streamEnabled: true,
+				...OPEN,
+			})
+		).id;
+		await db.update(works).set({ creatorId: null }).where(eq(works.id, orphanGameId));
 
 		const set = await send("/api/accounts/me/parental-controls/pin", "PUT", child, { pin: PIN });
 		expect(set.status).toBe(200);
 	}, DB_SETUP_TIMEOUT);
 
 	afterAll(async () => {
-		await db.execute(
-			sql`DELETE FROM users WHERE email IN (${sql.join([sql`${`${childName}@example.com`}`, sql`${`${creatorName}@example.com`}`, sql`${`${otherCreatorName}@example.com`}`], sql`, `)})`,
-		);
+		// The shared purge takes the hosted identities and Works a raw user delete would strand.
+		const accounts = await db
+			.select({ id: users.id })
+			.from(users)
+			.where(
+				sql`email IN (${sql.join([sql`${`${childName}@example.com`}`, sql`${`${creatorName}@example.com`}`, sql`${`${otherCreatorName}@example.com`}`], sql`, `)})`,
+			);
+		await purgeAccountIds(accounts.map((a) => a.id));
 		// Every pin write this suite made sat in one rate-limit window (they arrive from
 		// no address at all, so the shared "unknown" key is the suite's own row); taken
 		// back like every other fixture row, on success or failure.
@@ -645,6 +690,68 @@ describe("Parental controls", () => {
 		await reset();
 	});
 
+	it("a type-scoped cap ignores other media from the same creator", async () => {
+		await reset();
+		const cap = insideToday(600);
+		await send("/api/accounts/me/parental-controls", "PATCH", child, {
+			pin: PIN,
+			types: {
+				defaultAllow: true,
+				rules: [{ key: "game", allow: true, dailySeconds: cap }],
+			},
+		});
+		// Spend the cap watching the creator's writing, not their games.
+		await insertAttentionRange({
+			userId: childId,
+			creatorId,
+			workId: textId,
+			eventType: "read",
+			seconds: cap,
+			publicAccess: true,
+		});
+
+		const { work } = await (
+			await req(`/api/content/works/${gameId}`, { headers: { Cookie: child } })
+		).json();
+		expect(work.bodyHtml).toBe("<p>game-prose</p>");
+		await reset();
+	});
+
+	it("a type-scoped cap accumulates games across creators and reaches a null-creator Work", async () => {
+		await reset();
+		const cap = insideToday(600);
+		await send("/api/accounts/me/parental-controls", "PATCH", child, {
+			pin: PIN,
+			types: {
+				defaultAllow: true,
+				rules: [{ key: "game", allow: true, dailySeconds: cap }],
+			},
+		});
+		await insertAttentionRange({
+			userId: childId,
+			creatorId,
+			workId: gameId,
+			eventType: "play",
+			seconds: cap,
+			publicAccess: true,
+		});
+
+		const other = await (
+			await req(`/api/content/works/${otherGameId}`, { headers: { Cookie: child } })
+		).json();
+		expect(other.work.bodyHtml).toBe("");
+		const orphan = await (
+			await req(`/api/content/works/${orphanGameId}`, { headers: { Cookie: child } })
+		).json();
+		expect(orphan.work.bodyHtml).toBe("");
+		// The same creator's writing is not game time and stays readable.
+		const writing = await (
+			await req(`/api/content/works/${textId}`, { headers: { Cookie: child } })
+		).json();
+		expect(writing.work.bodyHtml).toBe("<p>the-prose</p>");
+		await reset();
+	});
+
 	it("a per-creator cap bites before the whole-app one", async () => {
 		await reset();
 		const cap = insideToday(600);
@@ -719,7 +826,11 @@ describe("the pin's pacing", () => {
 	}, DB_SETUP_TIMEOUT);
 
 	afterAll(async () => {
-		await db.execute(sql`DELETE FROM users WHERE email = ${`${pacedName}@example.com`}`);
+		const accounts = await db
+			.select({ id: users.id })
+			.from(users)
+			.where(eq(users.email, `${pacedName}@example.com`));
+		await purgeAccountIds(accounts.map((a) => a.id));
 		await db.execute(sql`DELETE FROM rate_limits WHERE door LIKE 'parental-pin%'`);
 	});
 

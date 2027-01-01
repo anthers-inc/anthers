@@ -312,8 +312,8 @@ function currentSurface(): string {
 			return "post";
 		case "library":
 			return "library";
-		case "studio":
-			return "studio";
+		case "creator":
+			return "creator";
 		default:
 			return first ? `web:${first.slice(0, 32)}` : "web";
 	}

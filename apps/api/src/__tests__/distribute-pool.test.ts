@@ -10,11 +10,14 @@
  * `supportBreakdown()` rather than against literals wherever the model defines the
  * answer — a copied literal would drift the same way the code did.
  */
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import {
 	badges,
+	financialPlanSettings,
 	poolDistributions,
+	poolDistributionWorks,
+	poolFundLedger,
 	stickers,
 	stripeCustomers,
 	userBadges,
@@ -23,8 +26,9 @@ import {
 import { type CycleKey, currentCycleKey, cycleStart } from "@anthers/shared/billing-cycle";
 import { PUBLIC_ACCESS_PRICE, timePoolFor } from "@anthers/shared/constants";
 import { paymentsSplit, supportBreakdown } from "@anthers/shared/fees";
+import { SHARE_LINK_POOL_FRACTION } from "@anthers/shared/public-access";
 import Decimal from "decimal.js";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, gt } from "drizzle-orm";
 import { distributePool } from "../jobs/distribute-pool";
 import { freeSliceForCycle } from "../services/time-pool-fund";
 import { createAccount } from "./account-fixture";
@@ -37,6 +41,27 @@ import { insertWork } from "./work-fixtures";
 // Every account this suite creates is taken back afterward, on success or failure.
 await ensureAnthersLadder();
 purgeAccountsCreatedHere();
+
+/**
+ * Reading a slice actualizes that cycle's Fund ledger row — the suite's fixed cycle and the
+ * current one its never-bought case watches — so the rows it creates go by the id mark
+ * rather than by a list of cycles.
+ */
+const ledgerWater = (async () => {
+	const [row] = await db
+		.select({ id: poolFundLedger.id })
+		.from(poolFundLedger)
+		.orderBy(desc(poolFundLedger.id))
+		.limit(1);
+	return row?.id ?? 0;
+})();
+
+afterAll(async () => {
+	// Reading the slice actualizes the cycle's Fund ledger row and seeds the settings
+	// singleton, neither of which cascades from the accounts.
+	await db.delete(poolFundLedger).where(gt(poolFundLedger.id, await ledgerWater));
+	await db.delete(financialPlanSettings);
+});
 
 /** A cycle far enough out that it can't collide with fixture or dev data. */
 const CYCLE = "2031-03-01";
@@ -145,6 +170,7 @@ async function watch(
 	seconds: number,
 	publicAccess: boolean,
 	viaShareLink = false,
+	workId: number | null = null,
 ): Promise<void> {
 	// Inside the cycle under test — the cursor starts mid-cycle and walks backwards.
 	const end = watchCursor.get(userId) ?? Date.parse("2031-03-15T12:00:00Z");
@@ -152,6 +178,7 @@ async function watch(
 	await insertAttentionRange({
 		userId,
 		creatorId,
+		workId,
 		eventType: "watch",
 		seconds,
 		publicAccess,
@@ -183,6 +210,20 @@ async function payouts(userId: number) {
 async function poolPaid(userId: number) {
 	const rows = await ledger(userId);
 	return new Map([...rows].map(([id, r]) => [id, new Decimal(r.poolAmount)]));
+}
+
+/** The per-Work rows one subscriber's month wrote, optionally for one creator. */
+async function workLedger(userId: number, creatorId?: number) {
+	return db
+		.select()
+		.from(poolDistributionWorks)
+		.where(
+			and(
+				eq(poolDistributionWorks.subscriberId, userId),
+				eq(poolDistributionWorks.billingCycle, CYCLE),
+				creatorId == null ? undefined : eq(poolDistributionWorks.creatorId, creatorId),
+			),
+		);
 }
 
 describe("distributePool — the Fund's population", () => {
@@ -733,6 +774,96 @@ describe("distributePool — a Sticker overrides the Time Pool rather than addin
 });
 
 /**
+ * The pool divided by Work.
+ *
+ * Every creator's Work rows must sum to that creator's pool row — the same money, not a second
+ * arithmetic — and the two pool slices must keep their own rates: share-link time pays in the
+ * capped slice, so a Work watched through a link cannot be priced as if it were the sharer's own.
+ */
+describe("distributePool — the pool split by Work", () => {
+	beforeAll(async () => {
+		await db.execute("SELECT 1");
+	}, DB_SETUP_TIMEOUT);
+
+	it("divides one creator's pool by each Work's seconds, to the cent", async () => {
+		const creatorId = await makeUser("creator");
+		const watched = await insertWork({ creatorId, type: "game", title: "The watched Work" });
+		const barelyWatched = await insertWork({ creatorId, type: "video", title: "The short Work" });
+		const { userId, accountId } = await seedCycle(PUBLIC_ACCESS_PRICE, []);
+
+		await watch(userId, creatorId, 2700, true, false, watched.id);
+		await watch(userId, creatorId, 900, true, false, barelyWatched.id);
+
+		await distributePool({ accountId });
+
+		const poolRow = (await ledger(userId)).get(creatorId)!;
+		const rows = (await workLedger(userId, creatorId)).sort((a, b) => a.workId - b.workId);
+		expect(rows.map((r) => r.workId)).toEqual([barelyWatched.id, watched.id].sort((a, b) => a - b));
+
+		const barely = rows.find((r) => r.workId === barelyWatched.id)!;
+		const most = rows.find((r) => r.workId === watched.id)!;
+		expect(barely.attentionSeconds).toBe(900);
+		expect(most.attentionSeconds).toBe(2700);
+		// The quarter/three-quarters split is the seconds' own, and the rows are the pool's.
+		expect(new Decimal(barely.poolAmount).div(poolRow.poolAmount).toNumber()).toBeCloseTo(0.25, 2);
+		expect(new Decimal(barely.poolAmount).plus(most.poolAmount).toFixed(2)).toBe(
+			new Decimal(poolRow.poolAmount).toFixed(2),
+		);
+		expect(rows.every((r) => r.settledAt == null)).toBe(true);
+	});
+
+	it("prices a share-link Work in the shared slice, not by combined seconds", async () => {
+		// Equal seconds, so a combined-seconds split would put half the pool on each Work. The
+		// two slices are 90/10 of the pool, and each Work must draw at its own slice's rate.
+		const creatorId = await makeUser("creator");
+		const ownWork = await insertWork({ creatorId, type: "game", title: "Watched directly" });
+		const linkedWork = await insertWork({
+			creatorId,
+			type: "game",
+			title: "Watched through a link",
+		});
+		const { userId, accountId } = await seedCycle(PUBLIC_ACCESS_PRICE, []);
+
+		await watch(userId, creatorId, 600, true, false, ownWork.id);
+		await watch(userId, creatorId, 600, true, true, linkedWork.id);
+
+		await distributePool({ accountId });
+
+		const poolRow = (await ledger(userId)).get(creatorId)!;
+		const whole = new Decimal(poolRow.poolAmount);
+		const rows = await workLedger(userId, creatorId);
+		const own = rows.find((r) => r.workId === ownWork.id)!;
+		const linked = rows.find((r) => r.workId === linkedWork.id)!;
+		expect(new Decimal(own.poolAmount).toFixed(2)).toBe(
+			whole.mul(1 - SHARE_LINK_POOL_FRACTION).toFixed(2),
+		);
+		expect(new Decimal(linked.poolAmount).toFixed(2)).toBe(
+			whole.mul(SHARE_LINK_POOL_FRACTION).toFixed(2),
+		);
+		expect(new Decimal(own.poolAmount).plus(linked.poolAmount).toFixed(2)).toBe(whole.toFixed(2));
+	});
+
+	it("keeps seconds that name no Work in the sentinel bucket rather than dropping them", async () => {
+		const creatorId = await makeUser("creator");
+		const { userId, accountId } = await seedCycle(PUBLIC_ACCESS_PRICE, []);
+		// A row whose Work was deleted before the month settled: attention stores null, and
+		// the pool still credits the publisher for the time.
+		await watch(userId, creatorId, 3600, true, false, null);
+
+		await distributePool({ accountId });
+
+		const poolRow = (await ledger(userId)).get(creatorId)!;
+		const rows = await workLedger(userId, creatorId);
+		expect(rows).toHaveLength(1);
+		expect(rows[0].workId).toBe(0);
+		expect(new Decimal(rows[0].poolAmount).toFixed(2)).toBe(
+			new Decimal(poolRow.poolAmount).toFixed(2),
+		);
+		expect(rows[0].attentionSeconds).toBe(3600);
+	});
+});
+
+/**
  * A Collab Work's Time Pool, and the settled cycle beside it.
  *
  * The pool's public math is unchanged — the same fixed share of what the supporter gives
@@ -786,6 +917,14 @@ describe("a Collab Work's Time Pool", () => {
 			3600,
 		);
 
+		// The per-Work rows are one per owner and still name the same Work, and together they
+		// are the same pool money rather than a second pot.
+		const workRows = (await workLedger(userId)).filter((row) => row.workId === work.id);
+		expect(workRows).toHaveLength(2);
+		expect(workRows.reduce((sum, row) => sum.plus(row.poolAmount), new Decimal(0)).toFixed(2)).toBe(
+			whole.toFixed(2),
+		);
+
 		// Settle the cycle, then change the Work's ownership. The estimate must not rewrite
 		// the settled rows — their amounts, seconds and owner set are the cycle's record.
 		await db
@@ -794,9 +933,19 @@ describe("a Collab Work's Time Pool", () => {
 			.where(
 				and(eq(poolDistributions.subscriberId, userId), eq(poolDistributions.billingCycle, CYCLE)),
 			);
+		await db
+			.update(poolDistributionWorks)
+			.set({ settledAt: new Date("2031-04-01T00:00:00Z") })
+			.where(
+				and(
+					eq(poolDistributionWorks.subscriberId, userId),
+					eq(poolDistributionWorks.billingCycle, CYCLE),
+				),
+			);
 		const before = new Map(
 			[...rows].map(([id, row]) => [id, { pool: row.poolAmount, seconds: row.attentionSeconds }]),
 		);
+		const beforeWorkRows = await workLedger(userId);
 		await db.delete(workCollaborators).where(eq(workCollaborators.workId, work.id));
 		await distributePool({ accountId });
 
@@ -808,5 +957,10 @@ describe("a Collab Work's Time Pool", () => {
 		}
 		expect(after.get(publisher)?.settledAt).not.toBeNull();
 		expect(after.get(collaborator)?.settledAt).not.toBeNull();
+
+		const afterWorkRows = await workLedger(userId);
+		expect(afterWorkRows.map((row) => [row.creatorId, row.workId, row.poolAmount])).toEqual(
+			beforeWorkRows.map((row) => [row.creatorId, row.workId, row.poolAmount]),
+		);
 	});
 });

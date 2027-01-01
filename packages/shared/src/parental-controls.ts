@@ -156,25 +156,51 @@ export function parentalRefusal(
 	return null;
 }
 
+/** The daily caps that apply to one Work, by the dimension each is measured against. */
+export interface DailyCaps {
+	whole: number | null;
+	creator: number | null;
+	type: number | null;
+}
+
+/**
+ * Every daily cap that applies to a Work, kept apart by what it measures: the whole account,
+ * this Work's creator, and this Work's media type. A Work may carry more than one at once —
+ * "two hours a day, of which one may be games" has both a whole-app cap and a type cap.
+ */
+export function dailyCapsFor(
+	policy: ParentalPolicy,
+	subject: { creatorId: number | null; workType: string | null },
+): DailyCaps {
+	if (!policy.enabled) return { whole: null, creator: null, type: null };
+	const cap = (seconds: number | null | undefined): number | null =>
+		seconds != null && seconds >= 0 ? seconds : null;
+	return {
+		whole: cap(policy.limits.daily),
+		creator: cap(
+			ruleFor(policy.creators, subject.creatorId == null ? null : String(subject.creatorId))
+				?.dailySeconds,
+		),
+		type: cap(ruleFor(policy.types, subject.workType)?.dailySeconds),
+	};
+}
+
 /**
  * The tightest daily cap that applies to a Work, in seconds, or null.
  *
  * ⚠️ **The whole-app daily limit participates**, so "two hours a day, of which one may be
  * games" needs no special case: both caps are candidates and the smaller wins. A guardian
  * setting a per-type cap above the whole-app one has simply not tightened anything, which is
- * the honest outcome rather than an error to explain.
+ * the honest outcome rather than an error to explain. Enforcement needs each cap's own
+ * measurement — see `dailyCapsFor` — because a type cap and a creator cap count different
+ * populations even when one is tighter.
  */
 export function dailyCapFor(
 	policy: ParentalPolicy,
 	subject: { creatorId: number | null; workType: string | null },
 ): number | null {
-	if (!policy.enabled) return null;
-	const candidates = [
-		policy.limits.daily,
-		ruleFor(policy.creators, subject.creatorId == null ? null : String(subject.creatorId))
-			?.dailySeconds ?? null,
-		ruleFor(policy.types, subject.workType)?.dailySeconds ?? null,
-	].filter((n): n is number => n != null && n >= 0);
+	const caps = dailyCapsFor(policy, subject);
+	const candidates = [caps.whole, caps.creator, caps.type].filter((n): n is number => n != null);
 	return candidates.length === 0 ? null : Math.min(...candidates);
 }
 
@@ -214,6 +240,10 @@ export interface ConsumedSeconds {
 	month: number;
 	/** Seconds consumed today against the specific creator or type in question. */
 	scopedDay: number;
+	/** Seconds consumed today against the Work's creator, when a creator scope was measured. */
+	creatorDay?: number;
+	/** Seconds consumed today against the Work's media type, when a type scope was measured. */
+	typeDay?: number;
 }
 
 /**

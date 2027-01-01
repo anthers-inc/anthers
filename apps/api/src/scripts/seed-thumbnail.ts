@@ -4,7 +4,7 @@
  *
  * Optional since 2026-10-24 — a Work may be released with no thumbnail and show its kind's
  * poster instead — and kept so a seeded catalog looks like a real one: picking a frame is a path
- * creators take, and the seeds release their Works directly rather than through the Studio, so
+ * creators take, and the seeds release their Works directly rather than through the Creator side, so
  * they stand in for the creator here.
  */
 import { randomUUID } from "node:crypto";

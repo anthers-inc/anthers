@@ -152,8 +152,64 @@ test("a physical line in the cart shows its count and choices, and the count is 
 	});
 	await expect(page.getByText("$36.00").first()).toBeVisible();
 
+	// 🚨 **The save is held until a quote has answered for the old count.** That is the
+	// race the 2026-12-24 store walk caught: the page asked for a quote while the PUT was
+	// still in flight, the quote priced the count the server had not been told about yet,
+	// and the stale price stayed because the save's answer changed no cart content. Holding
+	// the PUT in the route forces the ordering every time, and the first quote must be the
+	// old count's for the race to be real.
+	const quotedQuantities: number[] = [];
+	let releaseSave!: () => void;
+	const saveGate = new Promise<void>((resolve) => {
+		releaseSave = resolve;
+	});
+	let signalQuoteServed!: () => void;
+	const quoteServed = new Promise<void>((resolve) => {
+		signalQuoteServed = resolve;
+	});
+	let saveHeld = false;
+	await page.route(/\/api\/payments\/cart\/items\/\d+$/, async (route) => {
+		if (route.request().method() !== "PUT" || saveHeld) return route.continue();
+		saveHeld = true;
+		await saveGate;
+		return route.continue();
+	});
+	await page.route(/\/api\/payments\/cart\/quote$/, async (route) => {
+		const response = await route.fetch();
+		const body = (await response.json()) as {
+			items?: Array<{ kind?: string; quantity?: number }>;
+		};
+		quotedQuantities.push(body.items?.[0]?.quantity ?? 1);
+		await route.fulfill({ response, json: body });
+		signalQuoteServed();
+	});
+
 	// The stepper is the cart's own — the buyer fixes a count where they read it.
 	await page.getByRole("button", { name: /One more/ }).click();
-	await expect(page.getByText(/× 3/)).toBeVisible({ timeout: 15_000 });
-	await expect(page.getByText("$54.00")).toBeVisible({ timeout: 15_000 });
+	await quoteServed;
+	expect(
+		quotedQuantities,
+		"the first quote should have priced the count still on the server",
+	).toEqual([2]);
+	releaseSave();
+
+	// Once the save has finished, the line must settle on the new count and its price,
+	// and must not keep the old count or its price.
+	const cartCard = page.getByTestId("cart-card");
+	await expect(page.getByText(/Size: Large · Glaze: Blue · × 3/)).toBeVisible({
+		timeout: 15_000,
+	});
+	await expect(cartCard.getByText("$54.00")).toBeVisible({ timeout: 15_000 });
+	await expect(page.getByText(/× 2/)).toHaveCount(0);
+	await expect(cartCard.getByText("$36.00")).toHaveCount(0);
+
+	// The page agrees with what the server saved.
+	const saved = await fetch(`${API_URL}/api/payments/cart`, { headers: headers() });
+	expect(saved.status, "reading the saved cart").toBe(200);
+	const savedBody = (await saved.json()) as {
+		items: Array<{ kind: string; workId?: number; quantity?: number }>;
+	};
+	expect(
+		savedBody.items.find((item) => item.kind === "work" && item.workId === workId)?.quantity,
+	).toBe(3);
 });

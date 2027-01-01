@@ -5,7 +5,7 @@
  * **Untimestamped, deliberately** — no karaoke, no per-line highlight, no scroll that
  * follows the song. Parker's framing was "they won't be timestamped, but it'd be cool to
  * have lyrics attached to songs", and a sync feature would need a per-line editor in the
- * Studio that nothing asks for.
+ * creator side that nothing asks for.
  *
  * Plain text in a `whitespace-pre-wrap` block rather than rich text: lyrics are
  * line-broken words, and the API sends them as text with no HTML anywhere in the path —

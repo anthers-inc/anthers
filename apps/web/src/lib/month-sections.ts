@@ -15,15 +15,22 @@
 //   creator skipped — one glyph for "time passed here", not one per month. No spacer is
 //   drawn before the newest month or after the oldest, because there is nothing on the
 //   other side of it to separate.
+// - **A pinned entry leads the timeline.** A creator may pin one post; it stands ahead of
+//   the month sections as its own first section rather than being sorted into its month,
+//   so a visitor meets it before the newest month and it is not repeated below.
 //
 // Entries whose date will not parse are the one exception to the month walk: they trail
 // the timeline under an "Undated" heading. A Work can legitimately carry no date at all
 // (`originallyReleased`, `releasedAt` and `createdAt` are each nullable in the listing),
 // and dropping it out of the grid would hide content rather than file it.
 
-/** The month a section holds, the spacer between two sections, or the trailing remainder. */
+/**
+ * A month a section holds, the pinned lead, the spacer between sections, or the trailing
+ * remainder.
+ */
 export type MonthSection<T> =
 	| { kind: "month"; key: string; label: string; items: T[] }
+	| { kind: "pinned"; key: "pinned"; label: string; items: T[] }
 	| {
 			kind: "gap";
 			key: string;
@@ -54,17 +61,26 @@ function gapLabel(months: string[]): string {
  * Group entries by the month of `dateOf(entry)`, newest month first, with one gap
  * section wherever two populated months are not adjacent on the calendar.
  *
+ * Entries matching `pinnedOf` lead in a `pinned` section instead of taking their date's
+ * place in the month walk.
+ *
  * The input need not be sorted: the output is always newest-first, so a caller handing
  * over a listing in whatever order its API chose gets sections that read correctly.
  */
 export function monthSections<T>(
 	items: readonly T[],
 	dateOf: (item: T) => string,
+	pinnedOf?: (item: T) => boolean,
 ): MonthSection<T>[] {
+	const pinned: T[] = [];
 	const dated: { item: T; time: number }[] = [];
 	const undated: T[] = [];
 
 	for (const item of items) {
+		if (pinnedOf?.(item)) {
+			pinned.push(item);
+			continue;
+		}
 		const time = Date.parse(dateOf(item));
 		if (Number.isNaN(time)) undated.push(item);
 		else dated.push({ item, time });
@@ -91,6 +107,9 @@ export function monthSections<T>(
 	}
 
 	const sections: MonthSection<T>[] = [];
+	if (pinned.length > 0) {
+		sections.push({ kind: "pinned", key: "pinned", label: "Pinned", items: pinned });
+	}
 	for (const [position, group] of groups.entries()) {
 		const previous = groups[position - 1];
 		if (previous && previous.index - group.index > 1) {

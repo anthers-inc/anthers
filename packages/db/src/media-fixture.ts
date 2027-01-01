@@ -60,6 +60,12 @@ export interface MediaFixtureWork {
 	/** Untimestamped words, so the lyrics surfaces have something real to render. */
 	lyrics?: string;
 	/**
+	 * Seed a cover image for this Work. Left off where a spec needs the coverless
+	 * poster instead — a Work may be released with no thumbnail, and the stage draws
+	 * the kind's own poster for it.
+	 */
+	withThumbnail?: boolean;
+	/**
 	 * The Work's description, where a spec needs one with content — the chaptered
 	 * cue set the player and chapters specs read. Reconciled on every seed like the
 	 * title, so an existing fixture row picks it up; empty where absent, which keeps
@@ -112,6 +118,7 @@ export const MEDIA_FIXTURE_WORKS: MediaFixtureWork[] = [
 		media: "music",
 		trackNumber: 1,
 		lyrics: "First verse, first line\nFirst verse, second line\n\nChorus goes here",
+		withThumbnail: true,
 	},
 	{
 		key: "track2",
@@ -154,6 +161,7 @@ export const MEDIA_FIXTURE_WORKS: MediaFixtureWork[] = [
 		// line, so the list reads as a podcast's named parts.
 		description:
 			"An episode whose chapters live in its description.\n0:00 Welcome\n0:02 The interview begins",
+		withThumbnail: true,
 	},
 	// Two reflow books: one clean (prose the reader spec navigates through), one whose
 	// chapters are hostile (the standing security test's subject). Both upload as real

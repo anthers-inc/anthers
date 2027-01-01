@@ -58,7 +58,7 @@ export function setSessionUser(c: Context, user: SessionUserSource, sessionToken
  * Middleware that requires a valid session.
  *
  * The session arrives either as the browser's `session` cookie or, for the packaged
- * desktop Studio, as an `Authorization: Bearer` header. A presented bearer header IS
+ * desktop app, as an `Authorization: Bearer` header. A presented bearer header IS
  * the request's credential — the cookie is not consulted and there is no fallback to
  * it — which is what lets `csrfProtection` decide the same question independently.
  * See `middleware/bearer.ts`.
@@ -91,6 +91,9 @@ export const requireAuth = createMiddleware<AuthEnv>(async (c, next) => {
 	await next();
 });
 
+/** Context key holding the memoized optional-session lookup (`undefined` = not yet resolved). */
+const OPTIONAL_USER_KEY = "optionalUserId";
+
 /**
  * Who is calling, or null — for routes that serve a signed-out caller and serve a
  * signed-in one slightly differently.
@@ -101,7 +104,7 @@ export const requireAuth = createMiddleware<AuthEnv>(async (c, next) => {
  * `routes/accounts.ts` and `routes/content.ts` before this existed.
  *
  * 🚨 **It reads the cookie AND the bearer header, because `requireAuth` does.** This
- * consulted only the cookie until 2026-08-28, so the packaged desktop Studio — which
+ * consulted only the cookie until 2026-08-28, so the packaged desktop app — which
  * cannot send the cookie at all, and presents its session as `Authorization: Bearer` for
  * exactly that reason — resolved as a signed-out visitor at every route that asks the
  * question rather than requiring an answer. That was survivable only while signing out
@@ -111,24 +114,35 @@ export const requireAuth = createMiddleware<AuthEnv>(async (c, next) => {
  *
  * The `c.get("user")` check first is not an optimization for its own sake: on a route that
  * already ran `requireAuth`, re-validating would be a second database round trip **and** a
- * second chance to disagree with the middleware that just decided.
+ * second chance to disagree with the middleware that just decided. Otherwise the lookup is
+ * memoized on the request context, so `workReachability` and a later `requesterFor` in one
+ * route share one session validation rather than each paying for the same round trip.
  */
 export async function getOptionalUserId(c: Context): Promise<number | null> {
 	const authenticated = (c as Context<AuthEnv>).get("user");
 	if (authenticated?.id != null) return authenticated.id;
 
-	// A presented bearer header IS the request's credential — the cookie is not consulted
-	// and there is no fallback to it. Same rule as `requireAuth` and `csrfProtection`; see
-	// `middleware/bearer.ts` for why all three have to agree.
-	if (bearerToken(c)) {
-		const result = await resolveBearerSession(c);
-		return result?.user.id ?? null;
-	}
+	// biome-ignore lint/suspicious/noExplicitAny: untyped context bag, shared with bearer.ts
+	const cached = (c as any).get(OPTIONAL_USER_KEY) as Promise<number | null> | undefined;
+	if (cached) return cached;
 
-	const token = getCookie(c, "session");
-	if (!token) return null;
-	const result = await validateSession(token);
-	return result?.user.id ?? null;
+	const pending = (async () => {
+		// A presented bearer header IS the request's credential — the cookie is not consulted
+		// and there is no fallback to it. Same rule as `requireAuth` and `csrfProtection`; see
+		// `middleware/bearer.ts` for why all three have to agree.
+		if (bearerToken(c)) {
+			const result = await resolveBearerSession(c);
+			return result?.user.id ?? null;
+		}
+
+		const token = getCookie(c, "session");
+		if (!token) return null;
+		const result = await validateSession(token);
+		return result?.user.id ?? null;
+	})();
+	// biome-ignore lint/suspicious/noExplicitAny: untyped context bag, shared with bearer.ts
+	(c as any).set(OPTIONAL_USER_KEY, pending);
+	return pending;
 }
 
 /**

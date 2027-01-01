@@ -5,8 +5,13 @@
 // framework-agnostic (plain strings) so every surface can render it. `decor.ts`
 // builds on `iconGroup` here; `index.ts` re-exports all of this as the package's
 // public API.
+//
+// This module reads the full synchronous icon map, including the lazy icons. Browser
+// surfaces import `@anthers/brand/core` instead so the bundler leaves heavy art out
+// of the initial bundle.
 
 import { type BrandIcon, type BrandIconName, icons } from "./generated/icons";
+import { createIconApi } from "./icon-api";
 
 export type { BrandIcon, BrandIconName };
 export { icons };
@@ -22,45 +27,6 @@ function lookup(name: BrandIconName): BrandIcon | undefined {
 	return ic;
 }
 
-/** Full standalone SVG markup for an icon, filled with `color` (default currentColor). */
-export function iconSvg(name: BrandIconName, color = "currentColor"): string {
-	const ic = lookup(name);
-	if (!ic) return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"></svg>';
-	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${ic.viewBox}" fill="${color}">${ic.inner}</svg>`;
-}
+const api = createIconApi(lookup);
 
-/** An `data:image/svg+xml` URI for an icon — for CSS `background-image`, `mask-image`, or `<img src>`. */
-export function iconDataUri(name: BrandIconName, color = "currentColor"): string {
-	return `data:image/svg+xml,${encodeURIComponent(iconSvg(name, color))}`;
-}
-
-/**
- * A `<g>`-wrapped icon body, filled and placed via an SVG transform, for
- * composing an icon INTO another SVG string (e.g. a tiled background). The icon
- * is scaled to fit `size` and anchored on (`x`,`y`) — centered by default, or by
- * its bottom edge with `anchor: "bottom"` (e.g. grass sitting on a ground line).
- */
-export function iconGroup(
-	name: BrandIconName,
-	opts: {
-		x: number;
-		y: number;
-		size: number;
-		color?: string;
-		rotate?: number;
-		anchor?: "center" | "bottom";
-	},
-): string {
-	const ic = lookup(name);
-	if (!ic) return "";
-	const [, , vw, vh] = ic.viewBox.split(/[\s,]+/).map(Number);
-	const scale = opts.size / Math.max(vw, vh);
-	const rot = opts.rotate ? ` rotate(${opts.rotate})` : "";
-	const tx = -(vw / 2);
-	const ty = opts.anchor === "bottom" ? -vh : -(vh / 2);
-	// translate to (x,y), optionally rotate, scale, then recenter the viewBox
-	return (
-		`<g transform="translate(${opts.x.toFixed(2)} ${opts.y.toFixed(2)})${rot} scale(${scale.toFixed(5)}) translate(${tx} ${ty})" ` +
-		`fill="${opts.color ?? "currentColor"}">${ic.inner}</g>`
-	);
-}
+export const { iconSvg, iconDataUri, iconGroup } = api;

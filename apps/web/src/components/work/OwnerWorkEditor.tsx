@@ -5,18 +5,20 @@
  * and any user see the SAME page, and the creator's edit controls live inline in
  * the very places the user sees the result.
  *
- * ⭐ **The Studio ends at the Works list.** Editing one Work happens on its page, which is
+ * ⭐ **The creator side ends at the Works list.** Editing one Work happens on its page, which is
  * a place users can see; the only things here a user never sees are the things carried in
  * styling that says so — the editing banner, the pencils, the working tables inside a
  * field's edit state, and the Media Status card.
  *
- * Below the deliverable the page is two columns: the left is the **Info tab group**
- * (Details · Credits · Ratings · Accessibility) shared with the user's rendering
- * of the same page (`WorkInfoTabs`), the right is **Reviews · Showings**
- * (`WorkSideColumn`). The creator's four ways to look at the page live in the **top bar's
- * View As control**, not in a tab (Parker, 2026-11-07). Each section the
- * creator can edit has one pencil — the pair opens and closes the section's fields as
- * one act, and only the fields whose values moved are sent; there is no page-wide Save.
+ * Below the deliverable the page is one column: the **Info tab row** (Details · Credits ·
+ * Ratings · Accessibility, plus Collaborators for an owner) shared with the user's
+ * rendering of the same page (`WorkInfoTabs`), with **Reviews** below it full width
+ * (`WorkReviewsSection`). The description reads as prose under the byline, with its own
+ * pencil, and is no longer inside the Details tab (Parker, 2026-12-28). The creator's
+ * four ways to look at the page live in the **top bar's View As control**, not in a tab
+ * (Parker, 2026-11-07). Each section the creator can edit has one pencil — the pair opens
+ * and closes the section's fields as one act, and only the fields whose values moved are
+ * sent; there is no page-wide Save.
  *
  * ⭐ **The pencils are always visible, and each section owns one** (Parker, 2026-11-07).
  * Hover-reveal was retired because an unfilled field left nothing to hover for it; every
@@ -76,8 +78,13 @@ import {
 } from "@anthers/shared/sale";
 import { normalizeWorkTags } from "@anthers/shared/tags";
 import { useAuth } from "@anthers/web-shared/auth";
+import NotPublishedAppeal from "@anthers/web-shared/content/NotPublishedAppeal";
 import RatingAppeal from "@anthers/web-shared/content/RatingAppeal";
-import { RELEASE_FIELD_HINT } from "@anthers/web-shared/content/release-date";
+import {
+	RELEASE_FIELD_HINT,
+	ReleaseConfirmation,
+	useReleaseBeat,
+} from "@anthers/web-shared/content/release-date";
 import WebBuildSection from "@anthers/web-shared/content/WorkWebBuildSection";
 import {
 	type FileWorkType,
@@ -93,8 +100,8 @@ import {
 	typeLabel,
 	WORK_TYPE_DESCRIPTIONS,
 } from "@anthers/web-shared/content/works";
+import { creatorUrl } from "@anthers/web-shared/creator";
 import { TakeHomeInline } from "@anthers/web-shared/economics/TakeHome";
-import RichTextEditor from "@anthers/web-shared/editor/RichTextEditor";
 import { isoToLocalInput, localInputToIso } from "@anthers/web-shared/local-datetime";
 import TranscodingStatus from "@anthers/web-shared/media/TranscodingStatus";
 import { usePayoutsReady } from "@anthers/web-shared/payouts";
@@ -118,7 +125,6 @@ import {
 } from "@anthers/web-shared/rated-public-access";
 import { Link, useNavigate } from "@anthers/web-shared/router";
 import { apiBaseUrl, client } from "@anthers/web-shared/rpc";
-import { studioUrl } from "@anthers/web-shared/studio";
 import {
 	accessRowsOf,
 	type ContentType,
@@ -154,19 +160,19 @@ import {
 	XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { PauseIcon, PlayIcon } from "@heroicons/react/24/solid";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
+import CreditsSection from "../../creator/CreditsSection";
+import PanelEditor from "../../creator/PanelEditor";
+import RatingMatrix, { RatingMatrixReadOnly } from "../../creator/RatingMatrix";
+import WorkCaptionsEditor from "../../creator/WorkCaptionsEditor";
 import { useMediaPlayer } from "../../lib/media-player";
 import { useExclusivePlayback } from "../../lib/playback";
-import CreditsSection from "../../studio/CreditsSection";
-import PanelEditor from "../../studio/PanelEditor";
-import RatingMatrix, { RatingMatrixReadOnly } from "../../studio/RatingMatrix";
-import WorkCaptionsEditor from "../../studio/WorkCaptionsEditor";
 import { formatTime } from "../media/transport/format";
 import SeekBar from "../media/transport/SeekBar";
 import TransportButton from "../media/transport/TransportButton";
 import ProjectPricing from "../project/ProjectPricing";
-import WorkReviews from "../project/WorkReviews";
 import { contentTypeMeta } from "../ui/ContentTypeBadge";
+import CaptionsSummary from "./CaptionsSummary";
 import { InlineField, SectionPencil, useSectionEdit } from "./Editing";
 import { LyricsBody } from "./LyricsPanel";
 import MediaStatusCard from "./MediaStatusCard";
@@ -177,7 +183,6 @@ import {
 	DescriptionBody,
 	isGoods,
 	isWriting,
-	WORK_DESCRIPTION_CLASS,
 	WORK_DETAILS_HEADING_CLASS,
 	WORK_LYRICS_CLASS,
 	WorkByline,
@@ -192,21 +197,28 @@ import {
 } from "./WorkLayout";
 import WorkMediaFrame from "./WorkMediaFrame";
 import WorkMediaManager, { type MediaManagerTab } from "./WorkMediaManager";
-import WorkSideColumn, { ShowingsStub } from "./WorkSideColumn";
+import WorkReviewsSection from "./WorkReviewsSection";
 import { WorkTagChips, WorkTagPicker } from "./WorkTags";
 import WorkVersionsSection from "./WorkVersionsSection";
+
+// The Tiptap body editor loads only when a writing Work's body field opens for edit.
+const RichTextEditor = lazy(() => import("@anthers/web-shared/editor/RichTextEditor"));
 
 const IN_PLACE =
 	"rounded-md border border-transparent bg-transparent px-2 -mx-2 hover:border-base-300 focus:border-primary focus:outline-none";
 
-/** The in-place style a control gets while it is EMPTY — a placeholder in an invisible
- * field would read as stray text on the page, so an empty control carries a quiet border
- * that says a field is here. */
-const IN_PLACE_EMPTY =
-	"rounded-md border border-base-300 bg-transparent px-2 -mx-2 hover:border-primary/40 focus:border-primary focus:outline-none placeholder:text-base-content/40";
-
 /** A text area that grows with what is in it, the way the text it stands in for would. */
 const GROWS = "resize-none [field-sizing:content]";
+
+/**
+ * The description field's textarea, in the two complete class strings its states wear —
+ * the description's typography, in place when the Work has words and with a quiet border
+ * when it is empty. Spelled out so every utility stays visible to the scanner.
+ */
+const DESCRIPTION_FIELD =
+	"max-w-none text-base-content/80 rounded-md border border-transparent bg-transparent px-2 -mx-2 hover:border-base-300 focus:border-primary focus:outline-none resize-none [field-sizing:content] w-full min-h-16";
+const DESCRIPTION_FIELD_EMPTY =
+	"max-w-none text-base-content/80 rounded-md border border-base-300 bg-transparent px-2 -mx-2 hover:border-primary/40 focus:border-primary focus:outline-none placeholder:text-base-content/40 resize-none [field-sizing:content] w-full min-h-16";
 
 /**
  * What every release-warning marker in the editor says on hover (Parker, 2026-11-06): the
@@ -238,10 +250,16 @@ export default function OwnerWorkEditor({
 	/** Whether the persistent player bar owns the bottom edge, so the floating card clears it. */
 	const playerUp = useMediaPlayer().currentTrack !== null;
 	const [current, setCurrent] = useState<WorkDetail>(work);
+	/**
+	 * The beat when the server confirms this Work's release: the status line settles with
+	 * a brief tick and a short confirmation sits beside the access chip until it fades.
+	 * A Work that opens already released plays nothing.
+	 */
+	const releaseBeat = useReleaseBeat(current.visibility === "released");
 
 	/** Adopt a row the server answered: a save or a media re-read writes here. */
 	const adopt = (updated: Work) => {
-		setCurrent((prev) => ({ ...prev, ...updated, shownOn: prev.shownOn }));
+		setCurrent((prev) => ({ ...prev, ...updated }));
 	};
 
 	// ── The fields, as the row holds them ──
@@ -292,7 +310,7 @@ export default function OwnerWorkEditor({
 	const [downloadEnabled, setDownloadEnabled] = useState(work.downloadEnabled ?? false);
 
 	// The content rating, as the matrix a creator marks row by row. Nothing is preselected
-	// (see `studio/WorkEditPage.tsx`'s docblock — the rule binds here identically; a field
+	// (see `creator/WorkEditPage.tsx`'s docblock — the rule binds here identically; a field
 	// that saves alone makes it truer still).
 	const [rows, setRows] = useState<MaturityRows>(() =>
 		normalizeMaturityRows(work.maturityRows, gridFor(current.type)),
@@ -443,7 +461,7 @@ export default function OwnerWorkEditor({
 	/**
 	 * An upload landing re-reads the media half of the row — the file attach is a
 	 * separate request whose answer arrives under nobody's cursor, and nothing typed
-	 * should be touched on the way (the Studio editor's landed/readAfter counter,
+	 * should be touched on the way (the creator-side editor's landed/readAfter counter,
 	 * carried whole but simpler: per-field saves own the typed fields here). The
 	 * store keeps a settled upload's entry, so each settled id fires once.
 	 */
@@ -485,7 +503,6 @@ export default function OwnerWorkEditor({
 		setCurrent((prev) => ({
 			...prev,
 			...fresh,
-			shownOn: prev.shownOn,
 		}));
 		if (!thumbnailTouched.current && fresh.thumbnail) {
 			setThumbnailUrl(fresh.thumbnail);
@@ -828,7 +845,7 @@ export default function OwnerWorkEditor({
 					state: permissionMissing ? "todo" : "done",
 					refusal:
 						"Give Anthers permission to publish before releasing — the notice below says where.",
-					href: studioUrl("/settings"),
+					href: creatorUrl("/settings"),
 				};
 	const payoutsItem: ReleaseItem | null =
 		payoutsReady === null
@@ -838,7 +855,7 @@ export default function OwnerWorkEditor({
 					label: "Complete your Stripe Payout Setup",
 					state: payoutsReady ? "done" : "todo",
 					refusal: "Set up payouts before releasing — the notice below says where.",
-					href: studioUrl("/payments"),
+					href: creatorUrl("/payments"),
 				};
 	const creatorSetupItems = [permissionItem, payoutsItem].filter(
 		(item): item is ReleaseItem => item !== null,
@@ -1009,9 +1026,10 @@ export default function OwnerWorkEditor({
 	 */
 	const deliverableIntake = !writing && !isGoods(current.type);
 	/**
-	 * The silhouette's note, said per kind — what fills the box, and where. The intake's
-	 * own controls say what to do, so a media Work's note is silent; an upload in flight
-	 * says so. A writing's empty article names itself and the pencil stands in its corner.
+	 * The silhouette's note: silent in the ordinary empty box, because the intake's own
+	 * controls say what to do, and one sentence while an upload is in flight, because
+	 * keeping the tab open is the one thing a creator could otherwise get wrong. A
+	 * writing's empty article names itself and the pencil stands in its corner.
 	 */
 	const deliverableNote = fileUploading
 		? "It's uploading now — keep this tab open until it lands."
@@ -1030,7 +1048,7 @@ export default function OwnerWorkEditor({
 
 	const asRead: WorkDetail = {
 		...current,
-		// The image's deliverable reads its key as an address, as the Studio editor's row did.
+		// The image's deliverable reads its key as an address, as the creator-side editor's row did.
 		sourceKey:
 			current.type === "image" && current.sourceKey
 				? keyToPreview(current.sourceKey)
@@ -1316,8 +1334,8 @@ export default function OwnerWorkEditor({
 							<span>
 								<strong>Give Anthers permission to publish before releasing.</strong> A release
 								writes this Work's listing into your own repository.{" "}
-								<Link to={studioUrl("/settings")} className="link">
-									Give it in Studio settings
+								<Link to={creatorUrl("/settings")} className="link">
+									Give it in Creator Settings
 								</Link>
 								.
 							</span>
@@ -1330,8 +1348,8 @@ export default function OwnerWorkEditor({
 								also what lets us say every creator here is an adult — Stripe checks identity so
 								Anthers never has to ask you for an ID. Anthers takes no cut, so all of it comes to
 								you.{" "}
-								<Link to={studioUrl("/payments")} className="link">
-									Set it up in the Studio's Payments tab
+								<Link to={creatorUrl("/payments")} className="link">
+									Set it up in Creator Payments
 								</Link>
 								.
 							</span>
@@ -1343,62 +1361,33 @@ export default function OwnerWorkEditor({
 	})();
 
 	/**
-	 * The Details tab's one edit (Parker, 2026-11-07): description and tags open together,
-	 * and the save sends only the field that changed. The tab's action column carries the
-	 * pencil/pair, so the read and edit views occupy the same box.
+	 * The Details tab's one edit (Parker, 2026-11-07): the tags, with the description now
+	 * edited in place under the byline where a user reads it (Parker, 2026-12-28). The
+	 * tab's action column carries the pencil/pair, so the read and edit views occupy the
+	 * same box.
 	 */
-	const detailsEdit = useSectionEdit<{ description: string; tags: string[] }>({
-		label: "Details",
-		saved: { description, tags },
+	const tagsEdit = useSectionEdit<string[]>({
+		label: "Tags",
+		saved: tags,
 		save: async (draft) => {
-			const updates: Partial<WorkInput> = {};
-			const nextDescription = draft.description.trim();
-			if (nextDescription !== description) updates.description = nextDescription;
-			const nextTags = normalizeWorkTags(draft.tags);
-			if (JSON.stringify(nextTags) !== JSON.stringify(tags)) updates.tags = nextTags;
-			if (Object.keys(updates).length === 0) return;
-			await saveFields(updates);
-			if (updates.description !== undefined) setDescription(nextDescription);
-			if (updates.tags !== undefined) setTags(nextTags);
+			const nextTags = normalizeWorkTags(draft);
+			if (JSON.stringify(nextTags) === JSON.stringify(tags)) return;
+			await saveFields({ tags: nextTags });
+			setTags(nextTags);
 		},
 	});
 
 	const detailsSectionContent = (
 		<div className="flex flex-col gap-6">
 			<section className="flex flex-col gap-2">
-				<h3 className={WORK_DETAILS_HEADING_CLASS}>Description</h3>
-				{detailsEdit.editing ? (
-					<div>
-						<textarea
-							aria-label="Description"
-							className={`${WORK_DESCRIPTION_CLASS} ${description ? IN_PLACE : IN_PLACE_EMPTY} ${GROWS} w-full min-h-16`}
-							value={detailsEdit.draft.description}
-							onChange={(e) =>
-								detailsEdit.setDraft({ ...detailsEdit.draft, description: e.target.value })
-							}
-							rows={3}
-							placeholder="Describe this Work…"
-						/>
-						<p className="text-xs text-base-content/50">
-							Shown to everyone, including people who haven't unlocked this.
-						</p>
-					</div>
-				) : (
-					<DescriptionBody description={description} />
-				)}
-			</section>
-			<section className="flex flex-col gap-2">
 				<h3 className={WORK_DETAILS_HEADING_CLASS}>Tags</h3>
-				{detailsEdit.editing ? (
-					<WorkTagPicker
-						selected={detailsEdit.draft.tags}
-						onChange={(next) => detailsEdit.setDraft({ ...detailsEdit.draft, tags: next })}
-					/>
+				{tagsEdit.editing ? (
+					<WorkTagPicker selected={tagsEdit.draft} onChange={tagsEdit.setDraft} />
 				) : (
 					<WorkTagChips tags={tags} />
 				)}
 			</section>
-			{detailsEdit.error && <p className="text-xs text-error">{detailsEdit.error}</p>}
+			{tagsEdit.error && <p className="text-xs text-error">{tagsEdit.error}</p>}
 		</div>
 	);
 
@@ -1451,18 +1440,26 @@ export default function OwnerWorkEditor({
 				return (
 					<p className="text-sm text-base-content/60">
 						{words > 0
-							? `${words.toLocaleString("en-US")} ${words === 1 ? "word" : "words"} written — the full read is above, where users meet it.`
+							? `${words.toLocaleString("en-US")} ${words === 1 ? "word" : "words"} written.`
 							: "Nothing written yet."}
 					</p>
 				);
 			}}
 			renderEdit={(draft, setDraft) => (
-				<RichTextEditor
-					variant="article"
-					content={draft}
-					onChange={(html) => setDraft(html)}
-					placeholder="Start writing…"
-				/>
+				<Suspense
+					fallback={
+						<div className="flex min-h-40 items-center justify-center">
+							<span className="loading loading-spinner loading-md" />
+						</div>
+					}
+				>
+					<RichTextEditor
+						variant="article"
+						content={draft}
+						onChange={(html) => setDraft(html)}
+						placeholder="Start writing…"
+					/>
+				</Suspense>
 			)}
 			save={async (draft) => {
 				// The plain-text shadow, computed at save the way every keystroke did.
@@ -1694,11 +1691,16 @@ export default function OwnerWorkEditor({
 				notes={contentNotes}
 				incomplete={!!storedMaturity && !fromRows}
 			/>
-			{ratingsEdit.editing ? (
-				<RatingMatrix grid={grid} rows={ratingsEdit.draft} onChange={ratingsEdit.setDraft} />
-			) : (
-				<RatingMatrixReadOnly grid={grid} rows={rows} />
-			)}
+			{/* The action pair rides the panel's top-right beside the summary, so the tab content
+			    reserves `pr-12`; the matrix below it reclaims that padding to take the panel's
+			    full width, which is what the five columns need at a 1440-wide window. */}
+			<div className="-mr-12">
+				{ratingsEdit.editing ? (
+					<RatingMatrix grid={grid} rows={ratingsEdit.draft} onChange={ratingsEdit.setDraft} />
+				) : (
+					<RatingMatrixReadOnly grid={grid} rows={rows} />
+				)}
+			</div>
 			{maturityLocked && (
 				<div className="alert alert-info text-sm">
 					<span>
@@ -1706,6 +1708,9 @@ export default function OwnerWorkEditor({
 						appeal below and tell us why.
 					</span>
 				</div>
+			)}
+			{current.notPublishedAt && (
+				<NotPublishedAppeal workId={current.id} notPublishedAt={current.notPublishedAt} />
 			)}
 			{maturityLocked && (
 				<RatingAppeal workId={current.id} corrected={current.maturity ?? "mature"} />
@@ -1790,7 +1795,7 @@ export default function OwnerWorkEditor({
 			key: "details",
 			label: "Details",
 			content: detailsSectionContent,
-			action: detailsEdit.actions,
+			action: tagsEdit.actions,
 		},
 		{
 			key: "credits",
@@ -1820,7 +1825,7 @@ export default function OwnerWorkEditor({
 					workId={current.id}
 					workTitle={current.title || "this Work"}
 					onChanged={() => void onRefetch?.()}
-					onLeft={() => navigate(studioUrl("/works"))}
+					onLeft={() => navigate(creatorUrl("/works"))}
 				/>
 			),
 		},
@@ -2017,21 +2022,6 @@ export default function OwnerWorkEditor({
 		}
 	}
 
-	const sideTabs = [
-		{
-			key: "reviews",
-			label: "Reviews",
-			// The Sticker for a Work rides a review, added from the review editor itself
-			// (Parker, 2026-09-13) — there is no give on the Work page.
-			content: <WorkReviews workId={current.id} creatorId={current.creatorId ?? null} />,
-		},
-		{
-			key: "showings",
-			label: "Showings",
-			content: <ShowingsStub work={current} />,
-		},
-	];
-
 	return (
 		<WorkColumn type={current.type} wide tight>
 			{/* The editing banner is gone (Parker, 2026-10-16): editing is inline, the
@@ -2112,8 +2102,10 @@ export default function OwnerWorkEditor({
 					// And, for the kinds whose deliverable is a picked-up file, the
 					// dropper rides IN the box (the dropper task, 2026-10-17) — the act
 					// of filling the Work happens where the Work will be. It goes quiet
-					// itself while an upload climbs; the note and the aside say so.
-					<WorkMediaFrame>
+					// itself while an upload climbs; the note and the aside say so. The
+					// creator's intake grows taller than 16:9 on a phone (`tallOnPhone`),
+					// because the dropper and the facts card together do not fit a slit.
+					<WorkMediaFrame tallOnPhone={Boolean(deliverableIntake)}>
 						{writing && <WorkDescription work={asRead} />}
 						<WorkPlaceholder
 							type={current.type}
@@ -2174,7 +2166,19 @@ export default function OwnerWorkEditor({
 				work={asRead}
 				dates={
 					<>
-						{titleSection.editing ? datesEdit : datesRead}
+						{titleSection.editing ? (
+							datesEdit
+						) : (
+							// The status line's words flip from Unreleased to Released on a
+							// confirmed release; keying it on the beat lets the tick play once
+							// for the arrival and never on opening an already-released Work.
+							<span
+								key={releaseBeat.key}
+								className={releaseBeat.pulsing ? "inline-flex animate-tick" : "inline-flex"}
+							>
+								{datesRead}
+							</span>
+						)}
 						{titleSection.error && <p className="text-xs text-error">{titleSection.error}</p>}
 					</>
 				}
@@ -2197,28 +2201,68 @@ export default function OwnerWorkEditor({
 				// The kind chip is the same chip a user sees, with its own pencil: only a
 				// draft that could still be another kind gets the door (Parker, 2026-10-29).
 				kindChip={kindChangeable ? kindField : undefined}
-				chips={accessField}
+				chips={
+					<>
+						{accessField}
+						<ReleaseConfirmation
+							confirming={releaseBeat.confirming}
+							leaving={releaseBeat.leaving}
+						/>
+					</>
+				}
 			/>
 
-			{/* ── The record's halves. The rule between them is its own grid column, a
-			    two-pixel span the row's full height: it stands at the player's midline and
-			    reaches the content area's bottom, which a border on one half only ever
-			    reached that half (Parker's third pass, 2026-10-13). Above the whole pair,
-			    the same hair laid flat (Parker, 2026-10-16), as the visitor's page draws. ── */}
-			<div aria-hidden className="h-0.5 bg-base-content/20" />
-			<div className="grid lg:grid-cols-[minmax(0,1fr)_2px_minmax(0,1fr)]">
-				<div id="work-info-tabs" className="lg:pr-4">
-					<WorkInfoTabs
-						tabs={infoTabs}
-						activeKey={activeInfoTab}
-						onActiveChange={setActiveInfoTab}
-					/>
-				</div>
-				<div aria-hidden className="w-0.5 self-stretch bg-base-content/20 max-lg:hidden" />
-				<div className="lg:pl-4">
-					<WorkSideColumn tabs={sideTabs} work={current} />
-				</div>
+			{/* The description sits as prose under the byline, where a user reads it, and
+			    carries its own pencil (Parker, 2026-12-28). It was the Details tab's field
+			    before the description moved out of the tab and onto the page. */}
+			<div className="mx-auto w-full max-w-2xl">
+				<InlineField<string>
+					label="Description"
+					saved={description}
+					className="w-full"
+					renderRead={() =>
+						description ? (
+							writing ? (
+								<DescriptionBody description={description} />
+							) : (
+								<WorkDescription work={asRead} />
+							)
+						) : (
+							<p className="text-sm text-base-content/40">Nothing written yet.</p>
+						)
+					}
+					renderEdit={(draft, setDraft) => (
+						<div>
+							<textarea
+								aria-label="Description"
+								className={description ? DESCRIPTION_FIELD : DESCRIPTION_FIELD_EMPTY}
+								value={draft}
+								onChange={(e) => setDraft(e.target.value)}
+								rows={3}
+								placeholder="Describe this Work…"
+							/>
+							<p className="text-xs text-base-content/50">
+								Shown to everyone, including people who haven't unlocked this.
+							</p>
+						</div>
+					)}
+					save={async (draft) => {
+						const next = draft.trim();
+						if (next === description) return;
+						await saveFields({ description: next });
+						setDescription(next);
+					}}
+				/>
 			</div>
+
+			{/* ── The record, one column: the Info tab row the visitor reads, with Reviews
+			    beneath it full width (Parker, 2026-12-28). Above it, the same hair the
+			    visitor's page draws (Parker, 2026-10-16). ── */}
+			<div aria-hidden className="h-0.5 bg-base-content/20" />
+			<div id="work-info-tabs">
+				<WorkInfoTabs tabs={infoTabs} activeKey={activeInfoTab} onActiveChange={setActiveInfoTab} />
+			</div>
+			<WorkReviewsSection work={current} />
 
 			{error && <p className="text-sm text-error">{error}</p>}
 
@@ -3088,25 +3132,6 @@ function RatingSummary({
 	);
 }
 
-/** The accessibility read view: the caption tracks, said as what a viewer can turn on. */
-export function CaptionsSummary({
-	captions,
-}: {
-	captions: Array<{ label: string | null; language: string }>;
-}) {
-	if (captions.length === 0) {
-		return <p className="text-sm text-base-content/60">No caption tracks yet.</p>;
-	}
-	return (
-		<div className="flex flex-wrap items-center gap-2 text-sm">
-			<span className="badge badge-sm badge-ghost mr-2">CC</span>
-			<span className="text-base-content/60">
-				Closed captions in {captions.map((c) => c.label || c.language).join(", ")}.
-			</span>
-		</div>
-	);
-}
-
 function formatFileSize(bytes: number): string {
 	if (bytes < 1024) return `${bytes} B`;
 	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -3115,7 +3140,7 @@ function formatFileSize(bytes: number): string {
 
 /**
  * A game or software's downloadable builds — the table and its add/delete form, moved
- * whole from the Studio editor's section (the kinds pass, 2026-10-14). These persist the
+ * whole from the creator-side editor's section (the kinds pass, 2026-10-14). These persist the
  * moment they are added or deleted, as they always have here too: nothing waits a save,
  * and `onChanged` re-reads the row so the table and the deliverable follow.
  */

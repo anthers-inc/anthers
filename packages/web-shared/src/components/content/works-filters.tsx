@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Studio's Works page's sidebar filters — SEARCH over the title and description,
+ * The creator side's Works page's sidebar filters — SEARCH over the title and description,
  * VISIBILITY (what the creator set: released, private, withdrawn), and TYPES —
- * registered below the Studio nav by the page that binds them.
+ * registered below the creator navigation by the page that binds them.
  *
  * The layout's shape follows the signed-in feed's sidebar (`FeedFilterSections`, an
  * apps/web component this package cannot import — the dependency runs the other way), with
  * this page's own filter vocabulary in place of the feed's access ladder. Everything here
- * is a client-side filter over the creator's own list: the Studio loads the whole Catalog,
+ * is a client-side filter over the creator's own list: the creator side loads the whole Catalog,
  * so nothing here can fail to land in a server query.
  */
 
@@ -15,10 +15,14 @@ import { MagnifyingGlassIcon } from "@heroicons/react/24/outline";
 import { useMemo } from "react";
 import type { Work } from "../../lib/types";
 import InfoTip from "../ui/InfoTip";
-import { filterBtnClass, sectionHeadingClass, sectionTitleRowClass } from "./studio-filter-classes";
+import {
+	filterBtnClass,
+	sectionHeadingClass,
+	sectionTitleRowClass,
+} from "./creator-filter-classes";
 import { LIBRARY_TYPE_OPTIONS, TypeIcon, typeLabel } from "./works";
 
-/** The distinct kinds actually present in a list, in the Studio's own type order. */
+/** The distinct kinds actually present in a list, in the creator side's own type order. */
 export function presentWorkTypes(items: Work[]): string[] {
 	const present = new Set(items.map((item) => item.type));
 	return LIBRARY_TYPE_OPTIONS.filter((o) => present.has(o.value)).map((o) => o.value);
@@ -61,19 +65,22 @@ export default function WorksFilterSections({
 						text="Search narrows the table to Works whose title or description contains the text. It combines with the sections below it, and the address bar carries the result, so a filtered table can be bookmarked or sent."
 					/>
 				</div>
-				<label className="input input-bordered input-xs flex items-center gap-1.5 w-full">
-					<MagnifyingGlassIcon className="w-3 h-3 text-base-content/40" />
+				{/* The input carries the `input` class itself so the focus ring daisyUI draws lands
+				    on the focused control rather than on a wrapping label (which suppresses the
+				    inner input's own outline); the icon sits in the input's left padding. */}
+				<div className="relative w-full">
+					<MagnifyingGlassIcon className="pointer-events-none absolute left-[0.8125rem] top-1/2 w-3 h-3 -translate-y-1/2 text-base-content/40" />
 					<input
 						type="text"
-						className="grow min-w-0 bg-transparent text-xs outline-none"
+						className="input input-bordered input-xs w-full pl-[1.875rem] pr-3 text-xs"
 						placeholder="Filter by title or description…"
-						// The accessible name, spelled out: the surrounding label carries no text
-						// (only an icon), and a placeholder is a hint, not a name.
+						// The accessible name, spelled out: the field's only visible content is a
+						// placeholder hint, and a placeholder is a hint, not a name.
 						aria-label="Filter by title or description"
 						value={q}
 						onChange={(e) => onUpdateParams({ q: e.target.value })}
 					/>
-				</label>
+				</div>
 			</section>
 
 			{/* VISIBILITY — what the creator did, not the access ladder beneath it. Vertical,
@@ -90,7 +97,7 @@ export default function WorksFilterSections({
 			    selectors stop matching. */}
 			<section>
 				<div className="flex items-center gap-1.5 mb-2">
-					<h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/40">
+					<h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/70">
 						Visibility
 					</h3>
 					<InfoTip
@@ -112,7 +119,7 @@ export default function WorksFilterSections({
 				</div>
 			</section>
 
-			{/* TYPES — the kinds this Catalog holds, in the Studio's own type order. */}
+			{/* TYPES — the kinds this Catalog holds, in the creator side's own type order. */}
 			<section>
 				<div className={sectionTitleRowClass}>
 					<h3 className={sectionHeadingClass}>Types</h3>

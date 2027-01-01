@@ -8,59 +8,63 @@ import LoggedInLayout from "./components/layout/LoggedInLayout";
 import MeadowDecorLayout from "./components/layout/MeadowDecorLayout";
 import PublicShell from "./components/layout/PublicShell";
 import RouteSuspense from "./components/layout/RouteSuspense";
+import CreatorHomeRedirect from "./components/ui/CreatorHomeRedirect";
+import CreatorRedirect from "./components/ui/CreatorRedirect";
+import OffOriginRedirect from "./components/ui/OffOriginRedirect";
 import ProjectRedirect from "./components/ui/ProjectRedirect";
 import ProtectedRoute from "./components/ui/ProtectedRoute";
 import RootRedirect from "./components/ui/RootRedirect";
-import StudioHomeRedirect from "./components/ui/StudioHomeRedirect";
-import StudioRedirect from "./components/ui/StudioRedirect";
+import CreatorAdminLayout from "./creator/CreatorAdminLayout";
 import { installBrowserErrorCapture } from "./lib/error-beacon";
 import { useTrafficBeacon } from "./lib/traffic";
+import { WIKI_WHAT_ANTHERS_IS_URL, WIKI_WHAT_YOU_KEEP_URL } from "./lib/wiki";
 
 /**
- * The Studio — the creator authoring surface, merged in from `apps/studio-web` on
+ * The creator side — the creator authoring surface, merged in from `apps/studio-web` on
  * 2026-08-11 and now a SECTION of this app rather than a separate origin.
  *
  * LAZY, and that is the whole reason this is tolerable: these pages drag in the
  * authoring stack (TipTap) which a user browsing the site must never
  * download. `React.lazy` keeps them in their own chunks, fetched on first navigation
- * into /studio. (ffmpeg.wasm was the heaviest of them until 2026-08-17, when the
+ * into /creator. (ffmpeg.wasm was the heaviest of them until 2026-08-17, when the
  * browser encoder was removed — see work-media.tsx.)
  *
- * The origin split existed to give the Studio cross-origin isolation for multi-threaded
+ * The origin split existed to give the creator side cross-origin isolation for multi-threaded
  * ffmpeg.wasm. That is DORMANT (`@ffmpeg/core-mt` hangs at pthread spawn in-browser, so
- * the Studio ran the same single-threaded path as the site), and isolation is per-DOCUMENT
+ * the creator side ran the same single-threaded path as the site), and isolation is per-DOCUMENT
  * rather than per-origin anyway — so the split was buying nothing while costing a second
  * app, a second origin, a CORS allowlist and a dot-prefixed cookie domain.
  */
-const StudioAuthGate = lazy(() => import("./studio/StudioAuthGate"));
+const CreatorAuthGate = lazy(() => import("./creator/CreatorAuthGate"));
 const ProjectsPage = lazy(() => import("@anthers/web-shared/ProjectsPage"));
 const WorksPage = lazy(() => import("@anthers/web-shared/WorksPage"));
 const AnalyticsDashboardPage = lazy(() => import("@anthers/web-shared/AnalyticsDashboardPage"));
 const PostFormPage = lazy(() => import("@anthers/web-shared/PostFormPage"));
 const PostsPage = lazy(() => import("@anthers/web-shared/PostsPage"));
-const PostEditPage = lazy(() => import("./studio/PostEditPage"));
+const PostEditPage = lazy(() => import("./creator/PostEditPage"));
 const ProjectFormPage = lazy(() => import("@anthers/web-shared/ProjectFormPage"));
 const WorkUploadPage = lazy(() => import("@anthers/web-shared/WorkUploadPage"));
-const WorkEditPage = lazy(() => import("./studio/WorkEditPage"));
+const WorkEditPage = lazy(() => import("./creator/WorkEditPage"));
 // ImportPage lazy import kept commented — the route is hidden (see below) but the
 // component remains so re-enabling is a one-line change when the lane ships.
 // const ImportPage = lazy(() => import("@anthers/web-shared/ImportPage"));
-const StudioSettingsPage = lazy(() => import("@anthers/web-shared/StudioSettingsPage"));
-const StudioPaymentsPage = lazy(() => import("@anthers/web-shared/StudioPaymentsPage"));
+const CreatorSettingsPage = lazy(() => import("@anthers/web-shared/CreatorSettingsPage"));
+const CreatorPaymentsPage = lazy(() => import("@anthers/web-shared/CreatorPaymentsPage"));
 const OrdersPage = lazy(() => import("@anthers/web-shared/OrdersPage"));
 const OrderPage = lazy(() => import("@anthers/web-shared/OrderPage"));
 
 /**
- * The creator gate and a suspense boundary, wrapped once for every /studio route. The Studio's
- * chrome is not here: it is the signed-in layout's studio mode (`components/layout/app-mode.ts`),
- * so the Studio has one header and one sidebar rather than a second set inside the first.
+ * The creator gate and a suspense boundary, wrapped once for every /creator route. The creator
+ * side's chrome is not here: it is the signed-in layout's creator mode
+ * (`components/layout/app-mode.ts`), so the creator side has one header and one sidebar rather
+ * than a second set inside the first.
  */
-function StudioLayout() {
+function CreatorLayout() {
 	return (
 		<RouteSuspense>
-			<StudioAuthGate>
+			<CreatorAuthGate>
 				<Outlet />
-			</StudioAuthGate>
+			</CreatorAuthGate>
 		</RouteSuspense>
 	);
 }
@@ -73,6 +77,19 @@ function StudioLayout() {
 function RedirectReleaseNotes() {
 	const hash = useLocation().hash;
 	return <Navigate to={`/release-notes${hash}`} replace />;
+}
+
+/**
+ * The old creator-side prefix → `/creator` redirect, for every address beneath it. Built here
+ * rather than with a bare `Navigate` because that drops the query string and the fragment, and
+ * both carry meaning on these routes: the Stripe return legs arrive with `?stripe=…` (a
+ * checkout started before the address moved still points at the old prefix), and a settings tab
+ * is a query parameter. `replace` keeps the history entry tidy.
+ */
+function RedirectCreatorSide() {
+	const { pathname, search, hash } = useLocation();
+	const rest = pathname.replace(/^\/studio(?=\/|$)/, "");
+	return <Navigate to={`/creator${rest}${search}${hash}`} replace />;
 }
 
 /**
@@ -97,7 +114,6 @@ const StatusPage = lazy(() => import("./pages/StatusPage"));
 const CompareGhostPage = lazy(() => import("./pages/CompareGhostPage"));
 const CompareItchPage = lazy(() => import("./pages/CompareItchPage"));
 const CreatorFinancialsPage = lazy(() => import("./pages/CreatorFinancialsPage"));
-const CreatorPayComparisonPage = lazy(() => import("./pages/CreatorPayComparisonPage"));
 const HowMoneyMovesPage = lazy(() => import("./pages/HowMoneyMovesPage"));
 const MediaMonthCalculatorPage = lazy(() => import("./pages/MediaMonthCalculatorPage"));
 const CreatorProfilePage = lazy(() => import("./pages/CreatorProfilePage"));
@@ -117,8 +133,8 @@ const AbusePage = lazy(() => import("./pages/AbusePage"));
 const PostPage = lazy(() => import("./pages/PostPage"));
 const ProjectPage = lazy(() => import("./pages/ProjectPage"));
 const NotificationsPage = lazy(() => import("./pages/NotificationsPage"));
-const ResourcesPage = lazy(() => import("./pages/ResourcesPage"));
 const IssueReportsPage = lazy(() => import("./pages/IssueReportsPage"));
+const ExportRequestPage = lazy(() => import("./pages/ExportRequestPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const UnsubscribePage = lazy(() => import("./pages/UnsubscribePage"));
 const FinishSignupPage = lazy(() => import("./pages/FinishSignupPage"));
@@ -239,15 +255,21 @@ export default function App() {
 						    from the footer, signup and the support receipt. The address resolves to
 						    the page the footer grouped it under rather than 404ing in an inbox. */}
 						<Route path="/supporters" element={<Navigate to="/about" replace />} />
-						{/* The resources landing gets the botanical decor; the calculators below
-						stay outside it so nothing crowds their dense controls/tables. */}
-						<Route path="/resources" element={<ResourcesPage />} />
 					</Route>
+					{/* The Resources hub and the all-in-one pay comparison are on the wiki now,
+					so both old addresses redirect off-origin to the pages that replaced them:
+					`/resources` to What Anthers Is, and `/resources/pay-comparison` to What You
+					Keep on Each Platform. The calculators below stay in this app, outside the
+					decor, so nothing crowds their dense controls/tables. */}
+					<Route path="/resources" element={<OffOriginRedirect url={WIKI_WHAT_ANTHERS_IS_URL} />} />
+					<Route
+						path="/resources/pay-comparison"
+						element={<OffOriginRedirect url={WIKI_WHAT_YOU_KEEP_URL} />}
+					/>
 					{/* Resource tools / calculators — public, and work logged-in or out. They are
-					marketing pages rather than app surfaces: a user arrives here from
-					/resources, the marketing footer or a link somebody sent, and what they are
-					reading has nothing to do with the account they happen to hold. */}
-					<Route path="/resources/pay-comparison" element={<CreatorPayComparisonPage />} />
+					marketing pages rather than app surfaces: a user arrives here from the
+					marketing footer or a link somebody sent, and what they are reading has
+					nothing to do with the account they happen to hold. */}
 					{/* `/resources/revenue` was deleted on 2026-10-15. It drew the financial
 					    plan's projections, and projections this early and in this flux make
 					    a public page muddier rather than more transparent. The mechanism
@@ -313,6 +335,12 @@ export default function App() {
 					    Development column, and neither page names the other's process except to
 					    hand the reporter across where it clearly belongs there. */}
 					<Route path="/issues" element={<IssueReportsPage />} />
+					{/* Asking for a copy of one's data with no session — the way back for an
+					    account whose suspension deleted its sessions, so `/settings` is out of
+					    reach. Signed out by construction: the API mails a single-use link to the
+					    account's own address, and the page says the same thing whatever the
+					    endpoint answered. See pages/ExportRequestPage.tsx. */}
+					<Route path="/export" element={<ExportRequestPage />} />
 
 					{/* Logging in to an account that already exists. Signing UP is /signup —
 					    one door, one ceremony (email → code → /welcome to land). The four-field Create Account card was deleted 2026-08-17; see
@@ -365,15 +393,15 @@ export default function App() {
 						}
 					/>
 					{/*
-					Creator tooling lives under /studio. Keep the whole /dashboard/* tree as a
-					redirect safety net for bookmarks and stale links — StudioRedirect strips
-					the /dashboard prefix and navigates, in-app, to the /studio equivalent.
+					Creator tooling lives under /creator. Keep the whole /dashboard/* tree as a
+					redirect safety net for bookmarks and stale links — CreatorRedirect strips
+					the /dashboard prefix and navigates, in-app, to the /creator equivalent.
 				*/}
 					<Route
 						path="/dashboard/*"
 						element={
 							<ProtectedRoute>
-								<StudioRedirect />
+								<CreatorRedirect />
 							</ProtectedRoute>
 						}
 					/>
@@ -442,7 +470,7 @@ export default function App() {
 							</ProtectedRoute>
 						}
 					/>
-					{/* Desktop Studio sign-in confirmation. Opened in the system browser by the
+					{/* Desktop creator-side sign-in confirmation. Opened in the system browser by the
 					packaged app; the creator confirms here and the app receives a one-time
 					code over its anthers:// scheme. Handles its own auth bounce so the
 					sign-in round trip returns to this exact URL (challenge intact). */}
@@ -477,16 +505,23 @@ export default function App() {
 					<Route path="/s/:token" element={<SharedWorkPage />} />
 					<Route path="/signup" element={<SignupPage />} />
 
-					{/* The Studio. Registration order is a readability choice rather than a
+					{/* The old creator-side prefix, every address beneath it forwarded to its
+					`/creator` equivalent with the query string and fragment carried across. It
+					sits outside the creator gate rather than beside the route it forwards to, so a
+					signed-out legacy link is handled once — by the destination's own gate — rather
+					than twice. */}
+					<Route path="/studio/*" element={<RedirectCreatorSide />} />
+
+					{/* The creator side. Registration order is a readability choice rather than a
 					correctness one — React Router ranks matches by specificity rather than by
-					registration order, so a static `/studio` segment beats a dynamic `/:handle`
+					registration order, so a static `/creator` segment beats a dynamic `/:handle`
 					wherever it sits. Verified by moving this block below the handle routes: every
-					route test still passed. A creator named "studio" is no longer a hazard either,
-					since they live at `/@studio`. */}
-					<Route path="/studio" element={<StudioLayout />}>
-						{/* The Studio's root lands on Works: the Dashboard that used to live
+					route test still passed. A creator named "creator" is no longer a hazard either,
+					since they live at `/@creator`. */}
+					<Route path="/creator" element={<CreatorLayout />}>
+						{/* The creator side's root lands on Works: the Dashboard that used to live
 						here is gone, and its widgets have their own pages. */}
-						<Route index element={<StudioHomeRedirect />} />
+						<Route index element={<CreatorHomeRedirect />} />
 						{/* One object, one place (2026-10-10): the old `catalog` page held Projects
 						and Works on one surface and its two halves are pages and tabs of their own
 						now. The old paths are REDIRECTS rather than a second mount — two live URLs
@@ -494,15 +529,14 @@ export default function App() {
 						names predate the split, so bookmarks exist for each. The Works page is the
 						destination for both because it carries the substance the old page's Works
 						grid was; a Project only ever appeared there as a table above the grid. */}
-						<Route path="catalog" element={<Navigate to="/studio/works" replace />} />
-						<Route path="library" element={<Navigate to="/studio/works" replace />} />
+						<Route path="catalog" element={<Navigate to="/creator/works" replace />} />
+						<Route path="library" element={<Navigate to="/creator/works" replace />} />
 						<Route path="projects" element={<ProjectsPage />} />
 						<Route path="works" element={<WorksPage />} />
-						<Route path="analytics" element={<AnalyticsDashboardPage />} />
 						<Route path="posts" element={<PostsPage />} />
 						<Route path="posts/new" element={<PostFormPage />} />
 						{/* A redirect: the post's own page is its editing surface now (see
-						studio/PostEditPage.tsx); the address stays for bookmarks and rows. */}
+						creator/PostEditPage.tsx); the address stays for bookmarks and rows. */}
 						<Route path="posts/:slug/edit" element={<PostEditPage />} />
 						<Route path="projects/new" element={<ProjectFormPage />} />
 						<Route path="projects/:slug/edit" element={<ProjectFormPage />} />
@@ -516,9 +550,16 @@ export default function App() {
 					    is built, and rework the page for Works first: it still imports
 					    games as draft Projects. */}
 						{/* <Route path="import" element={<ImportPage />} /> */}
-						<Route path="settings" element={<StudioSettingsPage />} />
-						<Route path="orders" element={<OrdersPage />} />
-						<Route path="payments" element={<StudioPaymentsPage />} />
+						<Route path="settings" element={<CreatorSettingsPage />} />
+						{/* Admin is a top-level page whose three operational pages sit below the
+						    sidebar divider while one is open. `/creator/admin` is Admin's own
+						    address and forwards to Payments, its first subpage. */}
+						<Route element={<CreatorAdminLayout />}>
+							<Route path="admin" element={<Navigate to="/creator/payments" replace />} />
+							<Route path="payments" element={<CreatorPaymentsPage />} />
+							<Route path="orders" element={<OrdersPage />} />
+							<Route path="analytics" element={<AnalyticsDashboardPage />} />
+						</Route>
 					</Route>
 
 					{/* Creator site routes. `/@name` is a person, `/name` is a page, and the two

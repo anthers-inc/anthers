@@ -5,7 +5,7 @@
  * delivery route re-runs the same check before it serves one. A path that could escape a
  * build can therefore neither be registered nor resolve.
  *
- * They live in the shared package rather than the API because the Studio's pickers need
+ * They live in the shared package rather than the API because the Creator side's pickers need
  * the same answer before a creator spends an upload on a name the server would refuse —
  * and because the route once carried its own weaker copy, so a `%` reached storage that
  * the delivery half would then never serve. One function, imported, is the fix.

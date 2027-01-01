@@ -30,7 +30,11 @@ import app from "../index";
 import { QUEUE_LIMIT } from "../services/moderation.js";
 import { createAccount } from "./account-fixture";
 import { createAdminFixture } from "./admin-fixture";
-import { purgeAccountsCreatedHere, purgeAdminAccountsCreatedHere } from "./cleanup";
+import {
+	purgeAccountsCreatedHere,
+	purgeAdminAccountsCreatedHere,
+	purgeHostedIdentityDids,
+} from "./cleanup";
 import { purgeFixtureAccounts } from "./cleanup.js";
 import { enablePayouts } from "./payouts-fixture.js";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
@@ -93,6 +97,8 @@ let admin: string;
 let reporter: string;
 let subjectId: number;
 let ghostId: number;
+/** The orphan case deletes its account by hand, so its identity is taken by DID. */
+let ghostDid = "";
 /** A comment by the subject — the contrast case for the details rule. */
 let commentId: number;
 
@@ -115,12 +121,13 @@ beforeAll(async () => {
 		.from(users)
 		.where(eq(users.email, `${subjectName}@example.com`));
 	const [g] = await db
-		.select({ id: users.id })
+		.select({ id: users.id, did: users.atprotoDid })
 		.from(users)
 		.where(eq(users.email, `${ghostName}@example.com`));
 	subjectId = s.id;
 	subjectHandle = s.atprotoHandle;
 	ghostId = g.id;
+	ghostDid = g.did ?? "";
 
 	const postRes = await post("/api/content/posts", host, {
 		title: `Person report fixture ${id}`,
@@ -223,6 +230,7 @@ describe("filing a report about a person", () => {
  */
 afterAll(async () => {
 	await purgeFixtureAccounts([hostName, reporterName, subjectName, ghostName]);
+	await purgeHostedIdentityDids(ghostDid ? [ghostDid] : []);
 });
 
 describe("the person report in the operator queue", () => {

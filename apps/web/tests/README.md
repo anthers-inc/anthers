@@ -45,18 +45,34 @@ make test-e2e-ui        # Playwright UI mode
 make test-gauntlet      # just the User Gauntlet walk (fixture reset + staircase)
 ```
 
-Two kinds of spec live here, split into Playwright projects:
+Eight Playwright projects live here:
 
+- **`setup`** — seeds instance A of the gauntlet fixture through
+  `db:gauntlet --ensure-walker`, completes the fixture creator's payout setup,
+  and signs `gauntlet_walker` in for real, persisting the session as
+  `tests/e2e/.auth/gauntlet-walker.json`.
+- **`setup-walk`** — the same job for the User Gauntlet walk's own fixture
+  instance B (`walk-creator` / `walk-walker` / `walk-gauntlet-*`), resetting it
+  through `db:gauntlet --instance walk --ensure-walker` and persisting the
+  session as `tests/e2e/.auth/gauntlet-walk-walker.json`.
 - **`chromium`** — the static suite (calculators): pure client-side, no API/DB.
   Its error tracker deliberately filters `/api/` noise, because there's no
   backend behind the static preview by design.
+- **`prefs-recipes`**, **`prefs-nav`**, **`prefs-shortcuts`** — one project each
+  for the three account-preference writers
+  (`discovery-recipes.authed.e2e.ts`, `sidebar-nav.authed.e2e.ts` and
+  `search-bar.authed.e2e.ts`), chained in that order so each writer's restore is
+  the last word before the next one begins.
+- **`authed`** — the authenticated specs that are not the gauntlet: independent,
+  parallel-safe, and signed in as the fixture user. It depends on `setup` and the
+  preference chain.
 - **`gauntlet`** — the User Gauntlet walk (`user-gauntlet.e2e.ts`): authenticated,
-  serial, and stateful. Its `setup` dependency resets the fixture through
-  `db:gauntlet --ensure-walker` and signs `gauntlet_walker` in for real,
-  persisting the session as `tests/e2e/.auth/` storageState. It asserts every
-  cell of the expected-access staircase from `@anthers/db/gauntlet` after every
-  transition, with **strict** error tracking (`trackErrorsStrict` — no `/api/`
-  filter). Spec: the vault's `70-79 Testing & QA/70 - User Gauntlet.md`.
+  serial, and stateful. Its `setup-walk` dependency resets the walk's fixture
+  instance and signs `walk-walker` in for real, persisting the session as its
+  storageState. It asserts every cell of the expected-access staircase from
+  `@anthers/db/gauntlet` after every transition, with **strict** error tracking
+  (`trackErrorsStrict` — no `/api/` filter). Spec: the vault's
+  `80-89 Development/81 Testing/81.03 The User Gauntlet.md`.
 
 **The suite needs the real API + Postgres, and it runs in a session of its own.**
 `make test-e2e` and `make verify` start one (`scripts/session.ts browser`): a fresh

@@ -12,10 +12,10 @@
  * dates — a creator adding an album's twelve tracks walked the modal twelve times
  * (Parker, 2026-10-17). Now: rows click to toggle, the footer's button adds everything
  * ticked, and a Work already in the Project is excluded by the caller. Like its caller, a
- * picker picks and nothing else — no create path; making a Work is `/studio/works/new`'s
+ * picker picks and nothing else — no create path; making a Work is `/creator/works/new`'s
  * job, and realizing mid-arrangement that one does not exist is a reason to go and come back.
  *
- * Columns follow the Studio's Works table, narrowed to what adding a member needs:
+ * Columns follow the creator side's Works table, narrowed to what adding a member needs:
  * thumbnail · title · work type · status · the two dates in one column (the release
  * date, with the original release date above it when the Work names one).
  */
@@ -191,6 +191,8 @@ export default function WorkPicker({ open, onSelect, onClose, excludeIds = [] }:
 											<td>
 												{itemPreviewUrl(item) ? (
 													<img
+														loading="lazy"
+														decoding="async"
 														src={itemPreviewUrl(item) ?? ""}
 														alt=""
 														className="h-10 w-14 rounded object-cover"

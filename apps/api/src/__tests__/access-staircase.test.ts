@@ -7,7 +7,7 @@
  * to find out whether the gauntlet spec is actually true of the code. The fixture and the
  * e2e spec are both built on this table; if a cell is wrong, they inherit the error.
  *
- * Spec: the Anthers wiki, `70-79 Testing & QA/70 - User Gauntlet.md`
+ * Spec: the Anthers wiki, `80-89 Development/81 Testing/81.03 The User Gauntlet.md`
  *
  * Note the spec's "Free, following" row has no representation here, and cannot: `AccessContext`
  * carries no follow field, so following is *structurally* incapable of affecting access. That's
@@ -35,7 +35,7 @@ const USER_ID = 901;
 
 /**
  * The posts under test are the FIXTURE's own definitions, imported rather than restated.
- * That's deliberate: if this file described the nine posts itself, it could pass green while
+ * That's deliberate: if this file described the seven posts itself, it could pass green while
  * `make gauntlet-reset` seeded something else — the test would be proving a fiction. Here,
  * every assertion below is about the exact rows the fixture writes.
  */
@@ -50,6 +50,7 @@ function accessible(key: string): AccessibleWork {
 		maturity: "general",
 		takedownStatus: "active",
 		quarantineStatus: "none",
+		notPublishedAt: null,
 		type: "text",
 	};
 }

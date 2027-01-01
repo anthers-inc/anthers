@@ -9,7 +9,7 @@
  * and the account has not put it away, which is what makes the dismissal the one thing the
  * user owns here.
  *
- * ⚠️ **The shell mounts it in user mode only.** The Studio has its own checklist, and two
+ * ⚠️ **The shell mounts it in user mode only.** The creator side has its own checklist, and two
  * cards in one corner would be the vocabulary arguing with itself.
  */
 import { useState } from "react";

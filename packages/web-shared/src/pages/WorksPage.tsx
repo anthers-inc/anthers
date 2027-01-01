@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Studio's **Works** tab: the creator's Works, and the way to make another one.
+ * The creator side's **Works** tab: the creator's Works, and the way to make another one.
  *
  * 🚨 **One object, one place** (Parker, 2026-10-10). This, the Projects page, and Posts were
  * one "Catalog" page with a Projects table above a Works grid, and each object now has its own
@@ -9,14 +9,16 @@
  * Projects merely reference Works.
  *
  * The listing is a **table** (Parker, 2026-10-11), in the shape of YouTube Studio's Content
- * tab and modeled on it: rows tall enough to carry a small thumbnail, the title and
- * description beside it, then the media status, the release date (editable — the same
- * acts the Work's own page offers), the counts and the review figures as columns, sortable
- * by header and filterable. The filters live in the left sidebar below
- * the Studio nav — the Feed page's pattern — rather than in tabs above the table; they ride
- * the URL as query parameters, and the table (client-side over the loaded list) re-derives
- * from them. The filtering and sorting themselves are `works-list.ts`'s, extracted so a
- * suite can fail on them.
+ * tab and modeled on it: rows tall enough to carry a thumbnail, the title and description
+ * beside it, then the media status, the release date (editable — the same acts the Work's
+ * own page offers), the counts and the review figures as columns, sortable by header and
+ * filterable. ⭐ **The Work leads the row** (Parker, 2026-12-28): the Work column is the
+ * widest fixed column, its title wraps to two lines before truncating, and the row's one
+ * destructive act sits in a per-row overflow menu rather than beside the title. The filters
+ * live in the left sidebar below the creator navigation — the Feed page's pattern — rather
+ * than in tabs above the table; they ride the URL as query parameters, and the table
+ * (client-side over the loaded list) re-derives from them. The filtering and sorting
+ * themselves are `works-list.ts`'s, extracted so a suite can fail on them.
  *
  * Processing state is derived from each Work's latest transcode and polled while anything is
  * still encoding.
@@ -40,10 +42,11 @@ import {
 import EmptyState from "../components/ui/EmptyState";
 import LoadingSpinner from "../components/ui/LoadingSpinner";
 import Modal from "../components/ui/Modal";
+import { creatorNewWorkUrl } from "../lib/creator";
+import { RequestFailure, useResource } from "../lib/request-state";
 import { Link, useSearchParams } from "../lib/router";
 import { client } from "../lib/rpc";
 import { useSidebar } from "../lib/sidebar";
-import { studioNewWorkUrl } from "../lib/studio";
 import type { Work } from "../lib/types";
 import { useWorkUploads } from "../lib/work-uploads";
 
@@ -55,8 +58,48 @@ interface UsingPost {
 }
 
 export default function WorksPage() {
-	const [items, setItems] = useState<Work[]>([]);
-	const [loading, setLoading] = useState(true);
+	const [nextCursor, setNextCursor] = useState<string | null>(null);
+	const [loadingMore, setLoadingMore] = useState(false);
+	const works = useResource<Work[]>(
+		"creator-works",
+		async () => {
+			const res = await client.api.content.works.$get();
+			if (!res.ok) throw new Error("Could not load your Works.");
+			const data = (await res.json()) as unknown as {
+				works?: unknown;
+				nextCursor?: string | null;
+			};
+			if (!Array.isArray(data.works)) throw new Error("Could not load your Works.");
+			setNextCursor(data.nextCursor ?? null);
+			return data.works as Work[];
+		},
+		"Could not load your Works.",
+	);
+	const items = useMemo(() => works.data ?? [], [works.data]);
+	const { reload: reloadWorks } = works;
+
+	const loadMore = async () => {
+		if (!nextCursor || loadingMore) return;
+		setLoadingMore(true);
+		try {
+			const res = await client.api.content.works.$get({ query: { cursor: nextCursor } });
+			if (!res.ok) return;
+			const data = (await res.json()) as unknown as {
+				works?: unknown;
+				nextCursor?: string | null;
+			};
+			if (!Array.isArray(data.works)) return;
+			const incoming = data.works as Work[];
+			works.setData((prev) => {
+				const current = prev ?? [];
+				const seen = new Set(current.map((work) => work.id));
+				return [...current, ...incoming.filter((work) => !seen.has(work.id))];
+			});
+			setNextCursor(data.nextCursor ?? null);
+		} finally {
+			setLoadingMore(false);
+		}
+	};
 
 	const [deleteTarget, setDeleteTarget] = useState<Work | null>(null);
 	// Held across the dialog's exit, so the box keeps naming the Work while it fades.
@@ -112,65 +155,46 @@ export default function WorksPage() {
 				: { key, dir: key === "title" ? "asc" : "desc" },
 		);
 
-	const fetchItems = useCallback(
-		() =>
-			client.api.content.works
-				.$get()
-				.then(async (res) => {
-					if (!res.ok) return { works: [] as Work[] };
-					return (await res.json()) as unknown as { works: Work[] };
-				})
-				.then((data) => setItems(data.works))
-				.catch(() => setItems([])),
-		[],
-	);
-
-	useEffect(() => {
-		fetchItems().finally(() => setLoading(false));
-	}, [fetchItems]);
-
 	// Re-read when a file this tab was uploading lands on its Work. The row shows the upload
 	// from the store while it runs, but the processing it starts is only on the row — and the
 	// poll below switches on only once a row says something is processing.
 	const landed = useWorkUploads().filter((u) => u.status === "done").length;
-	// biome-ignore lint/correctness/useExhaustiveDependencies: re-read on each upload that lands, and only then
 	useEffect(() => {
-		if (landed > 0) fetchItems();
-	}, [landed]);
+		if (landed > 0) reloadWorks();
+	}, [landed, reloadWorks]);
 
 	// Catch up whenever the tab comes back into view — cheap, and it covers the case
 	// where processing finished while the creator was looking at something else.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: fetchItems only closes over setItems
 	useEffect(() => {
 		const onVisible = () => {
-			if (!document.hidden) fetchItems();
+			if (!document.hidden) reloadWorks();
 		};
 		document.addEventListener("visibilitychange", onVisible);
 		return () => document.removeEventListener("visibilitychange", onVisible);
-	}, []);
+	}, [reloadWorks]);
 
 	// Poll while any item is still processing so its badge/players settle without a
 	// refresh. Ticks are skipped while the tab is hidden — the visibility listener above
 	// catches up on return, so nothing is missed and a backgrounded tab isn't polling.
 	const anyProcessing = items.some((i) => processingState(i) === "processing");
-	// biome-ignore lint/correctness/useExhaustiveDependencies: fetchItems only closes over setItems
 	useEffect(() => {
 		if (!anyProcessing) return;
 		const interval = setInterval(() => {
-			if (!document.hidden) fetchItems();
+			if (!document.hidden) reloadWorks();
 		}, 4000);
 		return () => clearInterval(interval);
-	}, [anyProcessing]);
+	}, [anyProcessing, reloadWorks]);
 
 	const upsert = (item: Work) =>
-		setItems((prev) =>
-			prev.some((i) => i.id === item.id)
+		works.setData((prev) => {
+			const current = prev ?? [];
+			return current.some((i) => i.id === item.id)
 				? // A single-Work response does not carry the listing-only fields the table
 					// computes in bulk — the Reviews column's counts among them — so merge
 					// rather than replace, or a release act would blank the column.
-					prev.map((i) => (i.id === item.id ? { ...i, ...item } : i))
-				: [item, ...prev],
-		);
+					current.map((i) => (i.id === item.id ? { ...i, ...item } : i))
+				: [item, ...current];
+		});
 
 	/**
 	 * One release act from a row — release now, schedule, clear a schedule, unrelease —
@@ -256,9 +280,9 @@ export default function WorksPage() {
 				// there in a different state — refetch rather than remove, or the row would
 				// reappear on the next load and read as a delete that failed.
 				if (res.status === 204) {
-					setItems((prev) => prev.filter((i) => i.id !== deleteTarget.id));
+					works.setData((prev) => (prev ?? []).filter((i) => i.id !== deleteTarget.id));
 				} else {
-					await fetchItems();
+					reloadWorks();
 				}
 				setDeleteTarget(null);
 				setInUse(null);
@@ -289,7 +313,7 @@ export default function WorksPage() {
 		}
 	};
 
-	// The sidebar's filter sections, below the Studio nav — registered here, the Feed
+	// The sidebar's filter sections, below the creator navigation — registered here, the Feed
 	// page's mechanism. The sections read the URL, so they re-register as it changes.
 	const { setPageContent } = useSidebar();
 	const filters = useMemo(
@@ -311,7 +335,7 @@ export default function WorksPage() {
 
 	const rows = arrangeWorks(items, filters, sort.key, sort.dir);
 
-	if (loading) {
+	if (works.firstLoad) {
 		return (
 			<div className="flex justify-center py-16">
 				<LoadingSpinner size="lg" />
@@ -322,11 +346,15 @@ export default function WorksPage() {
 	return (
 		<div className="w-full px-6 py-6">
 			<div className="flex items-center justify-between mb-4">
-				<h2 className="text-lg font-semibold">Works</h2>
-				<Link to={studioNewWorkUrl()} className="btn btn-primary btn-sm">
+				<h1 className="text-lg font-semibold">Works</h1>
+				<Link to={creatorNewWorkUrl()} className="btn btn-primary btn-sm">
 					<PlusIcon className="w-4 h-4" /> New Work
 				</Link>
 			</div>
+
+			{works.error && (
+				<RequestFailure message={works.error} onRetry={reloadWorks} className="mb-4" />
+			)}
 
 			{releaseError && (
 				<div className="alert alert-error text-sm mb-4">
@@ -335,16 +363,18 @@ export default function WorksPage() {
 			)}
 
 			{items.length === 0 ? (
-				<EmptyState
-					icon={<RectangleStackIcon className="w-12 h-12" />}
-					title="Your Catalog is empty"
-					description="Upload video, music and other audio, images, comics and books, games or software, or list physical goods and services. Each one is a Work you can release, gate or sell on its own — with or without ever writing a post about it."
-					action={
-						<Link to={studioNewWorkUrl()} className="btn btn-primary btn-sm">
-							<PlusIcon className="w-4 h-4" /> New Work
-						</Link>
-					}
-				/>
+				works.error ? null : (
+					<EmptyState
+						icon={<RectangleStackIcon className="w-12 h-12" />}
+						title="Your Catalog is empty"
+						description="Upload video, music and other audio, images, comics and books, games or software, or list physical goods and services. Each one is a Work you can release, gate or sell on its own — with or without ever writing a post about it."
+						action={
+							<Link to={creatorNewWorkUrl()} className="btn btn-primary btn-sm">
+								<PlusIcon className="w-4 h-4" /> New Work
+							</Link>
+						}
+					/>
+				)
 			) : rows.length === 0 ? (
 				/* Every Work is filtered out — distinguishable from an empty Catalog, and
 				   its remedy is a click, not an upload. */
@@ -363,7 +393,9 @@ export default function WorksPage() {
 				   every other column carries a fixed width, so a narrowing window spends the
 				   Description first and the table starts scrolling once it reaches its floor
 				   rather than wrapping or compressing anything else. `table-fixed` is what makes
-				   that true — an auto-layout table lets any column give ground. */
+				   that true — an auto-layout table lets any column give ground. The Work column
+				   carries the widest fixed width — room for a thumbnail and a two-line title —
+				   and Actions is sized for the row's menu button alone (Parker, 2026-12-28). */
 				<div className="overflow-x-auto">
 					<table className="table w-full table-fixed min-w-[71rem]">
 						<thead>
@@ -373,7 +405,7 @@ export default function WorksPage() {
 							<tr className="border-b border-base-300 text-xs text-base-content/50">
 								<th
 									scope="col"
-									className="w-[18rem] border-r border-base-300"
+									className="w-[22rem] border-r border-base-300"
 									aria-sort={ariaSort(sort, "title")}
 								>
 									<SortButton label="Work" k="title" sort={sort} onSort={onSort} />
@@ -401,7 +433,7 @@ export default function WorksPage() {
 								<th scope="col" className="w-[7rem] border-r border-base-300/50">
 									Reviews
 								</th>
-								<th scope="col" className="w-[6.5rem]">
+								<th scope="col" className="w-[4rem]">
 									<span className="sr-only">Actions</span>
 								</th>
 							</tr>
@@ -418,6 +450,19 @@ export default function WorksPage() {
 							))}
 						</tbody>
 					</table>
+				</div>
+			)}
+
+			{nextCursor && (
+				<div className="mt-6 flex justify-center">
+					<button
+						type="button"
+						className="btn btn-outline btn-sm"
+						onClick={() => void loadMore()}
+						disabled={loadingMore}
+					>
+						{loadingMore ? "Loading…" : "Load more works"}
+					</button>
 				</div>
 			)}
 

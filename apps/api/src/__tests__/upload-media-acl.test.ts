@@ -97,6 +97,18 @@ describe("the direct upload door's storage policy", () => {
 		expect(isPublicKey(body.key)).toBe(false);
 	});
 
+	it("stores a profile background image under the public backgrounds prefix", async () => {
+		const form = new FormData();
+		form.append("file", await artwork(7, "bg.png"));
+		form.append("mediaType", "background");
+		const res = await upload(form);
+		expect(res.status).toBe(201);
+		const body = (await res.json()) as { key: string };
+		expect(body.key).toMatch(new RegExp(`^creators/${creator.userId}/backgrounds/`));
+		expect(body.key).toEndWith(".webp");
+		expect(isPublicKey(body.key)).toBe(true);
+	});
+
 	it("stores a framing source privately and its display image publicly", async () => {
 		const sourceForm = new FormData();
 		sourceForm.append("file", await artwork(4, "source.png"));

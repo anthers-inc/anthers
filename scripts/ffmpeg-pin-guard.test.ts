@@ -101,12 +101,20 @@ describe("the CI jobs compare the build rather than printing it", () => {
 	test("both media jobs hold the binary to the build the image recorded", () => {
 		const ci = read(".github/workflows/ci.yml");
 		const record = pin("FFMPEG_RECORD");
-		const reads = ci.match(/ffmpeg -version \| head -1/g) ?? [];
+		const reads = ci.match(/ffmpeg -version \| sed -n '1p'/g) ?? [];
 		const guards = ci.match(/if \[ -f "\$record" \]/g) ?? [];
 		const comparisons = ci.match(/if \[ "\$installed" != "\$recorded" \]/g) ?? [];
 		expect(reads.length, "one media-tools step per job").toBe(2);
 		expect(guards.length, "each step tolerates an image published before the record file").toBe(2);
 		expect(comparisons.length, `each step reads ${record} and compares`).toBe(2);
 		expect(ci.split(record).length - 1, `both steps read ${record}`).toBe(2);
+	});
+
+	test("the version checks cannot die of SIGPIPE under pipefail", () => {
+		const ci = read(".github/workflows/ci.yml");
+		// `head -1` closes the pipe, and the producer's 141 fails the step on a race.
+		// `sed -n '1p'` reads the stream, so the check does not depend on timing.
+		expect(ci).not.toMatch(/ffmpeg -version \| head -1/);
+		expect(ci).not.toMatch(/pdftoppm -v 2>&1 \| head -1/);
 	});
 });

@@ -205,6 +205,16 @@ export default function LoginPage() {
 										We emailed the reason to you. If you believe this is a mistake, reply to that
 										email to appeal.
 									</p>
+									{/* The data right outlives the suspension, and the deletion of every session
+									    is what put it out of Settings' reach. The sentence names the one thing
+									    a refused person can still do. */}
+									<p>
+										You can still{" "}
+										<Link to="/export" className="link">
+											request a copy of your data
+										</Link>{" "}
+										without signing in.
+									</p>
 								</div>
 								<Link to="/" className="btn btn-primary w-full mt-4">
 									Back to Anthers
@@ -305,7 +315,7 @@ export default function LoginPage() {
 								{/* The one thing an emailed code still does: move an unfinished signup to
 								    this browser. It is a link to the signup ceremony, never a second way
 								    to sign in. */}
-								<div className="text-center text-xs text-base-content/55">
+								<div className="text-center text-xs text-base-content/70">
 									<Link to="/finish/resume" className="link">
 										Finishing a signup from another device?
 									</Link>

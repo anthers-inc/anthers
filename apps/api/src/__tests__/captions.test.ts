@@ -394,7 +394,7 @@ describe("the payload and the route agree", () => {
 		expect(work.captions).toEqual([]);
 	});
 
-	it("carries the owner's counts for the Studio editor", async () => {
+	it("carries the owner's counts for the Creator side's editor", async () => {
 		const res = await app.request(`/api/content/works/${ungatedWorkId}`, {
 			headers: { Origin: "http://localhost:3000", Cookie: creator[0].cookie },
 		});

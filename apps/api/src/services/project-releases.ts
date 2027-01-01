@@ -24,8 +24,9 @@
 
 import { db } from "@anthers/db/client";
 import { projectItems, projects, users, works } from "@anthers/db/schema";
-import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { notSuspendedAccount, notTestAccount } from "./account-visibility.js";
+import { resolveThumbnailUrl } from "./thumbnails.js";
 
 /** The visibility conditions a listing has already resolved for this viewer. */
 export interface ReleaseVisibility {
@@ -79,6 +80,9 @@ export async function releaseCounts(
 			and(
 				inArray(projectItems.projectId, projectIds),
 				eq(works.visibility, "released"),
+				// Counted the way the Project page lists them: a Work removed at the rating
+				// standard's not-published line is not a member a release may claim.
+				isNull(works.notPublishedAt),
 				// Counted the way the Project page lists them, so a release never claims a
 				// track the user will not find inside it.
 				visibility.adultHidden,
@@ -138,7 +142,9 @@ export async function releasesByWorkId(
 			id: row.projectId,
 			slug: row.slug,
 			title: row.title,
-			thumbnail: row.thumbnail,
+			// A lens card renders this as an `<img src>`, so a stored row that still carries a
+			// bare key is resolved the way every other listing's cover is.
+			thumbnail: await resolveThumbnailUrl(row.thumbnail),
 			creatorId: row.creatorId,
 			creatorHandle: row.creatorHandle,
 			creatorDisplayName: row.creatorDisplayName,

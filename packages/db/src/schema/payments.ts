@@ -169,14 +169,16 @@ export const purchases = pgTable(
 		// a won dispute flips it back because the money came back.
 		status: text("status").notNull().default("pending"), // pending | completed | failed | refunded | disputed
 		// ── Delivery & refunds (`0018`) ──────────────────────────────────────────
-		// When this buyer first pulled the actual payload down. Null = never
-		// downloaded, and that distinction is what the refund policy turns on: the
-		// cap applies only to refunds *after* download, because the un-sendable
-		// bytes are the loss it exists to bound (Terms of Service § Refunds).
+		// When this buyer first received the Work's content. Null = never
+		// delivered, and that distinction is what the refund policy turns on: the
+		// cap applies only to refunds after delivery, because the content the
+		// buyer has already received is the loss it exists to bound.
 		//
-		// Stamped by the asset-download route only — not by streaming. `works.
-		// download_count` is a Work-wide counter and cannot answer "did *this*
-		// buyer download it", which is the question the cap needs.
+		// Stamped by every route that hands over the full content: an asset
+		// download, a stream, a page or section read, or a text or image Work's
+		// detail. `works.download_count` is a Work-wide counter and cannot
+		// answer "did *this* buyer receive it", which is the question the cap
+		// needs.
 		downloadedAt: timestamp("downloaded_at", { withTimezone: true }),
 		refundedAt: timestamp("refunded_at", { withTimezone: true }), // Who caused the refund, and it is NOT decoration: a platform-initiated
 		// refund (a takedown, a defect, a charge the buyer never made) refunds
@@ -373,7 +375,11 @@ export const disputes = pgTable(
 	"disputes",
 	{
 		id: serial("id").primaryKey(),
-		/** The Stripe `dp_...` id. Unique: a redelivered `charge.dispute.created` finds the row and changes nothing. */
+		/**
+		 * The Stripe `dp_...` id, or an early fraud warning's `issfr_...` id on a
+		 * `warning_early_fraud` row. Unique: a redelivered event finds the row and changes
+		 * nothing.
+		 */
 		stripeDisputeId: text("stripe_dispute_id").notNull().unique(),
 		/** The Stripe `ch_...` id of the disputed charge. */
 		stripeChargeId: text("stripe_charge_id").notNull(),
@@ -392,6 +398,11 @@ export const disputes = pgTable(
 		 * `needs_response | under_review | won | lost | warning_needs_response |
 		 * warning_under_review | warning_closed | unchallengeable`. Never translated — the
 		 * admin list renders Stripe's word, and `outcome` below is what our own users key on.
+		 *
+		 * `warning_early_fraud` is the one value that is ours: an early fraud warning
+		 * (`radar.early_fraud_warning.created`) carries no status of its own, and the
+		 * `warning_` prefix keeps the row out of the dispute counts and the repeat flag as
+		 * radar rather than a chargeback that landed (`services/disputes.ts`).
 		 */
 		status: text("status").notNull(),
 		/** The purchase this charge was, when it was one — null on a support charge. */
@@ -621,9 +632,9 @@ export const badgeCharges = pgTable(
 		// must reconcile line by line, Badge lines included. Zero at checkout, stamped at
 		// completion from the session once the buyer's address resolved it.
 		salesTax: numeric("sales_tax").notNull().default("0.00"),
-		// The calendar cycle the first Month covers — the current cycle at checkout. The
-		// holding this charge writes is this cycle's, and settlement reads the row
-		// against it.
+		// The calendar cycle the first Month covers — stamped provisionally at checkout and
+		// re-stamped at completion to the cycle the charge actually completed in. The
+		// holding this charge writes is that cycle's, and settlement reads the row against it.
 		billingCycle: text("billing_cycle").notNull(),
 		// The session that carried the charge, re-keyed to its PaymentIntent at
 		// completion — the same shape the purchase rows use, for the same reason (the

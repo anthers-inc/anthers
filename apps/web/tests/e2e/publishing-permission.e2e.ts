@@ -25,7 +25,7 @@ const ORIGIN = `http://127.0.0.1:${process.env.PREVIEW_PORT ?? 4173}`;
 const API = `http://127.0.0.1:${process.env.API_PORT ?? 8000}`;
 const REPO_ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
 
-const BANNER_TEXT = "doesn't have your permission to write";
+const BANNER_TEXT = "has expired or lost its write permission";
 
 /** The stand-in's own authorization pages: signing in when it asks, then the consent. */
 async function atConsent(page: Page, password: string): Promise<void> {
@@ -89,8 +89,8 @@ test("a creator who denies the publishing permission is warned until they give i
 	await atConsent(page, password);
 	await page.getByRole("button", { name: /deny/i }).click();
 
-	// Studio settings says what it means, and carries the one button — the banner stays off here.
-	await expect(page).toHaveURL(/\/studio\/settings\?tab=atproto$/, { timeout: 15_000 });
+	// Creator Settings says what it means, and carries the one button — the banner stays off here.
+	await expect(page).toHaveURL(/\/creator\/settings\?tab=atproto$/, { timeout: 15_000 });
 	await expect(page.getByText("No permission was given.")).toBeVisible();
 	await expect(
 		page.getByText(
@@ -103,7 +103,7 @@ test("a creator who denies the publishing permission is warned until they give i
 	await expect(page.getByText(BANNER_TEXT)).toHaveCount(0);
 
 	// Anywhere else, the banner, which is what leads back to the consent screen.
-	await page.goto(`${ORIGIN}/studio`);
+	await page.goto(`${ORIGIN}/creator`);
 	const banner = page.getByRole("alert").filter({ hasText: BANNER_TEXT });
 	await expect(banner).toBeVisible();
 	await expect(banner).toContainText(`@${handle}`);
@@ -111,14 +111,14 @@ test("a creator who denies the publishing permission is warned until they give i
 	await atConsent(page, password);
 	await page.getByRole("button", { name: "Authorize", exact: true }).click();
 
-	await expect(page).toHaveURL(/\/studio\/settings\?tab=atproto$/, { timeout: 15_000 });
+	await expect(page).toHaveURL(/\/creator\/settings\?tab=atproto$/, { timeout: 15_000 });
 	await expect(page.getByText("Your records are on their way to your repository.")).toBeVisible();
 	const state = (await (await page.request.get(`${API}/api/atproto/publishing`)).json()) as {
 		route: string;
 	};
 	expect(state.route).toBe("granted");
 
-	await page.goto(`${ORIGIN}/studio`);
+	await page.goto(`${ORIGIN}/creator`);
 	await page.waitForLoadState("networkidle");
 	await expect(page.getByText(BANNER_TEXT)).toHaveCount(0);
 });
@@ -156,7 +156,7 @@ test("a user whose permission lapsed cannot follow until they give it, and comes
 	await atConsent(page, password);
 	await page.getByRole("button", { name: "Authorize", exact: true }).click();
 
-	// Back where they were rather than in a Studio a user does not have.
+	// Back where they were rather than in a creator side a user does not have.
 	await expect(page).toHaveURL(new RegExp(`${creatorUrl}$`), { timeout: 15_000 });
 	await page.waitForLoadState("networkidle");
 	await expect(page.getByText(BANNER_TEXT)).toHaveCount(0);
@@ -224,24 +224,34 @@ test("a packaged shell completes the grant and redeems the code it is handed", a
 	expect(state.interactions).toBe("granted");
 });
 
-// 🚨 A delay, never a problem to fix: the banner says what waits and that nothing else does.
-test("somebody whose identity's server is down is told their records are late, and nothing more", async ({
+// 🚨 A blip is Anthers' to ride out, never a banner. Only a durable outage draws the notice, and
+// the durability and status-page rules are pinned in `pds-health.test.ts` without real minutes.
+test("a briefly unreachable identity server draws no banner on load or refresh", async ({
 	page,
 }) => {
 	const { did } = await signUpWithBluesky(page, "pd");
-	// A port nothing listens on, which a ping finds refused at once.
+	// A port nothing listens on, refused at once, and a non-Bluesky host with no status page.
 	await db
 		.update(users)
 		.set({ atprotoPdsUrl: "http://127.0.0.1:9" })
 		.where(eq(users.atprotoDid, did));
 
-	await page.goto(`${ORIGIN}/discovery`);
 	const notice = page.getByRole("status").filter({ hasText: "isn't answering right now" });
-	await expect(notice).toBeVisible();
-	await expect(notice).toContainText("reach the network late");
-	await expect(notice).toContainText("Everything on Anthers keeps working");
-	// Not Bluesky's server, so there is no status page to offer, and nothing to press.
-	await expect(notice.getByRole("link")).toHaveCount(0);
-	await expect(notice.getByRole("button")).toHaveCount(0);
+	const [firstRead] = await Promise.all([
+		page.waitForResponse((res) => res.url().includes("/api/atproto/publishing")),
+		page.goto(`${ORIGIN}/discovery`),
+	]);
+	expect(firstRead.ok()).toBe(true);
+	const firstState = (await firstRead.json()) as { server: { reachable: boolean } | null };
+	expect(firstState.server?.reachable).toBe(true);
+	await expect(notice).toHaveCount(0);
 	await expect(page.getByText(BANNER_TEXT)).toHaveCount(0);
+
+	const [secondRead] = await Promise.all([
+		page.waitForResponse((res) => res.url().includes("/api/atproto/publishing")),
+		page.reload(),
+	]);
+	expect(secondRead.ok()).toBe(true);
+	expect(((await secondRead.json()) as typeof firstState).server?.reachable).toBe(true);
+	await expect(notice).toHaveCount(0);
 });

@@ -10,11 +10,11 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-/** The private copy of a Work's editable state, in the creator's own space. The Studio still owns the row; this record is the projection the creator owns, and `publishedAs` points at the public listing once the Work is released. The record key is the Work's durable public id. */
+/** The private copy of a Work's editable state, in the creator's own space. The Creator side still owns the row; this record is the projection the creator owns, and `publishedAs` points at the public listing once the Work is released. The record key is the Work's durable public id. */
 type Main = { $type: "org.anthers.draft";
 
   /**
-   * Anthers' own id for the Work. The public id is the durable address; this is the row a Studio session edits.
+   * Anthers' own id for the Work. The public id is the durable address; this is the row the Creator side edits.
    */
   "workId":number;"publicId":number;"kind":string;"title":string;"description"?:string;"url":l.UriString;"files":(File)[];
 
@@ -25,7 +25,7 @@ type Main = { $type: "org.anthers.draft";
 
 export type { Main };
 
-/** The private copy of a Work's editable state, in the creator's own space. The Studio still owns the row; this record is the projection the creator owns, and `publishedAs` points at the public listing once the Work is released. The record key is the Work's durable public id. */
+/** The private copy of a Work's editable state, in the creator's own space. The Creator side still owns the row; this record is the projection the creator owns, and `publishedAs` points at the public listing once the Work is released. The record key is the Work's durable public id. */
 const main = /*#__PURE__*/ l.record<"any", Main>("any", $nsid, /*#__PURE__*/ l.object({"workId":/*#__PURE__*/ l.integer({"minimum":1}),"publicId":/*#__PURE__*/ l.integer({"minimum":1}),"kind":/*#__PURE__*/ l.string({"maxLength":64}),"title":/*#__PURE__*/ l.string({"maxGraphemes":300,"maxLength":3000}),"description":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxGraphemes":3000,"maxLength":30000})),"url":/*#__PURE__*/ l.string({"format":"uri"}),"files":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<File>((() => file) as any), ),"publishedAs":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"at-uri"})),"updatedAt":/*#__PURE__*/ l.string({"format":"datetime"})}));
 
 export { main };

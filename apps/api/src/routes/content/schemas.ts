@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import type {
 	workAssets,
 	workBuildFiles,
@@ -235,9 +236,14 @@ export const workBaseSchema = z
 		// The content rating, as the matrix a creator answers row by row (`RATING_ROWS`). A
 		// complete one decides the rating and the notes; an incomplete one is only stored. Rows
 		// and levels this build does not know are dropped rather than refused.
-		// `services/content-rating.ts` decides whether the change is allowed — an operator's
-		// correction can only be raised, not lowered, by the creator.
-		maturityRows: z.record(z.string(), z.enum(["none", "general", "mature", "adult"])).optional(),
+		// `not-published` is the fourth column of the standard's tables: a row answered there
+		// takes the Work out of publication altogether, and `normalizeMaturityRows` keeps it
+		// only on the one row that has the line. `services/content-rating.ts` decides whether
+		// the change is allowed — an operator's correction can only be raised, not lowered, by
+		// the creator.
+		maturityRows: z
+			.record(z.string(), z.enum(["none", "general", "mature", "adult", "not-published"]))
+			.optional(),
 		// 🚨 Accepted only so a request naming a rating can be REFUSED rather than silently
 		// stripped: a creator rates a Work by answering every row, never by naming a rung
 		// (Parker, 2026-09-18). See `namesARating` below.
@@ -276,6 +282,19 @@ export const workBaseSchema = z
  */
 export const ratingAppealSchema = z.object({
 	requestedMaturity: z.enum(["general", "mature", "adult"]),
+	statement: z.string().trim().min(10).max(RATING_APPEAL_STATEMENT_MAX),
+});
+
+/**
+ * A creator's appeal against an operator's removal of their Work at the not-published line.
+ *
+ * ⚠️ **No requested rung, unlike a rating appeal**, because there is nothing rung-shaped to
+ * ask for: the appeal asks for the Work back, and granting it restores exactly what the
+ * removal took down. The statement is required with the same floor a rating appeal's has — an
+ * appeal is an argument, and a queue of empty appeals is a queue an operator learns to clear
+ * without reading.
+ */
+export const notPublishedAppealSchema = z.object({
 	statement: z.string().trim().min(10).max(RATING_APPEAL_STATEMENT_MAX),
 });
 

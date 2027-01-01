@@ -23,7 +23,7 @@ test("robots.txt is a policy that names the sitemap", async ({ page }) => {
 
 	expect(body).toContain("User-agent: *");
 	expect(body).toContain("Allow: /");
-	expect(body).toContain("Disallow: /studio");
+	expect(body).toContain("Disallow: /creator");
 	expect(body).toContain("Sitemap: https://anthers.org/sitemap.xml");
 });
 

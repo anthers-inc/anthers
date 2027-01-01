@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Shared Anthers theme — four palette families (Meadow, Reef, Ember and Heather), each
    with a light and a dark variant, used by every app that renders the shared client layer
-   (the consumer site, the Studio and the admin app). Imported by each app's globals.css
+   (the consumer site, the creator side and the admin app). Imported by each app's globals.css
    AFTER `@plugin "daisyui"` so these :root overrides win over the theme defaults. Keep
    app-specific styling (e.g. the consumer wiki `.prose` block) out of here — this file is
    the single source of truth for the brand look, so every surface stays in lockstep.
@@ -312,6 +312,25 @@
 	color: var(--color-base-content);
 }
 
+/* DaisyUI's secondary label surfaces — a form `.label`, a stat's title or description, and
+   a `.table`'s head/foot row — mix their ink at 60% of base-content (the `.label` against
+   `currentColor`). On the light Meadow base that lands around 3.6:1, under the 4.5:1 floor
+   for small text, while the same mix clears it comfortably in dark. One step up to 70% is
+   the lowest step that passes 4.5:1 against the light theme's base-100 and base-200
+   surfaces, and it keeps the muted look rather than turning the label into body ink.
+
+   Unlayered, like the palette above, so it wins over DaisyUI's layered component rules.
+   It targets those components and never the `text-base-content/*` utilities, which stay
+   explicit at their call sites. */
+.label {
+	color: color-mix(in oklab, currentcolor 70%, transparent);
+}
+.stat-title,
+.stat-desc,
+.table :where(thead, tfoot) {
+	color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}
+
 /* The CSS-mask primitive behind <BrandGlyph>. Sized/recolored by utilities
    (h-/w-/text-*); the mask itself is set inline per instance by the component
    (the data-URI is content-specific). Lives in the `components` layer so a
@@ -366,6 +385,21 @@
 		}
 	}
 
+	/* The empty state's medallion breathes a few pixels, slowly enough to read as
+	   presence rather than motion. Same reason as the equalizer above: it is a
+	   Tailwind motion token so a surface opts in with `animate-drift`, and the blanket
+	   reduced-motion rule in this file lands it still. */
+	--animate-drift: drift 6s ease-in-out infinite;
+	@keyframes drift {
+		0%,
+		100% {
+			transform: translateY(0);
+		}
+		50% {
+			transform: translateY(-0.25rem);
+		}
+	}
+
 	/* The motion scale. `duration-fast|base|slow` and `ease-settle` are the utilities a
 	   component writes; the three durations are the whole vocabulary, so a new surface
 	   picks the nearest one rather than inventing a fourth. `--ease-settle` is the curve
@@ -375,6 +409,91 @@
 	--transition-duration-base: 200ms;
 	--transition-duration-slow: 280ms;
 	--ease-settle: cubic-bezier(0.16, 1, 0.3, 1);
+
+	/* The active row's ring — a short mark that grows from its center when a nav row
+	   or sidebar row becomes the selection. It is the one accent the shell shares with
+	   the sidebar's filters, so a selected place and a selected lens say "this one" the
+	   same way. Reduced motion lands it at full height through the blanket rule. */
+	--animate-ring-in: ring-in 0.28s var(--ease-settle) both;
+	@keyframes ring-in {
+		from {
+			transform: scaleY(0);
+		}
+		to {
+			transform: scaleY(1);
+		}
+	}
+
+	/* The masthead's hairline draws itself from the left, the way a rule is set under a
+	   title. One pass, never looping, and gone still after half a second. */
+	--animate-rule-in: rule-in 0.5s var(--ease-settle) both;
+	@keyframes rule-in {
+		from {
+			transform: scaleX(0);
+		}
+		to {
+			transform: scaleX(1);
+		}
+	}
+
+	/* A dropdown or picker settling open under its trigger — a short drop and fade,
+	   never a bounce. Reduced motion lands it open through the blanket rule below. */
+	--animate-menu-in: menu-in 0.2s var(--ease-settle) both;
+	@keyframes menu-in {
+		from {
+			opacity: 0;
+			transform: translateY(-0.25rem) scale(0.98);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
+	}
+
+	/* The incoming panel of a tab group — a short fade and a four-pixel rise. It animates
+	   only opacity and transform inside the cell a tab group keeps at its tallest panel's
+	   height, so a switch never changes the page's height. */
+	--animate-panel-in: panel-in 0.2s var(--ease-settle) both;
+	@keyframes panel-in {
+		from {
+			opacity: 0;
+			transform: translateY(0.25rem);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
+	}
+
+	/* A one-shot scale for an icon or count that just changed — a cast vote, a sticker, or
+	   a badge whose count moved. It peaks quickly and ends still; reduced motion lands it
+	   at rest through the blanket rule below. */
+	--animate-pop: pop 0.28s var(--ease-settle) both;
+	@keyframes pop {
+		0% {
+			transform: scale(1);
+		}
+		40% {
+			transform: scale(1.18);
+		}
+		100% {
+			transform: scale(1);
+		}
+	}
+
+	/* A small rise-and-fade for a number or label that just moved — a vote count, the
+	   Follow label. It changes no box size, so the row around it does not jump. */
+	--animate-tick: tick 0.2s var(--ease-settle) both;
+	@keyframes tick {
+		from {
+			opacity: 0.55;
+			transform: translateY(0.15rem);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
+	}
 }
 
 /* Crisp separation for a sticky top navbar: a hairline plus a short, soft drop so
@@ -536,7 +655,7 @@ body {
       appears on tall pages and vanishes on short ones. This only matters where the
       *document* scrolls, which on the consumer site is exactly the marketing shell
       (LoggedOutLayout), so it opts in via `html.gutter-stable` (toggled on mount).
-      The app shell and Studio scroll an inner <main> instead, so a blanket
+      The app shell and creator side scroll an inner <main> instead, so a blanket
       `html { scrollbar-gutter: stable }` would just leave an empty strip down their
       right edge — hence the scoping.
    2. Dress the bar to match the Meadow palette instead of the raw OS chrome —

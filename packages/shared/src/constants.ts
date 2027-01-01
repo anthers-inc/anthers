@@ -7,9 +7,11 @@ export const APP_NAME = "Anthers";
  *
  * A user gives a **monthly amount**, in dollars, pointed one of two ways:
  *   - at a **creator**: **no platform cut** and no payout processing — the only
- *     deduction is that amount's pro-rata share of the at-cost card fee, paid to
- *     Stripe (see `paymentsSplit`), so a lone $3 reaches its creator as $2.61 and
- *     batching pays them more; it clears that creator's **Badge** levels; or
+ *     deductions are that amount's pro-rata shares of the at-cost card fee and, where
+ *     Stripe Tax calculates tax, its 0.5% tax-calculation fee, paid to Stripe (see
+ *     `paymentsSplit` and `creatorTaxFeeShare`), so a lone $3 reaches its creator as
+ *     $2.61 untaxed and $2.59 at worst, and batching pays them more; it clears that
+ *     creator's **Badge** levels; or
  *   - at **Anthers**: buys unlimited **Public Access** at $3, funds the **Time Pool**
  *     (half of what you give, to creators by time), earns **Anthers' Badges**, and
  *     leaves a **remainder** for Anthers.
@@ -561,15 +563,17 @@ export function storageReserveFor(anthersDollars: number): number {
  * distribution job never moves storage money; a surface publishing the ladder wants this one
  * so the column adds up on the page as well as in the books.
  *
- * ⚠️ **`cardThisSide` is for a BATCHED charge**, where the one card fee is split pro-rata
- * between what goes to Anthers and what goes to creators: the ladder's figure charges the
- * whole fee to this side, and a charge carrying directed money must charge it only this
- * side's share or the line double-counts the fee. `supportBreakdownDisplay` passes the split
- * in; everything else takes the default.
+ * ⚠️ **`cardThisSide` and `taxThisSide` are for a BATCHED charge**, where the one card fee
+ * and the one Stripe tax-service fee are each split pro-rata between what goes to Anthers and
+ * what goes to creators: the ladder's figure charges the whole fee to this side, and a charge
+ * carrying directed money must charge it only this side's share or the line double-counts the
+ * fee. `supportBreakdownDisplay` passes both splits in; everything else takes the defaults
+ * (the worst case, where the whole fee lands on this side alone).
  */
 export function supportLineFor(
 	anthersDollars: number,
 	cardThisSide: number = cardFeeDisplay(supportAmount(anthersDollars)),
+	taxThisSide: number = taxServiceFeeDisplay(supportAmount(anthersDollars)),
 ): number {
 	const amount = supportAmount(anthersDollars);
 	if (amount <= 0) return 0;
@@ -578,7 +582,8 @@ export function supportLineFor(
 		timePoolByTimeFor(amount) -
 		stickerBudgetFor(amount) -
 		storageReserveFor(amount) -
-		cardThisSide;
+		cardThisSide -
+		taxThisSide;
 	// Floating subtraction leaves 0.2999999999999998 where the answer is 30 cents.
 	return Math.round(kept * 100) / 100;
 }
@@ -746,12 +751,15 @@ export const CARD_FLAT = 0.3;
 export const ILLUSTRATIVE_SALES_TAX_RATE = 0.065;
 
 /**
- * Stripe Tax's own fee where it calculates tax: **0.5% of the charge**, paid at cost.
+ * Stripe Tax's own fee where it calculates tax: **0.5% of the charge including the tax
+ * it calculated**, paid at cost.
  *
  * ⚠️ **The buyer pays the tax; the creator pays this fee.** Sales tax is added to the
  * buyer's total and is not part of the creator's money, but Stripe's 0.5% charge for
- * working out and collecting it comes off the sale. The take-home range's low end is the
- * sale where that service runs; the high end is a sale where it does not.
+ * working out and collecting it comes off the sale. It applies only where Stripe Tax
+ * calculates tax — a flat charge on every sale would keep part of a creator's money in
+ * jurisdictions Anthers is not registered in — so the take-home range's low end is the
+ * sale where that service runs and the high end is a sale where it does not.
  */
 export const STRIPE_TAX_FEE_RATE = 0.005;
 
@@ -775,6 +783,16 @@ export const STRIPE_TAX_FEE_RATE = 0.005;
 export function cardFeeDisplay(amount: number): number {
 	if (!(amount > 0)) return 0;
 	return Math.round((amount * CARD_RATE + CARD_FLAT) * 100) / 100;
+}
+
+/**
+ * Stripe's tax-service fee in floats, for **display only**: 0.5% of the charge where
+ * Stripe Tax calculates tax. Mirrors `stripeTaxFee` in `fees.ts` (the money version,
+ * decimal.js); the epsilon keeps a half-cent tie rounding the way decimal's half-up does.
+ */
+export function taxServiceFeeDisplay(charge: number): number {
+	if (!(charge > 0)) return 0;
+	return Math.round((charge * STRIPE_TAX_FEE_RATE + Number.EPSILON) * 100) / 100;
 }
 
 /**
@@ -839,6 +857,10 @@ export function supportBreakdownDisplay(
 	card: number;
 	cardOnAnthers: number;
 	cardOnDirected: number;
+	/** The worst-case Stripe tax-service fee (0.5% where Stripe Tax calculates tax). */
+	taxService: number;
+	taxOnAnthers: number;
+	taxOnDirected: number;
 	/** The creator half of what goes to Anthers — the envelope both creator lines draw from. */
 	timePool: number;
 	/** The part of that half disbursed by time — the ladder's Time Pool row. */
@@ -851,7 +873,7 @@ export function supportBreakdownDisplay(
 	support: number;
 	/** What is left before the storage reserve is taken — the charitable ceiling. */
 	remainder: number;
-	/** What the directed money reaches its creators for, after its pro-rata slice of the card fee. */
+	/** What the directed money reaches its creators for, after its pro-rata slices of card and tax fees. */
 	directedNet: number;
 	toCreators: number;
 	/** Sales tax on top, at the illustration rate — the only thing added. */
@@ -874,6 +896,10 @@ export function supportBreakdownDisplay(
 	const cardOnDirected =
 		charge > 0 ? Math.round(((card * directed) / charge) * 100 + 1e-6) / 100 : 0;
 	const cardOnAnthers = Math.round((card - cardOnDirected) * 100) / 100;
+	const taxService = taxServiceFeeDisplay(charge);
+	const taxOnDirected =
+		charge > 0 ? Math.round(((taxService * directed) / charge) * 100 + 1e-6) / 100 : 0;
+	const taxOnAnthers = Math.round((taxService - taxOnDirected) * 100) / 100;
 	const timePool = timePoolFor(anthers);
 	// The creator half becomes two named lines, and the reserve is what turns the
 	// ceiling into a floor. All four come from the ladder's own helpers, so a page
@@ -884,11 +910,11 @@ export function supportBreakdownDisplay(
 	// Mirrors the money version's explicit zero: with nothing given to Anthers the
 	// charge is subsidized — foundation is 0, not the negative that `0 − pool − 0`
 	// would produce.
-	const remainder = anthers === 0 ? 0 : anthers - timePool - cardOnAnthers;
-	// This side's share of the one fee, not the whole fee: the charge may carry
-	// directed money whose own share is taken on its own row.
-	const support = supportLineFor(anthers, cardOnAnthers);
-	const directedNet = directed - cardOnDirected;
+	const remainder = anthers === 0 ? 0 : anthers - timePool - cardOnAnthers - taxOnAnthers;
+	// This side's shares of the one card fee and the one tax-service fee, not the whole
+	// fees: the charge may carry directed money whose own shares are taken on its row.
+	const support = supportLineFor(anthers, cardOnAnthers, taxOnAnthers);
+	const directedNet = directed - cardOnDirected - taxOnDirected;
 	const chargedWithTax = withTaxDisplay(charge);
 	return {
 		anthers,
@@ -897,6 +923,9 @@ export function supportBreakdownDisplay(
 		card,
 		cardOnAnthers,
 		cardOnDirected,
+		taxService,
+		taxOnAnthers,
+		taxOnDirected,
 		timePool,
 		timePoolByTime,
 		stickers,
@@ -1073,6 +1102,27 @@ export const ABUSE_EMAIL = "abuse@anthers.org";
 export const PRESERVATION_HOLD_YEARS = 1;
 
 // ── Disputes (chargebacks) ────────────────────────────────────────────────────
+/**
+ * Stripe's dispute fee, in dollars — and the line an early fraud warning refunds on.
+ *
+ * An early fraud warning is the card issuer telling Stripe that a charge may be
+ * fraudulent, before any chargeback lands. Refunding a warned charge costs the sunk card
+ * processing and nothing more, while a chargeback costs this fee and counts against the
+ * account whether or not it is contested, so Stripe's own guidance is to refund a warning
+ * on a charge up to about the size of this fee (Parker, 2026-09-14 and 2026-10-02): **at
+ * or below it the refund is automatic, and above it a person decides**.
+ *
+ * The number is Stripe's rather than Anthers', so it moves only if Stripe's does. It is
+ * the one place the figure lives: the webhook's refund decision and the admin list's
+ * fraud-warning copy both read it from here.
+ *
+ * Compared in whole cents (`cents`), never as a parsed float — the reason `cents`
+ * gives: a charge amount read off the processor and a threshold stored as a literal
+ * are the two sides reached differently, which is exactly where a naive `<=` goes
+ * wrong silently.
+ */
+export const DISPUTE_FEE = 15;
+
 /**
  * The amount, in dollars, past which a single dispute is worth a person's look on its
  * own — the "large" flag on the admin dispute list (Parker, 2026-09-14: among the

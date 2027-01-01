@@ -23,10 +23,11 @@ export function generateToken(): string {
 
 // ─── Code & PIN Hashing ─────────────────────────────────────────────────────
 //
-// No account holds a password — sign-in is the emailed code — so these serve the other
-// secrets of the same shape: the six-character codes (`services/signup-codes.ts`), the
-// parental-control PIN, and the admin app's own sign-in codes. argon2id, by name, so a
-// cheap digest cannot be substituted where the keyspace is small.
+// No account holds a password — sign-in is OAuth at the identity's own server — so these
+// serve the other secrets of the same shape: the six-character codes
+// (`services/signup-codes.ts`), the parental-control PIN, and the admin app's own sign-in
+// codes. argon2id, by name, so a cheap digest cannot be substituted where the keyspace is
+// small.
 
 /**
  * The most argon2 operations this process runs at once.
@@ -203,6 +204,28 @@ export async function deleteSession(token: string): Promise<void> {
 	await db
 		.delete(userSessions)
 		.where(inArray(userSessions.token, [hashSessionToken(token), token]));
+}
+
+/**
+ * End every Anthers session belonging to the account bound to this ATProto identity.
+ *
+ * Called when the stored OAuth session for a brought identity has expired or been revoked:
+ * every browser and desktop session minted as that identity can no longer act for it, and
+ * the next browser visit should go through the OAuth login flow again rather than show the
+ * permission banner for a session that is already gone. Returns how many sessions ended.
+ */
+export async function endSessionsForAtprotoDid(did: string): Promise<number> {
+	const [user] = await db
+		.select({ id: users.id })
+		.from(users)
+		.where(eq(users.atprotoDid, did))
+		.limit(1);
+	if (!user) return 0;
+	const ended = await db
+		.delete(userSessions)
+		.where(eq(userSessions.userId, user.id))
+		.returning({ id: userSessions.id });
+	return ended.length;
 }
 
 /**

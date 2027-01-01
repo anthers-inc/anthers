@@ -2,7 +2,7 @@
 /**
  * Give the User Gauntlet fixture **real playable media**, through the real transcode path.
  *
- * The fixture used to seed nine posts whose only media was one asset row pointing at a zip
+ * The fixture used to seed posts whose only media was one asset row pointing at a zip
  * key no file backed. So nothing at any layer confirmed that a video plays or that bytes
  * arrive — the strongest media-adjacent assertion in the suite was that a "Downloads"
  * heading was visible. That matters more than it sounds: a delivery leak is precisely the
@@ -40,7 +40,7 @@
  * A no-op with a loud notice when ffmpeg is absent, so a machine without it still gets a
  * working — if less thorough — gauntlet rather than a failed reset.
  *
- * Spec: the Anthers wiki, `70-79 Testing & QA/70 - User Gauntlet.md`
+ * Spec: the Anthers wiki, `80-89 Development/81 Testing/81.03 The User Gauntlet.md`
  */
 
 import { randomUUID } from "node:crypto";

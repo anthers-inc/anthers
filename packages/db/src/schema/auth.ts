@@ -18,6 +18,7 @@
  */
 
 import type { ImageCrop } from "@anthers/shared/image-frame";
+import type { ProfileLayoutDocument } from "@anthers/shared/profile-layout";
 import {
 	boolean,
 	index,
@@ -49,7 +50,7 @@ export const users = pgTable("users", {
 	 *
 	 * ⭐ **The switch says what interface the person is owed, never what they may do or
 	 * receive** (Parker, 2026-10-24). It is self-serve behind a verified email, so it opens
-	 * the Studio, the settings that finish creator setup, and the request for the ATProto
+	 * the Creator side, the settings that finish creator setup, and the request for the ATProto
 	 * creator permission tier. Every gate that asks *is this person a creator* asks
 	 * `creatorStanding` instead, which is this column plus completed payout setup.
 	 *
@@ -73,6 +74,17 @@ export const users = pgTable("users", {
 	bannerImageCrop: jsonb("banner_image_crop").$type<ImageCrop | null>(),
 	websiteUrl: text("website_url").default(""),
 	location: text("location").default(""),
+	/**
+	 * The creator page layout: an ordered grid of closed-vocabulary blocks, validated by
+	 * `@anthers/shared/profile-layout` at the write boundary and normalized on read.
+	 *
+	 * ⭐ **It lives beside the other public profile presentation fields** (bio, avatar,
+	 * banner) because a layout is what the creator's page looks like, not a private
+	 * preference. Null means the default page, so a fresh account and an old row share
+	 * one shape and a later default change needs no backfill. The format is plain JSON
+	 * with no CSS or executable content, which is what lets a layout travel as a preset.
+	 */
+	profileLayout: jsonb("profile_layout").$type<ProfileLayoutDocument | null>(),
 	emailVerified: boolean("email_verified").default(false),
 	/**
 	 * The Discord account this person linked, and the only thing tying an Anthers account to
@@ -329,7 +341,7 @@ export const userSessions = pgTable(
 		ipAddress: text("ip_address"),
 		userAgent: text("user_agent"),
 		// How the session is carried: "web" = the browser cookie, "desktop" = a bearer
-		// token held by an installed Studio app. Same session primitive either way (an
+		// token held by an installed desktop app. Same session primitive either way (an
 		// opaque row with an expiry); `kind` exists so a creator can tell their devices
 		// apart in the revocation list, and so a stolen laptop is killable without
 		// signing every browser out.
@@ -364,7 +376,7 @@ export const userSessions = pgTable(
  * Rows are single-use (`consumedAt`) and short-lived (`expiresAt`); the swept remains
  * carry no secret, since `sessionToken` is cleared on redemption.
  */
-// node — a desktop enrollment is node auth (PKCE flow for the Studio app). Same
+// node — a desktop enrollment is node auth (PKCE flow for the desktop app). Same
 // reasoning as `userSessions`: the credential belongs to the identity, which is node.
 export const desktopAuthRequests = pgTable(
 	"desktop_auth_requests",
@@ -393,6 +405,49 @@ export const desktopAuthRequests = pgTable(
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 	},
 	(table) => [index("idx_desktop_auth_requests_user").on(table.userId)],
+);
+
+/**
+ * One live link that delivers an account's data export without a session.
+ *
+ * 🚨 **Suspension deletes every session, so a suspended account has no way to reach
+ * `GET /me/export`.** The data right survives the suspension, and this table is the credential
+ * that carries it: a link mailed to the account's own verified address, which the person
+ * presents to download the same bundle the signed-in route builds.
+ *
+ * The rules are the emailed-code ones, written once in `services/export-links.ts`: short life,
+ * **one live link per account** replaced on re-request, a resend throttle, a single use
+ * (`consumedAt`, spent by the atomic conditional UPDATE that redeems it), and a SHA-256 at
+ * rest — the raw token is a bearer credential, so a dump yields nothing that can be presented.
+ *
+ * ⚠️ **It is not a session and mints none.** Presenting the link returns the export bundle and
+ * nothing else: no cookie, no `user_sessions` row, no change to the account's suspension.
+ */
+// node — a live credential for one account's own data, addressed by the account's identity
+// the same way a session is. Its purpose is the org's data right, but the thing it is is
+// node auth, which is why it sits beside `userSessions` rather than in a mail table.
+export const userExportLinks = pgTable(
+	"user_export_links",
+	{
+		id: serial("id").primaryKey(),
+		/** One row per account; a re-request replaces the token in place. */
+		userId: integer("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		/** SHA-256 of the raw link token, hex. The token is never stored in the clear. */
+		tokenHash: text("token_hash").notNull().unique(),
+		/** When the link was spent. A spent link is refused for good; see `services/export-links.ts`. */
+		consumedAt: timestamp("consumed_at", { withTimezone: true }),
+		expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+		/** When the link was last mailed — the resend throttle's whole state. */
+		sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		uniqueIndex("uq_user_export_links_user").on(table.userId),
+		// The prune sweep deletes expired rows by this column.
+		index("idx_user_export_links_expires").on(table.expiresAt),
+	],
 );
 
 /**
@@ -488,7 +543,7 @@ export const atprotoSessions = pgTable("atproto_sessions", {
 	 * 🚨 **A second authorization for the same DID replaces the first, so signing in narrows
 	 * this.** There is one session per DID because the SDK's store is keyed by token subject, so
 	 * a creator who granted publishing and later signs in with Bluesky ends up holding an
-	 * identity-only token — and this column says so, which is what lets the Studio offer the
+	 * identity-only token — and this column says so, which is what lets the Creator side offer the
 	 * grant again instead of failing quietly at the next write.
 	 *
 	 * Null on a row written before the column existed, and on one whose token would not report

@@ -3,7 +3,7 @@
  * A gate is a Badge rung or a price, and nothing else (Parker, 2026-10-23).
  *
  * The retired third shape was a gate at a monthly amount no rung occupied. It was
- * authorable only through the API — the Studio renders the access table as the Everyone
+ * authorable only through the API — the Creator side renders the access table as the Everyone
  * baseline plus one row per rung — and invisible once stored, because that table has no
  * row to show it in and the next save wrote it away.
  *

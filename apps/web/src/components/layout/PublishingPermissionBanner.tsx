@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useAuth } from "@anthers/web-shared/auth";
+import { creatorUrl } from "@anthers/web-shared/creator";
 import {
 	interactionPermissionMissing,
 	publishingPermissionMissing,
@@ -25,7 +26,7 @@ import { useLocation } from "react-router-dom";
  * asks for everything the account needs in one round trip.
  *
  * ⚠️ **A creator's missing publishing permission is not repeated where a setup checklist says it
- * with more room** — the ATProto tab of Studio settings, whose card carries the grant, and the
+ * with more room** — the ATProto tab of Creator Settings, whose card carries the grant, and the
  * Works page, whose Creator Setup Checklist is the onboarding surface. Two warnings on one page
  * read as two problems. The suppression is the ATProto tab alone, not all of Creator Settings:
  * the other tabs do not state the condition, so the banner has to. The Works page's card covers
@@ -47,10 +48,10 @@ export default function PublishingPermissionBanner() {
 	// does not state the condition, so the banner stays there.
 	const params = new URLSearchParams(search);
 	const onAtprotoTab =
-		pathname === "/studio/settings" &&
+		pathname === creatorUrl("/settings") &&
 		(params.get("tab") === "atproto" || params.has("publishing"));
 	if (onAtprotoTab && (publishing || interactions)) return null;
-	const showPublishing = publishing && pathname !== "/studio/works";
+	const showPublishing = publishing && pathname !== creatorUrl("/works");
 	const showInteractions = interactions;
 	if (!showPublishing && !showInteractions) return null;
 
@@ -58,7 +59,7 @@ export default function PublishingPermissionBanner() {
 		setBusy(true);
 		setError(null);
 		try {
-			// A creator restoring publishing lands on Studio settings, which says what happened. A
+			// A creator restoring publishing lands on Creator Settings, which says what happened. A
 			// user comes back to the page they were on.
 			await grantPublishing(showPublishing ? undefined : `${pathname}${search}`);
 			// A packaged shell finishes without leaving the page, so the button has to come back
@@ -82,8 +83,8 @@ export default function PublishingPermissionBanner() {
 			<div className="max-w-7xl mx-auto px-4 py-2 flex items-center gap-3 flex-wrap">
 				<ExclamationTriangleIcon className="w-4 h-4 text-warning shrink-0" />
 				<span className="min-w-0 flex-1 text-base-content/80">
-					Anthers doesn't have your permission to write to {where}, so you can't {blocked} until you
-					give it.
+					Anthers's session for writing to {where} has expired or lost its write permission, so you
+					can't {blocked} until you give it again.
 				</span>
 				{error && <span className="text-error">{error}</span>}
 				<button

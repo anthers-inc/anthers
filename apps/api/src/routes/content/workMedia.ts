@@ -14,8 +14,11 @@ import {
 	users,
 	workAssets,
 	workBuilds,
+	workCaptionTracks,
+	workMediaVersions,
 	workPages,
 	workPhysicalListings,
+	workPreviewMedia,
 	workSaves,
 	workSectionAssets,
 	workSections,
@@ -81,6 +84,29 @@ import { parseNumericId, requireUserOrShareLink } from "./access.js";
 import { grantBody, grantRefusal, saveBlobSchema } from "./schemas.js";
 
 /**
+ * Stamp the buyer's purchase the first time a route hands the Work's content over.
+ *
+ * The column answers "has this been delivered at all", and the refund cap turns on it:
+ * refunds *after* the content reached the buyer are the capped ones (Terms of Service §
+ * Refunds). A buyer who streams a track, plays a video, turns a page, opens a reflow book
+ * or launches a hosted build received the Work just as surely as one who downloaded an
+ * asset — so every full-content route stamps, through `markPurchaseDownloaded`'s
+ * first-write latch. Best-effort and not awaited, for the reason the download route gives:
+ * nothing about bookkeeping may stand between a buyer and what they paid for, and losing a
+ * stamp fails generous to the buyer.
+ *
+ * A caller with no purchase (an owner, a share-link recipient with no account, a free
+ * viewer) is a no-op inside the service — there is nothing of theirs to stamp.
+ */
+async function stampDelivery(
+	c: Parameters<typeof getOptionalUserId>[0],
+	workId: number,
+): Promise<void> {
+	const readerId = await getOptionalUserId(c);
+	if (readerId != null) void markPurchaseDownloaded(readerId, workId);
+}
+
+/**
  * The visibility gate every byte-bearing route inherits.
  *
  * `workAccessFor` answers "does this person's standing open this Work?" and deliberately
@@ -93,9 +119,14 @@ import { grantBody, grantRefusal, saveBlobSchema } from "./schemas.js";
 const requireReachableWork = createMiddleware(async (c, next) => {
 	const work = await findWorkRow(c.req.param("id") ?? "");
 	if (!work) return c.json({ error: "Work not found" }, 404);
-	// A quarantine or a takedown is a stronger state with its own 403 and reason; the
-	// resolver below answers it, and this gate must not turn it into a 404.
-	if (work.quarantineStatus === "quarantined" || work.takedownStatus === "taken_down") {
+	// A quarantine, a takedown or a removal at the rating standard's not-published line is a
+	// stronger state with its own 403 and reason; the resolver below answers it, and this gate
+	// must not turn it into a 404.
+	if (
+		work.quarantineStatus === "quarantined" ||
+		work.takedownStatus === "taken_down" ||
+		work.notPublishedAt != null
+	) {
 		await next();
 		return;
 	}
@@ -243,16 +274,13 @@ const workMediaRoutes = new Hono()
 			.execute();
 
 		// Stamp the buyer's own purchase the first time they take the bytes. That
-		// column is what the refund cap turns on — refunds *after download* are the
-		// capped ones, because an un-sendable file is the loss the cap bounds — and
-		// `works.download_count` above cannot answer it, being a Work-wide counter
-		// with no idea who pulled. Fire-and-forget for the same reason the counter
-		// is: nothing about bookkeeping may stand between a buyer and their file.
-		// The stamp is a no-op for a downloader who was entitled rather than a buyer,
-		// since there is no purchase of theirs to stamp — and for a share-link recipient,
-		// who has no account and therefore no purchase at all.
-		const downloaderId = await getOptionalUserId(c);
-		if (downloaderId != null) void markPurchaseDownloaded(downloaderId, work.id);
+		// column is what the refund cap turns on — refunds after the Work was delivered
+		// are the capped ones — and `works.download_count` above cannot answer it, being
+		// a Work-wide counter with no idea who pulled. Fire-and-forget for the same
+		// reason the counter is: nothing about bookkeeping may stand between a buyer and
+		// their file. A downloader who was entitled rather than a buyer has no purchase
+		// to stamp, and a share-link recipient has no account at all.
+		await stampDelivery(c, work.id);
 
 		// Assets are stored private; hand back a short-lived signed URL (local mode
 		// ignores signing and serves via /content).
@@ -357,7 +385,7 @@ const workMediaRoutes = new Hono()
 	})
 
 	// ── Transcoding status for a Work ────────────────────────────────────────────
-	.get("/works/:id/transcoding", async (c) => {
+	.get("/works/:id/transcoding", requireReachableWork, async (c) => {
 		const work = await findWorkRow(c.req.param("id"));
 		if (!work) return c.json({ error: "Work not found" }, 404);
 
@@ -391,7 +419,7 @@ const workMediaRoutes = new Hono()
 	 * jobs check before their own upload or page pass. A run already past its last
 	 * checkpoint finishes, like the video job's documented per-variant bound. A
 	 * `completed` job has nothing to cancel (409), and a `failed` one is already
-	 * settled — the Studio's exit from a failure is replace or remove, not cancel.
+	 * settled — the Creator side's exit from a failure is replace or remove, not cancel.
 	 *
 	 * Only a pending or processing job cancels: the state this route exists to make
 	 * exitable is the one whose exit is otherwise "wait it out".
@@ -487,6 +515,13 @@ const workMediaRoutes = new Hono()
 			await tx.delete(workPages).where(eq(workPages.workId, work.id));
 			await tx.delete(workSourceFiles).where(eq(workSourceFiles.workId, work.id));
 			await tx.delete(workTranscodingJobs).where(eq(workTranscodingJobs.workId, work.id));
+			// The rows whose objects `collectWorkMedia` swept above: Work-level caption
+			// tracks (trailer tracks cascade with their preview row), preview media, and
+			// archived version manifests. Leaving them would serialize previews and history
+			// whose bytes are gone.
+			await tx.delete(workCaptionTracks).where(eq(workCaptionTracks.workId, work.id));
+			await tx.delete(workPreviewMedia).where(eq(workPreviewMedia.workId, work.id));
+			await tx.delete(workMediaVersions).where(eq(workMediaVersions.workId, work.id));
 			// A physical good's storefront pictures are part of its media; the sweep below
 			// deletes their objects, so the listing must stop naming them in the same step.
 			await tx
@@ -548,6 +583,7 @@ const workMediaRoutes = new Hono()
 			expiresIn: SIGNED_MEDIA_TTL_SECONDS,
 		});
 		if (!url) return c.json({ error: "Not found" }, 404);
+		await stampDelivery(c, work.id);
 		// no-store so the 302 (which carries a signed URL, and is access-dependent) is
 		// never cached by a proxy and replayed at a user who shouldn't have it.
 		c.header("Cache-Control", "no-store");
@@ -588,6 +624,7 @@ const workMediaRoutes = new Hono()
 			expiresIn: SIGNED_MEDIA_TTL_SECONDS,
 		});
 		if (!url) return c.json({ error: "Not found" }, 404);
+		await stampDelivery(c, work.id);
 		// no-store, for the same reason as the audio redirect: this 302 carries a
 		// signed URL and is access-dependent, so a proxy must never replay it.
 		c.header("Cache-Control", "no-store");
@@ -631,6 +668,7 @@ const workMediaRoutes = new Hono()
 			expiresIn: SIGNED_MEDIA_TTL_SECONDS,
 		});
 		if (!url) return c.json({ error: "Not found" }, 404);
+		await stampDelivery(c, work.id);
 		// no-store, for the same reason as the audio redirect: this 302 carries a signed
 		// URL and is access-dependent, so a proxy must never replay it at somebody else.
 		c.header("Cache-Control", "no-store");
@@ -652,7 +690,7 @@ const workMediaRoutes = new Hono()
 	// The manifest is metadata: it gates on access and the household limit (chapter titles
 	// are part of the Work), but the meter draws on the units, where attention actually
 	// goes — there is no minute spent opening a table of contents.
-	.get("/works/:id/sections", requireUserOrShareLink, async (c) => {
+	.get("/works/:id/sections", requireReachableWork, requireUserOrShareLink, async (c) => {
 		const work = await findWorkRow(c.req.param("id"));
 		if (!work) return c.json({ error: "Work not found" }, 404);
 
@@ -726,6 +764,7 @@ const workMediaRoutes = new Hono()
 			expiresIn: SIGNED_MEDIA_TTL_SECONDS,
 		});
 		if (!url) return c.json({ error: "Not found" }, 404);
+		await stampDelivery(c, work.id);
 		// no-store: this 302 carries a signed URL and is access-dependent, for the same
 		// reason as every redirect above.
 		c.header("Cache-Control", "no-store");
@@ -762,6 +801,7 @@ const workMediaRoutes = new Hono()
 			expiresIn: SIGNED_MEDIA_TTL_SECONDS,
 		});
 		if (!url) return c.json({ error: "Not found" }, 404);
+		await stampDelivery(c, work.id);
 		c.header("Cache-Control", "no-store");
 		return c.redirect(url, 302);
 	})
@@ -771,7 +811,7 @@ const workMediaRoutes = new Hono()
 	// request, minted at a moment the same gate ladder the audio and page routes ran was
 	// just checked. *How a File Reaches You*'s rule, carried to creator code; the delivery
 	// module (`routes/build-delivery.ts`) is the serve half.
-	.get("/works/:id/play", requireUserOrShareLink, async (c) => {
+	.get("/works/:id/play", requireReachableWork, requireUserOrShareLink, async (c) => {
 		const work = await findWorkRow(c.req.param("id"));
 		if (!work) return c.json({ error: "Work not found" }, 404);
 
@@ -820,6 +860,7 @@ const workMediaRoutes = new Hono()
 			? "https"
 			: (c.req.header("x-forwarded-proto") ?? new URL(c.req.url).protocol.replace(":", ""));
 		const src = `${scheme}://${host}/build/${token}/${build.entryPath}`;
+		await stampDelivery(c, work.id);
 		// no-store: the answer carries an entitlement and is access-dependent — the same
 		// reasoning the audio route's 302 carries.
 		c.header("Cache-Control", "no-store");
@@ -846,45 +887,51 @@ const workMediaRoutes = new Hono()
 	// only for a Work you can currently reach. Share links do not carry saves: a save
 	// belongs to the player's account, and a link is not an account (the refusal is
 	// `requireAuth`, which is also why this route does not take `requireUserOrShareLink`).
-	.put("/works/:id/save", requireAuth, zValidator("json", saveBlobSchema), async (c) => {
-		const user = c.get("user");
-		const work = await findWorkRow(c.req.param("id"));
-		if (!work) return c.json({ error: "Work not found" }, 404);
+	.put(
+		"/works/:id/save",
+		requireReachableWork,
+		requireAuth,
+		zValidator("json", saveBlobSchema),
+		async (c) => {
+			const user = c.get("user");
+			const work = await findWorkRow(c.req.param("id"));
+			if (!work) return c.json({ error: "Work not found" }, 404);
 
-		const access = await workAccessFor(c, work);
-		if (!access.canAccess) return c.json({ error: "Access required", access }, 403);
+			const access = await workAccessFor(c, work);
+			if (!access.canAccess) return c.json({ error: "Access required", access }, 403);
 
-		// The perk is a held Anthers Badge, read the same way the Badges page reads it.
-		const held = await heldAnthersBadgeAmount(user.id);
-		if (badgeFor(held).badge === null) {
-			return c.json({ error: SAVE_SYNC_PERK_ERROR }, 402);
-		}
+			// The perk is a held Anthers Badge, read the same way the Badges page reads it.
+			const held = await heldAnthersBadgeAmount(user.id);
+			if (badgeFor(held).badge === null) {
+				return c.json({ error: SAVE_SYNC_PERK_ERROR }, 402);
+			}
 
-		const { blob, runtime, note } = c.req.valid("json");
-		const bytes = blob.length; // a base64 string's length bounds the bytes above it
-		if (bytes > SAVE_BLOB_MAX_CHARS) {
-			return c.json({ error: `That save is over the ${SAVE_BLOB_MAX_BYTES_LABEL} limit.` }, 413);
-		}
+			const { blob, runtime, note } = c.req.valid("json");
+			const bytes = blob.length; // a base64 string's length bounds the bytes above it
+			if (bytes > SAVE_BLOB_MAX_CHARS) {
+				return c.json({ error: `That save is over the ${SAVE_BLOB_MAX_BYTES_LABEL} limit.` }, 413);
+			}
 
-		// The upsert IS the newest-write-wins rule: one row, replaced whole.
-		const [save] = await db
-			.insert(workSaves)
-			.values({ userId: user.id, workId: work.id, blob, runtime, note, byteSize: bytes })
-			.onConflictDoUpdate({
-				target: [workSaves.userId, workSaves.workId],
-				set: {
-					blob: sql`excluded.blob`,
-					runtime: sql`excluded.runtime`,
-					note: sql`excluded.note`,
-					byteSize: sql`excluded.byte_size`,
-					updatedAt: new Date(),
-				},
-			})
-			.returning({ id: workSaves.id, updatedAt: workSaves.updatedAt });
-		queueReaderWrite(() => queueWorkSave(user.id, work.id));
-		return c.json({ saved: true as const, updatedAt: save.updatedAt });
-	})
-	.get("/works/:id/save", requireAuth, async (c) => {
+			// The upsert IS the newest-write-wins rule: one row, replaced whole.
+			const [save] = await db
+				.insert(workSaves)
+				.values({ userId: user.id, workId: work.id, blob, runtime, note, byteSize: bytes })
+				.onConflictDoUpdate({
+					target: [workSaves.userId, workSaves.workId],
+					set: {
+						blob: sql`excluded.blob`,
+						runtime: sql`excluded.runtime`,
+						note: sql`excluded.note`,
+						byteSize: sql`excluded.byte_size`,
+						updatedAt: new Date(),
+					},
+				})
+				.returning({ id: workSaves.id, updatedAt: workSaves.updatedAt });
+			queueReaderWrite(() => queueWorkSave(user.id, work.id));
+			return c.json({ saved: true as const, updatedAt: save.updatedAt });
+		},
+	)
+	.get("/works/:id/save", requireReachableWork, requireAuth, async (c) => {
 		const user = c.get("user");
 		const work = await findWorkRow(c.req.param("id"));
 		if (!work) return c.json({ error: "Work not found" }, 404);
@@ -925,7 +972,7 @@ const workMediaRoutes = new Hono()
 	})
 
 	// ── Panels (comic page regions) ──────────────────────────────────────────────
-	// The panel geometry for a Work, for the user's panel mode and the Studio's
+	// The panel geometry for a Work, for the user's panel mode and the Creator side's
 	// correction surface. Same access gates as `/pages/:n`: a share link recipient can read
 	// it, but a signed-out caller cannot, and the same public-access / parental gates apply.
 	//
@@ -936,7 +983,7 @@ const workMediaRoutes = new Hono()
 	// are enabled *and* confirmed. Everything else comes back as a page with no panels,
 	// which the user treats as a whole page — a comic publishes with no panel work at
 	// all.
-	.get("/works/:id/panels", requireUserOrShareLink, async (c) => {
+	.get("/works/:id/panels", requireReachableWork, requireUserOrShareLink, async (c) => {
 		const work = await findWorkRow(c.req.param("id"));
 		if (!work) return c.json({ error: "Work not found" }, 404);
 
@@ -980,7 +1027,7 @@ const workMediaRoutes = new Hono()
 	 *
 	 * 🚩 **`enabled` and `panels` are separate acts, and turning guided view on is the
 	 * opt-in.** `enabled: true` alone keeps the detector's proposals as proposals, which
-	 * the Studio shows for confirming; sending `panels` is what defines them (every region
+	 * the Creator side shows for confirming; sending `panels` is what defines them (every region
 	 * a save writes is `auto: false`). `enabled: false` leaves the proposals in place so
 	 * turning the page back on does not lose them, and the user ignores them either way.
 	 * A request carrying neither is refused rather than read as an accidental no-op.
@@ -1070,6 +1117,18 @@ const workMediaRoutes = new Hono()
 	// Serves the master + variant playlists for a video Work, rewriting segment refs to
 	// short-lived signed CDN URLs. Segments are always private, so EVERY accessible Work
 	// (free or gated) is pointed here by serializeWorkForUser; this check is the gate.
+	//
+	// ⭐ **Decision (2026-12-21): playlists stay served through this access-checked API,
+	// not through an edge cache.** Entitlement is evaluated live per request — the
+	// session or media token, Badge/purchase access, the Public Access meter, parental
+	// time limits and share-link budget — and a cached master or variant playlist would
+	// either reuse one viewer's access verdict for another or outlive the revocation,
+	// meter and household gate it was served under. The bytes do not justify that: a
+	// playlist is a few hundred bytes read straight from storage without an upstream
+	// fetch, while the large media (segments) already bypasses this route as short-lived
+	// signed CDN URLs. Revisit only if playlist requests themselves become a measured
+	// bottleneck, and then with an edge token whose cache key names the Work and the
+	// entitlement window.
 	.get("/works/:id/hls/:file", requireUserOrShareLink, async (c) => {
 		const file = c.req.param("file");
 		// Playlists only — segments are fetched straight from the CDN via signed URLs.
@@ -1145,6 +1204,7 @@ const workMediaRoutes = new Hono()
 			workId,
 			work,
 		});
+		await stampDelivery(c, work.id);
 		return c.body(rewritten, 200, {
 			"Content-Type": "application/vnd.apple.mpegurl",
 			"Cache-Control": "no-store",

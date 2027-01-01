@@ -15,10 +15,9 @@
  * the same content store two identical strings (which `changedPostFields` relies on to keep
  * no-op edits out of the edit history).
  */
-import { SPOILER_DELIMITER, spoilerMarkedExtension } from "@anthers/shared/spoiler";
+import { editorHtmlToPostMarkdown } from "@anthers/shared/post-markdown";
+import { spoilerMarkedExtension } from "@anthers/shared/spoiler";
 import { marked } from "marked";
-import TurndownService from "turndown";
-import { gfm as turndownPluginGfm } from "turndown-plugin-gfm";
 import { sanitizePostHtml } from "./sanitize.js";
 
 // The spoiler convention is defined once, in `@anthers/shared/spoiler`, and registered here
@@ -27,69 +26,6 @@ import { sanitizePostHtml } from "./sanitize.js";
 // the write boundary could not tell a spoiler from prose and the excerpt below could not
 // withhold one.
 marked.use(spoilerMarkedExtension);
-
-// GFM tables and task lists are not in the editor's vocabulary, but they cost nothing to
-// accept and the renderer (react-markdown + remark-gfm) already knows them. `breaks` must
-// stay false: a single newline is a soft break in CommonMark, and treating it as `<br>`
-// would make every wrapped source line a hard break.
-
-const HTML_TO_MARKDOWN = new TurndownService({
-	// The renderer's own conventions, so stored markdown reads the way it renders.
-	headingStyle: "atx",
-	codeBlockStyle: "fenced",
-	bulletListMarker: "-",
-	hr: "---",
-	/**
-	 * A blank paragraph is a creator pressing return twice for space between paragraphs,
-	 * so it must survive: markdown's own blank lines collapse to one paragraph break, and
-	 * turndown's default drops the paragraph entirely, meaning the space a creator drew
-	 * would be lost on storage and then again on every later normalization. The portable
-	 * spelling of "an empty line" is a paragraph holding one non-breaking space — it
-	 * renders as a full-height empty paragraph in remark's renderer and any other markdown
-	 * user, and the round trip is stable by itself: `isBlank` reads `^\s*$`, which the
-	 * space satisfies, and CommonMark treats the character as text, so `marked` re-parses
-	 * the stored line into the same empty `<p>` and this rule runs again. Leading and
-	 * trailing blank paragraphs still fall to the final `trim()` in
-	 * `normalizeStoredMarkdown`, which is the right place for them to go.
-	 */
-	blankReplacement: (_content, node) => {
-		// turndown augments every node with its own `isBlock` at runtime. The two
-		// newlines are the block separator itself and matter: turndown's `join`
-		// trims newlines between consecutive blocks, so a bare `\u00A0` would let
-		// two blank paragraphs merge into one line of two spaces — each return
-		// has to carry its own line.
-		const isBlock = (node as HTMLElement & { isBlock: boolean }).isBlock;
-		return isBlock && node.nodeName === "P" ? "\u00A0\n\n" : "";
-	},
-});
-
-// Turndown's default rule set is CommonMark only — GFM strikethrough (`<s>`, which the
-// sanitizer's allowlist permits because TipTap's StarterKit emits it) is unknown to it and
-// its text would come through de-formatted. `gfm` brings tables too, which the toolbar
-// cannot produce: a GFM table pasted into a post survives as a table rather than
-// flattening into a paragraph of pipes. The two rule groups that assume GitHub-render
-// surroundings — task-list checkboxes and the code-highlight marker that would rewrite a
-// fenced block's language hint into a `highlight-*` class — are removed before use. The
-// cast is because `remove` types its argument over HTML tag names; these are rule names.
-HTML_TO_MARKDOWN.use(turndownPluginGfm);
-(HTML_TO_MARKDOWN.remove as unknown as (rules: string[]) => void)([
-	"taskListItems",
-	"highlightedCodeBlock",
-]);
-
-/**
- * The spoiler span back to the stored spelling.
- *
- * The sanitizer admits exactly `span.spoiler`, because that is what the editor's Spoiler
- * mark emits; this rule is the other half of the round trip, so a body that came through the
- * editor and a body sent as markdown store the identical `||…||`. The inner content comes
- * back already converted, which is what keeps `**bold**` inside a spoiler a mark rather than
- * a literal asterisk run.
- */
-HTML_TO_MARKDOWN.addRule("spoiler", {
-	filter: (node) => node.nodeName === "SPAN" && node.classList.contains("spoiler"),
-	replacement: (content) => `${SPOILER_DELIMITER}${content}${SPOILER_DELIMITER}`,
-});
 
 /** Over a `posts.body`'s length. Far under the Lexicon's own ceiling (1M), deliberately. */
 export const POST_BODY_LIMIT = 100_000;
@@ -195,8 +131,7 @@ export function postBodyHtml(md: string | null | undefined): string {
  * sanitize → convert, in that order.
  */
 export function postHtmlToMarkdown(html: string): string {
-	const md = HTML_TO_MARKDOWN.turndown(sanitizePostHtml(html));
-	return normalizeStoredMarkdown(md);
+	return normalizeStoredMarkdown(editorHtmlToPostMarkdown(sanitizePostHtml(html)));
 }
 
 /**
@@ -213,7 +148,7 @@ export function postHtmlToMarkdown(html: string): string {
 export function normalizeStoredMarkdown(md: string): string {
 	if (!md?.trim()) return "";
 	const html = sanitizePostHtml(marked.parse(md, { async: false }));
-	const back = HTML_TO_MARKDOWN.turndown(html);
+	const back = editorHtmlToPostMarkdown(html);
 	return back.trim();
 }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * The client-side shape of a paged Work's source set — what `GET /works/:id/source-files`
- * answers. The file is small deliberately: it is the contract the Studio's set editor reads,
+ * answers. The file is small deliberately: it is the contract the creator side's set editor reads,
  * typed once here so the component and its tests agree on it rather than inferring twice.
  */
 

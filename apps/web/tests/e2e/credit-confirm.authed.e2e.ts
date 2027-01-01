@@ -4,7 +4,7 @@
  *
  * 🚨 **What only a browser can prove here is the FLAG, not the route.** The API suites prove the
  * accept and reject routes and the overlay's withholding; nothing there can see whether the
- * Work page renders Accept/Decline only for the person the credit names, whether the Studio
+ * Work page renders Accept/Decline only for the person the credit names, whether the creator side
  * marks the row as waiting, or whether a stranger's page shows no controls and no credit at
  * all. The flag is the whole gate — the UI is forbidden from deciding identity for itself —
  * so these walks assert what each user's serialization actually rendered.
@@ -171,7 +171,7 @@ test("a creator credits a person by DID, the person confirms, and the credit res
 	await sweep();
 
 	// ── The creator writes the credit ────────────────────────────────────────────
-	// Through the Studio's own editor, because the walk's subject includes that the
+	// Through the creator side's own editor, because the walk's subject includes that the
 	// contributor field round-trips a raw DID verbatim — the acceptance keys on it.
 	const created = await fetch(`${API_URL}/api/content/works`, {
 		method: "POST",
@@ -217,7 +217,7 @@ test("a creator credits a person by DID, the person confirms, and the credit res
 	await expect(remove).toHaveClass(/text-error/);
 	await expect(remove.locator("svg")).toHaveCount(1);
 
-	// The Studio does NOT yet know whether the person has confirmed — the credit is new —
+	// The creator side does NOT yet know whether the person has confirmed — the credit is new —
 	// but the marker appears the moment the save returns the owner overlay's flag.
 	await expect(page.getByText(/waiting on/i)).toHaveCount(0);
 
@@ -323,22 +323,13 @@ test("a creator credits a person by DID, the person confirms, and the credit res
 	expect(offered, "no credit-offered notification for the user").toBeTruthy();
 	expect(offered?.linkPath).toContain(String(work.publicId));
 
-	// ── The person's own Credits tab ─────────────────────────────────────────────
+	// ── The person's own Credits surface ─────────────────────────────────────────
 	// The attribution also sits in the person's profile, which is the one place to review
-	// every credit naming them. ⭐ **Badges and Credits are one group** (Parker, 2026-10-27):
-	// the profile's own surfaces, with nothing dividing them, and the tab row's rule falling
-	// after Credits to set that group apart from the content views.
+	// every credit naming them. The old `?tab=credits` address still focuses that surface
+	// as a deep link into the block page.
 	await userPage.goto(`/@${userHandle}?tab=credits`);
-	const creditsTab = userPage.getByRole("button", { name: "Credits", exact: true });
-	await expect(creditsTab).toBeVisible();
-	expect(
-		await creditsTab.evaluate((el) => el.previousElementSibling?.textContent),
-		"Credits is no longer beside Badges in the tab row",
-	).toBe("Badges");
-	expect(
-		await creditsTab.evaluate((el) => el.nextElementSibling?.getAttribute("aria-hidden")),
-		"the Credits tab is not divided from the content views",
-	).toBe("true");
+	await expect(userPage.getByRole("heading", { name: "Credits", exact: true })).toBeVisible();
+	await expect(userPage.getByRole("link", { name: "Full Profile", exact: true })).toBeVisible();
 
 	const pendingHeading = userPage.getByRole("heading", { name: /Awaiting your confirmation/ });
 	await expect(pendingHeading).toBeVisible();
@@ -365,7 +356,7 @@ test("a creator credits a person by DID, the person confirms, and the credit res
 		"the confirm controls survived their own acceptance",
 	).toHaveCount(0);
 
-	// ── The Studio's marker clears ───────────────────────────────────────────────
+	// ── The creator side's marker clears ───────────────────────────────────────────────
 	// Back on the creator's page — a reload, since the acceptance happened elsewhere.
 	// The role edit above means the marker-clear read also proves the DID survived a save
 	// made with the flagged row in draft state.
@@ -453,7 +444,7 @@ test("the contributor area offers the creator first, keys picks by DID, and hold
 	expect(created.status).toBe(201);
 	const { work } = (await created.json()) as { work: OwnedWork };
 
-	await page.goto(`/studio/works/${work.publicId}/edit`);
+	await page.goto(`/creator/works/${work.publicId}/edit`);
 	// A `service` Work needs no file; the release gates are the rating and a credit
 	// naming a human — both of which this walk sets up, in the tabs their fields live in.
 	await page.getByRole("tab", { name: "Ratings" }).click();

@@ -5,7 +5,7 @@
  * 🚨 **This closes an asymmetry rather than adding a feature, and the asymmetry is the
  * thing to keep asserted.** `services/account-deletion.ts` has notified buyers since
  * 2026-08-10 when a departing creator's Works are withdrawn. The ordinary withdrawal — a
- * creator deleting a purchased Work from the Studio — reached the same outcome for the
+ * creator deleting a purchased Work from the Creator side — reached the same outcome for the
  * same buyer and told them **nothing**. Same buyer, same Work, same loss of public
  * circulation; which one you were told about depended on why the creator did it.
  *
@@ -28,7 +28,7 @@ import { and, eq, sql } from "drizzle-orm";
 import app from "../index";
 import { saveOnPurchase } from "../services/library.js";
 import { createAccount } from "./account-fixture";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountIds, purgeAccountsCreatedHere } from "./cleanup";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 import { insertWork } from "./work-fixtures.js";
 
@@ -117,9 +117,9 @@ describe("Withdrawing a purchased Work tells the people who bought it", () => {
 	}, DB_SETUP_TIMEOUT);
 
 	afterAll(async () => {
-		await db.execute(
-			sql`DELETE FROM users WHERE email IN (${sql.join([sql`${`${creatorName}@example.com`}`, sql`${`${buyerName}@example.com`}`, sql`${`${otherBuyerName}@example.com`}`], sql`, `)})`,
-		);
+		// The shared purge takes the hosted identities and the withdrawal emails a raw user
+		// delete would strand with a null user and no sweep to find them.
+		await purgeAccountIds([creatorId, buyerId, otherBuyerId]);
 	});
 
 	it("🚨 notifies the buyer, who until now was told nothing at all", async () => {

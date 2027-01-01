@@ -30,6 +30,7 @@
 		"culori": "4.0.2",
 		"decimal.js": "10.6.0",
 		"fflate": "0.8.3",
+		"fontkit": "3.0.0",
 		"hono": "^4.7.0",
 		"jose": "6.2.1",
 		"marked": "18.0.14",
@@ -44,11 +45,12 @@
 		"zod": "^3.25.0"
 	},
 	"devDependencies": {
+		"@atproto/lex-data": "0.1.11",
 		"@types/bun": "latest",
 		"@types/culori": "4.0.1",
+		"@types/fontkit": "2.0.9",
 		"@types/sanitize-html": "2.16.1",
 		"@types/turndown": "5.0.6",
-		"typescript": "^5.8.0",
-		"@atproto/lex-data": "0.1.11"
+		"typescript": "^5.8.0"
 	}
 }

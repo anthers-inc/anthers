@@ -279,6 +279,8 @@ export default function TimePoolSection({
 														<div className="flex h-7 w-7 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-base-300 text-[10px] font-bold text-white">
 															{row.avatar ? (
 																<img
+																	loading="lazy"
+																	decoding="async"
 																	src={row.avatar}
 																	alt=""
 																	className="h-7 w-7 rounded-full object-cover"

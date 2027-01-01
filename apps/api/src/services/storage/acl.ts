@@ -28,6 +28,8 @@ export const PUBLIC_MEDIA_TYPES: ReadonlySet<string> = new Set([
 	// kept accepted so a tab opened across the rename cannot store its upload private.
 	"banner",
 	"header",
+	// A profile's page background image, shown behind the blocks.
+	"background",
 	// `thumbnail` covers a Work's and a Project's poster; `cover` is the retired Project word.
 	"thumbnail",
 	"cover",
@@ -48,6 +50,7 @@ export const IMAGE_MEDIA_TYPES: ReadonlySet<string> = new Set([
 	"avatar",
 	"banner",
 	"header",
+	"background",
 	"cover",
 	"thumbnail",
 	"inline-image",
@@ -133,6 +136,8 @@ export function scannedObjectKind(
 			return null;
 		case "avatar":
 			return "avatar";
+		case "background":
+			return "background";
 		case "banner":
 		// The retired words, mapped to the object they name now: a `header` upload is a
 		// banner and a `cover` upload is a thumbnail, so an operator reads the new noun.
@@ -184,6 +189,7 @@ export const PUBLIC_KEY_PREFIXES: readonly string[] = [
 	"thumbnails/",
 	"covers/",
 	"inline-images/",
+	"backgrounds/",
 ];
 
 /** Whether a storage key holds display chrome, and so belongs in the public bucket. */

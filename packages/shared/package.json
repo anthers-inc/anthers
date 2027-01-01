@@ -31,6 +31,7 @@
 		"./post-preview": "./src/post-preview.ts",
 		"./spoiler": "./src/spoiler.ts",
 		"./creator-preview": "./src/creator-preview.ts",
+		"./project-preview": "./src/project-preview.ts",
 		"./web-build": "./src/web-build.ts",
 		"./work-preview": "./src/work-preview.ts",
 		"./accepted-formats": "./src/accepted-formats.ts",
@@ -46,7 +47,7 @@
 		"./figures": "./src/figures.ts",
 		"./version": "./src/version.ts",
 		"./lexicons": "./src/lexicons.ts",
-		"./studio-panels": "./src/studio-panels.ts",
+		"./creator-panels": "./src/creator-panels.ts",
 		"./tax-codes": "./src/tax-codes.ts",
 		"./sales-tax-thresholds": "./src/sales-tax-thresholds.ts",
 		"./us-states": "./src/us-states.ts",
@@ -57,7 +58,9 @@
 		"./growth": "./src/growth.ts",
 		"./time-pool-fund": "./src/time-pool-fund.ts",
 		"./financial-plan": "./src/financial-plan.ts",
-		"./sale": "./src/sale.ts"
+		"./sale": "./src/sale.ts",
+		"./profile-layout": "./src/profile-layout.ts",
+		"./post-markdown": "./src/post-markdown.ts"
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit",
@@ -66,10 +69,13 @@
 	"dependencies": {
 		"decimal.js": "10.6.0",
 		"marked": "18.0.14",
+		"turndown": "7.2.4",
+		"turndown-plugin-gfm": "1.0.2",
 		"zod": "^3.25.0"
 	},
 	"devDependencies": {
 		"@types/bun": "latest",
+		"@types/turndown": "5.0.6",
 		"typescript": "^5.8.0"
 	}
 }

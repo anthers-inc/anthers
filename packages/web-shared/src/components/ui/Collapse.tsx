@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * Height-auto open and close for a section that stays in the DOM — a comment thread, a
- * filter group, a Studio panel, a reply composer.
+ * filter group, a creator-side panel, a reply composer.
  *
  * 🚨 **Height is measured, never guessed.** The usual `max-height: 9999px` trick makes
  * every close run at the wrong speed (the browser animates the whole guessed distance,

@@ -35,7 +35,7 @@ export function Section({ children, tint }: { children: React.ReactNode; tint?: 
 /** Small uppercase primary label above a heading. */
 export function Eyebrow({ children }: { children: React.ReactNode }) {
 	return (
-		<p className="mb-3 text-sm font-semibold uppercase tracking-[0.2em] text-primary/80">
+		<p className="mb-3 text-sm font-semibold uppercase tracking-[0.2em] text-primary/90">
 			{children}
 		</p>
 	);
@@ -53,7 +53,7 @@ export function H2({ children }: { children: React.ReactNode }) {
 /** The intro paragraph under a heading. */
 export function Lede({ children }: { children: React.ReactNode }) {
 	return (
-		<p className="text-justify [text-align-last:center] mx-auto mt-5 max-w-4xl text-lg leading-relaxed text-base-content/65">
+		<p className="mx-auto mt-5 max-w-4xl text-left text-lg leading-relaxed text-base-content/65 sm:text-justify sm:[text-align-last:center]">
 			{children}
 		</p>
 	);

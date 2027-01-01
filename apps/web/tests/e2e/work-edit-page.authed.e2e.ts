@@ -9,17 +9,20 @@
  *     plays in the user's player rather than appearing as a file name in a form.
  *   - **Loading is not a save**: with the per-field model there is no page-wide bar to lie.
  *   - **A field saves itself alone, and Cancel puts back what is saved.**
- *   - **The user's view and the editing surface lead to each other** — the Studio route
+ *   - **The user's view and the editing surface lead to each other** — the creator-side route
  *     redirects to the page, and the preview's Edit button comes back.
  *
  * Runs on `media_fixture`, whose Works nothing else resets, and whose seeded video is a real
  * processed file. Works made here are titled with this spec's prefix and swept in `afterAll`.
  */
+import { rowsRatedAs } from "@anthers/shared/content-rating-fixtures";
 import {
 	API_URL,
+	CREATED_CREDIT,
 	createDraftWork,
 	expect,
 	signInAsMediaFixture,
+	signInAsWalker,
 	test,
 	WEB_ORIGIN,
 } from "./fixtures";
@@ -83,7 +86,7 @@ test.afterAll(async () => {
 });
 
 /**
- * A video's editing surface is the Work's own page (Parker, 2026-10-13): the Studio route
+ * A video's editing surface is the Work's own page (Parker, 2026-10-13): the creator-side route
  * redirects there, the editing banner is the mode, the work's player is on the page, and
  * the user's view and it lead to each other.
  */
@@ -95,14 +98,25 @@ test("a video's editing surface is its own page, and the two lead to each other"
 	const [video] = (await ownWorks()).filter((w) => w.title === FIXTURE_VIDEO);
 	expect(video, "the media fixture's video is missing").toBeTruthy();
 
-	// The Studio route REDIRECTS: the creator lands on the Work's own page, in editor mode.
-	await page.goto(`/studio/works/${video.publicId}/edit`);
+	// The creator-side route REDIRECTS: the creator lands on the Work's own page, in editor mode.
+	await page.goto(`/creator/works/${video.publicId}/edit`);
 	await expect(page).toHaveURL(/\/works\/[^/?]+$/);
 	// The editing banner is gone (the View As task, 2026-10-16): the editor mode is
 	// what the page is, and the View As control in the top bar is its one marker.
 	await expect(page.getByRole("group", { name: "View this Work as" })).toBeVisible();
 	// The Work itself, the player — the same page a user is drawn.
 	await expect(page.locator("video")).toHaveCount(1);
+	// A video is not a reading surface: the reading hairline never appears on it.
+	await expect(page.locator("[data-reading-progress]")).toHaveCount(0);
+
+	// The description reads as prose under the byline without opening a tab, and the
+	// record is one tab row: Reviews stands beneath it and the Showings stub is gone.
+	await expect(page.getByText("A clip whose chapters live in its description.")).toBeVisible();
+	await expect(page.getByRole("tablist", { name: "Work information" })).toBeVisible();
+	await expect(page.getByRole("tablist")).toHaveCount(1);
+	await expect(page.getByRole("tab", { name: "Showings" })).toHaveCount(0);
+	await expect(page.getByRole("tab", { name: "Reviews" })).toHaveCount(0);
+	await expect(page.getByRole("heading", { name: "Other Reviews" })).toBeVisible();
 
 	// Loading is not a save anywhere: with per-field saves there is no page-wide bar at all.
 	await page.waitForLoadState("networkidle");
@@ -143,7 +157,7 @@ test("a video's editing surface is its own page, and the two lead to each other"
 	expect(asStranger.work?.recordUrl).toBe(`https://atproto.at/uri/${owner?.atprotoUri}`);
 
 	// The user's view, and back again from it — by way of the View As control in the top
-	// bar, and its Creator button leaving the preview (the page does not round a Studio
+	// bar, and its Creator button leaving the preview (the page does not round a creator-side
 	// redirect).
 	await page.getByRole("button", { name: "Signed-Out" }).click();
 	await expect(page).toHaveURL(/\/works\/[^/?]+\?previewAs=out$/);
@@ -154,6 +168,19 @@ test("a video's editing surface is its own page, and the two lead to each other"
 	// modes do not move when one takes, so the buttons that switched the mode are where
 	// they were, and that is where the way back is.
 	await expect(page.getByRole("group", { name: "View this Work as" })).toBeVisible();
+	// The user's rendering of the same page: the one tab row is Details, Credits,
+	// Ratings, Accessibility (the owner's Collaborators tab is gone, which is what says
+	// the visitor rendering has landed), and the description is prose under the byline
+	// with no tab open.
+	await expect(page.getByRole("tab")).toHaveText([
+		"Details",
+		"Credits",
+		"Ratings",
+		"Accessibility",
+	]);
+	await expect(page.getByRole("tablist")).toHaveCount(1);
+	await expect(page.getByRole("tab", { name: "Showings" })).toHaveCount(0);
+	await expect(page.getByText("A clip whose chapters live in its description.")).toBeVisible();
 	await page.getByRole("button", { name: "Creator", exact: true }).click();
 	await expect(page).toHaveURL(/\/works\/[^/?]+$/);
 	await expect(page.getByRole("group", { name: "View this Work as" })).toBeVisible();
@@ -175,8 +202,8 @@ test("a field saves itself alone, and Cancel puts back what is saved", async ({
 	});
 	const { work } = (await created.json()) as { work: { publicId: number } };
 
-	await page.goto(`/studio/works/${work.publicId}/edit`);
-	// The Studio route redirected; the page under test is the Work's own.
+	await page.goto(`/creator/works/${work.publicId}/edit`);
+	// The creator-side route redirected; the page under test is the Work's own.
 	await expect(page).toHaveURL(/\/works\/[^/?]+$/);
 	// The editing banner is gone (the View As task, 2026-10-16): the editor mode is
 	// what the page is, and the View As control in the top bar is its one marker.
@@ -292,12 +319,12 @@ test("a piece of writing is written on its page and reads as an article", async 
 	await page.getByLabel("Anthers Release Date").fill("2020-01-01T09:00");
 	await expect(saveRelease).toBeDisabled();
 
-	// The standfirst is the Description field, edited in the Details tab where a user
-	// reads it as a line of the record.
+	// The standfirst is the Description field, edited in place under the byline where a
+	// user reads it as prose.
 	await page.getByRole("button", { name: "Cancel editing Title and Dates" }).click();
-	await page.getByRole("button", { name: "Edit Details" }).click();
+	await page.getByRole("button", { name: "Edit Description" }).click();
 	await page.getByPlaceholder("Describe this Work…").fill("A standfirst for the walk.");
-	await page.getByRole("button", { name: "Save Details" }).click();
+	await page.getByRole("button", { name: "Save Description" }).click();
 
 	// And a piece of writing is its body, written in the media management card in the
 	// typography the read prints.
@@ -321,8 +348,8 @@ test("a piece of writing is written on its page and reads as an article", async 
 	await expect(article).toBeVisible({ timeout: 15_000 });
 	expect(await article.evaluate((el) => getComputedStyle(el).fontFamily)).toContain("Spectral");
 	// The standfirst sits above the body, under the headline, rather than after the Work.
-	// The description rides in both places now (Parker, 2026-10-14), so the first of the
-	// two is the one above the article — the deliverable's, which the record follows.
+	// The writing's description is its standfirst in the stage and the description field
+	// under the byline, so the first of the two is the stage's, above the article.
 	const standfirst = page.getByText("A standfirst for the walk.").first();
 	const [above, below] = await Promise.all([standfirst.boundingBox(), article.boundingBox()]);
 	expect(above && below && above.y < below.y).toBe(true);
@@ -334,7 +361,7 @@ test("a comic's media manager carries Thumbnail before Pages", async ({ page, co
 	expect(comic, "the media fixture's comic is missing").toBeTruthy();
 	if (!comic) return;
 
-	await page.goto(`/studio/works/${comic.publicId}/edit`);
+	await page.goto(`/creator/works/${comic.publicId}/edit`);
 	// The View As control is in the top bar now (Parker, 2026-11-07); the thumbnail and
 	// the pages are the media manager's sections (Parker, 2026-10-23).
 	await expect(page.getByRole("group", { name: "View this Work as" })).toBeVisible();
@@ -390,7 +417,7 @@ test("a game's media manager follows its delivery", async ({ page, context }) =>
 });
 
 /**
- * Tags are added and changed in the Details tab, below the description.
+ * Tags are added and changed in the Details tab.
  *
  * The things a form-only build would get wrong are the point: an existing tag shows how
  * many Works use it, a tag nobody has used is still a choice the creator may make (the
@@ -423,8 +450,8 @@ test("a Work's tags are added and removed from the Details tab", async ({ page, 
 	const fresh = `walk-new-${suffix}`;
 	expect(fresh).not.toBe(existing);
 
-	await page.goto(`/studio/works/${work.publicId}/edit`);
-	await page.getByRole("button", { name: "Edit Details" }).click();
+	await page.goto(`/creator/works/${work.publicId}/edit`);
+	await page.getByRole("button", { name: "Edit Tags" }).click();
 	const input = page.getByPlaceholder("Search tags, or type a new one…");
 
 	// The existing tag is offered with the count behind it.
@@ -436,7 +463,7 @@ test("a Work's tags are added and removed from the Details tab", async ({ page, 
 	// A tag nobody uses yet says so, and can still be added.
 	await input.fill(fresh);
 	await page.getByRole("button", { name: new RegExp(`Use “${fresh}”`) }).click();
-	await page.getByRole("button", { name: "Save Details" }).click();
+	await page.getByRole("button", { name: "Save Tags" }).click();
 
 	// The read view is the chips, and the server holds the same list.
 	const details = page.getByRole("tabpanel", { name: "Details" });
@@ -448,10 +475,10 @@ test("a Work's tags are added and removed from the Details tab", async ({ page, 
 	expect(stored?.tags).toEqual([existing, fresh]);
 
 	// A Work's tags change at any time: remove both from the same field.
-	await page.getByRole("button", { name: "Edit Details" }).click();
+	await page.getByRole("button", { name: "Edit Tags" }).click();
 	await page.getByRole("button", { name: `Remove tag ${existing}` }).click();
 	await page.getByRole("button", { name: `Remove tag ${fresh}` }).click();
-	await page.getByRole("button", { name: "Save Details" }).click();
+	await page.getByRole("button", { name: "Save Tags" }).click();
 	await expect(details.getByText(existing, { exact: true })).toHaveCount(0);
 	const [cleared] = (await ownWorks()).filter((w) => w.title === title);
 	expect(cleared?.tags).toEqual([]);
@@ -469,7 +496,208 @@ test("the creator's own comic page renders the book, not the no-pages placeholde
 	expect(comic, "the media fixture's comic is missing").toBeTruthy();
 	if (!comic) return;
 
-	await page.goto(`/studio/works/${comic.publicId}/edit`);
+	await page.goto(`/creator/works/${comic.publicId}/edit`);
 	await expect(page.locator(`[aria-label='Comic reader: ${FIXTURE_COMIC}']`)).toBeVisible();
 	await expect(page.getByText("This book has no pages yet")).toHaveCount(0);
+});
+
+/**
+ * A released piece of writing, created through the API for the read-view walks — the
+ * owner's editor is not where a reading surface's hairline is measured. Its title carries
+ * the file's prefix, so the shared `afterAll` sweeps it.
+ */
+async function releaseWriting(title: string, bodyHtml: string) {
+	const created = await fetch(`${API_URL}/api/content/works`, {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			Cookie: `session=${session}`,
+			Origin: WEB_ORIGIN,
+		},
+		body: JSON.stringify({
+			type: "text",
+			title,
+			bodyHtml,
+			maturityRows: rowsRatedAs("general"),
+			streamEnabled: true,
+			access: [{ threshold: 0, allow: true, price: "0" }],
+			credits: CREATED_CREDIT,
+		}),
+	});
+	expect(created.status, "creating the writing Work").toBe(201);
+	const { work } = (await created.json()) as {
+		work: { id: number; slug: string; publicId: number };
+	};
+	const released = await fetch(`${API_URL}/api/content/works/${work.id}`, {
+		method: "PATCH",
+		headers: {
+			"Content-Type": "application/json",
+			Cookie: `session=${session}`,
+			Origin: WEB_ORIGIN,
+		},
+		body: JSON.stringify({ visibility: "released" }),
+	});
+	expect(released.status, "releasing the writing Work").toBe(200);
+	return work;
+}
+
+/** The stage hairline's fill as a 0–1 fraction of its track, from the rendered boxes. */
+function writingHairlineFraction(page: import("@playwright/test").Page): Promise<number> {
+	return page.evaluate(() => {
+		const track = document.querySelector("[data-reading-progress]");
+		const fill = document.querySelector("[data-reading-progress-fill]");
+		if (!track || !fill) return -1;
+		const width = track.getBoundingClientRect().width;
+		return width > 0 ? fill.getBoundingClientRect().width / width : -1;
+	});
+}
+
+/**
+ * A Writing Work draws its scroll depth as the same hairline a book draws — at the top of
+ * the stage, the fraction `reading-positions` already records, and no layout shift.
+ */
+test("a writing Work shows reading progress as a hairline at the top of the stage", async ({
+	page,
+	context,
+}) => {
+	session = await signInAsMediaFixture(context);
+	const body = Array.from(
+		{ length: 24 },
+		(_, i) =>
+			`<p>Paragraph ${i + 1}. The first hard frost came early this year, and the sentence keeps running so the article stands well past one screen of the reading stage.</p>`,
+	).join("");
+	const work = await releaseWriting(`${STEM} long reading`, body);
+
+	// Read it as a visitor rather than its owner: the owner's page is the editing surface.
+	await signInAsWalker(context);
+	await page.goto(`/works/${work.slug}-${work.publicId}`);
+	const article = page.locator("[data-media-scroll] article");
+	await expect(article).toBeVisible({ timeout: 15_000 });
+	await expect(article).toContainText("Paragraph 24.");
+	const track = page.locator("[data-reading-progress]");
+	await expect(track).toBeVisible();
+
+	// It rides the stage's top edge, spans it, takes no layout, ignores the pointer, is
+	// hidden from assistive tech, and moves on the site's own 200 ms settle.
+	const placement = await page.evaluate(() => {
+		const stage = document.querySelector("[data-media-stage]")!.getBoundingClientRect();
+		const trackEl = document.querySelector("[data-reading-progress]")!;
+		const rect = trackEl.getBoundingClientRect();
+		const fillStyle = getComputedStyle(document.querySelector("[data-reading-progress-fill]")!);
+		return {
+			topOffset: Math.abs(rect.top - stage.top),
+			widthDiff: Math.abs(rect.width - stage.width),
+			height: rect.height,
+			pointerEvents: getComputedStyle(trackEl).pointerEvents,
+			ariaHidden: trackEl.getAttribute("aria-hidden"),
+			transitionDuration: fillStyle.transitionDuration,
+			transitionEasing: fillStyle.transitionTimingFunction,
+		};
+	});
+	expect(placement.topOffset).toBeLessThanOrEqual(1);
+	expect(placement.widthDiff).toBeLessThanOrEqual(2);
+	expect(placement.height).toBeLessThanOrEqual(2);
+	expect(placement.pointerEvents).toBe("none");
+	expect(placement.ariaHidden).toBe("true");
+	expect(parseFloat(placement.transitionDuration)).toBeCloseTo(0.2, 2);
+	expect(placement.transitionEasing).toContain("cubic-bezier(0.16, 1, 0.3, 1)");
+
+	// No layout shift: take the hairline out of rendering and the stage and article stay put.
+	const geometry = () =>
+		page.evaluate(() => {
+			const stage = document.querySelector("[data-media-stage]")!.getBoundingClientRect();
+			const articleEl = document
+				.querySelector("[data-media-scroll] article")!
+				.getBoundingClientRect();
+			const scrollEl = document.querySelector("[data-media-scroll]")!;
+			return {
+				stageTop: stage.top,
+				stageWidth: stage.width,
+				stageHeight: stage.height,
+				articleTop: articleEl.top,
+				articleWidth: articleEl.width,
+				scrollHeight: scrollEl.scrollHeight,
+			};
+		});
+	const withLine = await geometry();
+	const withoutLine = await page.evaluate(() => {
+		const trackEl = document.querySelector("[data-reading-progress]") as HTMLElement;
+		trackEl.style.display = "none";
+		const stage = document.querySelector("[data-media-stage]")!.getBoundingClientRect();
+		const articleEl = document
+			.querySelector("[data-media-scroll] article")!
+			.getBoundingClientRect();
+		const scrollEl = document.querySelector("[data-media-scroll]")!;
+		const out = {
+			stageTop: stage.top,
+			stageWidth: stage.width,
+			stageHeight: stage.height,
+			articleTop: articleEl.top,
+			articleWidth: articleEl.width,
+			scrollHeight: scrollEl.scrollHeight,
+		};
+		trackEl.style.display = "";
+		return out;
+	});
+	for (const key of Object.keys(withLine) as (keyof typeof withLine)[]) {
+		expect(
+			Math.abs(withLine[key] - withoutLine[key]),
+			`${key} moves when the hairline renders`,
+		).toBeLessThanOrEqual(2);
+	}
+
+	// At the top of a long piece the line already shows the first screen's depth; scrolling
+	// to the end brings it to full, and the stored scroll fraction agrees with it.
+	const opened = await writingHairlineFraction(page);
+	expect(opened, "a long article's opening depth").toBeGreaterThan(0.05);
+	expect(opened).toBeLessThan(0.95);
+	await page.evaluate(() => {
+		const scroller = document.querySelector("[data-media-scroll]")!;
+		scroller.scrollTo({ top: scroller.scrollHeight });
+	});
+	await expect.poll(() => writingHairlineFraction(page), { timeout: 5_000 }).toBeGreaterThan(0.99);
+	const atEnd = await writingHairlineFraction(page);
+	expect(atEnd).toBeLessThanOrEqual(1);
+	await expect
+		.poll(
+			async () => {
+				const stored = await page.evaluate((id) => {
+					const raw = localStorage.getItem("anthers_scroll_progress");
+					return raw ? ((JSON.parse(raw) as Record<string, number>)[String(id)] ?? null) : null;
+				}, work.id);
+				return stored == null ? -1 : Math.abs(stored - atEnd);
+			},
+			{ timeout: 5_000 },
+		)
+		.toBeLessThan(0.02);
+});
+
+test("with reduced motion the writing hairline is at its final width at once", async ({
+	page,
+	context,
+}) => {
+	session = await signInAsMediaFixture(context);
+	const work = await releaseWriting(
+		`${STEM} reduced motion`,
+		"<p>The first hard frost came early this year.</p>",
+	);
+	await signInAsWalker(context);
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await page.goto(`/works/${work.slug}-${work.publicId}`);
+	const article = page.locator("[data-media-scroll] article");
+	await expect(article).toContainText("hard frost", { timeout: 15_000 });
+	await expect(page.locator("[data-reading-progress]")).toBeVisible();
+
+	const state = await page.evaluate(() => {
+		const trackEl = document.querySelector("[data-reading-progress]")!;
+		const fillEl = document.querySelector("[data-reading-progress-fill]")!;
+		return {
+			ratio: fillEl.getBoundingClientRect().width / trackEl.getBoundingClientRect().width,
+			duration: getComputedStyle(fillEl).transitionDuration,
+		};
+	});
+	// The blanket reduced-motion contract lands the transition instantly, and a short piece
+	// that fits one screen is read in full — the line stands at full width with no draw.
+	expect(parseFloat(state.duration)).toBeLessThan(0.001);
+	await expect.poll(() => writingHairlineFraction(page), { timeout: 2_000 }).toBeGreaterThan(0.99);
 });

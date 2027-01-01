@@ -5,8 +5,8 @@
  * 🚨 **There is no edit form any more** (Parker, 2026-10-16): editing a post happens on
  * the post's own page, the same place every user reads it — the unified surface every
  * kind's Work page ran on first (`OwnerWorkEditor.tsx` carries that pattern's ruling).
- * The `/studio/posts/:slug/edit` address a bookmark may hold redirects to the page this
- * once edited (`apps/web/src/studio/PostEditPage.tsx`).
+ * The `/creator/posts/:slug/edit` address a bookmark may hold redirects to the page this
+ * once edited (`apps/web/src/creator/PostEditPage.tsx`).
  *
  * That also answers the three complaints the change came from: the edit page had no way
  * to the published post, the edit page and the view page were two totally separate
@@ -27,13 +27,13 @@ import { useNavigate } from "react-router-dom";
 import MentionTitleInput from "../components/content/MentionTitleInput";
 import RichTextEditor from "../components/editor/RichTextEditor";
 import FormField from "../components/ui/FormField";
+import { creatorUrl } from "../lib/creator";
 import { usePayoutsReady } from "../lib/payouts";
 import { tagsFromBodyHtml } from "../lib/post-tags";
 import { postUrl } from "../lib/postUrl";
 import { usePublishingPermissionMissing } from "../lib/publishing";
 import { Link } from "../lib/router";
 import { client } from "../lib/rpc";
-import { studioUrl } from "../lib/studio";
 import type { Post, Project } from "../lib/types";
 
 /** Best-effort extraction of an { error } message from a non-ok JSON response. */
@@ -226,8 +226,8 @@ export default function PostFormPage() {
 								<strong>Give Anthers permission to publish first.</strong> A post is written into
 								your own repository when it goes out, and Anthers doesn't have your permission to do
 								that. You can keep this as a draft until then.{" "}
-								<Link to={studioUrl("/payments")} className="link">
-									Give it in the Studio's Payments tab
+								<Link to={creatorUrl("/payments")} className="link">
+									Give it in Creator Payments
 								</Link>
 								.
 							</span>
@@ -240,8 +240,8 @@ export default function PostFormPage() {
 								<strong>Set up payouts before publishing.</strong> A post can be paid for with
 								Stickers, and payout setup is also what lets us say every creator here is an adult.
 								You can keep this as a draft until then.{" "}
-								<Link to={studioUrl("/payments")} className="link">
-									Set it up in the Studio's Payments tab
+								<Link to={creatorUrl("/payments")} className="link">
+									Set it up in Creator Payments
 								</Link>
 								.
 							</span>
@@ -252,7 +252,7 @@ export default function PostFormPage() {
 						<button
 							type="button"
 							className="btn btn-ghost"
-							onClick={() => navigate(studioUrl("/"))}
+							onClick={() => navigate(creatorUrl("/"))}
 							disabled={saving}
 						>
 							Cancel

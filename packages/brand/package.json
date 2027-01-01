@@ -7,11 +7,15 @@
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts",
-		"./logo/*": "./logo/*"
+		"./core": "./src/core.ts",
+		"./decor": "./src/decor.ts",
+		"./logo/*": "./logo/*",
+		"./fonts/*": "./fonts/*"
 	},
 	"files": [
 		"src",
-		"logo"
+		"logo",
+		"fonts"
 	],
 	"scripts": {
 		"build": "bun run scripts/build-icons.ts",

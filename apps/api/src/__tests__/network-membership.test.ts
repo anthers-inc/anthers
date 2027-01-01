@@ -191,6 +191,16 @@ describe("the Network membership filter", () => {
 		}
 	});
 
+	it("keeps subscriptions to the creators the user follows or supports", async () => {
+		const seen = titles((await feed(viewerCookie, "?network_source=subscriptions")).entries);
+		for (const title of [FOLLOWED, SUBSCRIBED]) {
+			expect(seen).toContain(title);
+		}
+		for (const title of [SAVED_POST, SAVED_WORK, PURCHASED, STRANGER]) {
+			expect(seen).not.toContain(title);
+		}
+	});
+
 	it("keeps saved-only to saved posts, saved Works, and purchases", async () => {
 		const seen = titles((await feed(viewerCookie, "?network_source=saved")).entries);
 		for (const title of [SAVED_POST, SAVED_WORK, PURCHASED]) {

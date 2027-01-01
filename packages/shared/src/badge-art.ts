@@ -276,7 +276,7 @@ export const BADGE_COLORS: BadgeColor[] = [
  *
  * The codes are the Stripe tax codes the posture task settled. The examples are for
  * creators, not tax authorities; the maker shows them and points the unsure at
- * support@anthers.org. A Badge is a subscription purchase and never a donation, so
+ * contact@anthers.org. A Badge is a subscription purchase and never a donation, so
  * nothing here is labeled one.
  */
 export const BADGE_PERK_KINDS = [
@@ -461,35 +461,6 @@ export function isBadgeComposeParams(value: unknown): value is BadgeComposeParam
 		Math.abs(v.offsetX) <= offsetMax &&
 		Math.abs(v.offsetY) <= offsetMax
 	);
-}
-
-/**
- * The fingerprint a composed Badge is deduped on — a hash over every parameter the
- * composition reads, so an unchanged save matches and costs nothing.
- *
- * 🚨 **Dedupe on the composition, never on the icon.** Save is the button people press
- * repeatedly; the second press must be free. A hash over the icon id alone would refuse
- * a legitimate re-compose after an edit and silently serve stale art.
- */
-import { createHash } from "node:crypto";
-
-export function badgeComposeFingerprint(
-	params: { nounIconId: string } & BadgeComposeParams,
-): string {
-	return createHash("sha256")
-		.update(
-			[
-				params.nounIconId,
-				params.shape,
-				params.fieldColor,
-				params.edgeColor,
-				params.emblemColor,
-				params.scale.toFixed(4),
-				params.offsetX.toFixed(4),
-				params.offsetY.toFixed(4),
-			].join("\n"),
-		)
-		.digest("hex");
 }
 
 export function isBadgeShape(id: unknown): boolean {

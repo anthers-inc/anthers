@@ -279,48 +279,97 @@ function CheckoutForm({
  * that class entirely: the parent may render as often as it likes, and the POST re-fires
  * only when the sorted, kind-tagged contents actually changed (a Badge line added to a
  * cart of Works re-fires it too — the charge is a new one).
+ *
+ * 🚨 **A cart change must retire the old session and any response still in flight.** The
+ * state carries the content key it belongs to, so a render whose key has just changed
+ * never hands the old secret to the Elements provider; the effect then starts a new
+ * request and a generation guard drops late responses and failures from superseded
+ * requests. The same guard runs on unmount.
  */
-function useCartClientSecret(contentKey: string) {
-	const [secret, setSecret] = useState<string | null>(null);
-	const [failed, setFailed] = useState<string | null>(null);
-	const [fetching, setFetching] = useState(true);
+export function useCartClientSecret(contentKey: string) {
+	const [state, setState] = useState<{
+		key: string;
+		secret: string | null;
+		failed: string | null;
+		fetching: boolean;
+	}>({ key: contentKey, secret: null, failed: null, fetching: true });
 	const sentKeyRef = useRef<string | null>(null);
+	const generationRef = useRef(0);
 
-	const fetchSecret = useCallback(async () => {
-		setFetching(true);
-		setFailed(null);
-		try {
-			// The body carries nothing: the server buys the account's own stored cart —
-			// the same ids this page displayed and the quote priced. A client-named list
-			// was the localStorage design's trust; the server-side cart does not accept
-			// it, and the empty body is the honest request.
-			const res = await client.api.payments.cart.checkout.$post({ json: {} });
-			if (!res.ok) {
-				const body = (await res.json().catch(() => null)) as { error?: string } | null;
-				setFailed(body?.error ?? "Couldn't start checkout — please try again.");
-				setSecret(null);
-				return;
+	const fetchSecret = useCallback((key: string) => {
+		const generation = ++generationRef.current;
+		setState({ key, secret: null, failed: null, fetching: true });
+		void (async () => {
+			try {
+				// The body carries nothing: the server buys the account's own stored cart —
+				// the same ids this page displayed and the quote priced. A client-named list
+				// was the localStorage design's trust; the server-side cart does not accept
+				// it, and the empty body is the honest request.
+				const res = await client.api.payments.cart.checkout.$post({ json: {} });
+				if (generation !== generationRef.current) return;
+				if (!res.ok) {
+					const body = (await res.json().catch(() => null)) as { error?: string } | null;
+					if (generation !== generationRef.current) return;
+					setState({
+						key,
+						secret: null,
+						failed: body?.error ?? "Couldn't start checkout — please try again.",
+						fetching: false,
+					});
+					return;
+				}
+				const checkout = (await res.json()) as unknown as { clientSecret?: string | null };
+				if (generation !== generationRef.current) return;
+				if (!checkout.clientSecret) {
+					setState({
+						key,
+						secret: null,
+						failed: "Couldn't start checkout — please try again.",
+						fetching: false,
+					});
+					return;
+				}
+				setState({ key, secret: checkout.clientSecret, failed: null, fetching: false });
+			} catch {
+				if (generation !== generationRef.current) return;
+				setState({
+					key,
+					secret: null,
+					failed: "Couldn't reach the payment server — check your connection and try again.",
+					fetching: false,
+				});
 			}
-			const checkout = (await res.json()) as unknown as { clientSecret?: string | null };
-			if (!checkout.clientSecret) {
-				setFailed("Couldn't start checkout — please try again.");
-				return;
-			}
-			setSecret(checkout.clientSecret);
-		} catch {
-			setFailed("Couldn't reach the payment server — check your connection and try again.");
-		} finally {
-			setFetching(false);
-		}
+		})();
 	}, []);
 
 	useEffect(() => {
 		if (sentKeyRef.current === contentKey) return;
 		sentKeyRef.current = contentKey;
-		void fetchSecret();
-	});
+		fetchSecret(contentKey);
+	}, [contentKey, fetchSecret]);
 
-	return { secret, failed, fetching, retry: fetchSecret };
+	useEffect(
+		() => () => {
+			// An answer that outlives the component has nowhere honest to land.
+			generationRef.current += 1;
+		},
+		[],
+	);
+
+	// A render whose content key has just changed sees the skeleton, not the previous
+	// cart's session, until the effect starts and answers the new request.
+	const current =
+		state.key === contentKey
+			? state
+			: { key: contentKey, secret: null, failed: null, fetching: true };
+	const retry = useCallback(() => fetchSecret(contentKey), [contentKey, fetchSecret]);
+
+	return {
+		secret: current.secret,
+		failed: current.failed,
+		fetching: current.fetching,
+		retry,
+	};
 }
 
 export default function CartCheckout(props: CartCheckoutProps) {

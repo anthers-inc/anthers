@@ -4,7 +4,7 @@
  * the failure. Renders nothing once processing has completed.
  *
  * Shared between the public Work page, where a creator opening their own Work sees it in place of
- * the player, and the Studio's Edit page, where a creator lands straight after uploading. The
+ * the player, and the creator side's Edit page, where a creator lands straight after uploading. The
  * wording comes from `processing.ts`, so the badge, this block and the Dashboard say it alike.
  */
 

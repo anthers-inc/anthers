@@ -43,6 +43,7 @@ import {
 	invoiceLines,
 	invoices,
 	poolDistributions,
+	poolDistributionWorks,
 	settlementMonths,
 	userCycles,
 	users,
@@ -58,7 +59,7 @@ import { cardFee, creatorFeeShare, paymentsSplit } from "@anthers/shared/fees";
 import Decimal from "decimal.js";
 import { and, eq, inArray, isNotNull, isNull, like, lt, notInArray, or, sql } from "drizzle-orm";
 import { freeSliceForCycle } from "../services/time-pool-fund.js";
-import { computeMonth, type MonthCharge } from "./distribute-pool.js";
+import { computeMonth, type MonthCharge, type MonthDistribution } from "./distribute-pool.js";
 
 export interface SettleCycleData {
 	/**
@@ -78,6 +79,17 @@ const CENTS = (d: Decimal) => d.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
 
 /** What a credit is for. */
 export type CreditKind = "support" | "time_pool" | "sticker";
+
+/**
+ * The kinds a supporter-month settles. A physical sale's `sale` credit shares the supporter
+ * and cycle columns but belongs to the release clock, not this settlement, so it is excluded
+ * from both the read and the delta loop.
+ */
+const SETTLEMENT_KINDS: CreditKind[] = ["support", "time_pool", "sticker"];
+
+function isSettlementKind(kind: string): kind is CreditKind {
+	return (SETTLEMENT_KINDS as string[]).includes(kind);
+}
 
 /** Whose money a credit is: a supporter's, passed on, or Anthers' own. */
 export type CreditFunding = "supporter" | "anthers";
@@ -151,7 +163,7 @@ async function supportersIn(month: string, only?: number): Promise<number[]> {
 }
 
 /** A paid invoice for the month, as the charges `computeMonth` splits. */
-interface PaidCharge extends MonthCharge {
+export interface PaidCharge extends MonthCharge {
 	/** The invoice row, when the charge is one — null for a checkout's badge charges. */
 	invoiceId: number | null;
 	/** What the charge actually bore: Stripe's own figure, or the pinned shares summed. */
@@ -163,6 +175,7 @@ async function paidChargesFor(userId: number, month: string): Promise<PaidCharge
 		.select({
 			invoiceId: invoices.id,
 			processingFee: invoices.processingFee,
+			tax: invoices.tax,
 			creatorId: invoiceLines.creatorId,
 			amount: invoiceLines.amount,
 		})
@@ -184,6 +197,7 @@ async function paidChargesFor(userId: number, month: string): Promise<PaidCharge
 			charge = {
 				invoiceId: row.invoiceId,
 				processingFee: new Decimal(row.processingFee),
+				tax: new Decimal(row.tax),
 				anthers: new Decimal(0),
 				directed: new Map(),
 			};
@@ -289,6 +303,46 @@ type Entitlement = Map<string, { creatorId: number; kind: CreditKind; amount: De
 const keyOf = (creatorId: number, kind: CreditKind) => `${creatorId}:${kind}`;
 
 /**
+ * One supporter-month's entitlement, from the charges actually paid for it.
+ *
+ * 🚨 **The one read of a month, shared by settlement and by the one-time Work-split backfill.**
+ * The caller supplies the Fund's slice (or, for a free month being backfilled, the pool the
+ * settlement actually distributed), and everything else is the same computation that credits
+ * the money. A second arithmetic here would let a backfill disagree with the ledger it is
+ * supposed to divide.
+ */
+export async function monthEntitlement(
+	userId: number,
+	month: string,
+	freeTimePool: number,
+): Promise<{
+	distribution: MonthDistribution;
+	charges: PaidCharge[];
+	paid: boolean;
+	anthersDollars: number;
+}> {
+	const charges = await paidChargesFor(userId, month);
+	const paid = charges.length > 0;
+	const anthersDollars = supportAmount(
+		Decimal.max(
+			0,
+			charges.reduce((sum, c) => sum.plus(c.anthers), new Decimal(0)),
+		).toNumber(),
+	);
+	const month$ = await computeMonth({
+		userId,
+		cycle: month,
+		start: cycleStart(month),
+		end: cycleEnd(month),
+		anthersDollars,
+		charges,
+		includeStickers: paid,
+		freeTimePool,
+	});
+	return { distribution: month$, charges, paid, anthersDollars };
+}
+
+/**
  * Settle one supporter's month. Returns whether anything was written.
  *
  * 🚨 **One transaction per supporter-month.** The credits, the remainder, the final distribution
@@ -301,25 +355,12 @@ async function settleSupporterMonth(
 	now: Date,
 	freeTimePool: number,
 ): Promise<boolean> {
-	const charges = await paidChargesFor(userId, month);
-	const paid = charges.length > 0;
-	const anthersDollars = supportAmount(
-		Decimal.max(
-			0,
-			charges.reduce((sum, c) => sum.plus(c.anthers), new Decimal(0)),
-		).toNumber(),
-	);
-
-	const month$ = await computeMonth({
-		userId,
-		cycle: month,
-		start: cycleStart(month),
-		end: cycleEnd(month),
-		anthersDollars,
+	const {
+		distribution: month$,
 		charges,
-		includeStickers: paid,
-		freeTimePool,
-	});
+		paid,
+		anthersDollars,
+	} = await monthEntitlement(userId, month, freeTimePool);
 
 	// A supporter who paid nothing to Anthers — free, or giving only to creators — draws
 	// the free Time Pool, which the Fund funds from its published cycle value.
@@ -327,11 +368,13 @@ async function settleSupporterMonth(
 
 	const entitled: Entitlement = new Map();
 	for (const [creatorId, d] of month$.distributions) {
-		for (const [kind, amount] of [
-			["support", d.badgeAmount],
-			["time_pool", d.poolAmount],
-			["sticker", d.stickerAmount],
-		] as const) {
+		const amounts: Record<CreditKind, Decimal> = {
+			support: d.badgeAmount,
+			time_pool: d.poolAmount,
+			sticker: d.stickerAmount,
+		};
+		for (const kind of SETTLEMENT_KINDS) {
+			const amount = amounts[kind];
 			if (!amount.isZero()) entitled.set(keyOf(creatorId, kind), { creatorId, kind, amount });
 		}
 	}
@@ -379,30 +422,38 @@ async function settleSupporterMonth(
 				total: sql<string>`COALESCE(SUM(${creatorCredits.amount}), 0)`,
 			})
 			.from(creatorCredits)
-			.where(and(eq(creatorCredits.subscriberId, userId), eq(creatorCredits.billingCycle, month)))
+			.where(
+				and(
+					eq(creatorCredits.subscriberId, userId),
+					eq(creatorCredits.billingCycle, month),
+					inArray(creatorCredits.kind, SETTLEMENT_KINDS),
+				),
+			)
 			.groupBy(creatorCredits.creatorId, creatorCredits.kind);
 
 		const credited = new Map<string, Decimal>();
 		for (const row of already) {
-			if (row.creatorId == null) continue;
-			credited.set(keyOf(row.creatorId, row.kind as CreditKind), new Decimal(row.total));
+			if (row.creatorId == null || !isSettlementKind(row.kind)) continue;
+			credited.set(keyOf(row.creatorId, row.kind), new Decimal(row.total));
 		}
 
 		const keys = new Set([...entitled.keys(), ...credited.keys()]);
 		const deltas: (typeof creatorCredits.$inferInsert)[] = [];
 		for (const key of keys) {
+			const [creatorIdText, kind] = key.split(":");
+			if (!isSettlementKind(kind)) continue;
+			const creatorId = Number(creatorIdText);
 			// A suspended creator earns nothing from this month — including a negative
 			// correction against money an earlier run credited them before the suspension.
 			// Reversing that here would be a clawback dressed as a settlement, and the
 			// balance the review may find tainted is exactly what such a reversal would
 			// erase.
-			if (!earnable.get(Number(key.split(":")[0]))) continue;
+			if (!earnable.get(creatorId)) continue;
 			const owed = entitled.get(key)?.amount ?? new Decimal(0);
 			const delta = CENTS(owed.minus(credited.get(key) ?? new Decimal(0)));
 			if (delta.isZero()) continue;
-			const [creatorId, kind] = key.split(":") as [string, CreditKind];
 			deltas.push({
-				creatorId: Number(creatorId),
+				creatorId,
 				subscriberId: userId,
 				billingCycle: month,
 				kind,
@@ -489,6 +540,55 @@ async function settleSupporterMonth(
 						poolDistributions.billingCycle,
 					],
 					set: { ...values, updatedAt: now },
+				});
+		}
+
+		// 4b. The same pool amounts divided by Work, made final beside them. The estimate's
+		// rows for this subscriber-month go first — a Work the paid month no longer credits
+		// must not survive as an estimate beside a final pool row — while a suspended
+		// creator's rows stay untouched for the same reason their pool row does.
+		await tx
+			.delete(poolDistributionWorks)
+			.where(
+				and(
+					eq(poolDistributionWorks.subscriberId, userId),
+					eq(poolDistributionWorks.billingCycle, month),
+					suspendedIds.length > 0
+						? or(
+								isNull(poolDistributionWorks.creatorId),
+								notInArray(poolDistributionWorks.creatorId, suspendedIds),
+							)
+						: undefined,
+				),
+			);
+		for (const work of month$.works) {
+			if (!earnable.get(work.creatorId)) continue;
+			// A Work whose cents rounded to zero keeps its row: its seconds are part of the
+			// audit, and the creator's pool sum is unchanged by a zero beside it.
+			await tx
+				.insert(poolDistributionWorks)
+				.values({
+					subscriberId: userId,
+					creatorId: work.creatorId,
+					workId: work.workId ?? 0,
+					billingCycle: month,
+					poolAmount: work.poolAmount.toFixed(2),
+					attentionSeconds: work.attentionSeconds,
+					settledAt: now,
+				})
+				.onConflictDoUpdate({
+					target: [
+						poolDistributionWorks.subscriberId,
+						poolDistributionWorks.creatorId,
+						poolDistributionWorks.workId,
+						poolDistributionWorks.billingCycle,
+					],
+					set: {
+						poolAmount: work.poolAmount.toFixed(2),
+						attentionSeconds: work.attentionSeconds,
+						settledAt: now,
+						updatedAt: now,
+					},
 				});
 		}
 

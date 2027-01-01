@@ -45,7 +45,7 @@ export const projectCollaborators = pgTable(
 	},
 	(table) => [
 		uniqueIndex("uq_project_collaborators_pair").on(table.projectId, table.creatorId),
-		// "Which Projects do I co-own?" is the read behind every owner's Studio and profile,
+		// "Which Projects do I co-own?" is the read behind every owner's Creator side and profile,
 		// so the invitee side gets its own index.
 		index("idx_project_collaborators_creator").on(table.creatorId, table.status),
 	],

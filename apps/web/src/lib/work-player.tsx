@@ -66,7 +66,7 @@ export function WorkPlayerProvider({ children }: { children: ReactNode }) {
 /**
  * The player's side: hand the page the player's seek. A stable `seek` callback (the
  * players' own are) binds once per mount; one that changes re-binds on the change.
- * Outside a scope nothing happens — the Studio previews that carry no page around
+ * Outside a scope nothing happens — the creator-side previews that carry no page around
  * the player simply bind nothing.
  */
 export function useBindPlayerSeek(seek: ((seconds: number) => void) | null) {

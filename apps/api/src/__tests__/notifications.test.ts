@@ -19,7 +19,7 @@
  *    worth. So the in-app row must survive an email opt-out and an email *failure* —
  *    both tested, because both are states where the naive implementation writes nothing.
  */
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import {
 	notifications,
@@ -34,12 +34,19 @@ import { eraseAccount } from "../services/account-deletion.js";
 import { saveOnPurchase } from "../services/library.js";
 import { listNotifications, markRead, notify, unreadCount } from "../services/notifications.js";
 import { createAccount } from "./account-fixture";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountsCreatedHere, purgeHostedIdentityDids } from "./cleanup";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 import { insertWork } from "./work-fixtures.js";
 
 // Every account this suite creates is taken back afterward, on success or failure.
 purgeAccountsCreatedHere();
+
+/**
+ * The creator is erased by a test, so its identity outlives it by design and has no
+ * `user_id` left for any sweep to find — the DIDs recorded here are what takes it back.
+ */
+const madeDids: string[] = [];
+afterAll(() => purgeHostedIdentityDids(madeDids));
 
 const testFetch = app.fetch;
 
@@ -50,7 +57,9 @@ function req(path: string, options?: RequestInit) {
 }
 
 async function signUp(username: string): Promise<string> {
-	return (await createAccount(username)).cookie;
+	const account = await createAccount(username);
+	madeDids.push(account.did);
+	return account.cookie;
 }
 
 const id = crypto.randomUUID().slice(0, 8);
@@ -415,7 +424,7 @@ describe("per-group delivery", () => {
 });
 
 describe("creator email preferences", () => {
-	it("stores per-kind answers and resolves every kind for the Studio table", async () => {
+	it("stores per-kind answers and resolves every kind for the Creator side's table", async () => {
 		const res = await req("/api/accounts/me", {
 			method: "PATCH",
 			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: recipient },

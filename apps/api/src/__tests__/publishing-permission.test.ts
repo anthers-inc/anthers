@@ -21,7 +21,7 @@ import {
 	workCreditDecisions,
 	works,
 } from "@anthers/db/schema";
-import { TokenRevokedError } from "@atproto/oauth-client";
+import { TokenRefreshError, TokenRevokedError } from "@atproto/oauth-client";
 import { and, eq, inArray } from "drizzle-orm";
 import app from "../index";
 import { publishScheduled } from "../jobs/publish-scheduled";
@@ -35,7 +35,13 @@ import {
 	USER_SCOPE_EXPANDED,
 } from "../services/atproto-client";
 
-import { GRANT_RECHECK_MS, recheckPublishingGrant } from "../services/oauth-repo-writer";
+import { WORK_COLLECTION } from "../services/atproto-repo";
+import {
+	GRANT_RECHECK_MS,
+	oauthWriterFor,
+	recheckPublishingGrant,
+} from "../services/oauth-repo-writer";
+import { PDS_HEALTH_RETRY_MS, PDS_OUTAGE_NOTICE_AFTER_MS } from "../services/pds-health";
 import { publishRefusal } from "../services/publish-refusal";
 import { createAccount } from "./account-fixture";
 import { purgeAccountsCreatedHere } from "./cleanup";
@@ -139,7 +145,7 @@ describe("who is refused", () => {
 		const refusal = await publishRefusal({ id: brought.id, creatorMode: true }, "release");
 		expect(refusal?.status).toBe(409);
 		expect(refusal?.body.code).toBe("publishing_permission_required");
-		expect(refusal?.body.error).toContain("Studio settings");
+		expect(refusal?.body.error).toContain("Creator Settings");
 	});
 
 	it("lets a creator with the grant publish", async () => {
@@ -284,6 +290,7 @@ describe("every way of publishing", () => {
 		expect(notices).toHaveLength(1);
 		expect(notices[0].kind).toBe("scheduled_publish_refused");
 		expect(notices[0].body).toContain("permission");
+		expect(notices[0].linkPath).toBe(`/creator/posts/${post.slug}/edit`);
 	});
 
 	it("refuses a credit acceptance rather than recording one it cannot write", async () => {
@@ -343,6 +350,11 @@ describe("every way of publishing", () => {
 			);
 		expect(notices).toHaveLength(1);
 		expect(notices[0].body).toContain("permission");
+		const [staged] = await db
+			.select({ publicId: works.publicId })
+			.from(works)
+			.where(eq(works.id, workId));
+		expect(notices[0].linkPath).toBe(`/creator/works/${staged.publicId}/edit`);
 	});
 });
 
@@ -354,13 +366,50 @@ describe("noticing a grant taken back somewhere else", () => {
 		return clock;
 	};
 
-	it("forgets a grant the creator's server says was revoked", async () => {
+	it("forgets a grant the creator's server says was revoked and signs the account out", async () => {
 		restore = async (did) => {
 			throw new TokenRevokedError(did);
 		};
-		expect(await recheckPublishingGrant(granted.did, later())).toBe(true);
-		expect(await grantedScopeFor(granted.did)).toBeNull();
-		expect((await publishingStateFor(granted.id)).route).toBe("ungranted");
+		const creator = await makeCreator("revoke", "brought");
+		await holdGrant(creator.did, creator.id, GRANTED);
+		expect(await recheckPublishingGrant(creator.did, later())).toBe(true);
+		expect(await grantedScopeFor(creator.did)).toBeNull();
+		expect((await publishingStateFor(creator.id)).route).toBe("ungranted");
+		expect(await (await call("GET", "/api/auth/me", creator.cookie)).json()).toEqual({
+			user: null,
+		});
+	});
+
+	it("forgets a grant when the session has expired and signs the account out", async () => {
+		// Bluesky answers a refresh at a public client's two-week maximum with
+		// `invalid_grant: Session expired`, which the SDK raises as TokenRefreshError.
+		restore = async (did) => {
+			throw new TokenRefreshError(did, "Session expired");
+		};
+		const creator = await makeCreator("expire", "brought");
+		await holdGrant(creator.did, creator.id, GRANTED);
+		expect(await recheckPublishingGrant(creator.did, later())).toBe(true);
+		expect(await grantedScopeFor(creator.did)).toBeNull();
+		expect((await publishingStateFor(creator.id)).route).toBe("ungranted");
+		expect(await (await call("GET", "/api/auth/me", creator.cookie)).json()).toEqual({
+			user: null,
+		});
+	});
+
+	it("treats an expired session as a lost grant when a writer opens", async () => {
+		restore = async (did) => {
+			throw new TokenRefreshError(did, "Session expired");
+		};
+		const creator = await makeCreator("writer", "brought");
+		await holdGrant(creator.did, creator.id, GRANTED);
+		expect(await oauthWriterFor(creator.id, [WORK_COLLECTION])).toEqual({
+			writer: null,
+			reason: "grant_lost",
+		});
+		expect(await grantedScopeFor(creator.did)).toBeNull();
+		expect(await (await call("GET", "/api/auth/me", creator.cookie)).json()).toEqual({
+			user: null,
+		});
 	});
 
 	// 🚨 The other half, and the one that would lock creators out for somebody else's outage.
@@ -386,17 +435,22 @@ describe("noticing a grant taken back somewhere else", () => {
 		expect(asked).toBe(2);
 	});
 
-	it("reports the lapse through the state the banner reads", async () => {
+	it("signs the person out on the publishing read instead of showing the banner", async () => {
 		restore = async (did) => {
-			throw new TokenRevokedError(did);
+			throw new TokenRefreshError(did, "Session expired");
 		};
 		// A DID this process has never rechecked, so the window cannot be what answers.
 		const fresh = await makeCreator("fresh", "brought");
 		await holdGrant(fresh.did, fresh.id, GRANTED);
 		try {
 			const res = await call("GET", "/api/atproto/publishing", fresh.cookie);
-			expect(res.status).toBe(200);
-			expect((await res.json()).route).toBe("ungranted");
+			expect(res.status).toBe(401);
+			expect((await res.json()).error).toContain("Session expired");
+			expect(res.headers.get("set-cookie") ?? "").toContain("session=");
+			expect(await grantedScopeFor(fresh.did)).toBeNull();
+			expect(await (await call("GET", "/api/auth/me", fresh.cookie)).json()).toEqual({
+				user: null,
+			});
 		} finally {
 			await db.delete(atprotoSessions).where(eq(atprotoSessions.did, fresh.did));
 		}
@@ -523,11 +577,11 @@ describe("a user's comments, reviews, votes and follows", () => {
 
 describe("an identity's server that is not answering", () => {
 	// 🚨 A down server delays records and blocks nothing. `pds-health.ts` carries why.
-	it("is reported in the state the banner reads, and never refuses a release", async () => {
+	// A brief failure is Anthers' to ride out, so the route must not call it down — or hang
+	// waiting ten seconds of timeouts before saying so.
+	it("does not report a brief failure on the state read, and never refuses a release", async () => {
 		const down = await makeCreator("pdsdown", "brought");
 		await holdGrant(down.did, down.id, GRANTED);
-		// The authorization server is down with it, which a recheck must read as an outage rather
-		// than as the grant being gone.
 		restore = async () => {
 			throw new Error("fetch failed");
 		};
@@ -537,9 +591,54 @@ describe("an identity's server that is not answering", () => {
 			.set({ atprotoPdsUrl: "http://127.0.0.1:9" })
 			.where(eq(users.id, down.id));
 		try {
+			const started = performance.now();
 			const res = await call("GET", "/api/atproto/publishing", down.cookie);
+			const elapsed = performance.now() - started;
 			const state = (await res.json()) as { server: { reachable: boolean } | null };
-			expect(state.server?.reachable).toBe(false);
+			expect(res.status).toBe(200);
+			expect(elapsed).toBeLessThan(3000);
+			expect(state.server?.reachable).toBe(true);
+
+			const workId = await stage(down.id);
+			const released = await call("PATCH", `/api/content/works/${workId}`, down.cookie, {
+				visibility: "released",
+			});
+			expect(released.status).toBe(200);
+		} finally {
+			await db.delete(atprotoSessions).where(eq(atprotoSessions.did, down.did));
+		}
+	});
+
+	it("reports a sustained non-Bluesky outage once durable, and still refuses no release", async () => {
+		const down = await makeCreator("pdslong", "brought");
+		await holdGrant(down.did, down.id, GRANTED);
+		restore = async () => {
+			throw new Error("fetch failed");
+		};
+		const pdsOrigin = `https://pds-down-${run}.example`;
+		await db.update(users).set({ atprotoPdsUrl: pdsOrigin }).where(eq(users.id, down.id));
+		const fetchImpl = (async () => {
+			throw new Error("simulated PDS unreachable");
+		}) as unknown as typeof fetch;
+		try {
+			let last: Awaited<ReturnType<typeof publishingStateFor>> | null = null;
+			for (let now = 0; now < PDS_OUTAGE_NOTICE_AFTER_MS; now += PDS_HEALTH_RETRY_MS) {
+				last = await publishingStateFor(down.id, {
+					recheck: true,
+					pds: { now, fetchImpl, assertUrl: async () => {}, background: false },
+				});
+				expect(last.server?.reachable).toBe(true);
+			}
+			last = await publishingStateFor(down.id, {
+				recheck: true,
+				pds: {
+					now: PDS_OUTAGE_NOTICE_AFTER_MS,
+					fetchImpl,
+					assertUrl: async () => {},
+					background: false,
+				},
+			});
+			expect(last.server?.reachable).toBe(false);
 
 			const workId = await stage(down.id);
 			const released = await call("PATCH", `/api/content/works/${workId}`, down.cookie, {

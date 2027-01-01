@@ -38,6 +38,7 @@ import { webhookRoutes } from "./routes/webhooks.js";
 import { workManifestRoutes } from "./routes/work-manifest.js";
 import { alertDue, alertOperational, captureError, redactRoute } from "./services/error-tracker.js";
 import { healthReport } from "./services/health.js";
+import { runInRequestScope } from "./services/request-scope.js";
 import { isQuarantinedKey } from "./services/storage/acl.js";
 import { isLocalStorage } from "./services/storage/index.js";
 import { LocalStorageService } from "./services/storage/local.js";
@@ -51,6 +52,9 @@ const adminCors = cors({ origin: adminOrigins(), credentials: true });
 
 const app = new Hono()
 	.use(requestLog)
+	// One read cache per request, so repeated viewer, preference, parental and owner reads
+	// within a single request share one database lookup instead of paying for each.
+	.use((_c, next) => runInRequestScope(() => next()))
 	// The dev build-delivery harness frames its build from the preview page, which is a
 	// different origin (port) than this API, and `secureHeaders` below stamps
 	// `X-Frame-Options: SAMEORIGIN` on every response — which blocks exactly that frame.

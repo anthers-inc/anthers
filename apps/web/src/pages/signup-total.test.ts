@@ -32,6 +32,7 @@ import {
 	stickerBudgetFor,
 	storageReserveFor,
 	supportLineFor,
+	taxServiceFeeDisplay,
 	thresholdForBadge,
 	timePoolByTimeFor,
 } from "@anthers/shared/constants";
@@ -135,7 +136,7 @@ describe("what the ceremony quotes", () => {
  *
  * 🚨 **The card list is derived from the same `cell` functions the matrix reads, and this
  * is the test that keeps the derivation honest.** A hand-kept list per Badge would drift
- * from 20.06 silently — a card that has quietly stopped mentioning an upgrade still renders
+ * from `23.04 Anthers Badges` silently — a card that has quietly stopped mentioning an upgrade still renders
  * and still reads fine — so the cards diff rung against rung instead. That moves the risk
  * from "somebody forgot to edit the list" to "the diff cannot see the change", which is a
  * smaller risk but a much quieter one, and the storage row is exactly where it bites.
@@ -229,7 +230,8 @@ describe("what a rung adds over the one below it", () => {
 				stickerBudgetFor(amount) +
 				storageReserveFor(amount) +
 				supportLineFor(amount) +
-				cardFeeDisplay(amount);
+				cardFeeDisplay(amount) +
+				taxServiceFeeDisplay(amount);
 			expect(sum, `$${amount} does not add up`).toBeCloseTo(amount, 10);
 		}
 	});

@@ -8,7 +8,7 @@
 // color strings. These live with the brand assets they draw from; the React
 // decor that arranges them (`<MeadowDecor>`) lives in @anthers/web-shared.
 
-import { iconGroup } from "./compose";
+import { iconGroup } from "./core";
 
 // ─── shared helpers ───
 

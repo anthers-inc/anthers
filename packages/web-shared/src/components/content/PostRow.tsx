@@ -3,7 +3,7 @@
  * One post in the creator's Posts table as a row — the Works table's row treatment
  * (`WorkRow.tsx`): thumbnail, title and tags down the left, the post's state, its date
  * and its counts. This is the plain list the page's predecessor rendered inline, given
- * the tall-row treatment so the three Studio listings read as one product.
+ * the tall-row treatment so the three creator-side listings read as one product.
  *
  * The thumbnail is the first linked Work's — a post has no image of its own, and the
  * linked Work's cover is what the feed card shows. The title opens the editor, the same
@@ -18,8 +18,8 @@ import {
 	PencilSquareIcon,
 	TrashIcon,
 } from "@heroicons/react/24/outline";
+import { creatorEditPostUrl } from "../../lib/creator";
 import { Link } from "../../lib/router";
-import { studioEditPostUrl } from "../../lib/studio";
 import type { PostListItem } from "../../lib/types";
 import { postDate, stateOf } from "./posts-list";
 
@@ -36,7 +36,7 @@ export default function PostRow({
 	/** True while the page's own row action is in flight, so one click can't double-fire. */
 	busy?: boolean;
 }) {
-	const editUrl = studioEditPostUrl(post.slug);
+	const editUrl = creatorEditPostUrl(post.slug);
 	const status = stateOf(post);
 	const scheduled = post.scheduledFor ? new Date(post.scheduledFor).toLocaleString() : null;
 	// The post's own date: published when it went out, written otherwise — the same
@@ -55,7 +55,13 @@ export default function PostRow({
 				<div className="flex items-center gap-3 max-w-md">
 					<div className="block w-24 aspect-video rounded bg-base-200 overflow-hidden shrink-0">
 						{post.thumbnail ? (
-							<img src={post.thumbnail} alt="" className="w-full h-full object-cover" />
+							<img
+								loading="lazy"
+								decoding="async"
+								src={post.thumbnail}
+								alt=""
+								className="w-full h-full object-cover"
+							/>
 						) : (
 							<span className="w-full h-full flex items-center justify-center">
 								<DocumentTextIcon className="w-6 h-6 text-base-content/30" />

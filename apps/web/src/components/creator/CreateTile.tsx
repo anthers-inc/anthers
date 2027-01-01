@@ -4,13 +4,14 @@
  * slot of the grid, the same size and shape as the tiles around it (Parker, 2026-11-06).
  * Creation lives where the creator is already looking at what they have made.
  *
- * ⭐ **The All Content tab asks which thing to make.** Its tile opens a small menu rather
- * than guessing between a post and a Work; each typed tab links straight to the New Work
- * page, and Posts links to the New Post page. The tile is the owner's alone — a visitor's
- * grid never carries it.
+ * ⭐ **The All Content block asks which thing to make.** Its tile opens a small menu rather
+ * than guessing between a post and a Work; each typed content block links straight to the
+ * New Work page, and Posts links to the New Post page. The tile is the owner's alone — a
+ * visitor's grid never carries it.
  */
+
+import { creatorNewPostUrl, creatorNewWorkUrl } from "@anthers/web-shared/creator";
 import { Link } from "@anthers/web-shared/router";
-import { studioNewPostUrl, studioNewWorkUrl } from "@anthers/web-shared/studio";
 import { PlusIcon } from "@heroicons/react/24/outline";
 import { useState } from "react";
 
@@ -84,7 +85,7 @@ export function CreateMenuTile() {
 					>
 						<Link
 							role="menuitem"
-							to={studioNewPostUrl()}
+							to={creatorNewPostUrl()}
 							className="rounded-lg px-3 py-2 text-sm hover:bg-base-200"
 							onClick={() => setOpen(false)}
 						>
@@ -92,7 +93,7 @@ export function CreateMenuTile() {
 						</Link>
 						<Link
 							role="menuitem"
-							to={studioNewWorkUrl()}
+							to={creatorNewWorkUrl()}
 							className="rounded-lg px-3 py-2 text-sm hover:bg-base-200"
 							onClick={() => setOpen(false)}
 						>

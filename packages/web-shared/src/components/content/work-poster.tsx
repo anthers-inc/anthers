@@ -25,7 +25,7 @@ import { TypeIcon, typeLabel } from "./works";
 type MotifProps = {
 	/** A hover preview is playing above the poster — the listened feet step with it. */
 	playing?: boolean;
-	/** Drawn at thumbnail size: the Studio's row, the channel guide's strip. */
+	/** Drawn at thumbnail size: the creator side's row, the channel guide's strip. */
 	compact?: boolean;
 };
 

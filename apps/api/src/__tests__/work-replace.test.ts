@@ -21,7 +21,8 @@
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { db } from "@anthers/db/client";
 import {
-	users,
+	workAssets,
+	workBuildFiles,
 	workBuilds,
 	workMediaVersions,
 	workSourceFiles,
@@ -33,7 +34,7 @@ import app from "../index";
 import { QUEUES, queue } from "../jobs/queue";
 import { storage } from "../services/storage/index.js";
 import { createAccount } from "./account-fixture";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountIds, purgeAccountsCreatedHere } from "./cleanup";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 import { insertWork, type WorkFixture } from "./work-fixtures.js";
 
@@ -101,7 +102,7 @@ describe("replace-in-place retires the old version", () => {
 			await db.delete(workBuilds).where(inArray(workBuilds.workId, createdWorkIds));
 			await db.delete(works).where(inArray(works.id, createdWorkIds));
 		}
-		await db.delete(users).where(eq(users.id, creatorId));
+		await purgeAccountIds([creatorId]);
 	});
 
 	it(
@@ -215,6 +216,105 @@ describe("replace-in-place retires the old version", () => {
 				expect(row.sourceKey).toBe(newKey);
 				expect(row.sourceOriginalKey).toBe("");
 				expect(row.versionAddedAt.getTime()).toBeGreaterThan(uploadedAt.getTime());
+			} finally {
+				restoreStorage();
+			}
+		},
+		DB_SETUP_TIMEOUT,
+	);
+
+	it(
+		"archives the retired source when the Work also has a downloadable asset",
+		async () => {
+			const work = await makeWork({
+				type: "game",
+				title: "source-and-asset",
+				visibility: "private",
+			});
+			const oldSource = `creators/${creatorId}/assets/source-${work.id}.mp4`;
+			const oldOriginal = `creators/${creatorId}/assets/source-orig-${work.id}.mkv`;
+			const newSource = `creators/${creatorId}/assets/new-source-${work.id}.mp4`;
+			const asset = `creators/${creatorId}/assets/game-${work.id}.zip`;
+			await db
+				.update(works)
+				.set({ sourceKey: oldSource, sourceOriginalKey: oldOriginal })
+				.where(eq(works.id, work.id));
+			await db
+				.insert(workAssets)
+				.values({ workId: work.id, file: asset, filename: "game.zip", fileSize: 100 });
+
+			captureStorage();
+			try {
+				const res = await req(`/api/content/works/${work.id}`, {
+					method: "PATCH",
+					headers: { cookie, Origin: ORIGIN, "content-type": "application/json" },
+					body: JSON.stringify({ sourceKey: newSource }),
+				});
+				expect(res.status).toBe(200);
+
+				const [version] = await db
+					.select()
+					.from(workMediaVersions)
+					.where(eq(workMediaVersions.workId, work.id));
+				expect(version.media.kind).toBe("builds");
+				if (version.media.kind === "builds") {
+					expect(version.media.source?.file).toBe(oldOriginal);
+					expect(version.media.assets.map((entry) => entry.file)).toContain(asset);
+				}
+				// The archived original survives; the remuxed derivative is the rendition that retires.
+				expect(deleted).not.toContain(oldOriginal);
+				expect(deleted).toContain(oldSource);
+			} finally {
+				restoreStorage();
+			}
+		},
+		DB_SETUP_TIMEOUT,
+	);
+
+	it(
+		"archives the retired source alongside a game Work's hosted build",
+		async () => {
+			const work = await makeWork({
+				type: "game",
+				title: "source-and-build",
+				visibility: "private",
+			});
+			const oldSource = `creators/${creatorId}/assets/source-${work.id}.mp4`;
+			const newSource = `creators/${creatorId}/assets/new-source-${work.id}.mp4`;
+			await db.update(works).set({ sourceKey: oldSource }).where(eq(works.id, work.id));
+			const [build] = await db
+				.insert(workBuilds)
+				.values({ workId: work.id, label: "Old", entryPath: "index.html", isPrimary: true })
+				.returning({ id: workBuilds.id });
+			const buildFile = `works/${work.id}/web-builds/${build.id}/index.html`;
+			await db.insert(workBuildFiles).values({
+				buildId: build.id,
+				path: "index.html",
+				storageKey: buildFile,
+				fileSize: 100,
+				mimeType: "text/html",
+			});
+
+			captureStorage();
+			try {
+				const res = await req(`/api/content/works/${work.id}`, {
+					method: "PATCH",
+					headers: { cookie, Origin: ORIGIN, "content-type": "application/json" },
+					body: JSON.stringify({ sourceKey: newSource }),
+				});
+				expect(res.status).toBe(200);
+
+				const [version] = await db
+					.select()
+					.from(workMediaVersions)
+					.where(eq(workMediaVersions.workId, work.id));
+				expect(version.media.kind).toBe("builds");
+				if (version.media.kind === "builds") {
+					expect(version.media.source?.file).toBe(oldSource);
+					expect(version.media.webBuilds.map((entry) => entry.label)).toEqual(["Old"]);
+				}
+				expect(deleted).not.toContain(oldSource);
+				expect(deleted).not.toContain(buildFile);
 			} finally {
 				restoreStorage();
 			}

@@ -12,17 +12,18 @@
  *
  * ⭐ **The user's checklist is orientation and the creator's is momentum.** The user's
  * four rows each name a part of the app and open it, and none of them gates anything;
- * the creator's five follow the publishing gate and stop at the point a catalog exists.
- * Neither is a conversion surface: nothing here asks for money, and the creator's Badge
- * row is about their own support ladder rather than about supporting Anthers.
+ * the creator's six follow the publishing gate, point at the profile page they arrange
+ * and the Badges that let fans support them monthly, and stop at the point a catalog
+ * exists. Neither is a conversion surface: nothing here asks for money, and the creator's
+ * Badge row is about their own support ladder rather than about supporting Anthers.
  */
 
 import { useEffect, useState } from "react";
 import type { SetupChecklistItem } from "../components/ui/SetupChecklist";
 import type { User } from "./auth";
+import { creatorNewPostUrl, creatorNewWorkUrl, creatorUrl } from "./creator";
 import { profileUrl } from "./profile";
 import { client } from "./rpc";
-import { studioNewPostUrl, studioNewWorkUrl, studioUrl } from "./studio";
 
 /** What `GET /api/accounts/me/onboarding` answers; mirrors `OnboardingFacts` in the API. */
 export interface OnboardingFacts {
@@ -32,6 +33,7 @@ export interface OnboardingFacts {
 	releasedWorks: number;
 	posts: number;
 	badges: number;
+	profilePage: boolean;
 }
 
 /** Which checklist the dismissal applies to. */
@@ -90,9 +92,9 @@ type ReaderProfile = Pick<User, "avatar" | "bio" | "creatorMode">;
  * The user's checklist: four parts of the app, each opened by its row.
  *
  * ⚠️ **Creator mode is an offer, not a step.** Every creator begins as a user, but most
- * users will never want the Studio, so the row says what the door is for and nothing
- * more. Its link goes to `/studio`, whose gate is already the place that explains creator
- * mode and leads to the switch.
+ * users will never want the Creator side, so the row says what the door is for and
+ * nothing more. Its link goes to `/creator`, whose gate is already the place that explains
+ * creator mode and leads to the switch.
  *
  * ⚠️ **The follow row has no door because the card stands where following happens.** The
  * checklist is drawn at the top of Discovery (`DiscoverPage`), and a row whose link
@@ -122,10 +124,10 @@ export function readerChecklistItems(
 			href: "/settings?tab=account",
 		},
 		{
-			key: "studio",
-			label: "Open the Studio if you want to make something",
+			key: "creator",
+			label: "Open the Creator side if you want to make something",
 			state: user.creatorMode ? "done" : "todo",
-			href: "/studio",
+			href: creatorUrl("/"),
 		},
 	];
 }
@@ -155,26 +157,32 @@ export function creatorChecklistItems(
 			href: "/settings?tab=account",
 		},
 		{
+			key: "profilePage",
+			label: "Set up your profile page",
+			state: facts.profilePage ? "done" : "todo",
+			href: `${profileUrl(user.handle)}?edit=1`,
+		},
+		{
 			key: "work",
 			label: "Create your first Work",
 			state: facts.works > 0 ? "done" : "todo",
-			href: studioNewWorkUrl(),
+			href: creatorNewWorkUrl(),
 		},
 		{
 			key: "release",
 			label: "Release a Work so people can find it",
 			state: facts.releasedWorks > 0 ? "done" : "todo",
-			href: studioUrl("/works"),
+			href: creatorUrl("/works"),
 		},
 		{
 			key: "post",
 			label: "Write your first post",
 			state: facts.posts > 0 ? "done" : "todo",
-			href: studioNewPostUrl(),
+			href: creatorNewPostUrl(),
 		},
 		{
 			key: "badges",
-			label: "Set up your Badges so people can support you monthly",
+			label: "Set up Badges as monthly support tiers for your fans",
 			state: facts.badges > 0 ? "done" : "todo",
 			href: `${profileUrl(user.handle)}?tab=badges`,
 		},

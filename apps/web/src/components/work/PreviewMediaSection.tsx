@@ -20,7 +20,7 @@ import type { PreviewMediaItem, WorkCaptionTrack } from "@anthers/web-shared/typ
 import InfoTip from "@anthers/web-shared/ui/InfoTip";
 import { useWorkUploads, workUploads } from "@anthers/web-shared/work-uploads";
 import { useEffect, useRef, useState } from "react";
-import WorkCaptionsEditor from "../../studio/WorkCaptionsEditor";
+import WorkCaptionsEditor from "../../creator/WorkCaptionsEditor";
 import { WORK_DETAILS_HEADING_CLASS } from "./WorkLayout";
 
 interface PreviewMediaSectionProps {
@@ -292,6 +292,7 @@ export default function PreviewMediaSection({ work, onChanged }: PreviewMediaSec
 									className="progress progress-primary w-24"
 									value={u.progress ?? undefined}
 									max={100}
+									aria-label={`Uploading ${u.fileName}`}
 								/>
 							) : u.status === "failed" ? (
 								<>

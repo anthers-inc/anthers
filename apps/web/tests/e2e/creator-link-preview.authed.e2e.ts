@@ -43,7 +43,11 @@ test("a profile's preview names the creator and serves their composed card", asy
 		.set({ displayName: DISPLAY_NAME, bio: BIO, avatar: PORTRAIT })
 		.where(eq(users.email, MEDIA_FIXTURE_EMAIL));
 
-	const res = await page.request.get(`${WEB_ORIGIN}/@${handle}`);
+	// The server caches link previews per pathname, and sibling specs visit the shared
+	// fixture profile at the canonical `/@handle` before this walk updates its display
+	// name, bio and portrait. The trailing-slash form is the same profile page (and
+	// canonicalizes to `/@handle`) but takes its own fresh preview lookup.
+	const res = await page.request.get(`${WEB_ORIGIN}/@${handle}/`);
 	expect(res.status()).toBe(200);
 	const html = await res.text();
 

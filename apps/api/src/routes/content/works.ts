@@ -35,11 +35,12 @@ import { salesProblem } from "@anthers/shared/sale";
 import { normalizeTag } from "@anthers/shared/tags";
 import { workPreviewFor } from "@anthers/shared/work-preview";
 import { zValidator } from "@hono/zod-validator";
-import { and, asc, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { queueScansForWork } from "../../jobs/scan-media.js";
 import { accountByHandle, resolveHandle } from "../../lib/handles.js";
+import { readCursor, readLimit, readTimeCursor, timeCursor } from "../../lib/pagination.js";
 import {
 	displayPostTitle,
 	mentionableWorks,
@@ -62,7 +63,11 @@ import {
 } from "../../services/account-visibility.js";
 import { isBadgeOwner } from "../../services/badge-owners.js";
 import { notBlockedBy } from "../../services/blocks.js";
-import { listCaptionTracks, listPreviewCaptionTracksForWork } from "../../services/captions.js";
+import {
+	listCaptionTracks,
+	listPreviewCaptionTracksForWork,
+	type PreviewCaptionTrackRow,
+} from "../../services/captions.js";
 import { adultVisibility, maturityHiddenFrom } from "../../services/content-preferences.js";
 import { declaredRating } from "../../services/content-rating.js";
 import {
@@ -75,6 +80,7 @@ import { parentalHiddenFrom, parentalVisibility } from "../../services/parental-
 import { canBePaid } from "../../services/payouts.js";
 import { postContentExcerpt } from "../../services/post-markdown.js";
 import { postReaderBody, workReaderBody } from "../../services/reader-body.js";
+import { markPurchaseDownloaded } from "../../services/refunds.js";
 import { rowsOf } from "../../services/rows.js";
 import { sanitizePostHtml } from "../../services/sanitize.js";
 import {
@@ -94,6 +100,7 @@ import {
 import { listPreviewMedia } from "../../services/work-preview-media.js";
 import {
 	allowanceSpent,
+	buildFlagsFromBuilds,
 	contextFor,
 	deliveryCtx,
 	embedUrl,
@@ -105,6 +112,7 @@ import {
 	makeUniqueSlug,
 	namesARating,
 	parentalTimeGate,
+	parentalTimeGatesForWorks,
 	postsUsingWork,
 	previewRequest,
 	publicOrigin,
@@ -333,13 +341,35 @@ const worksRoutes = new Hono()
 
 	.get("/works", requireAuth, async (c) => {
 		const user = c.get("user");
+		const parsedCursor = readCursor(c.req.query("cursor"));
+		const limit = readLimit(c.req.query("limit"));
+		const cursor = readTimeCursor(parsedCursor === "invalid" ? null : parsedCursor);
+		if (parsedCursor === "invalid" || cursor === "invalid") {
+			return c.json({ error: "Invalid cursor." }, 400);
+		}
+		if (limit === null) return c.json({ error: "limit must be a positive integer." }, 400);
 
-		const items = await db
+		const conditions: SQL[] = [workOwnedBy(user.id)];
+		// Order and compare on millisecond precision, the precision a JS Date carries, so a
+		// cursor built from the last row's timestamp matches the stored microseconds exactly.
+		const createdMs = sql`date_trunc('milliseconds', ${works.createdAt})`;
+		if (cursor) {
+			const at = cursor.at.toISOString();
+			conditions.push(
+				sql`(${createdMs} < ${at}::timestamptz OR (${createdMs} = ${at}::timestamptz AND ${works.id} < ${cursor.id}))`,
+			);
+		}
+		const fetched = await db
 			.select()
 			.from(works)
-			.where(workOwnedBy(user.id))
-			.orderBy(desc(works.createdAt));
-		if (items.length === 0) return c.json({ works: [] });
+			.where(and(...conditions))
+			.orderBy(desc(createdMs), desc(works.id))
+			.limit(limit + 1);
+		const hasMore = fetched.length > limit;
+		const items = hasMore ? fetched.slice(0, limit) : fetched;
+		const last = items[items.length - 1];
+		const nextCursor = hasMore && last ? timeCursor(last.createdAt, last.id) : null;
+		if (items.length === 0) return c.json({ works: [], nextCursor: null });
 
 		const ids = items.map((i) => i.id);
 		const [assetRows, jobRows, buildRows, buildFileRows, reviewRows] = await Promise.all([
@@ -426,6 +456,7 @@ const worksRoutes = new Hono()
 					),
 				),
 			),
+			nextCursor,
 		});
 	})
 
@@ -481,8 +512,8 @@ const worksRoutes = new Hono()
 				title: work.title,
 				type: work.type,
 				visibility: work.visibility,
-				// The row's thumbnail is the door to the Work, replacing the "Open in
-				// Studio" button. An image Work with no separate thumbnail is its own.
+				// The row's thumbnail is the door to the Work, replacing the button that
+				// opened it on the Creator side. An image Work with no separate thumbnail is its own.
 				thumbnail: work.thumbnail || (work.type === "image" ? work.sourceKey : ""),
 				imageAlt: work.imageAlt ?? "",
 				// Any owner of the Work can change its gate; the row is listed for every
@@ -572,7 +603,7 @@ const worksRoutes = new Hono()
 	 * Stop a Badge opening one Work — the inline control in the Badge Maker's Perks tab.
 	 *
 	 * ⚠️ **The row stays and `allow` becomes false**, rather than the row being deleted: the
-	 * Access table is one row per rung, and the Studio's editor re-materializes every rung on
+	 * Access table is one row per rung, and the Creator side's editor re-materializes every rung on
 	 * its next save. A deleted row would come back as the same row with the same false flag,
 	 * so the stored shape is the one every user already understands.
 	 *
@@ -687,7 +718,7 @@ const worksRoutes = new Hono()
 		if ("refusal" in reach) return reach.refusal;
 		const { userId, isOwner } = reach;
 
-		const [assetRows, jobRows, buildRows, buildFileRows] = await Promise.all([
+		const [assetRows, jobRows, buildRows, buildFileRows, pageSectionRows] = await Promise.all([
 			db.select().from(workAssets).where(eq(workAssets.workId, work.id)),
 			db
 				.select()
@@ -700,7 +731,18 @@ const worksRoutes = new Hono()
 				.from(workBuildFiles)
 				.innerJoin(workBuilds, eq(workBuildFiles.buildId, workBuilds.id))
 				.where(eq(workBuilds.workId, work.id)),
+			// Both shape counts in one round trip: the owner's editor and the user's Reader
+			// both read them, and two separate counts were two queries for the same fact.
+			db
+				.select({
+					pages: sql<number>`(SELECT count(*)::int FROM ${workPages} WHERE ${workPages.workId} = ${work.id})`,
+					sections: sql<number>`(SELECT count(*)::int FROM ${workSections} WHERE ${workSections.workId} = ${work.id})`,
+				})
+				.from(works)
+				.where(eq(works.id, work.id)),
 		]);
+		const pageCount = Number(pageSectionRows[0]?.pages ?? 0);
+		const sectionCount = Number(pageSectionRows[0]?.sections ?? 0);
 		const filesByBuild = new Map<number, WebBuildFileRow[]>();
 		for (const { file } of buildFileRows) {
 			const list = filesByBuild.get(file.buildId) ?? [];
@@ -711,6 +753,11 @@ const worksRoutes = new Hono()
 			...b,
 			files: filesByBuild.get(b.id) ?? [],
 		}));
+		const primaryBuild = buildRows.find((b) => b.isPrimary);
+		const buildFlags = {
+			hasPrimaryBuild: primaryBuild != null,
+			primaryRequiresIsolation: primaryBuild?.requiresIsolation ?? false,
+		};
 
 		await resolveWorkThumbnail(work);
 
@@ -718,24 +765,28 @@ const worksRoutes = new Hono()
 		// Work's caption tracks. Both branches below serialize them — the owner's editor
 		// lists them, the viewer's player offers them — and the batch shapes (cards,
 		// listings) carry none, because nothing there renders a player.
-		const captionRows = await listCaptionTracks(work.id);
-		// The storefront's preview set and each trailer's caption tracks. One query each,
-		// loaded only on this route: listing and card shapes never render the carousel.
-		const previewRows = supportsPreviewMedia(work.type) ? await listPreviewMedia(work.id) : [];
-		const previewCaptionRows = await listPreviewCaptionTracksForWork(work.id);
-
-		/*
-		 * The stub foundation of **Showings** — where a Work can be found. The creator's
-		 * profile card and every Project it sits in today, plus the published posts whose
-		 * TITLES name it: a discussion post lives on the Work's page rather than only at its
-		 * own URL (`@Curtains Discussion (Spoilers)` is the shape). Channels, collections and
-		 * collaborations follow when their machinery exists, and the client's side panel is
-		 * the one place that reads this.
-		 */
-		const shownOn = {
-			projects: await projectsShowingWork(work.id),
-			posts: await postsMentioningWork(work.publicId, userId),
-		};
+		//
+		// The storefront's preview set and the Showings references are independent of the
+		// caption read and of each other, so they go out together.
+		const previewPromise: Promise<Awaited<ReturnType<typeof listPreviewMedia>>> =
+			supportsPreviewMedia(work.type) ? listPreviewMedia(work.id) : Promise.resolve([]);
+		const [captionRows, previewRows, projects, posts] = await Promise.all([
+			listCaptionTracks(work.id),
+			previewPromise,
+			// The stub foundation of **Showings** — where a Work can be found. The creator's
+			// profile card and every Project it sits in today, plus the published posts whose
+			// TITLES name it: a discussion post lives on the Work's page rather than only at its
+			// own URL (`@Curtains Discussion (Spoilers)` is the shape). Channels, collections and
+			// collaborations follow when their machinery exists, and the client's side panel is
+			// the one place that reads this.
+			projectsShowingWork(work.id),
+			postsMentioningWork(work.publicId, userId),
+		]);
+		// A Work with no trailer cannot have a trailer caption track; skip the join query
+		// rather than asking it to return an empty map.
+		const previewCaptionRows: Map<number, PreviewCaptionTrackRow[]> =
+			previewRows.length > 0 ? await listPreviewCaptionTracksForWork(work.id) : new Map();
+		const shownOn = { projects, posts };
 
 		/*
 		 * The owner short-circuit — and the one place creator preview has to interrupt it.
@@ -763,18 +814,10 @@ const worksRoutes = new Hono()
 			// 🚨 **The owner's shape needs the counts the user branches on.** This branch
 			// does not go through `loadWorkBundles` or `serializeWorkForUser`, and
 			// `serializeWork` has never carried `pageCount`/`sectionCount` — so without
-			// these two queries a creator opening their own comic got `pageCount` undefined,
-			// read as 0, and rendered "This book has no pages yet" while every other user
-			// saw the book. An ebook's section count is the same defect in the other
-			// direction: 0 sends the owner to the page reader instead of the reflow one.
-			const [pageRow] = await db
-				.select({ count: sql<number>`count(*)::int` })
-				.from(workPages)
-				.where(eq(workPages.workId, work.id));
-			const [sectionRow] = await db
-				.select({ count: sql<number>`count(*)::int` })
-				.from(workSections)
-				.where(eq(workSections.workId, work.id));
+			// them a creator opening their own comic got `pageCount` undefined, read as 0,
+			// and rendered "This book has no pages yet" while every other user saw the
+			// book. An ebook's section count is the same defect in the other direction: 0
+			// sends the owner to the page reader instead of the reflow one.
 			const owners = (await workOwnerProfiles([work.id], userId)).get(work.id) ?? [];
 			return c.json({
 				work: {
@@ -791,8 +834,8 @@ const worksRoutes = new Hono()
 					)),
 					// The Work page renders this for its owner, so it carries the same shape
 					// signals the user path attaches below.
-					pageCount: pageRow?.count ?? 0,
-					sectionCount: sectionRow?.count ?? 0,
+					pageCount,
+					sectionCount,
 					shownOn,
 					owners,
 				},
@@ -843,50 +886,59 @@ const worksRoutes = new Hono()
 		// owner's own preview of an unreleased Work.
 		const creatorHasStripe = work.creatorId ? await canBePaid(work.creatorId) : false;
 
-		// This endpoint does not go through `loadWorkBundles`, so the page count is counted
-		// here. It is the ONE page a user actually opens a book from, and leaving it on
-		// the parameter default would have reported every ebook as zero pages — with no
-		// error, and a reader that renders nothing.
-		const [pageRow] = await db
-			.select({ count: sql<number>`count(*)::int` })
-			.from(workPages)
-			.where(eq(workPages.workId, work.id));
-		// The reflow count rides the same answer's shape: sections exist → the reader is
-		// the reflow one, none → the fixed page reader.
-		const [sectionRow] = await db
-			.select({ count: sql<number>`count(*)::int` })
-			.from(workSections)
-			.where(eq(workSections.workId, work.id));
-
 		const owners = (await workOwnerProfiles([work.id], userId)).get(work.id) ?? [];
+		const accessVerdict = resolveAccessSync(
+			work as AccessibleWork,
+			await contextFor(work, userId, ctx, previewRequest(c)),
+		);
+		const allowanceSpentNow = await allowanceSpent(userId, sharedBy);
+		// The one page a user actually opens a text Work, a game or an image from, so it
+		// is the one that has to consult a household's time limit — those four media have
+		// no delivery route of their own. Hoisted because the delivery stamp below needs
+		// the same answer `serializeWorkForUser` gets.
+		const timeLimited = (await parentalTimeGate(userId, work)) !== null;
+		// 🚨 **A text or image Work is delivered HERE, not through a byte route** — the
+		// body and the gallery ride this payload, gated by the same `deliverable` verdict
+		// `serializeWorkForUser` applies below — so this is where the buyer's purchase is
+		// stamped delivered. The refund cap turns on the stamp; without it a buyer who read
+		// a book or looked at a gallery was counted as never having received the Work.
+		const publicAccess =
+			accessVerdict.isFree && work.streamEnabled && work.visibility === "released";
+		const deliverable =
+			accessVerdict.canAccess && !(publicAccess && allowanceSpentNow) && !timeLimited;
+		if (
+			userId != null &&
+			deliverable &&
+			(work.type === "text" || work.type === "image") &&
+			previewRequest(c) === null
+		) {
+			void markPurchaseDownloaded(userId, work.id);
+		}
 		return c.json({
 			work: {
 				...(await serializeWorkForUser(
 					work,
 					assetRows,
 					jobRows[0] ?? null,
-					resolveAccessSync(
-						work as AccessibleWork,
-						await contextFor(work, userId, ctx, previewRequest(c)),
-					),
+					accessVerdict,
 					deliveryCtx(c, sharedBy != null ? (c.req.query("share") ?? null) : null, userId),
-					await allowanceSpent(userId, sharedBy),
+					allowanceSpentNow,
 					userId,
-					pageRow?.count ?? 0,
-					sectionRow?.count ?? 0,
-					// The one page a user actually opens a text Work, a game or an image
-					// from, so it is the one that has to consult a household's time limit —
-					// those four media have no delivery route of their own.
-					(await parentalTimeGate(userId, work)) !== null,
-					// The Work's own detail page — the one place a play button renders, so
-					// this is the one lookup this endpoint owes (it does not go through
-					// loadWorkBundles; see the page-count note above for the same shape).
-					// One query answers both: is there a primary build, and does it need
-					// isolation (which decides whether play opens the /play page).
-					...(await buildFlagsForWork(work.id)),
-					captionRows,
-					previewRows,
-					previewCaptionRows,
+					{
+						pageCount,
+						sectionCount,
+						// The one page a user actually opens a text Work, a game or an image
+						// from, so it is the one that has to consult a household's time limit —
+						// those four media have no delivery route of their own.
+						timeLimited,
+						// The build rows above already carry the primary build's isolation
+						// flag, so this branch reuses them rather than querying work_builds
+						// again for the same Work.
+						...buildFlags,
+						captions: captionRows,
+						previews: previewRows,
+						previewCaptions: previewCaptionRows,
+					},
 				)),
 				creator,
 				owners,
@@ -897,7 +949,7 @@ const worksRoutes = new Hono()
 				// which is also why their remaining budget never reaches this response.
 				sharedBy: sharedBy != null ? await sharerName(sharedBy) : null,
 				// Where this Work has been announced — the other half of the reference.
-				postedIn: await postsUsingWork(work.id),
+				postedIn: await postsUsingWork(work.id, work.publicId),
 				shownOn,
 			},
 		});
@@ -982,6 +1034,7 @@ const worksRoutes = new Hono()
 				access: works.access,
 				takedownStatus: works.takedownStatus,
 				quarantineStatus: works.quarantineStatus,
+				notPublishedAt: works.notPublishedAt,
 				creatorId: works.creatorId,
 				sharerName: users.displayName,
 				sharerHandle: users.atprotoHandle,
@@ -1050,6 +1103,9 @@ const worksRoutes = new Hono()
 			.where(
 				and(
 					eq(works.visibility, "released"),
+					// A Work removed at the rating standard's not-published line is out of every
+					// listing, this commons included.
+					isNull(works.notPublishedAt),
 					eq(works.streamEnabled, true),
 					openToEveryone(works.access),
 					notBlockedBy(userId, works.creatorId),
@@ -1133,6 +1189,11 @@ const worksRoutes = new Hono()
 		// drafts of a Work they share; nobody else does.
 		if (userId == null) conditions.push(eq(works.visibility, "released"));
 		else conditions.push(or(eq(works.visibility, "released"), workOwnedBy(userId)) as SQL);
+		// 🚨 A Work removed at the rating standard's not-published line is out of every
+		// listing. Its owner still meets it here — the Work is theirs, and the appeal and its
+		// record are theirs to see — and nobody else does.
+		if (userId == null) conditions.push(isNull(works.notPublishedAt));
+		else conditions.push(or(isNull(works.notPublishedAt), workOwnedBy(userId)) as SQL);
 		if (type) conditions.push(eq(works.type, type));
 		// 🚨 A creator profile is one of the non-feed surfaces the wiki's *Content Standards* left open, and it is
 		// settled: a user who has not opted in meets nothing at all rather than an
@@ -1167,6 +1228,7 @@ const worksRoutes = new Hono()
 			buildAccessContext(userId, { workIds: ids }),
 			allowanceSpent(userId),
 		]);
+		const timeLimitedByWork = await parentalTimeGatesForWorks(userId, rows, ctx.parental);
 		await Promise.all(rows.map(resolveWorkThumbnail));
 		const ownersByWork = await workOwnerProfiles(
 			rows.map((w) => w.id),
@@ -1184,10 +1246,12 @@ const worksRoutes = new Hono()
 						deliveryCtx(c, null, userId),
 						catalogSpent,
 						userId,
-						pagesByWork.get(w.id) ?? 0,
-						sectionsByWork.get(w.id) ?? 0,
-						(buildsByWork.get(w.id) ?? []).some((b) => b.isPrimary),
-						(buildsByWork.get(w.id) ?? []).find((b) => b.isPrimary)?.requiresIsolation ?? false,
+						{
+							pageCount: pagesByWork.get(w.id) ?? 0,
+							sectionCount: sectionsByWork.get(w.id) ?? 0,
+							timeLimited: timeLimitedByWork.get(w.id) ?? false,
+							...buildFlagsFromBuilds(buildsByWork.get(w.id)),
+						},
 					)),
 					owners: ownersByWork.get(w.id) ?? [],
 				})),
@@ -1252,6 +1316,7 @@ const worksRoutes = new Hono()
 					eq(works.visibility, "released"),
 					eq(works.takedownStatus, "active"),
 					eq(works.quarantineStatus, "none"),
+					isNull(works.notPublishedAt),
 					sql`EXISTS (
 						SELECT 1 FROM jsonb_array_elements(COALESCE(${works.credits}, '[]'::jsonb)) AS credit
 						WHERE credit->>'contributor' = ${account.atprotoDid}
@@ -1295,23 +1360,6 @@ const worksRoutes = new Hono()
  * check that used to sit on post-publish now lives, because readiness was always a
  * property of the media and the media belongs to the Work.
  */
-
-/**
- * The build flags the user-facing serializer takes — whether a completed primary build
- * exists and whether it declared isolation — as one spread pair, from ONE query. The
- * detail route is the one caller (the batch routes read them off `loadWorkBundles`'s
- * map instead, which loads rows anyway); without this, adding a second flag was
- * becoming two nearly-identical inline lookups, which is how an N+1 and a drift are
- * both born.
- */
-export async function buildFlagsForWork(workId: number): Promise<[boolean, boolean]> {
-	const [row] = await db
-		.select({ id: workBuilds.id, requiresIsolation: workBuilds.requiresIsolation })
-		.from(workBuilds)
-		.where(and(eq(workBuilds.workId, workId), eq(workBuilds.isPrimary, true)))
-		.limit(1);
-	return row != null ? [true, row.requiresIsolation] : [false, false];
-}
 
 // ─── Schemas ─────────────────────────────────────────────────────────────────
 

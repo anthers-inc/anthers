@@ -6,7 +6,7 @@
  * the release refusal (`creditsMissing`, `!fromRows`, `fileMissing`, the creator's standing),
  * so a marker cannot say a Work is fine while the Release control refuses it. The warning
  * icons mark the tabs where a fix lives (Parker narrowed that pass to those three markers);
- * the floating card is the Work's overview, and the Studio's front door carries the creator's
+ * the floating card is the Work's overview, and the creator side's front door carries the creator's
  * own two conditions until they are met.
  *
  * A video Work with no file is the fixture because it trips all three Work conditions at
@@ -37,7 +37,7 @@ async function api(path: string, init: RequestInit = {}) {
 
 /** Open the Work's editor — its own page, at the URL the create flow lands on. */
 async function openEditor(page: Page, publicId: number): Promise<void> {
-	await page.goto(`/studio/works/${publicId}/edit`);
+	await page.goto(`/creator/works/${publicId}/edit`);
 	await expect(page).toHaveURL(/\/works\/[^/?]+$/, { timeout: 15_000 });
 	await expect(page.getByRole("heading", { name: TITLE, exact: true })).toBeVisible();
 }
@@ -93,7 +93,7 @@ test("the Work checklist starts open, names what is missing, and gets out of the
 	// It collapses to a button that keeps the progress visible, and opens again from it.
 	await page.getByRole("button", { name: "Collapse the Work Setup Checklist" }).click();
 	await expect(card).toBeHidden();
-	const fab = page.getByRole("button", { name: /Open the Work Setup Checklist: \d+ of \d+ done/ });
+	const fab = page.getByRole("button", { name: /Open the Work Setup Checklist: \d+\/\d+ done/ });
 	await expect(fab).toBeVisible();
 	await fab.click();
 	await expect(card).toBeVisible();
@@ -124,9 +124,9 @@ test("a creator whose own setup is unfinished sees that checklist instead of the
 		route.fulfill({ json: { payoutsEnabled: false, onboardingComplete: false } }),
 	);
 
-	// The Studio's front door carries the onboarding card while setup is incomplete, in the
+	// The creator side's front door carries the onboarding card while setup is incomplete, in the
 	// same floating card the Work page uses.
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 	await expect(page.getByRole("heading", { name: "Works" })).toBeVisible();
 	const creatorCard = page.getByRole("region", { name: "Creator Setup Checklist" });
 	await expect(creatorCard).toBeVisible();

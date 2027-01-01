@@ -19,7 +19,7 @@
  */
 
 import { useSyncExternalStore } from "react";
-import { apiBaseUrl, apiSendsCookies, client } from "./rpc";
+import { apiBaseUrl, apiSendsCookies, client, nativeUpload } from "./rpc";
 import type { WebBuildPick } from "./web-build-files";
 
 export type WebBuildUploadStatus = "uploading" | "registering" | "done" | "failed";
@@ -87,17 +87,31 @@ export interface WebBuildUploadTransport {
 }
 
 /**
- * PUT one file to its presigned URL, with progress. Mirrors `upload.ts`'s xhrUpload — XHR
- * because fetch has no upload progress — but without the multipart path: a build file's
- * key is minted by the build route and the PUT goes straight to storage.
+ * PUT one file to its presigned URL, with progress. Through the shell transport when it
+ * supplies one (a presigned storage URL, so `auth: "none"`); otherwise XHR, which is the
+ * only way fetch can report upload progress.
  */
-export function putToStorage(
+export async function putToStorage(
 	url: string,
 	file: File,
 	headers: Record<string, string>,
 	onPercent: (p: number) => void,
 	signal?: AbortSignal,
 ): Promise<void> {
+	const viaShell = await nativeUpload({
+		method: "PUT",
+		url,
+		headers,
+		body: file,
+		signal,
+		onProgress: (loaded, total) => {
+			if (total != null && total > 0) onPercent(Math.round((loaded / total) * 100));
+		},
+	});
+	if (viaShell) {
+		if (viaShell.status >= 200 && viaShell.status < 300) return;
+		throw new Error(`Upload failed with status ${viaShell.status}`);
+	}
 	return new Promise((resolve, reject) => {
 		const xhr = new XMLHttpRequest();
 		xhr.open("PUT", url);
@@ -117,22 +131,38 @@ export function putToStorage(
 }
 
 /**
- * POST one file to the build route's direct endpoint (local dev), with progress. Mirrors
- * `upload.ts`'s `xhrUploadFormData`: XHR because fetch has no upload progress, which also
- * means it bypasses `apiFetch`, so the base URL and credentials are resolved the same way
+ * POST one file to the build route's direct endpoint (local dev), with progress. Through
+ * the shell transport when it supplies one; otherwise mirrors `upload.ts`'s
+ * `xhrUploadFormData`: XHR because fetch has no upload progress, which also means it
+ * bypasses `apiFetch`, so the base URL and credentials are resolved the same way
  * `apiFetch` would.
  */
-export function directBuildUpload(
+export async function directBuildUpload(
 	path: string,
 	file: File,
 	buildPath: string,
 	onPercent: (p: number) => void,
 	signal?: AbortSignal,
 ): Promise<{ key: string }> {
+	const form = new FormData();
+	form.append("file", file);
+	form.append("path", buildPath);
+	const viaShell = await nativeUpload({
+		method: "POST",
+		url: path,
+		body: form,
+		signal,
+		onProgress: (loaded, total) => {
+			if (total != null && total > 0) onPercent(Math.round((loaded / total) * 100));
+		},
+	});
+	if (viaShell) {
+		if (viaShell.status >= 200 && viaShell.status < 300) {
+			return (await viaShell.json()) as { key: string };
+		}
+		throw new Error(`Upload failed with status ${viaShell.status}`);
+	}
 	return new Promise((resolve, reject) => {
-		const form = new FormData();
-		form.append("file", file);
-		form.append("path", buildPath);
 		const xhr = new XMLHttpRequest();
 		const full = path.startsWith("/") ? `${apiBaseUrl()}${path}` : path;
 		xhr.open("POST", full);

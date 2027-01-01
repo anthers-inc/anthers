@@ -27,7 +27,7 @@
  *
  * The fixture is seeded ONCE by the setup project. It used to be seeded here, in a
  * `beforeAll`, and so were two other specs' — three concurrent seeder processes against one
- * dev Postgres, which surfaced as an unrelated Studio spec timing out on save.
+ * dev Postgres, which surfaced as an unrelated creator-side spec timing out on save.
  *
  * Runs in the `authed` project only because that is what depends on `setup` — the Work
  * itself is Public Access and the player behaves identically signed out.
@@ -89,6 +89,175 @@ test("the chrome is ours, not the browser's", async ({ page }) => {
 		await expect(controls.getByRole("button", { name: label, exact: true })).toBeVisible();
 	}
 	await expect(controls.getByRole("slider", { name: "Seek video" })).toBeAttached();
+});
+
+/*
+ * 🚨 **The phone width is its own geometry, and no test above measures it.** At 390 the
+ * Work page's 16:9 stage is 183px tall; the chapter rail in the same flex column is
+ * 105px of that, so the picture collapsed into the 78px left over with the transport
+ * painted across it — while every other test here, at the desktop default width, saw a
+ * picture with room to spare. The rail stays from `sm` up, where the stage has the
+ * height for it, and the phone's stage belongs to the picture and its transport (the
+ * listened players' stage drops its waveform on a phone for the same reason).
+ */
+test("the picture fills the stage at a phone width, and the controls sit at its foot", async ({
+	page,
+}) => {
+	// The desktop shape this must not disturb: the chapter rail still rides under the
+	// picture inside the stage, and the picture keeps the height that rail leaves it.
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await openPlayer(page);
+
+	const desktop = await page.evaluate(() => {
+		const box = (selector: string) => {
+			const r = document.querySelector(selector)?.getBoundingClientRect();
+			return r ? { top: r.top, bottom: r.bottom, width: r.width, height: r.height } : null;
+		};
+		return {
+			section: box("section[aria-label='Video player']"),
+			video: box("video"),
+			chapters: box("[data-testid=chapter-list]"),
+		};
+	});
+	expect(desktop.chapters, "the chapter rail is gone at the desktop width").not.toBeNull();
+	expect(
+		Math.abs(desktop.section!.height - desktop.video!.height - desktop.chapters!.height),
+		"the desktop stage no longer splits between the picture and its chapter rail",
+	).toBeLessThanOrEqual(2);
+	expect(
+		Math.abs(desktop.video!.bottom - desktop.chapters!.top),
+		"the chapter rail no longer sits under the picture",
+	).toBeLessThanOrEqual(2);
+
+	// And the phone: the picture takes the whole stage, the controls stand at its foot,
+	// and the chapter rail is out of the picture's column.
+	await page.setViewportSize({ width: 390, height: 844 });
+
+	const geometry = await page.evaluate(() => {
+		const box = (selector: string) => {
+			const r = document.querySelector(selector)?.getBoundingClientRect();
+			return r ? { top: r.top, bottom: r.bottom, width: r.width, height: r.height } : null;
+		};
+		return {
+			stage: box("[data-media-stage]"),
+			section: box("section[aria-label='Video player']"),
+			video: box("video"),
+			controls: box("[data-testid=video-controls]"),
+		};
+	});
+	expect(geometry.stage, "the media stage").not.toBeNull();
+	expect(geometry.section, "the player section").not.toBeNull();
+	expect(geometry.video, "the video element").not.toBeNull();
+	expect(geometry.controls, "the controls bar").not.toBeNull();
+
+	expect(
+		Math.abs(geometry.video!.height - geometry.stage!.height),
+		`the picture is ${geometry.video!.height}px in a ${geometry.stage!.height}px stage — it collapsed into a strip`,
+	).toBeLessThanOrEqual(2);
+	expect(
+		Math.abs(geometry.video!.width - geometry.stage!.width),
+		`the picture is ${geometry.video!.width}px wide in a ${geometry.stage!.width}px stage`,
+	).toBeLessThanOrEqual(2);
+	expect(
+		Math.abs(geometry.video!.bottom - geometry.stage!.bottom),
+		"the picture's foot is not the stage's foot",
+	).toBeLessThanOrEqual(2);
+	expect(
+		Math.abs(geometry.controls!.bottom - geometry.stage!.bottom),
+		`the controls end at ${geometry.controls!.bottom}px, not the stage's ${geometry.stage!.bottom}px foot`,
+	).toBeLessThanOrEqual(2);
+	expect(
+		Math.abs(geometry.controls!.width - geometry.stage!.width),
+		"the controls bar stopped spanning the stage",
+	).toBeLessThanOrEqual(2);
+	expect(geometry.controls!.top, "the controls cover the whole picture").toBeGreaterThan(
+		geometry.video!.top,
+	);
+	await expect(page.getByTestId("chapter-list")).toBeHidden();
+});
+
+/*
+ * The big paused glyph is an affordance, not a control: the picture underneath is the
+ * button. These two walk its two jobs — the click passes through it, and the bar's
+ * show/hide settles on the house curve while staying reachable by keyboard.
+ */
+test("the play overlay passes clicks through to the picture and settles in and out", async ({
+	page,
+}) => {
+	await openPlayer(page);
+	const overlay = page.getByTestId("play-overlay");
+	await expect(overlay).toBeVisible();
+
+	// Clicking the picture starts playback — the overlay carries no handler of its own
+	// and, being pointer-events-none, never intercepts the one the picture carries.
+	await page.locator("video").click();
+	await expect.poll(async () => (await videoState(page))?.paused).toBe(false);
+	// The exit plays out before the glyph unmounts, so the node is gone once faded.
+	await expect(overlay).toHaveCount(0);
+
+	// Pausing brings it back, settled at full opacity rather than stuck mid-entrance.
+	await page.locator("video").click();
+	await expect.poll(async () => (await videoState(page))?.paused).toBe(true);
+	await expect(overlay).toBeVisible();
+	await expect(overlay).toHaveCSS("opacity", "1");
+});
+
+test("the controls settle on the house curve and a keyboard focus brings them back", async ({
+	page,
+}) => {
+	await openPlayer(page);
+	const controls = page.locator(CONTROLS);
+	await expect(controls).toHaveCSS("transition-timing-function", "cubic-bezier(0.16, 1, 0.3, 1)");
+	await expect(controls).toHaveCSS("transition-duration", "0.2s");
+
+	// Slow the three-second clip down so it is still playing when the bar's idle timer
+	// lands — a clip that ends would bring the controls back on its own and make the
+	// keyboard check below pass for the wrong reason.
+	await page.evaluate(() => {
+		const element = document.querySelector("video");
+		if (element) element.playbackRate = 0.25;
+	});
+	await page.locator("video").click();
+	await expect.poll(async () => (await videoState(page))?.paused).toBe(false);
+	// Stillness lets the bar go, on the faster exit.
+	await expect(controls).toHaveCSS("opacity", "0", { timeout: 10_000 });
+	await expect(controls).toHaveCSS("transition-duration", "0.12s");
+	expect((await videoState(page))?.paused, "the clip ended before the keyboard check").toBe(false);
+
+	// Hidden, the bar is still in the tab order — and tabbing into it brings it back
+	// rather than leaving a keyboard user typing into controls they cannot see.
+	await page.keyboard.press("Tab");
+	await expect(controls).toHaveCSS("opacity", "1");
+	expect((await videoState(page))?.paused, "the clip ended during the keyboard check").toBe(false);
+	expect(
+		await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? ""),
+		"Tab did not land on a control inside the bar",
+	).toBe("Seek video");
+});
+
+test("with reduced motion the player still plays and the controls still appear", async ({
+	page,
+}) => {
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await openPlayer(page);
+
+	const overlay = page.getByTestId("play-overlay");
+	await expect(overlay).toBeVisible();
+	// Slow the three-second clip so it is still playing when the bar's idle timer lands.
+	await page.evaluate(() => {
+		const element = document.querySelector("video");
+		if (element) element.playbackRate = 0.25;
+	});
+	await page.locator("video").click();
+	await expect.poll(async () => (await videoState(page))?.paused).toBe(false);
+	// Reduced motion lands the exit on its final state at once — no fade to wait out.
+	await expect(overlay).toHaveCount(0);
+
+	// The bar still auto-hides while playing, and a pointer move still brings it back.
+	const controls = page.locator(CONTROLS);
+	await expect(controls).toHaveCSS("opacity", "0", { timeout: 10_000 });
+	await page.locator("video").hover();
+	await expect(controls).toHaveCSS("opacity", "1");
 });
 
 test("Space plays and pauses, and the page never gets the key", async ({ page }) => {

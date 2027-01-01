@@ -233,6 +233,40 @@ describe("Disputes", () => {
 		}
 	});
 
+	test("an early fraud warning row carries the fraud-warning flag and offers no contest", async () => {
+		const warning = {
+			...DISPUTE,
+			id: 14,
+			stripeDisputeId: "issfr_FAKE_warning",
+			amount: "15.01",
+			reason: "made_with_stolen_card",
+			status: "warning_early_fraud",
+			evidenceDueBy: null,
+			evidenceDaysLeft: null,
+			evidenceOverdue: false,
+			flags: ["fraud-warning"],
+		};
+		const mounted = renderPage(<Disputes />);
+		try {
+			answer({ status: 200, body: { items: [warning], standing: QUIET_MEASURED } });
+			await settle();
+
+			expect(pageText()).toContain("Fraud Warning");
+			expect(pageText()).toContain("Not a Dispute");
+			expect(pageText()).toContain("No evidence window");
+			expect(pageText()).toContain("The card issuer flagged the charge as fraud.");
+			expect(pageText()).toContain("$15.00 dispute fee");
+			// A warning is not contestable, and its `issfr_...` id is not a dispute id to
+			// link into the disputes dashboard.
+			expect(exactButtons("Contest…")).toHaveLength(0);
+			expect(exactButtons("Review and Contest…")).toHaveLength(0);
+			expect(document.querySelector('a[href*="issfr_FAKE_warning"]')).toBeNull();
+			expect(pageText()).toContain("issfr_FAKE_warning");
+		} finally {
+			mounted.unmount();
+		}
+	});
+
 	test("flag definitions are on the page, not behind a hover", async () => {
 		const mounted = renderPage(<Disputes />);
 		try {

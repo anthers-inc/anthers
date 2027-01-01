@@ -10,6 +10,7 @@
 import { db } from "@anthers/db/client";
 import { posts, projectItems, projectPosts, projects, users, works } from "@anthers/db/schema";
 import type { WorkType } from "@anthers/shared/content";
+import { projectPreviewFor } from "@anthers/shared/project-preview";
 import {
 	asProjectSortDirection,
 	asProjectSortMode,
@@ -50,12 +51,15 @@ import {
 	isOwnProjectStorageRef,
 	isOwnStorageRef,
 } from "../../services/storage/keys.js";
+import { resolveThumbnailUrl } from "../../services/thumbnails.js";
 import { workOwnedBy, workOwnerProfiles } from "../../services/work-owners.js";
 import {
 	allowanceSpent,
+	buildFlagsFromBuilds,
 	contextFor,
 	deliveryCtx,
 	loadWorkBundles,
+	parentalTimeGatesForWorks,
 	previewRequest,
 	resolveProjectThumbnails,
 	resolveWorkThumbnail,
@@ -150,6 +154,45 @@ async function parentChainMeets(projectId: number, candidateParent: number): Pro
 	// A chain that already loops cannot be extended safely, so treat it as a refusal even
 	// when it never meets this Project.
 	return current != null;
+}
+
+/**
+ * The card a shared Project is unfurled with, for a visitor holding no session.
+ *
+ * The gate is the public Project page's own: the Project must be published, and its
+ * creator must be neither suspended nor the automated test account (`GET /projects/:slug`
+ * applies the same `WHERE`). The cover follows the page's thumbnail rule through
+ * `resolveProjectThumbnails`: an uploaded cover stands, and a chosen Work's cover replaces
+ * it only when that Work is in the Project, released, and visible under the anonymous
+ * viewer's maturity and parental conditions. The Project page counts no view, and neither
+ * does this read.
+ */
+export async function publicProjectCard(param: string) {
+	const [row] = await db
+		.select({
+			id: projects.id,
+			title: projects.title,
+			description: projects.description,
+			thumbnail: projects.thumbnail,
+			thumbnailWorkId: projects.thumbnailWorkId,
+			isPublished: projects.isPublished,
+		})
+		.from(projects)
+		.where(
+			and(
+				eq(projects.slug, param),
+				notSuspendedAccount(projects.creatorId),
+				notTestAccount(projects.creatorId),
+			),
+		)
+		.limit(1);
+	if (row?.isPublished !== true) return null;
+	const thumbnails = await resolveProjectThumbnails([row], { userId: null, seeAll: false });
+	return {
+		title: row.title,
+		description: row.description,
+		image: thumbnails.get(row.id) ?? null,
+	};
 }
 
 const projectsRoutes = new Hono()
@@ -415,7 +458,7 @@ const projectsRoutes = new Hono()
 			.limit(100);
 
 		/**
-		 * The Studio's Projects table shows each Project's works as a thumbnail grid beside
+		 * The Creator side's Projects table shows each Project's works as a thumbnail grid beside
 		 * the project block, and the owner's listing is the only caller that sends `mine`,
 		 * so the works ride this same call rather than one fetch per project. The owner
 		 * already holds every state serialized here — private and withdrawn included —
@@ -499,7 +542,7 @@ const projectsRoutes = new Hono()
 				...r.project,
 				thumbnail: projectThumbnails.get(r.project.id) ?? r.project.thumbnail,
 				postCount: Number(r.postCount),
-				// Only the Studio's listing carries it; the public shape never does.
+				// Only the Creator side's listing carries it; the public shape never does.
 				...(worksByProject ? { worksSummary: worksByProject.get(r.project.id) ?? [] } : {}),
 				creator: embedCreator({
 					handle: r.creatorHandle,
@@ -588,6 +631,20 @@ const projectsRoutes = new Hono()
 		void queueRecordSync("project", project.id);
 
 		return c.json({ project }, 201);
+	})
+
+	/**
+	 * The card a shared Project link is unfurled with, for a user who holds no session.
+	 *
+	 * Separate from `GET /projects/:slug` for the reason the Work and post cards are
+	 * separate from their pages: a crawler wants a heading, a line and an image, not the
+	 * whole Project payload, and the card must apply the same public gate without
+	 * depending on the page's serialization.
+	 */
+	.get("/projects/:slug/card", async (c) => {
+		const card = await publicProjectCard(c.req.param("slug"));
+		if (!card) return c.json({ error: "Project not found" }, 404);
+		return c.json({ preview: projectPreviewFor(card) });
 	})
 
 	.get("/projects/:slug", async (c) => {
@@ -703,6 +760,10 @@ const projectsRoutes = new Hono()
 					eq(projectItems.projectId, row.project.id),
 					// An owner browsing their own project sees drafts; nobody else does.
 					isOwner ? undefined : eq(works.visibility, "released"),
+					// A Work removed at the rating standard's not-published line is absent from
+					// every listing it was in, a project's members included. Its owner still
+					// meets it here, as they meet drafts.
+					isOwner ? undefined : isNull(works.notPublishedAt),
 					// A project is a listing like any other, so an Adult member is absent
 					// from it rather than present and locked.
 					(await adultVisibility(userId)).hidden,
@@ -720,6 +781,11 @@ const projectsRoutes = new Hono()
 			buildAccessContext(userId, { workIds: memberWorkIds }),
 			allowanceSpent(userId),
 		]);
+		const timeLimitedByWork = await parentalTimeGatesForWorks(
+			userId,
+			itemRows.map((m) => m.work),
+			workCtx.parental,
+		);
 		await Promise.all(itemRows.map((r) => resolveWorkThumbnail(r.work)));
 
 		// The thumbnail chosen from a Work is resolved from the list this user already sees:
@@ -749,10 +815,12 @@ const projectsRoutes = new Hono()
 					deliveryCtx(c, null, userId),
 					projectSpent,
 					userId,
-					pagesByWork.get(m.work.id) ?? 0,
-					sectionsByWork.get(m.work.id) ?? 0,
-					(buildsByWork.get(m.work.id) ?? []).some((b) => b.isPrimary),
-					(buildsByWork.get(m.work.id) ?? []).find((b) => b.isPrimary)?.requiresIsolation ?? false,
+					{
+						pageCount: pagesByWork.get(m.work.id) ?? 0,
+						sectionCount: sectionsByWork.get(m.work.id) ?? 0,
+						timeLimited: timeLimitedByWork.get(m.work.id) ?? false,
+						...buildFlagsFromBuilds(buildsByWork.get(m.work.id)),
+					},
 				)),
 				// The owners ride the Work, so a Collab Work card in a Project names all of
 				// them rather than its publisher alone.
@@ -788,6 +856,11 @@ const projectsRoutes = new Hono()
 		// `thumbnailSource` key at all rather than an empty one.
 		const { thumbnailSource, thumbnailCrop, ...publicProject } = row.project;
 		const ownersByProject = await projectOwnerProfiles([row.project.id], userId);
+		// The uploaded cover is resolved like a Work's: a stored row may still carry a bare
+		// key from before Project image adoption stored the URL, and an `<img src>` needs an
+		// address. A chosen Work's thumbnail was already resolved with its Work above.
+		const projectThumbnail =
+			thumbnailWork?.thumbnail || (await resolveThumbnailUrl(row.project.thumbnail));
 
 		// The bundle is computed for this viewer: the completion price depends on what
 		// they have bought, and a buyer's view refuses rather than sells a member their
@@ -807,7 +880,7 @@ const projectsRoutes = new Hono()
 				...publicProject,
 				bundle: projectBundleView(bundle),
 				...(isOwner ? { thumbnailSource, thumbnailCrop } : {}),
-				thumbnail: thumbnailWork?.thumbnail || row.project.thumbnail,
+				thumbnail: projectThumbnail,
 				/**
 				 * The project's public record link, beside the thing it is (the widening task,
 				 * 2026-10-10) — same link a Work's and a post's page carry. Null while there is
@@ -1150,11 +1223,11 @@ const projectsRoutes = new Hono()
 	 * convenience: **track order is the artifact**, and "add them in the right sequence or
 	 * start over" is not an authoring model.
 	 *
-	 * 🚨 **Wrapped in a transaction, unlike the posts version it mirrors.** That one issues N
-	 * sequential un-transacted UPDATEs, so a failure partway leaves the list *scrambled* —
-	 * some members renumbered, some not — which is worse than the reorder simply failing,
-	 * and worse in a way the creator has to repair by hand. Ordering is exactly the state
-	 * where a partial write is indefensible. Worth fixing on the posts side too.
+	 * 🚨 **Wrapped in a transaction.** A loop of sequential un-transacted UPDATEs would leave
+	 * the list *scrambled* on a failure partway — some members renumbered, some not — which
+	 * is worse than the reorder simply failing, and worse in a way the creator has to repair
+	 * by hand. Ordering is exactly the state where a partial write is indefensible; the posts
+	 * reorder below carries the same transaction.
 	 *
 	 * `workIds` is the **complete** desired order. Members omitted from it keep their
 	 * existing `sortOrder`, which may then collide with an assigned one — send the whole
@@ -1321,12 +1394,20 @@ const projectsRoutes = new Hono()
 				.limit(1);
 			if (!project) return c.json({ error: "Project not found" }, 404);
 
-			for (let i = 0; i < postIds.length; i++) {
-				await db
-					.update(projectPosts)
-					.set({ sortOrder: i })
-					.where(and(eq(projectPosts.projectId, project.id), eq(projectPosts.postId, postIds[i])));
+			if (new Set(postIds).size !== postIds.length) {
+				return c.json({ error: "Duplicate Post in the requested order" }, 400);
 			}
+
+			await db.transaction(async (tx) => {
+				for (let i = 0; i < postIds.length; i++) {
+					await tx
+						.update(projectPosts)
+						.set({ sortOrder: i })
+						.where(
+							and(eq(projectPosts.projectId, project.id), eq(projectPosts.postId, postIds[i])),
+						);
+				}
+			});
 
 			return c.json({ success: true });
 		},

@@ -270,9 +270,25 @@ const WORK_TYPE_FACTS: Record<ContentType, (platform: string | undefined) => Wor
 	}),
 };
 
+/**
+ * What a kind this build does not recognize says about itself.
+ *
+ * `kind` is an open set in the published `org.anthers.work` Lexicon — a Work written by a
+ * newer build can carry a medium this one has never heard of. The card under the picker is
+ * supplementary; it must not throw and take the whole editor down, so an unknown kind gets
+ * a heading and an honest sentence instead.
+ */
+const UNKNOWN_WORK_TYPE_FACTS: WorkTypeFactsCopy = {
+	heading: "What this build knows about this Work kind",
+	points: ["This build does not recognize this Work kind, so it cannot say what it accepts."],
+};
+
 /** The copy for one kind's card: the heading, its facts, and any standing note. */
-export function workTypeFacts(type: ContentType, platform?: string): WorkTypeFactsCopy {
-	return WORK_TYPE_FACTS[type](platform);
+export function workTypeFacts(type: string, platform?: string): WorkTypeFactsCopy {
+	const facts = Object.hasOwn(WORK_TYPE_FACTS, type)
+		? WORK_TYPE_FACTS[type as ContentType]
+		: undefined;
+	return facts ? facts(platform) : UNKNOWN_WORK_TYPE_FACTS;
 }
 
 /**
@@ -280,7 +296,7 @@ export function workTypeFacts(type: ContentType, platform?: string): WorkTypeFac
  * build should be, and what the pipeline does with it. A region with an accessible name so
  * the heading is how the card is found, by a screen reader and by a browser walk alike.
  */
-export function WorkTypeFacts({ type, platform }: { type: ContentType; platform?: string }) {
+export function WorkTypeFacts({ type, platform }: { type: string; platform?: string }) {
 	const facts = workTypeFacts(type, platform);
 	return (
 		<section
@@ -313,6 +329,7 @@ export function UploadProgressBar({
 	finishing?: boolean;
 }) {
 	const label = finishing ? "Finishing" : progress == null ? "Uploading" : `${progress}%`;
+	const accessible = `${finishing ? "Finishing" : progress == null ? "Uploading" : `Uploading ${progress}%`} — ${fileName}`;
 	return (
 		<div className="flex flex-col gap-2">
 			<div className="flex items-center gap-3 rounded-lg bg-base-200 p-3">
@@ -320,9 +337,14 @@ export function UploadProgressBar({
 				<span className="font-mono text-xs">{label}</span>
 			</div>
 			{progress == null || finishing ? (
-				<progress className="progress progress-primary w-full" />
+				<progress className="progress progress-primary w-full" aria-label={accessible} />
 			) : (
-				<progress className="progress progress-primary w-full" value={progress} max="100" />
+				<progress
+					className="progress progress-primary w-full"
+					value={progress}
+					max="100"
+					aria-label={accessible}
+				/>
 			)}
 		</div>
 	);
@@ -442,8 +464,8 @@ export function WorkFileSection({ work }: { work: Work }) {
 			<FormField label={label}>
 				<UploadProgress upload={upload} />
 				<p className="mt-2 text-xs text-base-content/50">
-					You can go on editing and move around the Studio while it uploads. Keep this tab open
-					until it finishes, because closing it stops the upload.
+					You can go on editing and move around the Creator side while it uploads. Keep this tab
+					open until it finishes, because closing it stops the upload.
 				</p>
 				<button
 					type="button"

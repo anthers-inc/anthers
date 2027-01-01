@@ -258,13 +258,13 @@ export default function CollaborationsInbox({ inbox }: { inbox: CollaborationsIn
 						<span className="badge badge-primary badge-sm">{inbox.pending} waiting</span>
 					)}
 				</h3>
-				<p className="text-sm text-base-content/60">
+				<p className="text-sm text-base-content/70">
 					Invitations to co-own a Badge, a Work or a Project, and requests to take one's publisher
 					role.
 				</p>
 
 				{empty ? (
-					<p className="mt-3 text-sm text-base-content/50">
+					<p className="mt-3 text-sm text-base-content/70">
 						No collaboration invitations are waiting.
 					</p>
 				) : (

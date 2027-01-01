@@ -27,7 +27,7 @@ import { useState } from "react";
 import { WIKI_ROADMAP_URL } from "../lib/wiki";
 
 /** Where the intake's rows are read. An address a person can also write to directly. */
-const CONTACT_EMAIL = "support@anthers.org";
+const CONTACT_EMAIL = "contact@anthers.org";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
 	return (

@@ -62,6 +62,10 @@ async function saveFixtures(page: Page) {
 async function libraryCount(page: Page): Promise<number> {
 	await page.goto("/library");
 	await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
+	// The masthead renders while the tiles are still loading, so the heading alone no longer
+	// means the grid has settled. Every caller here has just saved fixtures, so the first
+	// tile is the signal that the Library has drawn them.
+	await expect(page.locator("[data-testid='feed-tile']").first()).toBeVisible();
 	return page.locator("[data-testid='feed-tile']").count();
 }
 
@@ -444,7 +448,7 @@ async function saveFixtureWork(page: Page, key: string) {
 }
 
 test("the Bookshelf lens stands the saved comic up as a spine", async ({ page }) => {
-	// The ribbon reads the further-along of the device's keys and the user's row, and
+	// The bookmark's position reads the further-along of the device's keys and the user's row, and
 	// this file's walks share the media fixture user with every user walk — whose
 	// legitimate page turns write rows past this walk's local seed. So the assertion
 	// runs on its own throwaway account, whose comic row nothing else writes, and the
@@ -456,14 +460,14 @@ test("the Bookshelf lens stands the saved comic up as a spine", async ({ page })
 		const pageCount = comic.pageCount ?? 0;
 		expect(
 			pageCount,
-			"the fixture comic renders pages — no pages, no spine ribbon",
+			"the fixture comic renders pages — no pages, no reading position",
 		).toBeGreaterThan(1);
 
 		// Seed where this device last got in it — the store `lib/reading-positions.ts`
-		// owns, written by the comic reader on navigation. The spine marker is the
-		// shelf's read of the same data: page 2 of the fixture's pages, as a ribbon on
-		// the spine. The account holds no row for the comic, so this device's seed is
-		// the whole story.
+		// owns, written by the comic reader on navigation. The bookmark is the shelf's
+		// read of the same data: page 2 of the fixture's pages puts the spine under way,
+		// marked on the shelf itself. The account holds no row for the comic, so this
+		// device's seed is the whole story.
 		await page.addInitScript(
 			(seed) => {
 				localStorage.setItem("anthers_reading_progress", JSON.stringify({ [String(seed.id)]: 2 }));
@@ -480,13 +484,15 @@ test("the Bookshelf lens stands the saved comic up as a spine", async ({ page })
 		await expect(shelf.getByText("A comic that really turns")).toBeVisible();
 		await expect(shelf.getByTestId("shelf-label").first()).toBeVisible();
 
-		// The ribbon, at the depth the device got to: round(2 / pageCount) percent.
-		// Scoped to the shelf's own rows — an unfinished position rides the rail above
-		// too, so its spine carries a second, equal marker this walk is not about.
-		const expected = `${Math.round((2 / pageCount) * 100)}%`;
-		await expect(shelf.getByTestId("spine-marker")).toHaveAttribute(
-			"style",
-			new RegExp(`height:\\s*${expected.replace("%", "")}%`),
+		// An unfinished device position wears exactly one bookmark on its spine on the
+		// shelf — no second copy of the book anywhere — and the page position still rides
+		// the stand's tooltip.
+		await expect(shelf.getByTestId("spine-bookmark")).toHaveCount(1);
+		await expect(shelf.getByRole("img", { name: "Currently reading" })).toHaveCount(1);
+		await expect(shelf.getByText("A comic that really turns")).toHaveCount(1);
+		await expect(shelf.locator("li", { hasText: "A comic that really turns" })).toHaveAttribute(
+			"title",
+			/On page \d+ of \d+/,
 		);
 	} finally {
 		await purgeRailAccount(account.id);
@@ -496,8 +502,8 @@ test("the Bookshelf lens stands the saved comic up as a spine", async ({ page })
 /**
  * Push one real position row through the routes the users write through.
  *
- * The rail's rows are per-user value state, and this file's walks share the media
- * fixture user with every user walk in the project — so the rail assertions run
+ * Reading positions are per-user value state, and this file's walks share the media
+ * fixture user with every user walk in the project — so the bookmark assertions run
  * against their own throwaway account, whose rows nothing else writes:
  * `makeRailAccount` makes it, `/login` signs it, and it is purged before the test
  * ends, its rows cascading with it.
@@ -566,41 +572,46 @@ async function signInThroughCallback(page: Page, userId: number): Promise<void> 
 		.not.toContain("/auth/atproto/callback");
 }
 
-test("the continue-reading rail stands the unfinished readings up, newest first", async ({
+test("currently-reading books wear a bookmark on the shelf and no separate rail renders", async ({
 	page,
 }) => {
-	const account = makeRailAccount(`rail_${Date.now().toString(36)}`);
+	const account = makeRailAccount(`bookmark_${Date.now().toString(36)}`);
 	try {
 		await signInThroughCallback(page, account.id);
 
 		const comic = await saveFixtureWork(page, "comic");
 		const ebook = await saveFixtureWork(page, "ebook");
+		const finished = await saveFixtureWork(page, "ebook-scripted");
 
-		// Rows through the real route, this account's own: the ebook touched first, the
-		// comic most recently — so the comic stands first on the rail.
+		// Rows through the real route, this account's own: two under way and one read
+		// to the end. No local keys exist on this fresh context, so the server rows are
+		// the whole story.
 		await putReadingPosition(page, ebook.id, 0.8);
 		await putReadingPosition(page, comic.id, 0.3);
+		await putReadingPosition(page, finished.id, 1);
 
 		await page.goto("/library?lens=bookshelf");
-		await expect(page.getByRole("heading", { name: "Continue reading" })).toBeVisible();
-
-		// Unfinished positions on book-like Works only — the two rows, nothing else —
-		// headed by the last one touched. The account opened exactly two Works, so the
-		// count is exact rather than "at least".
-		const rail = page.getByTestId("continue-reading");
-		const railSpines = rail.getByRole("listitem");
-		await expect(railSpines).toHaveCount(2);
-		await expect(railSpines.first().getByText("A comic that really turns")).toBeVisible();
-
-		// The ribbon follows the row, not this device: the comic reads 30% from the row
-		// pushed moments ago, which no local key here ever carried.
-		await expect(rail.locator('[data-testid="spine-marker"]').first()).toHaveAttribute(
-			"style",
-			/height:\s*30%/,
-		);
-
-		// The rail never replaces the shelf: the same Works stand below on the shelf rows.
 		await expect(page.getByRole("heading", { name: "Bookshelf" })).toBeVisible();
+
+		// No rail and no heading for one above the shelves.
+		await expect(page.getByRole("heading", { name: "Continue reading" })).toHaveCount(0);
+		await expect(page.getByTestId("continue-reading")).toHaveCount(0);
+
+		const shelf = page.getByTestId("bookshelf-shelf");
+		// Exactly the two unfinished Works carry bookmarks, each standing once on its shelf.
+		await expect(shelf.getByTestId("spine-bookmark")).toHaveCount(2);
+		for (const title of ["A comic that really turns", mediaFixtureWork("ebook").title]) {
+			const stand = shelf.locator("li").filter({ has: page.getByText(title, { exact: true }) });
+			await expect(stand).toHaveCount(1);
+			await expect(stand.getByTestId("spine-bookmark")).toHaveCount(1);
+		}
+
+		// The finished book stands on the shelf with no bookmark.
+		const finishedStand = shelf
+			.locator("li")
+			.filter({ has: page.getByText(mediaFixtureWork("ebook-scripted").title, { exact: true }) });
+		await expect(finishedStand).toHaveCount(1);
+		await expect(finishedStand.getByTestId("spine-bookmark")).toHaveCount(0);
 	} finally {
 		// The account's rows cascade with it; the Library entries go with the account too.
 		await purgeRailAccount(account.id);

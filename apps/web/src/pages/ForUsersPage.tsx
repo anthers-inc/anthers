@@ -51,6 +51,7 @@ import { usePageTitle } from "@anthers/web-shared/page-title";
 import { Link } from "@anthers/web-shared/router";
 import { FAQBlock } from "../components/ui/FAQ";
 import { useAnthersLadder } from "../lib/anthers-ladder";
+import { WIKI_WHAT_YOU_GIVE_URL } from "../lib/wiki";
 
 const serif = { fontFamily: FONTS.fraunces };
 
@@ -180,14 +181,20 @@ export default function ForUsersPage() {
 						No matter where you direct it each month, you can rest assured that you're supporting
 						amazing creators and free public access to their work. No shareholders, no advertisers,
 						no data brokers. Every dollar goes to one of three places: the real people who make what
-						you love, the at-cost card processing that moves the money, or what's left, which funds
-						Anthers' charitable programs, free access included.
+						you love, at-cost payment processing (card processing and, where Stripe Tax calculates
+						tax, its 0.5% tax-calculation fee), or what's left, which funds Anthers' charitable
+						programs, free access included.
 					</p>
 					<p className="mx-auto mt-4 max-w-4xl text-lg leading-relaxed text-base-content/65">
-						Still curious about where exactly it all goes? See our{" "}
-						<Link to="/resources" className="link text-primary decoration-primary/40">
-							financial transparency page
-						</Link>
+						Still curious about where exactly it all goes? Read the wiki's{" "}
+						<a
+							href={WIKI_WHAT_YOU_GIVE_URL}
+							target="_blank"
+							rel="noopener noreferrer"
+							className="link text-primary decoration-primary/40"
+						>
+							What You Give, and Where It Goes
+						</a>
 						.
 					</p>
 				</Reveal>
@@ -246,8 +253,9 @@ export default function ForUsersPage() {
 						style={serif}
 						className="mt-12 text-balance text-2xl font-light leading-snug text-primary sm:text-3xl"
 					>
-						0% cut. Not a cent of it is ours; the one cost in the price is card processing, paid at
-						cost to the processor. That's why Anthers is a nonprofit: it's not about us.
+						0% cut. Not a cent of it is ours; the costs in the price are at-cost payment processing:
+						card processing and, where Stripe Tax calculates tax, its 0.5% tax-calculation fee, both
+						paid to the processor. That's why Anthers is a nonprofit: it's not about us.
 					</p>
 				</Reveal>
 			</Section>
@@ -308,7 +316,7 @@ export default function ForUsersPage() {
 									A Badge on your profile, Root to Blossom, that says you hold the garden open.
 								</FreeItem>
 							</ul>
-							<p className="mt-4 border-t border-base-content/10 pt-3 text-xs leading-relaxed text-base-content/55">
+							<p className="mt-4 border-t border-base-content/10 pt-3 text-xs leading-relaxed text-base-content/70">
 								{/* The ladder's range is a claim about the seeded rungs, so it reads the
 								    rows — bottom rung through top — rather than the constants. A not-yet-
 								    seeded answer renders nothing rather than a made-up range. */}

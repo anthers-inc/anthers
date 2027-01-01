@@ -3,7 +3,7 @@
  * Finding the gaps between what Anthers' rows would derive and the records actually on the
  * network, on an operator's ask.
  *
- * The nightly `reconcile-listings` sweep catches the structural gaps — a URI that should not
+ * The `reconcile-listings` sweep catches the structural gaps — a URI that should not
  * exist, a publishable row with none — by query. What it cannot see is **content drift**: a
  * row edited in a way the record should have followed, where the enqueue was lost and the
  * record still says what the row used to say. Only reading the record back from its
@@ -290,6 +290,7 @@ export async function driftReport(
 			visibility: works.visibility,
 			takedownStatus: works.takedownStatus,
 			quarantineStatus: works.quarantineStatus,
+			notPublishedAt: works.notPublishedAt,
 			maturity: works.maturity,
 			streamEnabled: works.streamEnabled,
 			downloadEnabled: works.downloadEnabled,

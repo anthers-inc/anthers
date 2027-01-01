@@ -71,6 +71,7 @@ import {
 	envMap,
 	isEmptySecret,
 	isSecret,
+	liveOnlyComponents,
 	resolveAppId,
 	run,
 	type Spec,
@@ -268,8 +269,13 @@ for (const { id, entry } of walkEnvs(merged)) {
 
 // ── 4. Live-only top-level fields ─────────────────────────────────────────────────────
 const carried: string[] = [];
+const removedComponents = liveOnlyComponents(liveSpec, merged);
 for (const key of Object.keys(liveSpec)) {
 	if (key in merged) continue;
+	// Component kinds are the app's components, not incidental platform fields: a kind absent
+	// from the committed spec means none, so carrying the live list back would resurrect a
+	// component this spec removed (the admin static site becoming a service).
+	if ((COMPONENT_KINDS as readonly string[]).includes(key)) continue;
 	merged[key] = liveSpec[key];
 	carried.push(key);
 }
@@ -307,6 +313,13 @@ show(
 		? "→ --allow-remove was passed, so these will go."
 		: "→ refusing. Declare them, or re-run with --allow-remove if they are genuinely dead.",
 );
+show(
+	"Components that would be REMOVED from production:",
+	removedComponents,
+	ALLOW_REMOVE
+		? "→ --allow-remove was passed, so these will go."
+		: "→ refusing. Declare them, or re-run with --allow-remove if they are genuinely gone.",
+);
 
 let fatal = false;
 if (emptyLive.length) {
@@ -323,7 +336,7 @@ if (unresolved.length) {
 	console.log("    → supply each with --set KEY=value, or set it in the DO dashboard first.\n");
 	fatal = true;
 }
-if (removals.length && !ALLOW_REMOVE) fatal = true;
+if ((removals.length || removedComponents.length) && !ALLOW_REMOVE) fatal = true;
 if (fatal) {
 	console.error("spec-apply: nothing was sent.\n");
 	process.exit(1);

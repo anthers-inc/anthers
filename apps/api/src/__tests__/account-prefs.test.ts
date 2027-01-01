@@ -248,8 +248,6 @@ describe("the keyboard shortcut preference", () => {
 		search: "mod+shift+k",
 		filter: "alt+f",
 		sidebar: "ctrl+/",
-		previousRecipe: "ctrl+[",
-		nextRecipe: "ctrl+]",
 		fullscreen: "f",
 		theater: "t",
 	};
@@ -265,8 +263,6 @@ describe("the keyboard shortcut preference", () => {
 			search: "Mod+Shift+K",
 			filter: "Alt+F",
 			sidebar: "Ctrl+/",
-			previousRecipe: "Ctrl+[",
-			nextRecipe: "Ctrl+]",
 			fullscreen: "F",
 			theater: "T",
 		};

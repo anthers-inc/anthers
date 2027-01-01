@@ -40,10 +40,12 @@ import {
 	invoices,
 	legalHolds,
 	mediaQuarantine,
+	mediaScans,
 	moderationActions,
 	moderationReports,
 	outboundEmails,
 	poolDistributions,
+	poolDistributionWorks,
 	posts,
 	purchases,
 	reviews,
@@ -53,6 +55,7 @@ import {
 	stickers,
 	users,
 	votes,
+	workNotPublishedAppeals,
 	workRatingAppeals,
 	works,
 } from "@anthers/db/schema";
@@ -142,6 +145,13 @@ export async function purgeAccountIds(ids: number[]): Promise<void> {
 		// deleted a row some other suite's operator had placed. They are taken by
 		// `purgeAdminAccountIds` now, which knows which id space it is holding.
 		await db.delete(moderationActions).where(inArray(moderationActions.actorId, ids));
+		// The log of what was decided about them is polymorphic and cascades from nothing,
+		// so a fixture account's own actions outlive its row unless taken while it is named.
+		await db
+			.delete(moderationActions)
+			.where(
+				and(eq(moderationActions.subjectType, "user"), inArray(moderationActions.subjectId, ids)),
+			);
 		await db
 			.delete(abuseReports)
 			.where(or(inArray(abuseReports.reporterId, ids), inArray(abuseReports.resolvedBy, ids)));
@@ -154,6 +164,10 @@ export async function purgeAccountIds(ids: number[]): Promise<void> {
 					inArray(mediaQuarantine.clearedBy, ids),
 				),
 			);
+		// The scan record outlives its uploader by design (`uploader_id` is `set null`), and a
+		// fixture's is keyed on a storage key with no Work behind it — litter no later sweep
+		// can name once the account is gone. Taken while the uploader still names it.
+		await db.delete(mediaScans).where(inArray(mediaScans.uploaderId, ids));
 
 		// What they wrote about somebody else's content. Reviews and comments on their OWN Works
 		// cascade when the Work goes, but these are the ones left on other people's.
@@ -174,6 +188,16 @@ export async function purgeAccountIds(ids: number[]): Promise<void> {
 			.where(
 				or(inArray(workRatingAppeals.creatorId, ids), inArray(workRatingAppeals.resolvedBy, ids)),
 			);
+		// The rating standard's other appeal, same shape and same reason: its creator reference
+		// is set-null, so the row would outlive the fixture account unless it is taken here.
+		await db
+			.delete(workNotPublishedAppeals)
+			.where(
+				or(
+					inArray(workNotPublishedAppeals.creatorId, ids),
+					inArray(workNotPublishedAppeals.resolvedBy, ids),
+				),
+			);
 
 		// Money. A purchase outlives the Work, the creator and the buyer by design, so it is
 		// reachable from none of them once they are gone. The ledger, the netting and the
@@ -193,6 +217,16 @@ export async function purgeAccountIds(ids: number[]): Promise<void> {
 			.delete(poolDistributions)
 			.where(
 				or(inArray(poolDistributions.subscriberId, ids), inArray(poolDistributions.creatorId, ids)),
+			);
+		// The Work split is the same payment record one level down, with the same set-null
+		// columns, so it needs the same delete while the account ids still name it.
+		await db
+			.delete(poolDistributionWorks)
+			.where(
+				or(
+					inArray(poolDistributionWorks.subscriberId, ids),
+					inArray(poolDistributionWorks.creatorId, ids),
+				),
 			);
 
 		// Settlement's records name their people through `set null` columns for the same reason:
@@ -227,6 +261,15 @@ export async function purgeAccountIds(ids: number[]): Promise<void> {
 			await db.delete(mediaQuarantine).where(inArray(mediaQuarantine.workId, workIds));
 			await db.delete(dmcaNotices).where(inArray(dmcaNotices.workId, workIds));
 			await db.delete(abuseReports).where(inArray(abuseReports.workId, workIds));
+			// The log of what was done to the Work is polymorphic and cascades from nothing.
+			await db
+				.delete(moderationActions)
+				.where(
+					and(
+						eq(moderationActions.subjectType, "work"),
+						inArray(moderationActions.subjectId, workIds),
+					),
+				);
 		}
 
 		// The content itself. Projects cascade from the account; these two do not.
@@ -260,6 +303,20 @@ export async function purgeAccountIds(ids: number[]): Promise<void> {
 }
 
 /**
+ * Remove the hosted identity rows an account erasure leaves behind.
+ *
+ * `eraseAccount` keeps `hosted_accounts` and `hosted_identities` on purpose — in production
+ * the identity outlives the person who held it — but a suite asserting that behavior is
+ * left with rows no sweep can reach once the account row is gone. The DIDs are handed in at
+ * teardown because after the erasure there is no join back to them.
+ */
+export async function purgeHostedIdentityDids(dids: string[]): Promise<void> {
+	if (dids.length === 0) return;
+	await db.delete(hostedAccounts).where(inArray(hostedAccounts.did, dids));
+	await db.delete(hostedIdentities).where(inArray(hostedIdentities.did, dids));
+}
+
+/**
  * Remove admin accounts a suite created, and the operator-side records they filed.
  *
  * The same dependency order as `purgeAccountIds`, and the same class of trap: a hold and a
@@ -280,6 +337,10 @@ export async function purgeAdminAccountIds(ids: number[]): Promise<void> {
 			or(inArray(adminAccountEvents.accountId, ids), inArray(adminAccountEvents.actorId, ids)),
 		);
 	await db.delete(adminSessions).where(inArray(adminSessions.accountId, ids));
+	// What the operator decided about others is a `set null` column on a polymorphic log;
+	// a fixture's operator decisions go with the operator, or nothing can find them once
+	// the admin row is deleted.
+	await db.delete(moderationActions).where(inArray(moderationActions.adminActorId, ids));
 	await db.delete(legalHolds).where(inArray(legalHolds.placedBy, ids));
 	await db.delete(dmcaNotices).where(inArray(dmcaNotices.actorId, ids));
 	await db.delete(adminAccounts).where(inArray(adminAccounts.id, ids));
@@ -307,6 +368,10 @@ export async function purgeWorkIds(workIds: number[]): Promise<void> {
 	await purgePurchaseDependents(purchasesHere.map((r) => r.id));
 	await db.delete(purchases).where(inArray(purchases.workId, workIds));
 	await db.delete(mediaQuarantine).where(inArray(mediaQuarantine.workId, workIds));
+	// A notice and an abuse report about a Work outlive it by `set null`, so deleting the
+	// Work first strands them where no account-scoped sweep can name them.
+	await db.delete(dmcaNotices).where(inArray(dmcaNotices.workId, workIds));
+	await db.delete(abuseReports).where(inArray(abuseReports.workId, workIds));
 	await db
 		.delete(moderationReports)
 		.where(

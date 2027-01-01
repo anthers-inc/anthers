@@ -5,7 +5,7 @@
 // to the theme. Purely decorative: every piece is aria-hidden. The leaf midrib
 // geometry is shared with the brand vine generators via `leafD`.
 
-import { leafD } from "@anthers/brand";
+import { leafD } from "@anthers/brand/decor";
 
 type SvgProps = { className?: string };
 

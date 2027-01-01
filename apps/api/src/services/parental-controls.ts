@@ -31,6 +31,7 @@ import {
 import { eq, type SQL, sql } from "drizzle-orm";
 import { creditedSeconds } from "./attention-ranges.js";
 import { hashPassword, verifyPassword } from "./auth.js";
+import { forgetRequestReads, memoizeRequestRead } from "./request-scope.js";
 
 /** Four to eight digits. Anything else is not a pin and is refused before it is hashed. */
 export const PIN_PATTERN = /^\d{4,8}$/;
@@ -60,8 +61,9 @@ function listOrDefault(stored: ParentalList | null | undefined): ParentalList {
  * permitted" are different states — the first cannot be locked out of anything and the second
  * can.
  */
-export async function parentalPolicyFor(userId: number | null): Promise<ParentalPolicy> {
-	if (userId == null) return NO_PARENTAL_CONTROLS;
+const parentalKey = (userId: number) => `parental-policy:${userId}`;
+
+async function loadParentalPolicy(userId: number): Promise<ParentalPolicy> {
 	const [row] = await db
 		.select()
 		.from(parentalControls)
@@ -81,6 +83,16 @@ export async function parentalPolicyFor(userId: number | null): Promise<Parental
 		},
 		languageFilter: row.languageFilter,
 	};
+}
+
+/** Drop the cached read when this request has just written the controls. */
+function forgetParentalPolicy(userId: number): void {
+	forgetRequestReads(parentalKey(userId));
+}
+
+export async function parentalPolicyFor(userId: number | null): Promise<ParentalPolicy> {
+	if (userId == null) return NO_PARENTAL_CONTROLS;
+	return memoizeRequestRead(parentalKey(userId), () => loadParentalPolicy(userId));
 }
 
 /**
@@ -148,6 +160,7 @@ export async function setPin(
 			target: parentalControls.userId,
 			set: { pinHash, updatedAt: new Date() },
 		});
+	forgetParentalPolicy(userId);
 	return { ok: true };
 }
 
@@ -182,6 +195,7 @@ export async function updateParentalControls(
 			updatedAt: new Date(),
 		})
 		.where(eq(parentalControls.userId, userId));
+	forgetParentalPolicy(userId);
 	return parentalPolicyFor(userId);
 }
 
@@ -193,6 +207,7 @@ export async function updateParentalControls(
  */
 export async function clearParentalControls(userId: number): Promise<void> {
 	await db.delete(parentalControls).where(eq(parentalControls.userId, userId));
+	forgetParentalPolicy(userId);
 }
 
 // ── What has been consumed ───────────────────────────────────────────────────
@@ -229,25 +244,36 @@ export async function consumedSeconds(
 	// Ranges split on read: a child consuming two Works at once in two tabs or on two
 	// devices is consuming one second per second of real time, and the caps should see
 	// it that way. Every attention row counts, `public_access` or not (the note above).
-	const total = (from: Date, extra?: ReturnType<typeof eq>) =>
+	const total = (from: Date, extra?: SQL) =>
 		creditedSeconds(userId, from, now, extra ? [extra] : []);
 
 	const today = dayStart(now);
-	const [day, week, month, scoped] = await Promise.all([
+	const typeScope =
+		scope.workType == null
+			? null
+			: sql`${attentionEvents.workId} IN (SELECT ${works.id} FROM ${works} WHERE ${works.type} = ${scope.workType})`;
+	const [day, week, month, creatorDay, typeDay] = await Promise.all([
 		total(today),
 		total(daysAgo(now, 7)),
 		total(daysAgo(now, 30)),
-		// The scoped figure is only ever a *daily* one, because the per-key caps are daily. A
-		// creator scope wins over a type scope when both are given, matching `dailyCapFor`'s
-		// order — the creator rule is the more specific thing a guardian said.
-		scope.creatorId != null ? total(today, eq(attentionEvents.creatorId, scope.creatorId)) : 0,
+		// The two scoped figures are the daily measurements for the two dimensions a guardian
+		// can cap separately: this Work's creator, and this media type across every creator.
+		// Each rule is checked against its own figure by the gate; combining them into one
+		// number would let a video count against a games cap, or leave games across creators
+		// and a deleted creator's Work uncounted.
+		scope.creatorId != null
+			? total(today, eq(attentionEvents.creatorId, scope.creatorId))
+			: Promise.resolve(0),
+		typeScope ? total(today, typeScope) : Promise.resolve(0),
 	]);
 
 	return {
 		day,
 		week,
 		month,
-		scopedDay: scoped,
+		scopedDay: scope.creatorId != null ? creatorDay : (typeDay ?? 0),
+		creatorDay,
+		typeDay,
 	};
 }
 

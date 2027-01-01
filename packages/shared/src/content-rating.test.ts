@@ -26,13 +26,17 @@ import {
 	type MaturityRating,
 	type MaturityRows,
 	maturityLabel,
+	mayContain,
 	normalizeContentNotes,
 	normalizeMaturityRows,
 	notesFromRows,
+	notPublishedRow,
 	RATING_ROWS,
 	ratingFromRows,
+	ratingRowFor,
 	releaseRatingRefusal,
 	requiresAdultVerification,
+	rowReachesCell,
 	rungBelow,
 } from "./content-rating.js";
 
@@ -422,6 +426,7 @@ describe("the light grid, for writing, books, music and other audio", () => {
 			general: "General",
 			mature: "Explicit",
 			adult: "Adult",
+			"not-published": "Not Published",
 		});
 		const rows = normalizeMaturityRows({ ...all("none"), violence: "mature" }, "light");
 		expect(ratingFromRows(rows)).toBe("mature");
@@ -485,5 +490,85 @@ describe("closestRungLevel — the heading click that answers the whole table", 
 				expect(closestRungLevel(row, grid, "mature"), row.note).toBe(expected);
 			}
 		}
+	});
+
+	it("sets the not-published heading on the one row that has the line, and the top rung elsewhere", () => {
+		// ⭐ The fourth column of the standard's tables, read the same way: the sexual content
+		// row reaches it and every other row falls to the top of its own column.
+		const sexual = ratingRowFor("sexual-themes")!;
+		for (const grid of ["visual", "light"] as const) {
+			expect(closestRungLevel(sexual, grid, "not-published")).toBe("not-published");
+		}
+		expect(closestRungLevel(ratingRowFor("violence")!, "visual", "not-published")).toBe("adult");
+		expect(closestRungLevel(ratingRowFor("violence")!, "light", "not-published")).toBe("mature");
+		expect(closestRungLevel(ratingRowFor("language")!, "visual", "not-published")).toBe("general");
+	});
+});
+
+describe("the not-published line", () => {
+	// 🚨 The fourth column of the wiki's *The Rating Standard* tables, transcribed the same way
+	// the rungs are. It is not a rating: a Work whose row is answered there carries none, and a
+	// cell on it is what a correction names to remove a released Work.
+	const all = (level: "none" | "general") =>
+		Object.fromEntries(RATING_ROWS.map((row) => [row.note, level]));
+
+	it("exists on the sexual content row and on no other, on either grid", () => {
+		expect(RATING_ROWS.filter((row) => row.notPublished !== undefined).map((r) => r.note)).toEqual([
+			"sexual-themes",
+		]);
+		expect(ratingRowFor("sexual-themes")?.notPublished).toBe(
+			"Made for the purpose of sexual gratification",
+		);
+	});
+
+	it("keeps the answer on that row and drops it on any other rather than lowering it", () => {
+		for (const grid of ["visual", "light"] as const) {
+			const kept = normalizeMaturityRows(
+				{ ...all("none"), "sexual-themes": "not-published" },
+				grid,
+			);
+			expect(kept["sexual-themes"]).toBe("not-published");
+			// Marking Violence at the line leaves the row unanswered, the same rule as marking
+			// Self-Harm Adult: the row has no such cell to land in.
+			const dropped = normalizeMaturityRows({ ...all("none"), violence: "not-published" }, grid);
+			expect(dropped.violence).toBeUndefined();
+		}
+	});
+
+	it("adds up to no rating, and names the row that put it there", () => {
+		const rows = { ...all("none"), "sexual-themes": "not-published" } as MaturityRows;
+		expect(ratingFromRows(normalizeMaturityRows(rows, "visual"))).toBeNull();
+		expect(isRatingComplete(rows, "visual")).toBe(false);
+		expect(notPublishedRow(rows, "visual")).toBe("sexual-themes");
+		expect(notPublishedRow(rows, "light")).toBe("sexual-themes");
+		// An ordinary complete matrix has no line, and an unanswered row is not one either.
+		expect(notPublishedRow(all("none"), "visual")).toBeNull();
+		expect(notPublishedRow({ violence: "none" }, "visual")).toBeNull();
+		expect(notPublishedRow(null, "visual")).toBeNull();
+	});
+
+	it("reads a raw stored row against the grid it was answered on", () => {
+		// A row the build would drop on this grid cannot be a line: the read normalizes first.
+		expect(notPublishedRow({ violence: "not-published" }, "visual")).toBeNull();
+	});
+
+	it("is a cell only the row that has it reaches", () => {
+		expect(rowReachesCell(ratingRowFor("sexual-themes")!, "visual", "not-published")).toBe(true);
+		expect(rowReachesCell(ratingRowFor("sexual-themes")!, "light", "not-published")).toBe(true);
+		expect(rowReachesCell(ratingRowFor("violence")!, "visual", "not-published")).toBe(false);
+		expect(rowReachesCell(ratingRowFor("violence")!, "light", "not-published")).toBe(false);
+		// And the ordinary cells still answer per grid.
+		expect(rowReachesCell(ratingRowFor("violence")!, "visual", "adult")).toBe(true);
+		expect(rowReachesCell(ratingRowFor("violence")!, "light", "adult")).toBe(false);
+	});
+
+	it("counts as containing the kind of content it is answered about", () => {
+		// A user's filter must not treat a row at the line as *None*.
+		const rows = normalizeMaturityRows(
+			{ ...all("none"), "sexual-themes": "not-published" },
+			"visual",
+		);
+		expect(mayContain(rows, "sexual-themes")).toBe(true);
+		expect(mayContain(rows, "violence")).toBe(false);
 	});
 });

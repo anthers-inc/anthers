@@ -30,7 +30,7 @@ const DESKTOP_ORIGINS = ["tauri://localhost", "http://tauri.localhost"];
  * describing it; the reasoning is in `lib/deployment.ts`.
  *
  * `STUDIO_URL` was here until 2026-08-11, for the Studio's separate subdomain. The Studio
- * is a section of the site now (`/studio`), so it is same-origin and needs no entry — and
+ * is a section of the site now (`/creator`), so it is same-origin and needs no entry — and
  * an allowlist entry for a host that no longer resolves is worse than none, because it
  * reads as intentional.
  */

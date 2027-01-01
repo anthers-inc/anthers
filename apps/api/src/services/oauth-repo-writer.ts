@@ -13,7 +13,7 @@
  * 🚨 **A creator without a grant cannot publish, and this module is not where they hear it.**
  * An identity Anthers can write to is mandatory (Parker, 2026-09-12), so a missing grant is
  * refused before anything is published (`publishingPermissionRefusal`) and warned about before
- * anybody tries (the banner and Studio settings, through `publishingStateFor`). By the time a
+ * anybody tries (the banner and Creator Settings, through `publishingStateFor`). By the time a
  * writer is asked for, the question has already been put to the creator, so `not_granted` is
  * answered here quietly — a job skipping a record it cannot write — rather than as a failure to
  * retry or a log line to page somebody about.
@@ -26,12 +26,13 @@
  */
 import { db } from "@anthers/db";
 import { users } from "@anthers/db/schema";
-import { TokenInvalidError, TokenRevokedError } from "@atproto/oauth-client";
+import { TokenInvalidError, TokenRefreshError, TokenRevokedError } from "@atproto/oauth-client";
 import { eq } from "drizzle-orm";
 import { atprotoWriteRefusal, warnRefusalOnce } from "../lib/atproto-network.js";
 import { getAtprotoClient, grantedScopeFor, recordGrantedScope } from "./atproto-client.js";
 import { type RecordRef, RepoAuthError, type RepoWriter } from "./atproto-repo.js";
 import { missingRepoActions, scopeCoversCollection } from "./atproto-scope.js";
+import { endSessionsForAtprotoDid } from "./auth.js";
 
 /** Why no writer could be made over a creator's own grant. */
 export type NoOauthWriterReason =
@@ -63,7 +64,7 @@ export type OauthWriterResult =
  * caller names every collection it will touch, and a grant missing any of them is `not_granted`.
  *
  * ⚠️ **A revoked grant is forgotten here rather than merely reported.** The column exists to
- * tell the Studio whether publishing is on, so leaving it saying "granted" after the server has
+ * tell the Creator side whether publishing is on, so leaving it saying "granted" after the server has
  * said otherwise would show a creator a working state and give them nothing to press.
  */
 export async function oauthWriterFor(
@@ -89,12 +90,12 @@ export async function oauthWriterFor(
 	try {
 		session = await getAtprotoClient().restore(did);
 	} catch (err) {
-		// 🚨 **Two failures that look alike and mean opposite things.** A revoked or invalid
-		// token is the creator having taken the permission back, which no amount of retrying
+		// 🚨 **Two failures that look alike and mean opposite things.** An expired or revoked
+		// session, or an invalid token, is a grant that is gone, which no amount of retrying
 		// will undo; anything else is somebody's server having a bad moment, and clearing the
 		// grant over one would make an outage look like a withdrawal.
-		if (err instanceof TokenRevokedError || err instanceof TokenInvalidError) {
-			await recordGrantedScope(did, null);
+		if (isLostSessionError(err)) {
+			await forgetLostSession(did);
 			return { writer: null, reason: "grant_lost" };
 		}
 		console.error(
@@ -146,6 +147,38 @@ export async function oauthWriterFor(
 	return { writer: writerOver(session) };
 }
 
+/**
+ * Whether an error from restoring a session means the stored grant is gone.
+ *
+ * 🚨 **`TokenRefreshError` belongs here even though its name sounds transient.** The SDK
+ * raises it when the authorization server refuses a refresh with `invalid_grant` — a session
+ * past its maximum lifespan ("Session expired"), a refresh token past its inactivity window,
+ * or a grant the user revoked — and deletes the stored session before throwing. Treating it
+ * as a server having a bad moment would log an expected ending as a failed recheck and leave
+ * a dead grant on file where the SDK has already removed the session.
+ */
+function isLostSessionError(err: unknown): boolean {
+	return (
+		err instanceof TokenRefreshError ||
+		err instanceof TokenRevokedError ||
+		err instanceof TokenInvalidError
+	);
+}
+
+/**
+ * Forget a grant whose OAuth session is gone and sign the person out of Anthers.
+ *
+ * ⭐ **The natural re-authentication path is the login flow, not the permission banner.** The
+ * banner reads as an unexpected failure, while being signed out sends the next browser
+ * visit through OAuth again and gives the grant back in the same round trip. All sessions
+ * for the account end because the one OAuth session is shared across its browsers and
+ * desktop bearer tokens, and any of them would otherwise land on the same stale state.
+ */
+async function forgetLostSession(did: string): Promise<void> {
+	await recordGrantedScope(did, null);
+	await endSessionsForAtprotoDid(did);
+}
+
 /** How long one grant's answer stands before `recheckPublishingGrant` asks again. */
 export const GRANT_RECHECK_MS = 15 * 60 * 1000;
 
@@ -189,9 +222,12 @@ export async function recheckPublishingGrant(did: string, now = Date.now()): Pro
 		if (granted !== undefined) await recordGrantedScope(did, granted);
 		return false;
 	} catch (err) {
-		if (err instanceof TokenRevokedError || err instanceof TokenInvalidError) {
-			await recordGrantedScope(did, null);
-			console.log(`[oauth-repo-writer] ${did}: the grant is gone, so publishing is off`);
+		if (isLostSessionError(err)) {
+			await forgetLostSession(did);
+			const detail = err instanceof Error && err.message ? `: ${err.message}` : "";
+			console.log(
+				`[oauth-repo-writer] ${did}: the session is gone${detail}, signing the account out`,
+			);
 			return true;
 		}
 		console.warn(
@@ -233,10 +269,13 @@ function writerOver(session: {
 	const did = session.did;
 
 	const call = async (method: string, body: object): Promise<XrpcBody> => {
+		// The SDK's `fetchHandler` sets no timeout on the repository request itself. Without one a
+		// PDS that accepts the connection and never answers holds a worker lane until job expiry.
 		const res = await session.fetchHandler(`/xrpc/${method}`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify(body),
+			signal: AbortSignal.timeout(15_000),
 		});
 		const parsed = ((await res.json().catch(() => null)) ?? {}) as XrpcBody;
 		if (res.ok) return parsed;

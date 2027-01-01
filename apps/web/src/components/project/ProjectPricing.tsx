@@ -29,10 +29,12 @@ import { Link, useLocation } from "@anthers/web-shared/router";
 import { client } from "@anthers/web-shared/rpc";
 import type { AccessResult } from "@anthers/web-shared/types";
 import { UserCircleIcon } from "@heroicons/react/24/outline";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import AddToCart from "../cart/AddToCart";
 import BuyNow from "../cart/BuyNow";
-import PhysicalStorePanel from "../work/PhysicalStorePanel";
+
+// Only physical goods render the store panel; its pickers and variants wait for that case.
+const PhysicalStorePanel = lazy(() => import("../work/PhysicalStorePanel"));
 
 interface ProjectPricingProps {
 	workId: number;
@@ -98,7 +100,8 @@ function SignInToBuy({ back }: { back: string }) {
 			    quote that itemizes them is the authenticated read this card cannot make.
 			    What is true without it is still worth saying. */}
 			<p className="mt-3 text-xs leading-relaxed text-base-content/50">
-				The listed price includes the at-cost card processing fee. Sales tax is added at checkout.
+				The listed price includes at-cost payment processing: card processing and, where Stripe Tax
+				calculates sales tax, its 0.5% tax-calculation fee. Sales tax is added at checkout.
 			</p>
 		</div>
 	);
@@ -174,14 +177,18 @@ export default function ProjectPricing({
 	// signed out, and the panel is where the buying happens.
 	if (workType === "physical") {
 		return (
-			<PhysicalStorePanel
-				slug={slug}
-				workId={workId}
-				title={title}
-				creatorHandle={creatorHandle}
-				thumbnail={thumbnail}
-				owner={owner}
-			/>
+			<Suspense
+				fallback={<div className="card bg-base-200 border border-base-300 h-full min-h-48" />}
+			>
+				<PhysicalStorePanel
+					slug={slug}
+					workId={workId}
+					title={title}
+					creatorHandle={creatorHandle}
+					thumbnail={thumbnail}
+					owner={owner}
+				/>
+			</Suspense>
 		);
 	}
 
@@ -260,7 +267,8 @@ export default function ProjectPricing({
 							<dl className="w-full rounded-lg bg-base-100 p-3 text-sm space-y-1.5">
 								<div className="flex justify-between text-base-content/60">
 									<dt>
-										Card processing <span className="text-xs">at cost</span>
+										Card processing{" "}
+										<span className="text-xs">at cost; tax service where it applies</span>
 									</dt>
 									<dd className="tabular-nums">−${quote.processingFee}</dd>
 								</div>

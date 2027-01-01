@@ -12,9 +12,9 @@
  *   GET    /me/feed                 — posts AND releases from the account's network (follows,
  *                                     Badge subscriptions, and the creators behind saved or
  *                                     purchased content), plus your own;
- *                                     `?network_source=following|subscribed|saved` narrows it,
- *                                     and `?scope=global` widens it to every creator for
- *                                     Discovery
+ *                                     `?network_source=following|subscribed|saved|subscriptions`
+ *                                     narrows it, and `?scope=global` widens it to every
+ *                                     creator for Discovery
  *   GET    /me/blocks               — who the current user has blocked
  *   GET    /me/hidden               — the Works and creators this account hides from Discovery
  *   POST   /me/hidden/works/:id     — hide one Work from the stream (a preference, not a block)
@@ -82,10 +82,19 @@ import {
 	SAVED_RECIPE_LABEL_MAX,
 	SAVED_RECIPE_LIMIT,
 	sameRecipe,
+	shuffleEntries,
 } from "@anthers/shared/discovery";
 import { imageCropSchema } from "@anthers/shared/image-frame";
 import { normalizeKeyboardShortcuts } from "@anthers/shared/keybindings";
 import { NO_PARENTAL_CONTROLS } from "@anthers/shared/parental-controls";
+import {
+	normalizeProfileLayout,
+	PROFILE_TEXT_MAX_LENGTH,
+	type ProfileLayoutDocument,
+	type ProfileLayoutInputDocument,
+	profileLayoutInputSchema,
+	resolveProfileLayoutInput,
+} from "@anthers/shared/profile-layout";
 import {
 	isRightsRequestKind,
 	RIGHTS_DETAILS_MAX,
@@ -101,12 +110,19 @@ import { deleteCookie } from "hono/cookie";
 import { z } from "zod";
 import { deploymentOrigin } from "../lib/deployment.js";
 import { accountByHandle, embedCreator, resolveHandle } from "../lib/handles.js";
+import {
+	encodeCursor,
+	readCursor,
+	readLimit,
+	readTimeCursor,
+	timeCursor,
+} from "../lib/pagination.js";
 import { displayPostTitles, mentionableWorks } from "../lib/post-title-mentions.js";
 import { PG_WORK_URL_PATTERN, workPublicIdsFromBody } from "../lib/post-work-links.js";
 import { getOptionalUserId, requireAuth } from "../middleware/auth.js";
 import { invalidBody } from "../middleware/validate.js";
 import { type AccessibleWork, buildAccessContext, resolveAccessSync } from "../services/access.js";
-import { buildAccountExport } from "../services/account-data.js";
+import { type AccountExport, buildAccountExport } from "../services/account-data.js";
 import {
 	cancelDeletion,
 	DELETION_GRACE_DAYS,
@@ -150,6 +166,7 @@ import {
 import { composeCreatorCard } from "../services/creator-card.js";
 import { isCreator, isCreatorWhere } from "../services/creator-standing.js";
 import { discordConfigured, syncAccountRoles } from "../services/discord.js";
+import { consumeExportLink, requestExportLink } from "../services/export-links.js";
 import { ensureFollow } from "../services/follows.js";
 import {
 	DELIVERY_GROUPS,
@@ -173,7 +190,7 @@ import {
 	updateParentalControls,
 } from "../services/parental-controls.js";
 import { payoutStanding } from "../services/payouts.js";
-import { postContentExcerpt } from "../services/post-markdown.js";
+import { normalizeStoredMarkdown, postContentExcerpt } from "../services/post-markdown.js";
 import { projectOwnedBy } from "../services/project-owners.js";
 import { releasesByWorkId } from "../services/project-releases.js";
 import { checkRate, clearRate, clientIp, limitResponse } from "../services/rate-limit.js";
@@ -239,6 +256,10 @@ function serializePublicUser(
 		bannerImage: user.bannerImage,
 		websiteUrl: user.websiteUrl,
 		location: user.location,
+		// The stored layout normalized to the current format; null (or a row from before
+		// layouts existed) reads as the default page, so a visitor always receives a
+		// renderable document rather than a version check of their own.
+		profileLayout: normalizeProfileLayout(user.profileLayout),
 		atprotoDid: user.atprotoDid,
 		createdAt: user.createdAt,
 		followerCount: extra.followerCount,
@@ -294,6 +315,7 @@ async function serializePrivateUser(user: typeof users.$inferSelect) {
 		bannerImageCrop: user.bannerImageCrop,
 		websiteUrl: user.websiteUrl,
 		location: user.location,
+		profileLayout: normalizeProfileLayout(user.profileLayout),
 		emailVerified: user.emailVerified,
 		themePreference: prefs?.themePreference ?? null,
 		// The starting tab rides the payload like the theme: the shell reads it before any
@@ -331,7 +353,7 @@ async function serializePrivateUser(user: typeof users.$inferSelect) {
 		// The resolved per-group modes (never the raw map — the wildcard is an authoring
 		// convenience, and the client rendering every group needs every group ANSWERED).
 		notificationDelivery: resolveDeliveryModes(prefs?.notificationDelivery ?? null),
-		// The creator transaction emails, likewise resolved: the Studio's Communications
+		// The creator transaction emails, likewise resolved: the Creator side's Communications
 		// table renders a control per kind, so every kind arrives answered.
 		creatorEmailDelivery: resolvedCreatorEmailDelivery(prefs?.creatorEmailDelivery ?? null),
 		// Present so the Settings page can show whether the one-click links are live, but
@@ -547,6 +569,34 @@ const dismissChecklistSchema = z.object({
 	checklist: z.enum(["reader", "creator"]),
 });
 
+/**
+ * Normalize a page layout at the write boundary.
+ *
+ * Every Text block's markdown goes through the post body's own sanitize-and-round-trip
+ * boundary, so a pasted preset cannot smuggle markup the post allowlist refuses; the
+ * layout is then re-validated so an over-long body or malformed background is refused
+ * rather than stored.
+ */
+function normalizeProfileLayoutForWrite(
+	layout: ProfileLayoutInputDocument,
+): { ok: true; layout: ProfileLayoutDocument } | { ok: false; error: string } {
+	const blocks = layout.blocks.map((block) => {
+		if (block.type !== "text") return block;
+		return { ...block, body: normalizeStoredMarkdown(block.body) };
+	});
+	const resolved = resolveProfileLayoutInput({ ...layout, blocks });
+	if (!resolved.ok) return resolved;
+	for (const block of resolved.layout.blocks) {
+		if (block.type === "text" && block.body.length > PROFILE_TEXT_MAX_LENGTH) {
+			return {
+				ok: false,
+				error: `A Text block can hold at most ${PROFILE_TEXT_MAX_LENGTH.toLocaleString("en-US")} characters.`,
+			};
+		}
+	}
+	return { ok: true, layout: resolved.layout };
+}
+
 const updateProfileSchema = z.object({
 	displayName: z.string().max(150).optional(),
 	bio: z.string().max(5000).optional(),
@@ -561,6 +611,12 @@ const updateProfileSchema = z.object({
 	bannerImageCrop: imageCropSchema.nullable().optional(),
 	websiteUrl: z.string().max(500).optional(),
 	location: z.string().max(100).optional(),
+	/**
+	 * The creator page layout, written whole. The shared schema is strict and bounded:
+	 * a preset-shaped document cannot smuggle CSS, HTML or an unknown block type into
+	 * the stored page.
+	 */
+	profileLayout: profileLayoutInputSchema.optional(),
 	themePreference: z.enum(THEME_VALUES).optional(),
 	/**
 	 * The tab a signed-in session opens on, one of the nav's ids. Null (never answered)
@@ -696,6 +752,30 @@ async function pinAccepted(userId: number): Promise<void> {
 	await clearRate("parental-pin-account", String(userId));
 }
 
+/**
+ * The signed-out export link request's body. One address, because the account's own verified
+ * address on file is the only destination a link may go to — there is no second field to aim it
+ * somewhere else, and an unknown key is stripped by the schema rather than passed on.
+ */
+const exportLinkRequestSchema = z.object({
+	email: z.string().trim().email().max(254),
+});
+
+/**
+ * The export download response, shared by the session route and the signed-out link route so
+ * the two can never serve a different file, filename or cache rule for the same bundle.
+ */
+function serveAccountExport(c: Context, data: AccountExport) {
+	const handle = (data.profile as { handle: string }).handle;
+	const stamp = new Date().toISOString().slice(0, 10);
+	c.header("Content-Type", "application/json; charset=utf-8");
+	c.header("Content-Disposition", `attachment; filename="anthers-export-${handle}-${stamp}.json"`);
+	// Never cached: it is personal data, and a shared or proxy cache holding it is
+	// the failure this header exists for.
+	c.header("Cache-Control", "no-store");
+	return c.body(JSON.stringify(data, null, 2));
+}
+
 // ─── Routes ──────────────────────────────────────────────────────────────────
 
 const accountRoutes = new Hono()
@@ -759,6 +839,19 @@ const accountRoutes = new Hono()
 					return c.json(FOREIGN_FILE_REFUSAL, 400);
 				}
 			}
+		}
+
+		// The layout is normalized before anything writes: Text blocks pass the post
+		// sanitizer, and a background image must be an upload this account owns.
+		let profileLayoutUpdate: ProfileLayoutDocument | undefined;
+		if (data.profileLayout !== undefined) {
+			const normalized = normalizeProfileLayoutForWrite(data.profileLayout);
+			if (!normalized.ok) return c.json({ error: normalized.error }, 400);
+			const backgroundImage = normalized.layout.background.image;
+			if (backgroundImage && !(await isOwnStorageRef(backgroundImage, sessionUser.id))) {
+				return c.json(FOREIGN_FILE_REFUSAL, 400);
+			}
+			profileLayoutUpdate = normalized.layout;
 		}
 
 		// The theme and notification-delivery preferences are `user_preferences` writes now
@@ -857,6 +950,7 @@ const accountRoutes = new Hono()
 		if (data.bannerImageCrop !== undefined) updates.bannerImageCrop = data.bannerImageCrop;
 		if (data.websiteUrl !== undefined) updates.websiteUrl = data.websiteUrl;
 		if (data.location !== undefined) updates.location = data.location;
+		if (profileLayoutUpdate !== undefined) updates.profileLayout = profileLayoutUpdate;
 
 		if (Object.keys(updates).length === 0) {
 			if (Object.keys(prefUpdates).length === 0) {
@@ -1099,6 +1193,28 @@ const accountRoutes = new Hono()
 		// what it got before this parameter existed.
 		const mix = asRecipeMix(c.req.query("mix"), scope === "global" ? "spread" : "straight");
 
+		const parsedCursor = readCursor(c.req.query("cursor"));
+		const limit = readLimit(c.req.query("limit"));
+		if (parsedCursor === "invalid") return c.json({ error: "Invalid cursor." }, 400);
+		if (limit === null) return c.json({ error: "limit must be a positive integer." }, 400);
+		let feedCursor: { at: string; kind: "post" | "release"; id: number } | null = null;
+		if (parsedCursor) {
+			const at =
+				typeof parsedCursor.at === "string" && !Number.isNaN(new Date(parsedCursor.at).getTime())
+					? new Date(parsedCursor.at).toISOString()
+					: null;
+			const kind =
+				parsedCursor.k === "post" || parsedCursor.k === "release" ? parsedCursor.k : null;
+			const id =
+				typeof parsedCursor.id === "number" &&
+				Number.isInteger(parsedCursor.id) &&
+				parsedCursor.id > 0
+					? parsedCursor.id
+					: null;
+			if (!at || !kind || id === null) return c.json({ error: "Invalid cursor." }, 400);
+			feedCursor = { at, kind, id };
+		}
+
 		// The feed's sources (2026-10-19): the creators this account follows, the
 		// creators whose Badge it holds, and the creators behind the posts and Works it
 		// saved or purchased. A creator who reaches the feed by more than one route is
@@ -1112,16 +1228,17 @@ const accountRoutes = new Hono()
 		// follows-only list carried. The global Ticker has no list at all, so the two
 		// queries below carry the row filters as well.
 		//
-		// `network_source` narrows the tab to one route in: `following`, `subscribed`, or
-		// `saved` (saved posts and Works, plus purchased Works). The default is `all`,
-		// which is the network the tab's subtitle describes. A creator's own content joins
-		// the default and follows-only streams, as it always has; a narrowed source is
-		// about other people.
+		// `network_source` narrows the stream to one route in: `following`, `subscribed`,
+		// `saved` (saved posts and Works, plus purchased Works), or `subscriptions`
+		// (following plus subscribed). The default is `all`, which is the network the
+		// tab's subtitle describes. A creator's own content joins the default and
+		// follows-only streams, as it always has; a narrowed source is about other people.
 		const networkSourceParam = c.req.query("network_source");
-		const networkSource: "all" | "following" | "subscribed" | "saved" =
+		const networkSource: "all" | "following" | "subscribed" | "saved" | "subscriptions" =
 			networkSourceParam === "following" ||
 			networkSourceParam === "subscribed" ||
-			networkSourceParam === "saved"
+			networkSourceParam === "saved" ||
+			networkSourceParam === "subscriptions"
 				? networkSourceParam
 				: "all";
 
@@ -1222,7 +1339,9 @@ const accountRoutes = new Hono()
 						? subscribedIds
 						: networkSource === "saved"
 							? savedIds
-							: [...new Set([...followedIds, ...subscribedIds, ...savedIds])];
+							: networkSource === "subscriptions"
+								? [...new Set([...followedIds, ...subscribedIds])]
+								: [...new Set([...followedIds, ...subscribedIds, ...savedIds])];
 
 			const includeOwn = networkSource === "all" || networkSource === "following";
 			creatorIds = includeOwn ? [...selected, sessionUser.id] : selected;
@@ -1277,6 +1396,11 @@ const accountRoutes = new Hono()
 			adultVisibility(sessionUser.id),
 			parentalVisibility(sessionUser.id),
 		]);
+
+		// The shared timestamp sort key, at the millisecond precision a JS Date carries so
+		// a cursor built from the last entry compares exactly against stored microseconds.
+		const postTimeMs = sql`date_trunc('milliseconds', COALESCE(${posts.publishedAt}, ${posts.createdAt}))`;
+		const workTimeMs = sql`date_trunc('milliseconds', COALESCE(${works.releasedAt}, ${works.createdAt}))`;
 
 		const feedPosts =
 			kind === "releases"
@@ -1335,10 +1459,20 @@ const accountRoutes = new Hono()
 											)`,
 										]
 									: []),
+								// Entries older than the page boundary. Posts sort before releases on a
+								// shared timestamp, so a release boundary skips same-time posts while a
+								// post boundary keeps posts only strictly older on the timestamp.
+								...(feedCursor
+									? [
+											feedCursor.kind === "post"
+												? sql`(${postTimeMs} < ${feedCursor.at}::timestamptz OR (${postTimeMs} = ${feedCursor.at}::timestamptz AND ${posts.id} < ${feedCursor.id}))`
+												: sql`${postTimeMs} < ${feedCursor.at}::timestamptz`,
+										]
+									: []),
 							),
 						)
-						.orderBy(sql`COALESCE(${posts.publishedAt}, ${posts.createdAt}) DESC`)
-						.limit(50);
+						.orderBy(desc(postTimeMs), desc(posts.id))
+						.limit(limit + 1);
 
 		const feedWorks =
 			kind === "posts"
@@ -1369,6 +1503,9 @@ const accountRoutes = new Hono()
 									creatorId: works.creatorId,
 								}),
 								eq(works.visibility, "released"),
+								// A Work removed at the rating standard's not-published line is out
+								// of every listing, the feed included.
+								isNull(works.notPublishedAt),
 								// The feed is a listing, and a release by a followed creator is
 								// no exception to the invisibility rule — following somebody is
 								// not the opt-in, and it is not a reason to be shown a rung the
@@ -1392,10 +1529,20 @@ const accountRoutes = new Hono()
 											]),
 										]
 									: []),
+								// Entries older than the page boundary. Releases sort after posts on a
+								// shared timestamp, so a post boundary keeps same-time releases while a
+								// release boundary keeps only strictly older releases/id ties.
+								...(feedCursor
+									? [
+											feedCursor.kind === "release"
+												? sql`(${workTimeMs} < ${feedCursor.at}::timestamptz OR (${workTimeMs} = ${feedCursor.at}::timestamptz AND ${works.id} < ${feedCursor.id}))`
+												: sql`${workTimeMs} <= ${feedCursor.at}::timestamptz`,
+										]
+									: []),
 							),
 						)
-						.orderBy(sql`COALESCE(${works.releasedAt}, ${works.createdAt}) DESC`)
-						.limit(50);
+						.orderBy(desc(workTimeMs), desc(works.id))
+						.limit(limit + 1);
 
 		// Resolve every stored cover before it becomes a card. A thumbnail column holds
 		// either a URL or, in older rows (the physical listing used to copy its cover's
@@ -1576,50 +1723,94 @@ const accountRoutes = new Hono()
 		];
 
 		// The chronological order every feed shares, before Discovery's own mixing pass.
-		const newestFirst = entries
-			.sort((a, b) => b.at.localeCompare(a.at))
-			// The viewer's ACCESS filter, over the verdicts resolved above — this
-			// account's own standing over the deliverable, in the ACCESS section's
-			// language: it can open it (the free verdict, its own work, a past
-			// purchase), or a physical Work it bought once; a store-page verdict never
-			// says canAccess, so the receipt is what counts there. A post is accessible
-			// by construction, so it rides "unlocked" and drops from "locked". Applied
-			// before the cap, so a filtered page is a page of matches rather than 50
-			// with the matches among them.
-			.filter((e) => {
-				if (!accessFilter) return true;
-				if (e.kind === "post") return accessFilter === "unlocked";
-				const unlocked =
-					e.access?.canAccess ||
-					(e.type === "physical" && (accessCtx?.purchasedWorkIds.has(e.id) ?? false));
-				return accessFilter === "unlocked" ? unlocked : !unlocked;
-			});
+		// Kind and id break a shared timestamp so the keyset cursor walks ties deterministically.
+		const ordered = entries.sort((a, b) => {
+			const byTime = b.at.localeCompare(a.at);
+			if (byTime !== 0) return byTime;
+			if (a.kind !== b.kind) return a.kind === "post" ? -1 : 1;
+			return b.id - a.id;
+		});
+		// The viewer's ACCESS filter, over the verdicts resolved above — this
+		// account's own standing over the deliverable, in the ACCESS section's
+		// language: it can open it (the free verdict, its own work, a past
+		// purchase), or a physical Work it bought once; a store-page verdict never
+		// says canAccess, so the receipt is what counts there. A post is accessible
+		// by construction, so it rides "unlocked" and drops from "locked". Applied
+		// before the page boundary, and the boundary still walks every candidate.
+		const newestFirst = ordered.filter((e) => {
+			if (!accessFilter) return true;
+			if (e.kind === "post") return accessFilter === "unlocked";
+			const unlocked =
+				e.access?.canAccess ||
+				(e.type === "physical" && (accessCtx?.purchasedWorkIds.has(e.id) ?? false));
+			return accessFilter === "unlocked" ? unlocked : !unlocked;
+		});
 
-		// 🚨 **Discovery's mix is a recipe value, and it runs before the cap.** Strictly
-		// newest-first hands the page to whoever posts most: one creator's run of ten
-		// fills a quarter of a 4-column grid. `spread` gives every creator one card
+		// 🚨 **Discovery's mix is a recipe value, applied to the chronological page.**
+		// Strictly newest-first hands the page to whoever posts most: one creator's run of
+		// ten fills a quarter of a 4-column grid. `spread` gives every creator one card
 		// before anyone gets a second — the first round is one per creator, then the
 		// next — and because the input was newest-first, it reads as "the newest of
 		// everyone, then the next of everyone" rather than as a re-ranking. `straight`
 		// is the recipe with no mixing pass, and the network feed's own default, because
-		// that feed is a record of what the people you chose did.
+		// that feed is a record of what the people you chose did. `shuffle` is True
+		// Shuffle: the page in a random order, with no ranking claim.
+		const pageEntries = newestFirst.slice(0, limit);
+		const rawHasMore = feedPosts.length > limit || feedWorks.length > limit;
+		const hasMore = newestFirst.length > limit || rawHasMore;
+		const boundary =
+			pageEntries[pageEntries.length - 1] ??
+			newestFirst[newestFirst.length - 1] ??
+			ordered[ordered.length - 1] ??
+			null;
+		const nextCursor =
+			hasMore && boundary
+				? encodeCursor({ at: boundary.at, k: boundary.kind, id: boundary.id })
+				: null;
 		const mixed =
-			mix === "spread" ? interleaveByAuthor(newestFirst, (e) => e.creatorId) : newestFirst;
-		const capped = mixed.slice(0, 50);
+			mix === "spread"
+				? interleaveByAuthor(pageEntries, (e) => e.creatorId)
+				: mix === "shuffle"
+					? shuffleEntries(pageEntries)
+					: pageEntries;
 
 		return c.json({
-			entries: capped,
+			entries: mixed,
 			// `posts` kept as the posts-only projection so an older client keeps working
 			// rather than rendering an empty feed against a key it doesn't know.
-			posts: capped.filter((e) => e.kind === "post"),
+			posts: mixed.filter((e) => e.kind === "post"),
+			nextCursor,
 		});
 	})
 
 	// ── Creator List ─────────────────────────────────────────────────────────
 	.get("/creators", async (c) => {
 		const currentUserId = await getOptionalUserId(c);
+		const parsedCursor = readCursor(c.req.query("cursor"));
+		const limit = readLimit(c.req.query("limit"));
+		const cursor = readTimeCursor(parsedCursor === "invalid" ? null : parsedCursor);
+		if (parsedCursor === "invalid" || cursor === "invalid") {
+			return c.json({ error: "Invalid cursor." }, 400);
+		}
+		if (limit === null) return c.json({ error: "limit must be a positive integer." }, 400);
 
-		const creatorList = await db
+		const conditions: (SQL | undefined)[] = [
+			isCreatorWhere(users.id),
+			notBlockedBy(currentUserId, users.id),
+			notSuspendedAccount(users.id),
+			// The automated-test account stays off Discover — hidden by handle,
+			// while its own profile keeps answering a direct link.
+			notTestAccount(users.id),
+		];
+		const createdMs = sql`date_trunc('milliseconds', ${users.createdAt})`;
+		if (cursor) {
+			const at = cursor.at.toISOString();
+			conditions.push(
+				sql`(${createdMs} < ${at}::timestamptz OR (${createdMs} = ${at}::timestamptz AND ${users.id} < ${cursor.id}))`,
+			);
+		}
+
+		const fetched = await db
 			.select({
 				user: users,
 				followerCount:
@@ -1649,16 +1840,14 @@ const accountRoutes = new Hono()
 			// Discover's people half. A blocked creator is absent from the listing entirely,
 			// in both directions — this is the surface where two users are most likely to
 			// run into each other without going looking.
-			.where(
-				and(
-					isCreatorWhere(users.id),
-					notBlockedBy(currentUserId, users.id),
-					notSuspendedAccount(users.id),
-					// The automated-test account stays off Discover — hidden by handle,
-					// while its own profile keeps answering a direct link.
-					notTestAccount(users.id),
-				),
-			);
+			.where(and(...conditions))
+			.orderBy(desc(createdMs), desc(users.id))
+			.limit(limit + 1);
+		const hasMore = fetched.length > limit;
+		const creatorList = hasMore ? fetched.slice(0, limit) : fetched;
+		const lastRow = creatorList[creatorList.length - 1];
+		const nextCursor =
+			hasMore && lastRow ? timeCursor(lastRow.user.createdAt, lastRow.user.id) : null;
 
 		// ⭐ The ladders ride the listing (2026-10-17), because the signup finder's chips are
 		// the rungs a creator actually set: a card that said "Back" billed a fixed entry
@@ -1712,6 +1901,7 @@ const accountRoutes = new Hono()
 					badges: laddersByCreator.get(row.user.id) ?? [],
 				}),
 			),
+			nextCursor,
 		});
 	})
 
@@ -1731,7 +1921,7 @@ const accountRoutes = new Hono()
 	//
 	// ⚠️ **Query-only, bounded, and rate-limited**, because a handle-prefix look-up table is
 	// exactly the shape a scraper would walk. Matched against a signed-in session (credits
-	// are written in the Studio, so there is no signed-out use) and capped at ten.
+	// are written on the Creator side, so there is no signed-out use) and capped at ten.
 	//
 	// ⭐ **Blocked pairs are filtered in the query, not checked after** — one account must
 	// never be offered another as a suggestion, either direction, per the two-users-meet
@@ -1858,12 +2048,9 @@ const accountRoutes = new Hono()
 			displayName: account.displayName,
 			handle: currentHandle,
 			bio: account.bio,
-			// A creator with neither picture has nothing for a composed card to show that the
-			// site's own card does not, so the neutral card stays the honest answer.
-			image:
-				account.avatar || account.bannerImage
-					? cardImageUrl(c.req.url, currentHandle, account.avatar || null)
-					: null,
+			// The composed card carries the profile's words as well as its pictures, so even a
+			// creator who set neither picture has a card that is theirs rather than the site's.
+			image: cardImageUrl(c.req.url, currentHandle, account.avatar || null),
 		});
 		return c.json({
 			preview: {
@@ -1958,9 +2145,22 @@ const accountRoutes = new Hono()
 			url ? await storage.read(urlToKey(url)) : null;
 
 		try {
+			const [followerRow] = await db
+				.select({ count: sql<number>`count(*)::int` })
+				.from(follows)
+				.where(eq(follows.creatorId, account.id));
 			const bytes = await composeCreatorCard({
 				banner: await read(account.bannerImage || null),
 				portrait: await read(account.avatar || null),
+				profile: {
+					displayName: account.displayName,
+					handle: account.atprotoHandle ?? handle,
+					bio: account.bio,
+					websiteUrl: account.websiteUrl,
+					location: account.location,
+					followerCount: Number(followerRow?.count ?? 0),
+					memberSince: account.createdAt,
+				},
 			});
 			return c.body(new Uint8Array(bytes), 200, {
 				"Content-Type": "image/png",
@@ -2358,7 +2558,7 @@ const accountRoutes = new Hono()
 	// ── The onboarding checklists ────────────────────────────────────────────
 	//
 	// What an account has done, for the user's checklist on Discovery and the creator's
-	// follow-up on the Studio's Works page. Read-only, and the rows derive from it rather
+	// follow-up on the Creator side's Works page. Read-only, and the rows derive from it rather
 	// than from a click, so a checklist cannot claim something is done before it is.
 	.get("/me/onboarding", requireAuth, async (c) => {
 		return c.json(await onboardingFactsFor(c.get("user").id));
@@ -2699,16 +2899,72 @@ const accountRoutes = new Hono()
 		// Served as a download rather than an inline body: this is the one document
 		// containing everything about a person, and a browser rendering it in a tab is
 		// a thing that ends up in shared screenshots and back-button history.
-		const stamp = new Date().toISOString().slice(0, 10);
-		c.header("Content-Type", "application/json; charset=utf-8");
-		c.header(
-			"Content-Disposition",
-			`attachment; filename="anthers-export-${sessionUser.handle}-${stamp}.json"`,
+		return serveAccountExport(c, data);
+	})
+
+	// ── Export without a session ─────────────────────────────────────────────
+	// Suspension destroys every session, so the route above is unreachable for exactly the
+	// person whose data right still stands. The signed-out path is a short-lived, single-use
+	// link mailed to the account's own verified address — the rules and the whole argument
+	// live in `services/export-links.ts`.
+	//
+	// The caller has no session, so this is an unauthenticated write surface and joins the
+	// limiter under its own door. 10/hour/IP matches the other emailed-token send doors: far
+	// above a person who mistyped an address or needed a new link, far below a script.
+	//
+	// 🚨 **Always the same 200 and the same body**, for an unknown address, an unverified one,
+	// a suspended one, or a throttled repeat. The endpoint must answer "is this address an
+	// Anthers account, and is it suspended?" with silence. A send failure is swallowed on the
+	// same reasoning `/auth/signup/start` gives; nothing about the outcome reaches the caller.
+	.post("/export/link", zValidator("json", exportLinkRequestSchema, invalidBody), async (c) => {
+		const limited = await checkRate("export-link-request", clientIp(c.req.raw.headers), 10, 3600);
+		if (!limited.ok) return limitResponse(limited);
+		try {
+			await requestExportLink(c.req.valid("json").email);
+		} catch (err) {
+			console.error("[export/link] failed to issue an export link:", err);
+		}
+		return c.json({ success: true });
+	})
+
+	// The emailed link's target. Deliberately NOT requireAuth: a click from a mail client
+	// carries no session cookie, and for a suspended account there is no session to carry.
+	//
+	// Like the unsubscribe link, this is an unauthenticated token-addressed read whose
+	// responses distinguish a hit from a miss, so it joins the limiter under its own door —
+	// the token is 256 bits and unguessable, and the limiter is what keeps a guess loop from
+	// turning the difference into an oracle.
+	//
+	// The bundle is the signed-in export's own document, byte-shape and headers included, via
+	// the single `buildAccountExport` builder. A legal hold is the one refusal; it is checked
+	// on the proof the link carries, never on the request that mailed it.
+	.get("/export/:token", async (c) => {
+		const limited = await checkRate("export-link-consume", clientIp(c.req.raw.headers), 30, 3600);
+		if (!limited.ok) return limitResponse(limited);
+		const result = await consumeExportLink(c.req.param("token"));
+		if (result.status === "ok") return serveAccountExport(c, result.data);
+		if (result.reason === "legal_hold") {
+			const named = result.holds.map((hold) => `hold #${hold.id}: ${hold.reason}`).join("; ");
+			return c.json(
+				{
+					error: `Your account is under a legal hold (${named}), so your export cannot be produced while it is in place.`,
+					code: "legal_hold",
+					holds: result.holds.map((hold) => ({
+						id: hold.id,
+						reason: hold.reason,
+						placedAt: hold.placedAt.toISOString(),
+						expiresAt: hold.expiresAt?.toISOString() ?? null,
+					})),
+				},
+				409,
+			);
+		}
+		return c.json(
+			{
+				error: "This export link is invalid, expired, or has already been used. Request a new one.",
+			},
+			404,
 		);
-		// Never cached: it is personal data, and a shared or proxy cache holding it is
-		// the failure this header exists for.
-		c.header("Cache-Control", "no-store");
-		return c.body(JSON.stringify(data, null, 2));
 	})
 
 	// The AT Protocol half: the public repository, every space, and the files in them. Separate

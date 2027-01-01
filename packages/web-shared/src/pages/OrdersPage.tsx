@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Studio Orders — the creator's packing list for physical goods.
+ * Creator Orders — the creator's packing list for physical goods.
  *
  * 🚨 **This is the only surface where a creator learns an order exists.** A sale opens a
  * shipment silently at completion; without this page the goods lane sells into nothing, and
@@ -17,9 +17,9 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
+import { creatorUrl } from "../lib/creator";
 import { Link } from "../lib/router";
 import { client } from "../lib/rpc";
-import { studioUrl } from "../lib/studio";
 
 interface OrderAddress {
 	line1: string | null;
@@ -197,7 +197,7 @@ export default function OrdersPage() {
 	}, [load]);
 
 	return (
-		<div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8">
+		<div className="mx-auto flex w-full min-w-0 max-w-[1600px] flex-col gap-6 px-4 py-8 sm:px-6">
 			<header>
 				<h1 className="text-2xl font-bold">Orders</h1>
 				<p className="text-sm text-base-content/60">
@@ -222,14 +222,14 @@ export default function OrdersPage() {
 						<p>No orders yet.</p>
 						<p className="text-sm">
 							A good you list shows up here the moment somebody buys it.{" "}
-							<Link to={studioUrl("/works")} className="link">
+							<Link to={creatorUrl("/works")} className="link">
 								Manage your Works
 							</Link>
 						</p>
 					</div>
 				</div>
 			) : (
-				<ul className="flex flex-col gap-4">
+				<ul className="grid grid-cols-1 gap-4 xl:grid-cols-2">
 					{orders.map((order) => {
 						const shipped = Boolean(order.shipment.shippedAt);
 						return (

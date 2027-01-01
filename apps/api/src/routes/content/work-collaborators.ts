@@ -29,9 +29,10 @@ import { requireAuth } from "../../middleware/auth.js";
 import { notSuspendedAccount } from "../../services/account-visibility.js";
 import { notBlockedBy } from "../../services/blocks.js";
 import { removeCreatorSpace } from "../../services/creator-space.js";
+import { mediaMutabilityRefusal } from "../../services/media-mutability.js";
 import { purgeWorkMedia } from "../../services/media-purge.js";
 import { notify } from "../../services/notifications.js";
-import { isWorkOwner, isWorkPublisher } from "../../services/work-owners.js";
+import { forgetWorkOwners, isWorkOwner, isWorkPublisher } from "../../services/work-owners.js";
 import { moveWorkPublisher, removeWorkListing } from "../../services/work-publisher.js";
 
 /** The URL a Work lives at, for a notification that should land on the object. */
@@ -131,6 +132,7 @@ export const workCollaboratorRoutes = new Hono()
 							status: "pending",
 						})
 						.returning();
+			forgetWorkOwners();
 
 			await notify({
 				userId: target.id,
@@ -138,7 +140,7 @@ export const workCollaboratorRoutes = new Hono()
 				kind: "work_collab_invite",
 				title: `${user.displayName || user.handle} invited you to co-own ${work.title || "a Work"}`,
 				body: "Both of you can edit it, each of you can leave, and its earnings are split evenly.",
-				linkPath: "/studio/settings?tab=collabs",
+				linkPath: "/creator/settings?tab=collabs",
 				dedupeKey: `work-collab-invite:${workId}:${target.id}:${row.createdAt.getTime()}`,
 			});
 
@@ -261,6 +263,7 @@ export const workCollaboratorRoutes = new Hono()
 			.update(workCollaborators)
 			.set({ status: "accepted", respondedAt: new Date() })
 			.where(eq(workCollaborators.id, row.id));
+		forgetWorkOwners();
 
 		const [work] = await db
 			.select({ title: works.title, slug: works.slug, publicId: works.publicId })
@@ -273,7 +276,7 @@ export const workCollaboratorRoutes = new Hono()
 				category: "activity",
 				kind: "work_collab_accepted",
 				title: `${user.displayName || user.handle} accepted your Work collaboration`,
-				body: "The Work now appears in both of your Studios and on both profiles, and its earnings are split evenly.",
+				body: "The Work now appears on both of your Creator pages and on both profiles, and its earnings are split evenly.",
 				linkPath: workPath(work),
 				dedupeKey: `work-collab-accepted:${row.id}`,
 			});
@@ -303,6 +306,7 @@ export const workCollaboratorRoutes = new Hono()
 			.update(workCollaborators)
 			.set({ status: "declined", respondedAt: new Date() })
 			.where(eq(workCollaborators.id, row.id));
+		forgetWorkOwners();
 
 		if (row.invitedById) {
 			await notify({
@@ -311,7 +315,7 @@ export const workCollaboratorRoutes = new Hono()
 				kind: "work_collab_declined",
 				title: `${user.displayName || user.handle} declined the Work collaboration`,
 				body: "The Work stays with its current owners. You can send another invitation later.",
-				linkPath: "/studio/settings?tab=collabs",
+				linkPath: "/creator/settings?tab=collabs",
 				dedupeKey: `work-collab-declined:${row.id}:${Date.now()}`,
 			});
 		}
@@ -351,6 +355,7 @@ export const workCollaboratorRoutes = new Hono()
 				.update(workCollaborators)
 				.set({ status: "declined", respondedAt: new Date() })
 				.where(eq(workCollaborators.id, row.id));
+			forgetWorkOwners();
 			return c.body(null, 204);
 		}
 
@@ -361,6 +366,7 @@ export const workCollaboratorRoutes = new Hono()
 		if (work.creatorId !== user.id) {
 			if (!row) return c.json({ error: "Collaborator not found" }, 404);
 			await db.delete(workCollaborators).where(eq(workCollaborators.id, row.id));
+			forgetWorkOwners();
 			return c.body(null, 204);
 		}
 
@@ -386,6 +392,10 @@ export const workCollaboratorRoutes = new Hono()
 		// This was the last owner. The existing delete rules decide whether the Work may go:
 		// a sold Work is withdrawn rather than destroyed, and a preserved Work is a user's
 		// Library entry. Both are the Studio delete's business, not a collaboration leave's.
+		// A quarantine, a takedown, or a preservation hold refuses the delete before any
+		// media is purged, the same refusal the Studio delete route answers with.
+		const deleteRefusal = await mediaMutabilityRefusal(work);
+		if (deleteRefusal) return c.json(deleteRefusal.body, deleteRefusal.status);
 		const [sold] = await db
 			.select({ count: sql<number>`count(*)::int` })
 			.from(purchases)
@@ -396,8 +406,8 @@ export const workCollaboratorRoutes = new Hono()
 				{
 					error:
 						soldCount === 1
-							? "This Work has a buyer. Hand it over, or delete it from the Studio to withdraw it."
-							: `This Work has ${soldCount} buyers. Hand it over, or delete it from the Studio to withdraw it.`,
+							? "This Work has a buyer. Hand it over, or delete it from the Creator side to withdraw it."
+							: `This Work has ${soldCount} buyers. Hand it over, or delete it from the Creator side to withdraw it.`,
 					code: "work_has_buyers",
 				},
 				409,
@@ -406,7 +416,8 @@ export const workCollaboratorRoutes = new Hono()
 		if (work.preserved) {
 			return c.json(
 				{
-					error: "This Work is in a user's Library. Delete it from the Studio to withdraw it.",
+					error:
+						"This Work is in a user's Library. Delete it from the Creator side to withdraw it.",
 					code: "work_preserved",
 				},
 				409,
@@ -423,6 +434,7 @@ export const workCollaboratorRoutes = new Hono()
 			console.error(`[work-collaborators] creator-space cleanup failed for Work ${workId}:`, error);
 		});
 		await db.delete(works).where(eq(works.id, workId));
+		forgetWorkOwners();
 		return c.body(null, 204);
 	})
 
@@ -492,7 +504,7 @@ export const workCollaboratorRoutes = new Hono()
 				kind: "work_publisher_handover",
 				title: `${user.displayName || user.handle} wants to make you the publisher of ${work.title || "a Work"}`,
 				body: "The publisher holds the Work's listing home. Your share, editing rights and the split do not change.",
-				linkPath: "/studio/settings?tab=collabs",
+				linkPath: "/creator/settings?tab=collabs",
 				dedupeKey: `work-publisher-handover:${handover.id}`,
 			});
 
@@ -596,7 +608,7 @@ export const workCollaboratorRoutes = new Hono()
 			kind: "work_publisher_handover_declined",
 			title: `${user.displayName || user.handle} declined the publisher role`,
 			body: "The Work stays as it is. Ownership, editing and the split are unchanged.",
-			linkPath: "/studio/settings?tab=collabs",
+			linkPath: "/creator/settings?tab=collabs",
 			dedupeKey: `work-publisher-handover-declined:${handover.id}`,
 		});
 		return c.json({ declined: true });

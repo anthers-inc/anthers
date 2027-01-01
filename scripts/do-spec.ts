@@ -92,6 +92,28 @@ export function secretPlaintextLength(e: EnvEntry): number | null {
 	}
 }
 
+/**
+ * Components present in the live spec that the committed spec no longer declares.
+ *
+ * Top-level fields absent from the committed spec are carried over so applying it cannot
+ * silently drop live-only platform settings (the `features` incident). Component kinds are
+ * different: the committed spec is the declaration of which components exist, so a live
+ * component the committed spec does not name is a removal and must be asked for explicitly,
+ * exactly like a live-only env key. Naming each as `kind/name` keeps a static site becoming
+ * a service visible rather than carrying the old one back alongside the new one.
+ */
+export function liveOnlyComponents(live: Spec, committed: Spec): string[] {
+	const removed: string[] = [];
+	for (const kind of COMPONENT_KINDS) {
+		const declared = new Set((committed[kind] ?? []).map((component) => component.name ?? kind));
+		for (const component of live[kind] ?? []) {
+			const name = component.name ?? kind;
+			if (!declared.has(name)) removed.push(`${kind}/${name}`);
+		}
+	}
+	return removed.sort();
+}
+
 /** Flatten a spec to `component/KEY` → entry, so a key is compared where it lives. */
 export function envMap(spec: Spec): Map<string, EnvEntry> {
 	const out = new Map<string, EnvEntry>();

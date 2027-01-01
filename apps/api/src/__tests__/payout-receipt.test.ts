@@ -33,7 +33,7 @@ import {
 	outboundEmails,
 	userPreferences,
 } from "@anthers/db/schema";
-import { eq, inArray } from "drizzle-orm";
+import { desc, eq, gt, inArray } from "drizzle-orm";
 import type Stripe from "stripe";
 import { HOLD_DAYS, transferHeldCredits } from "../jobs/transfer-held-credits";
 import { getStripe, setStripeClient } from "../lib/stripe";
@@ -43,6 +43,19 @@ import { enablePayoutsFor } from "./payouts-fixture";
 
 // Every account this suite creates is taken back afterward, on success or failure.
 purgeAccountsCreatedHere();
+
+/**
+ * A transfer some cases create without calling `transfersFor` is still this suite's; the
+ * high-water mark finds it after the account purge has nulled its creator.
+ */
+const transferMark = (async () => {
+	const [row] = await db
+		.select({ id: creatorTransfers.id })
+		.from(creatorTransfers)
+		.orderBy(desc(creatorTransfers.id))
+		.limit(1);
+	return row?.id ?? 0;
+})();
 
 const SETTLED_AT = new Date("2031-05-15T02:00:00Z");
 const AT_15_DAYS = new Date(SETTLED_AT.getTime() + (HOLD_DAYS + 1) * 24 * 60 * 60 * 1000);
@@ -69,6 +82,19 @@ afterAll(async () => {
 	for (const transferId of madeTransferIds) {
 		await db.delete(creatorTransfers).where(eq(creatorTransfers.id, transferId));
 	}
+	const mark = await transferMark;
+	await db
+		.delete(creatorTransferCredits)
+		.where(
+			inArray(
+				creatorTransferCredits.transferId,
+				db
+					.select({ id: creatorTransfers.id })
+					.from(creatorTransfers)
+					.where(gt(creatorTransfers.id, mark)),
+			),
+		);
+	await db.delete(creatorTransfers).where(gt(creatorTransfers.id, mark));
 	for (const creatorId of madeCreatorIds) {
 		await db.delete(creatorCredits).where(eq(creatorCredits.creatorId, creatorId));
 	}
@@ -179,7 +205,7 @@ describe("the payout receipt", () => {
 		expect(transfer.amount).toBe("10.00");
 		const receipts = await receiptRows(creatorId);
 		expect(receipts).toHaveLength(1);
-		// The key latches on the transfer's own Stripe id, the identifier the Studio
+		// The key latches on the transfer's own Stripe id, the identifier the Creator
 		// Payments page shows, so email and page name the same movement.
 		expect(receipts[0].dedupeKey).toBe(`payout:${transfer.stripeTransferId}:creator:${creatorId}`);
 		expect(receipts[0].kind).toBe("receipt");

@@ -55,6 +55,8 @@ export default function ComboAvatar({
 					const name = owner.displayName || owner.handle;
 					return owner.avatar ? (
 						<img
+							loading="lazy"
+							decoding="async"
 							key={owner.id}
 							src={owner.avatar}
 							alt=""

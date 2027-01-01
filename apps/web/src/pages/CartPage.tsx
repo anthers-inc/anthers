@@ -41,9 +41,9 @@ import { Link } from "@anthers/web-shared/router";
 import { client } from "@anthers/web-shared/rpc";
 import EmptyState from "@anthers/web-shared/ui/EmptyState";
 import InfoTip from "@anthers/web-shared/ui/InfoTip";
-import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
+import Skeleton, { SkeletonText } from "@anthers/web-shared/ui/Skeleton";
 import { ShoppingCartIcon, XMarkIcon } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cartContentKey, useCart } from "@/lib/cart";
 import CartCheckout from "../components/cart/CartCheckout";
 import { useSavedBillingAddress } from "../components/payments/useSavedBillingAddress";
@@ -148,13 +148,66 @@ interface SessionTotals {
 	addressSummary: string | null;
 }
 
+function CartPageSkeleton() {
+	return (
+		<div
+			role="status"
+			aria-live="polite"
+			className="flex flex-col gap-8 lg:grid lg:grid-cols-2 lg:gap-12"
+		>
+			<span className="sr-only">Loading…</span>
+			<section aria-hidden="true" className="order-3 space-y-3 lg:order-1">
+				<Skeleton className="h-6 w-40" />
+				<Skeleton className="h-11 w-full" />
+				<div className="grid grid-cols-2 gap-3">
+					<Skeleton className="h-11 w-full" />
+					<Skeleton className="h-11 w-full" />
+				</div>
+				<Skeleton className="h-11 w-full" />
+				<Skeleton className="h-36 w-full" />
+				<Skeleton className="h-11 w-full" />
+			</section>
+			<aside aria-hidden="true" className="order-1 space-y-4 lg:order-2">
+				<div className="rounded-lg border border-base-300 p-4">
+					<Skeleton className="mb-3 h-4 w-24" />
+					<div className="flex flex-col gap-2">
+						<SkeletonText lines={3} />
+						<div className="mt-2 flex items-center justify-between border-t border-base-300 pt-3">
+							<Skeleton className="h-4 w-16" />
+							<Skeleton className="h-4 w-20" />
+						</div>
+					</div>
+				</div>
+				<div className="rounded-lg border border-base-300 p-4">
+					<Skeleton className="mb-3 h-4 w-16" />
+					<div className="rounded-lg bg-base-200/50 px-3 py-3">
+						<div className="mb-3 flex items-center justify-between gap-2">
+							<Skeleton className="h-5 w-32" />
+							<Skeleton className="h-5 w-16" />
+						</div>
+						<div className="ml-3 flex flex-col gap-3 border-l border-base-300 pl-3">
+							<div className="flex items-center justify-between gap-3">
+								<Skeleton className="h-4 w-2/3" />
+								<Skeleton className="h-4 w-14" />
+							</div>
+							<div className="flex items-center justify-between gap-3">
+								<Skeleton className="h-4 w-1/2" />
+								<Skeleton className="h-4 w-14" />
+							</div>
+						</div>
+					</div>
+				</div>
+			</aside>
+		</div>
+	);
+}
+
 export default function CartPage() {
 	const { user } = useAuth();
 	const { items, remove, update, clear, count } = useCart();
 	const [lineError, setLineError] = useState<string | null>(null);
 	const [quote, setQuote] = useState<Quote | null>(null);
 	const [error, setError] = useState<string | null>(null);
-	const [loading, setLoading] = useState(false);
 	// The session's reported state, reported up once the billing address resolves —
 	// what turns the Payment card's tax line from "coming" into a real number and its
 	// tooltip from generic into the actual derivation.
@@ -214,6 +267,11 @@ export default function CartPage() {
 		void getStripe();
 	}, [checkoutReady]);
 
+	// The quote's request token: each ask and each content-driven refresh takes a new one,
+	// so an answer that was asked for before the cart moved on is dropped rather than
+	// shown over the newer answer, however the two requests finish.
+	const quoteRequest = useRef(0);
+
 	// The quote's re-fire trigger is the cart's CONTENT — the kind-tagged sorted key above —
 	// and never the `items` array identity, whose churn is exactly the re-firing the
 	// first live checkout paid for. `useExhaustiveDependencies` wants the body's own
@@ -221,11 +279,11 @@ export default function CartPage() {
 	// honest form and the deps below carry only `items.length` beside it.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the trigger is cart CONTENT, not a body value
 	const refresh = useCallback(async () => {
+		const request = ++quoteRequest.current;
 		if (items.length === 0) {
 			setQuote(null);
 			return;
 		}
-		setLoading(true);
 		setError(null);
 		try {
 			// The body carries nothing: the server prices the account's own stored cart,
@@ -234,17 +292,20 @@ export default function CartPage() {
 			// it re-fires on a change of the cart's CONTENT (the sorted ids), not on
 			// array identity, so a totals-reporting re-render re-quotes nothing.
 			const res = await client.api.payments.cart.quote.$post({ json: {} });
+			if (request !== quoteRequest.current) return;
 			if (!res.ok) {
 				const body = (await res.json().catch(() => null)) as { error?: string } | null;
+				if (request !== quoteRequest.current) return;
 				setError(body?.error ?? "Couldn't price your cart.");
 				setQuote(null);
 				return;
 			}
-			setQuote((await res.json()) as unknown as Quote);
+			const next = (await res.json()) as unknown as Quote;
+			if (request !== quoteRequest.current) return;
+			setQuote(next);
 		} catch {
+			if (request !== quoteRequest.current) return;
 			setError("Couldn't price your cart.");
-		} finally {
-			setLoading(false);
 		}
 	}, [contentKey, items.length]);
 
@@ -252,13 +313,35 @@ export default function CartPage() {
 		void refresh();
 	}, [refresh]);
 
+	/**
+	 * Change a line's count, then re-quote once the save has answered.
+	 *
+	 * 🚨 **The optimistic count fires the quote effect before the save has written
+	 * anything.** The quote is asked off the changed content immediately, can reach the
+	 * server while the PUT is still in flight, and prices the old count — and because
+	 * the server's answer changes no content key, nothing re-quotes it after the save
+	 * lands (the race the 2026-12-24 store walk caught). Re-asking when the PUT answers
+	 * makes the quote settle on the saved count; `refresh`'s token drops the earlier
+	 * answer if it lands after this one.
+	 */
+	const changeQuantity = useCallback(
+		(workId: number, quantity: number) => {
+			void Promise.resolve(update({ workId, quantity })).then((result) => {
+				if (result && !result.ok) setLineError(result.error);
+				else setLineError(null);
+				void refresh();
+			});
+		},
+		[update, refresh],
+	);
+
 	if (count === 0) {
 		return (
 			<div className="container mx-auto max-w-2xl px-4 py-12">
 				<EmptyState
 					icon={<ShoppingCartIcon className="w-12 h-12" />}
 					title="Your Cart is empty"
-					description="Add a few things — from one creator or many — and buy them together. The card fee is charged once per purchase, not once per item, so buying together leaves more with them."
+					description="Add a few things — from one creator or many — and buy them together. Payment processing, including Stripe's tax-service fee where it calculates tax, is charged once per purchase, not once per item, so buying together leaves more with them."
 				/>
 			</div>
 		);
@@ -369,7 +452,7 @@ export default function CartPage() {
 							<span className="flex w-6 shrink-0 items-center justify-center">
 								<InfoTip
 									align="right"
-									text={`Each price is all-in: card processing (${(CARD_RATE * 100).toFixed(1)}% + $${CARD_FLAT.toFixed(2)}, at cost) is taken out of it, not added on top. This cart's one fee is split pro-rata by item value; Anthers keeps none of it.`}
+									text={`Each price is all-in: card processing (${(CARD_RATE * 100).toFixed(1)}% + $${CARD_FLAT.toFixed(2)}, at cost) and, where Stripe Tax calculates sales tax, its 0.5% tax-service fee are taken out of it, not added on top. The fees are split pro-rata by item value; Anthers keeps none of them.`}
 								/>
 							</span>
 						</div>
@@ -464,14 +547,7 @@ export default function CartPage() {
 													className="btn btn-xs join-item"
 													aria-label={`One fewer ${item.title ?? "item"}`}
 													disabled={(item.quantity ?? 1) <= 1}
-													onClick={() =>
-														void Promise.resolve(
-															update({ workId: item.workId, quantity: (item.quantity ?? 1) - 1 }),
-														).then((result) => {
-															if (result && !result.ok) setLineError(result.error);
-															else setLineError(null);
-														})
-													}
+													onClick={() => changeQuantity(item.workId, (item.quantity ?? 1) - 1)}
 												>
 													−
 												</button>
@@ -483,14 +559,7 @@ export default function CartPage() {
 													className="btn btn-xs join-item"
 													aria-label={`One more ${item.title ?? "item"}`}
 													disabled={(item.quantity ?? 1) >= 10}
-													onClick={() =>
-														void Promise.resolve(
-															update({ workId: item.workId, quantity: (item.quantity ?? 1) + 1 }),
-														).then((result) => {
-															if (result && !result.ok) setLineError(result.error);
-															else setLineError(null);
-														})
-													}
+													onClick={() => changeQuantity(item.workId, (item.quantity ?? 1) + 1)}
 												>
 													+
 												</button>
@@ -504,13 +573,15 @@ export default function CartPage() {
 												type="button"
 												className="btn btn-ghost btn-xs px-0"
 												onClick={() =>
-													remove(
-														item.kind === "badge"
-															? { kind: "badge", badgeId: item.badgeId }
-															: item.kind === "project"
-																? { kind: "project", projectId: item.projectId }
-																: { kind: "work", workId: item.workId },
-													)
+													void Promise.resolve(
+														remove(
+															item.kind === "badge"
+																? { kind: "badge", badgeId: item.badgeId }
+																: item.kind === "project"
+																	? { kind: "project", projectId: item.projectId }
+																	: { kind: "work", workId: item.workId },
+														),
+													).then(() => void refresh())
 												}
 												aria-label={`Remove ${item.title ?? "item"}`}
 											>
@@ -578,10 +649,8 @@ export default function CartPage() {
 				</div>
 			)}
 
-			{loading && !quote ? (
-				<div className="flex justify-center py-6">
-					<LoadingSpinner size="sm" />
-				</div>
+			{!quote && !error ? (
+				<CartPageSkeleton />
 			) : quote ? (
 				/*
 				 * The two columns. DOM order is checkout first (its form is the page's only

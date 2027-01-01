@@ -13,11 +13,11 @@
  * The default tab for a user is Details, because that is the information about the Work a
  * visitor is likeliest to want first; the creator's editor passes the same order.
  *
- * ⭐ **A switch changes nothing about the page's height** (Parker, 2026-10-17): the
- * panels ride `TabPanels`, which holds the group at its tallest panel's height — the
- * scroll keeper has no part here, because a switch is not a change the page can move
- * on. What still moves the page is a panel's own content (a field opening for edit),
- * and `Editing.tsx`'s keeper covers that.
+ * ⭐ **Only the chosen panel takes height** (Parker, 2026-12-28): the panels ride
+ * `TabPanels`, which keeps every panel mounted for its state but lays out only the one
+ * on show, so a short Details panel leaves no reserved gap before the Reviews section
+ * below the row. A panel's own content opening for edit still moves the page, and
+ * `Editing.tsx`'s keeper covers that.
  */
 
 import { ExclamationTriangleIcon } from "@heroicons/react/24/outline";
@@ -61,12 +61,14 @@ export default function WorkInfoTabs({
 		// The `gap-6` under the tab bar (Parker, 2026-10-16): the panel's first heading
 		// kept sitting too close to the bar, and the extra air reads the bar as its object.
 		<section aria-label="About this Work" className="flex flex-col gap-6">
-			{/* The shadow marks the bar as its own object — heavier at the bottom edge where
-			    the panels hang from it (Parker's fourth pass, 2026-10-13). */}
+			{/* The boxed tab bar is daisyUI's `tabs-box`: a raised segmented control whose
+			    active tab is a lighter chip on the track, rather than the joined-button row
+			    this used to be. It reads as one control with one selection, which is what
+			    the tab group is. */}
 			<div
 				role="tablist"
 				aria-label="Work information"
-				className="join rounded-box shadow-[0_2px_6px_0_rgba(0,0,0,0.25)]"
+				className="tabs tabs-box tabs-sm md:tabs-md w-full bg-base-200/70 p-1 shadow-sm"
 			>
 				{tabs.map((tab) => (
 					<button
@@ -76,7 +78,11 @@ export default function WorkInfoTabs({
 						aria-selected={tab.key === current.key}
 						aria-controls={`work-tab-${tab.key}`}
 						id={`work-tab-button-${tab.key}`}
-						className={`btn btn-xs sm:btn-sm join-item flex-1 ${tab.key === current.key ? "btn-active" : ""}`}
+						className={
+							tab.key === current.key
+								? "tab tab-active flex-1 font-medium"
+								: "tab flex-1 font-medium text-base-content/60"
+						}
 						title={tab.warning}
 						onClick={() => {
 							setActive(tab.key);

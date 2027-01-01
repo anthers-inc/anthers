@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Disputes — the operator's view of every chargeback Stripe recorded, with the flags
- * that say which ones deserve a person before any human has looked, and the contest
- * action for the exceptional ones.
+ * Disputes — the operator's view of every chargeback Stripe recorded, and of every
+ * early fraud warning above the automatic refund line, with the flags that say which
+ * ones deserve a person before any human has looked, and the contest action for the
+ * exceptional ones.
  *
  * ⭐ **This screen still decides nothing on its own.** Anthers never contests by default;
  * a person can evaluate and perhaps contest an *exceptional* dispute (Parker,
@@ -19,10 +20,11 @@
  *
  * The flags are computed at read time by the API (the service's docblock says why):
  * **repeat** (two or more purchase disputes on one creator's sales in the trailing
- * window), **large** (an amount worth a person's look on its own) and **self-pay**
- * (the buyer is the creator whose Work it is). A flagged row is emphasized; no flag
- * changes any state anywhere, and none pre-selects the form. What each flag means is
- * written under the list, visible rather than behind a hover.
+ * window), **large** (an amount worth a person's look on its own), **self-pay** (the
+ * buyer is the creator whose Work it is) and **fraud-warning** (an early fraud warning
+ * on a charge above the automatic refund line, which a person decides on). A flagged
+ * row is emphasized; no flag changes any state anywhere, and none pre-selects the form.
+ * What each flag means is written under the list, visible rather than behind a hover.
  *
  * ⚠️ **The repeat and self-pay flags cover purchase disputes only**, and the page says
  * so rather than pretending otherwise: a support charge is one invoice whose lines may
@@ -54,7 +56,7 @@
  * containment and Escape without a hand-rolled trap, and the cards stop the table from
  * deciding the layout.
  */
-import { DISPUTE_LARGE_AMOUNT } from "@anthers/shared/constants";
+import { DISPUTE_FEE, DISPUTE_LARGE_AMOUNT } from "@anthers/shared/constants";
 import { profileUrl } from "@anthers/web-shared/profile";
 import { useEffect, useId, useRef, useState } from "react";
 import { ReadFailure, StaleRead } from "../../components/read-state";
@@ -91,7 +93,7 @@ interface DisputeItem {
 	buyer: Person | null;
 	contestedBy: { id: number; displayName: string } | null;
 	contestedAt: string | null;
-	flags: ("repeat" | "large" | "self-pay")[];
+	flags: ("repeat" | "large" | "self-pay" | "fraud-warning")[];
 }
 
 interface Standing {
@@ -147,6 +149,11 @@ const FLAG_DEFINITIONS: { key: DisputeItem["flags"][number]; label: string; note
 		key: "self-pay",
 		label: "Self-Pay",
 		note: "The buyer is the creator whose Work this is.",
+	},
+	{
+		key: "fraud-warning",
+		label: "Fraud Warning",
+		note: `The card issuer flagged the charge as fraud. It is above the automatic refund line, Stripe's ${money(String(DISPUTE_FEE), "usd")} dispute fee, so a person decides whether to refund it.`,
 	},
 ];
 
@@ -344,7 +351,7 @@ export default function Disputes() {
 		<section>
 			<PageHeader
 				title="Disputes"
-				description="Every chargeback Stripe recorded, with the ones that need a person flagged. Anthers never contests by default. This is where a person decides, and the evidence deadline sets the order."
+				description="Every chargeback Stripe recorded, and every early fraud warning above the automatic refund line, with the ones that need a person flagged. Anthers never contests by default. This is where a person decides, and the evidence deadline sets the order."
 				onRefresh={reload}
 				loading={loading}
 			/>
@@ -448,9 +455,11 @@ export default function Disputes() {
 			<p className="mt-4 text-xs text-base-content/60">
 				Processor status is Stripe's word for where the dispute stands in its process, printed
 				verbatim. Anthers outcome is our own record: Open until the bank rules, then Won or Lost,
-				and Not a Dispute for a warning row, which is radar rather than a chargeback that landed. A
-				Stripe dispute id opens that dispute in the Stripe account and mode that processed the
-				charge, and Copy puts the id on the clipboard for anyone working in another tool.
+				and Not a Dispute for a warning row, which is radar rather than a chargeback that landed. An
+				early fraud warning row is Anthers' own record rather than a dispute, so its status is
+				warning_early_fraud and its id is Stripe's issfr_... warning id. A Stripe dispute id opens
+				that dispute in the Stripe account and mode that processed the charge, and Copy puts the id
+				on the clipboard for anyone working in another tool.
 			</p>
 
 			<div className="mt-4">
@@ -472,7 +481,9 @@ export default function Disputes() {
 				dispute's countered fee is returned only on a win. The repeat and self-pay flags cover
 				purchase disputes only: a support charge is one invoice whose lines can span several
 				creators, so which sale was disputed cannot be known from the record. Large covers every
-				dispute of {money(String(DISPUTE_LARGE_AMOUNT), "usd")} or more.
+				dispute of {money(String(DISPUTE_LARGE_AMOUNT), "usd")} or more. Fraud Warning covers an
+				early fraud warning on a charge above the automatic refund line, which is Stripe's{" "}
+				{money(String(DISPUTE_FEE), "usd")} dispute fee.
 			</p>
 		</section>
 	);
@@ -665,9 +676,14 @@ function SubmittedEvidence({ disputeId }: { disputeId: number }) {
 /**
  * The Stripe reference: a link into the dashboard that processed the charge, and a copy
  * control. The id is the record's own text, never a rewritten one.
+ *
+ * ⚠️ **An early fraud warning's id is not a dispute id.** The warning row carries the
+ * `issfr_...` id, which no disputes-dashboard URL opens, so it is shown as plain text
+ * with the copy control rather than as a link that would land on nothing.
  */
 function StripeReference({ d }: { d: DisputeItem }) {
 	const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
+	const isFraudWarning = d.flags.includes("fraud-warning");
 
 	async function copyId() {
 		try {
@@ -680,19 +696,27 @@ function StripeReference({ d }: { d: DisputeItem }) {
 
 	return (
 		<div className="text-xs">
-			<a
-				className="link font-mono break-all"
-				href={`https://dashboard.stripe.com/disputes/${d.stripeDisputeId}`}
-				rel="noreferrer noopener"
-				target="_blank"
-			>
-				{d.stripeDisputeId}
-			</a>
+			{isFraudWarning ? (
+				<span className="font-mono break-all">{d.stripeDisputeId}</span>
+			) : (
+				<a
+					className="link font-mono break-all"
+					href={`https://dashboard.stripe.com/disputes/${d.stripeDisputeId}`}
+					rel="noreferrer noopener"
+					target="_blank"
+				>
+					{d.stripeDisputeId}
+				</a>
+			)}
 			<button
 				type="button"
 				className="btn btn-xs btn-ghost ml-1"
 				onClick={copyId}
-				aria-label={`Copy Stripe dispute id ${d.stripeDisputeId}`}
+				aria-label={
+					isFraudWarning
+						? `Copy Stripe early fraud warning id ${d.stripeDisputeId}`
+						: `Copy Stripe dispute id ${d.stripeDisputeId}`
+				}
 			>
 				Copy
 			</button>

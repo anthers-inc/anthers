@@ -3,54 +3,76 @@
 import { matchesChord, resolveKeyboardShortcuts } from "@anthers/shared/keybindings";
 import { useAuth } from "@anthers/web-shared/auth";
 import { MeadowBackdrop } from "@anthers/web-shared/decor/MeadowBackdrop";
+import { useMediaQuery } from "@anthers/web-shared/media-query";
+import { useChangePulse } from "@anthers/web-shared/motion";
 import CreatorChecklist from "@anthers/web-shared/onboarding/CreatorChecklist";
 import { displayHandle, profileUrl } from "@anthers/web-shared/profile";
 import { Link, NavLink, Outlet, useLocation } from "@anthers/web-shared/router";
-import { useSidebar } from "@anthers/web-shared/sidebar";
+import { useSidebar, useSidebarBeside } from "@anthers/web-shared/sidebar";
+import { activeRowRing, menuRowFocusClass } from "@anthers/web-shared/sidebar-row-class";
 import Logo from "@anthers/web-shared/ui/Logo";
 import ThemeSelect from "@anthers/web-shared/ui/ThemeSelect";
-import { ChevronLeftIcon, Cog6ToothIcon, ShoppingCartIcon } from "@heroicons/react/24/outline";
-import { useEffect, useMemo } from "react";
+import {
+	Bars3Icon,
+	ChevronLeftIcon,
+	Cog6ToothIcon,
+	MagnifyingGlassIcon,
+	ShoppingCartIcon,
+	XMarkIcon,
+} from "@heroicons/react/24/outline";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CREATOR_NAV, type CreatorNavPlace, isCreatorNavActive } from "../../creator/creator-nav";
 import { useCart } from "../../lib/cart";
+import { creatorUrl } from "../../lib/creator";
 import { useMediaPlayer } from "../../lib/media-player";
 import { isApplePlatform } from "../../lib/platform";
-import { studioUrl } from "../../lib/studio";
 import { USER_TABS, userTabPath } from "../../lib/user-tabs";
 import { CREATOR_GUIDE_URL } from "../../lib/wiki";
-import { isStudioNavActive, STUDIO_NAV } from "../../studio/studio-nav";
 import PlayerBar from "../media/PlayerBar";
 import AccountMenu from "./AccountMenu";
 import AlphaNotice from "./AlphaNotice";
 import { type AppMode, useAppMode } from "./app-mode";
+import HelpMenu from "./HelpMenu";
 import IdentityServerBanner from "./IdentityServerBanner";
 import NotificationBell from "./NotificationBell";
 import PublishingPermissionBanner from "./PublishingPermissionBanner";
 import RouteSuspense from "./RouteSuspense";
 import SearchBar from "./SearchBar";
+import SkipLink, { MAIN_CONTENT_ID } from "./SkipLink";
 import { ViewFilterProvider } from "./search/filter-context";
 
 /**
- * A sidebar row. `dense` is for the one row that carries two lines — the creator's profile,
- * whose name and handle share a single tab's height — so its padding is the two-line one
- * rather than a class appended over `py-2`, which Tailwind's cascade would decide arbitrarily.
+ * The selection treatment every top-level nav row shares across both modes, matching the
+ * user sidebar's menu rows: full-strength `base-content` text when inactive and `primary`
+ * with a soft primary ground and the left accent bar when active. The active state is
+ * `primary` and never `secondary`: light `--color-secondary` is a soft yellow that as
+ * *text* on the cream base is nearly invisible (`sidebar-row-class` carries the same rule).
  */
-const navItemClass = (active: boolean, rail: boolean, dense = false) =>
-	`flex items-center ${rail ? "justify-center px-2" : "gap-3 px-3"} ${
-		dense && !rail ? "py-1.5" : "py-2"
-	} rounded-lg text-sm transition-colors ${
-		active
-			? "bg-primary/10 text-primary font-medium"
-			: "text-base-content/70 hover:bg-base-300/50 hover:text-base-content"
-	}`;
+const topNavRowTone = (active: boolean) =>
+	active
+		? `bg-primary/10 text-primary font-medium ${activeRowRing}`
+		: "text-base-content hover:bg-base-content/10";
 
 /**
- * The switch between the two modes, in the header beside the logo, shown only to an account
- * with creator mode on (Parker, 2026-09-17; moved here 2026-10-23). The sides name the person
- * rather than the product — User|Creator (Parker, 2026-10-16) — and each side goes to its
- * mode's home, since the mode of the page on screen is decided by where it is (`app-mode.ts`).
+ * A top-level sidebar row, shared by the user nav and the creator nav so neither mode's
+ * labels sit dimmer or taller than the other's. The creator's profile row is the two-line
+ * case and takes the same vertical padding.
+ */
+const topNavItemClass = (active: boolean, rail: boolean) =>
+	`flex w-full items-center ${rail ? "justify-center px-2" : "gap-2 px-3"} py-1.5 rounded-lg text-sm transition-colors ${menuRowFocusClass} ${topNavRowTone(active)}`;
+
+/**
+ * The switch between the two modes, in the header beside the logo on a wide window and at
+ * the top of the drawer on a phone, shown only to an account with creator mode on (Parker,
+ * 2026-09-17; moved to the header 2026-10-23). ⚠️ **On a phone it belongs in the drawer, not
+ * the header:** the header has to hold the menu button, the brand, search and the account's
+ * controls in 390px, and the pair beside the logo crushed the brand to a sliver (2026-12-15).
+ * The drawer is already the place the phone keeps the sidebar's chrome. The sides name the
+ * person rather than the product — User|Creator (Parker, 2026-10-16) — and each side goes to
+ * its mode's home, since the mode of the page on screen is decided by where it is (`app-mode.ts`).
  * The user home is the account's starting tab, the same rule `RootRedirect` follows, and the
- * creator home is the Studio's root, which forwards to the Dashboard tab on the creator's own
- * profile — the place that replaced the Studio's old Dashboard tab.
+ * creator home is the creator side's root, which forwards to the Dashboard tab on the creator's own
+ * profile — the place that replaced the creator side's old Dashboard tab.
  *
  * ⚠️ **The toggle is bounded, because an unbounded one is unreadable.** Its inactive side used
  * to be `bg-base-200`, the sidebar's own color, so the pair had no visible edge and the
@@ -62,7 +84,7 @@ const navItemClass = (active: boolean, rail: boolean, dense = false) =>
  * 2026-10-26). The switch names which half of the app the person is in, so somebody already
  * managing their account expects the same job in the other half rather than that half's
  * home; the old behavior sent a flip to User from Creator Settings to Discovery, and a flip
- * to Creator from User Settings to the Studio's root. Every other page still sends each
+ * to Creator from User Settings to the creator side's root. Every other page still sends each
  * side to its mode's home.
  */
 function ModeSwitch({
@@ -78,14 +100,14 @@ function ModeSwitch({
 }) {
 	const here = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
 	const onUserSettings = here === "/settings";
-	const onCreatorSettings = here === "/studio/settings";
+	const onCreatorSettings = here === creatorUrl("/settings");
 
 	const sides = [
 		{ to: onCreatorSettings ? "/settings" : userHome, label: "User", on: mode === "user" },
 		{
-			to: onUserSettings ? studioUrl("/settings") : creatorHome,
+			to: onUserSettings ? creatorUrl("/settings") : creatorHome,
 			label: "Creator",
-			on: mode === "studio",
+			on: mode === "creator",
 		},
 	];
 	return (
@@ -114,7 +136,7 @@ function ModeSwitch({
 /**
  * The creator's own profile as a sidebar row: their thumbnail where every other tab draws an
  * icon, their display name where it draws a label, and their handle as the subtext beneath it
- * (Parker, 2026-10-23). It replaces the Studio's Dashboard tab, which moved to a tab on this
+ * (Parker, 2026-10-23). It replaces the creator side's Dashboard tab, which moved to a tab on this
  * same profile.
  *
  * ⚠️ **The thumbnail survives the rail**, because it IS this row's icon — a rail that dropped
@@ -129,28 +151,62 @@ function ProfileRow({ rail, active }: { rail: boolean; active: boolean }) {
 			to={profileUrl(user.handle)}
 			aria-current={active ? "page" : undefined}
 			title={rail ? name : undefined}
-			className={navItemClass(active, rail, true)}
+			className={topNavItemClass(active, rail)}
 		>
 			{user.avatar ? (
-				<img src={user.avatar} alt="" className="w-6 h-6 shrink-0 rounded-full object-cover" />
+				<div className="avatar shrink-0">
+					<div className="w-8 rounded-full">
+						<img src={user.avatar} alt="" />
+					</div>
+				</div>
 			) : (
-				<span
-					aria-hidden="true"
-					className="w-6 h-6 shrink-0 rounded-full bg-base-300 text-[11px] font-semibold flex items-center justify-center text-base-content/60"
-				>
-					{name.charAt(0).toUpperCase()}
-				</span>
+				<div className="avatar avatar-placeholder shrink-0">
+					<div className="w-8 rounded-full bg-base-300 text-base-content text-xs font-semibold">
+						<span>{name.charAt(0).toUpperCase()}</span>
+					</div>
+				</div>
 			)}
 			{rail ? (
 				<span className="sr-only">{name}</span>
 			) : (
 				<span className="flex min-w-0 flex-col leading-tight">
 					<span className="truncate">{name}</span>
-					<span className="truncate text-xs text-base-content/50">
+					<span className="truncate text-xs text-base-content/70">
 						{displayHandle(user.handle)}
 					</span>
 				</span>
 			)}
+		</Link>
+	);
+}
+
+/**
+ * One top-level page in the creator sidebar: its glyph, its label, and `aria-current` when
+ * the page on screen is the place or lives beneath it (a Work's Edit page belongs to Works).
+ *
+ * ⚠️ **The rail still carries every placeholder**, because the collapsed sidebar is a
+ * navigation column rather than a set of decorative glyphs: the label moves into an `sr-only`
+ * span, the hover title keeps the pointer's name, and the glyph stays centered.
+ */
+function CreatorPlaceRow({
+	place,
+	active,
+	rail,
+}: {
+	place: CreatorNavPlace;
+	active: boolean;
+	rail: boolean;
+}) {
+	const Icon = place.icon;
+	return (
+		<Link
+			to={place.to}
+			aria-current={active ? "page" : undefined}
+			title={rail ? place.label : undefined}
+			className={topNavItemClass(active, rail)}
+		>
+			<Icon className="w-5 h-5 shrink-0" />
+			{rail ? <span className="sr-only">{place.label}</span> : place.label}
 		</Link>
 	);
 }
@@ -162,7 +218,7 @@ function ProfileRow({ rail, active }: { rail: boolean; active: boolean }) {
  * desktop's sidebar is a drawer below `md`, so every destination there costs two taps — open
  * the drawer, then tap — on the surface a user navigates from most. The bar puts the two
  * content tabs and the account door one tap away, and leaves the drawer for its real phone
- * job: the filters and page sections the sidebar carries. The Studio keeps that drawer and
+ * job: the filters and page sections the sidebar carries. The creator side keeps that drawer and
  * has no bar, because its seven places are a tool's nav rather than a user's.
  *
  * The bar is hidden while the drawer is open so the backdrop and the bar never compete for
@@ -230,10 +286,28 @@ export default function LoggedInLayout() {
 	const { sidebarOpen, toggleSidebar, closeSidebar, pageContent, sharedContent, topBarContent } =
 		useSidebar();
 	const { pathname, search } = useLocation();
+	/** The sidebar is beside the page from Tailwind's `md` up; below that it is a drawer. */
+	const beside = useSidebarBeside();
+	/** The phone header — below Tailwind's `sm` — moves search and the View As slot to rows. */
+	const compactHeader = useMediaQuery("(max-width: 39.999rem)");
+	const [phoneSearchOpen, setPhoneSearchOpen] = useState(false);
+	// A navigation from a search result (or anywhere else) folds the phone's search row away.
+	const lastPath = useRef(pathname);
+	useEffect(() => {
+		if (lastPath.current === pathname) return;
+		lastPath.current = pathname;
+		setPhoneSearchOpen(false);
+	}, [pathname]);
+	// Leaving the compact header closes the phone's search row rather than leaving it
+	// waiting to reappear on the next narrow window.
+	useEffect(() => {
+		if (!compactHeader) setPhoneSearchOpen(false);
+	}, [compactHeader]);
 	const { count: cartCount } = useCart();
+	const cartPulse = useChangePulse(cartCount);
 	const creatorMode = Boolean(user?.creatorMode);
 	const mode = useAppMode(creatorMode);
-	const studio = mode === "studio";
+	const creatorSide = mode === "creator";
 
 	/**
 	 * Where user mode begins: the account's starting tab, which is Discovery unless
@@ -255,12 +329,12 @@ export default function LoggedInLayout() {
 	const tabTo = (to: string) => (lens ? `${to}?lens=${encodeURIComponent(lens)}` : to);
 
 	/**
-	 * Where creator mode begins: `/studio`, which forwards to the creator's own profile with
-	 * the Dashboard tab open. Keeping the switch pointed at the Studio root rather than at the
+	 * Where creator mode begins: `/creator`, which forwards to the creator's own profile with
+	 * the Dashboard tab open. Keeping the switch pointed at the creator root rather than at the
 	 * profile itself matters — a profile belongs to neither mode, so a link straight to it
 	 * would leave the sidebar on whichever side the person arrived from.
 	 */
-	const creatorHome = studioUrl("/");
+	const creatorHome = creatorUrl("/");
 
 	// An account that has not finished onboarding owns nothing the sidebar points at:
 	// Library and Discovery are both behind ProtectedRoute, which bounces a
@@ -272,11 +346,11 @@ export default function LoggedInLayout() {
 	const onboarding = user ? user.termsAcceptedAt === null : false;
 	const chromeHidden = !user || onboarding;
 	/**
-	 * The phone tab bar's presence. Studio keeps the drawer because its seven places are a
+	 * The phone tab bar's presence. The creator side keeps the drawer because its seven places are a
 	 * tool's nav, and onboarding has nothing the drawer or the bar can point at — both would
 	 * be dead ends behind ProtectedRoute.
 	 */
-	const phoneTabbed = !studio && !chromeHidden;
+	const phoneTabbed = !creatorSide && !chromeHidden;
 
 	/**
 	 * Collapsed reads as a RAIL rather than a closed drawer (Parker, 2026-10-19): on a desktop
@@ -287,7 +361,8 @@ export default function LoggedInLayout() {
 	 */
 	const rail = !sidebarOpen;
 
-	const navLinkClass = ({ isActive }: { isActive: boolean }) => navItemClass(isActive, rail);
+	/** A user nav row's class per state: the same shared row class the creator nav wears. */
+	const menuRowClass = ({ isActive }: { isActive: boolean }) => topNavItemClass(isActive, rail);
 
 	/**
 	 * The sidebar's own key, bound from the same account map the Settings card edits
@@ -327,6 +402,9 @@ export default function LoggedInLayout() {
 					phoneTabbed ? "phone-tabbed" : ""
 				}`}
 			>
+				{/* The first Tab stop in the signed-in shell: reveal the skip link and jump past the
+				    top bar, sidebar and banners to the main landmark. */}
+				<SkipLink />
 				{/* The phone's status bar and camera cutout, claimed once at the top of the shell
 				    rather than inside the header. The alpha notice sits above the top bar now, so
 				    the inset has to sit above that too, while the notice's ground is what the
@@ -341,32 +419,69 @@ export default function LoggedInLayout() {
 				<AlphaNotice />
 
 				{/* Top bar: brand and the mode switch on the left, search in the middle, the
-		    user's own controls on the right. It is the one header in both modes; studio
-		    mode leaves out search, the notifications and the cart, which belong to user mode,
-		    and keeps the theme picker, which belongs to the whole app. The sidebar's
-		    own toggle used to live here too and moved onto the sidebar's edge (2026-10-16),
-		    and the account menu left on 2026-10-26 — the sidebar is the door to Settings and
-		    Badges and Purchases live in the account pages' sidebar rows.
+		    account's controls on the right. It is the one header in both modes; creator-side
+		    mode leaves out search, which belongs to user mode, and keeps theme, notifications,
+		    cart, Help and the account menu in the right end so the icons hold the same order
+		    and places in both modes.
+
+		    ⚠️ **The phone is a different shape, not the desktop bar narrowed.** Below `md` the
+		    drawer's toggle is a menu button at the start of this bar rather than a circle
+		    floating over the page, the mode pair moves to the top of the drawer so the brand
+		    keeps its width, and the search bar (hidden below `sm`) becomes an icon that opens
+		    a full-width row under the bar. On a width that still has the search field in the
+		    center, that field stays there. The View As slot follows the search: in the center
+		    where there is one, and in its own row under the bar on a phone.
 
 		    ⚠️ **The safe-area strip is no longer this header's.** It moved to the top of the
 		    shell when the alpha notice was placed above the bar (2026-11-13): an inset inside
 		    the header would leave the notice under the status bar. */}
 				<header className="nav-edge bg-base-200/50 backdrop-blur-md sticky top-0 z-40">
-					<div className="navbar px-4 h-14 min-h-0">
-						<div className="navbar-start gap-3">
+					<div className="navbar px-2 sm:px-4 h-14 min-h-0 gap-1 sm:gap-3">
+						{/* Symmetric flex ends center the middle slot on the bar itself rather than in
+						    whatever gap the left and right content leave. Both ends share `flex-1`
+						    from a zero basis with a `min-content` floor: whenever the bar has room they
+						    take equal widths and the center's midpoint IS the bar's midpoint, and on a
+						    narrow bar either end stops at its content's intrinsic width and the center
+						    absorbs the squeeze (`grow-0 shrink basis-auto min-w-0`), with SearchBar's
+						    `max-w-full` shrinking the field rather than letting controls overlap.
+						    `width: "auto"` stays inline to beat daisyUI's 50% end widths. */}
+						<div
+							className="navbar-start w-auto flex-1 min-w-min gap-1 sm:gap-3"
+							style={{ width: "auto" }}
+						>
+							{!beside && (
+								<button
+									type="button"
+									onClick={toggleSidebar}
+									aria-label="Toggle sidebar"
+									aria-expanded={sidebarOpen}
+									aria-controls="app-sidebar"
+									aria-hidden={chromeHidden || undefined}
+									tabIndex={chromeHidden ? -1 : undefined}
+									className={`btn btn-ghost btn-sm btn-circle shrink-0 ${
+										chromeHidden ? "invisible pointer-events-none" : ""
+									}`}
+								>
+									{sidebarOpen ? (
+										<XMarkIcon className="w-5 h-5" />
+									) : (
+										<Bars3Icon className="w-5 h-5" />
+									)}
+								</button>
+							)}
 							{/* A plain flex link rather than a `btn`, for the same reason as the brand link in
 					    LoggedOutLayout: the ghost button's hover background draws a rectangle the trimmed
 					    logo artwork doesn't fill. */}
 							<Link
-								to={studio ? creatorHome : userHome}
-								className="flex items-center gap-2 pl-2 pr-1"
+								to={creatorSide ? creatorHome : userHome}
+								className="flex shrink-0 items-center gap-2 pl-1 pr-1 sm:pl-2 sm:pr-1"
 							>
-								<Logo variant="oneline" className="h-9" />
+								<Logo variant="oneline" className="h-8 sm:h-9" />
 							</Link>
-							{/* The mode switch sits beside the logo rather than at the top of the sidebar: it names
-						    the two halves of the whole app, so it belongs to the one header both halves share,
-						    and the sidebar's first row is free for where the creator actually is. */}
-							{creatorMode && !chromeHidden && (
+							{/* The mode switch sits beside the logo on a wide window rather than at the top of
+						    the sidebar: it names the two halves of the whole app, so it belongs to the one
+						    header both halves share. Below `md` the drawer carries it instead. */}
+							{creatorMode && !chromeHidden && beside && (
 								<ModeSwitch
 									mode={mode}
 									userHome={userHome}
@@ -376,48 +491,92 @@ export default function LoggedInLayout() {
 							)}
 						</div>
 
-						<div className="navbar-center flex-1 px-4 hidden sm:flex justify-center">
+						<div className="navbar-center hidden sm:flex min-w-0 grow-0 shrink basis-auto justify-center px-4">
 							{/* The page's own header content — today the owner's View As control —
 							    takes the search bar's place, so the same control lands in the same
-							    spot on every subject page that registers one. Studio mode has no
+							    spot on every subject page that registers one. Creator-side mode has no
 							    search to displace, so the slot simply fills the center there. */}
-							{topBarContent ?? (!studio ? <SearchBar /> : null)}
+							{topBarContent ?? (!creatorSide ? <SearchBar /> : null)}
 						</div>
 
-						<div className="navbar-end gap-1">
-							{/* Theme, notifications, cart — in that order, left to right (Parker,
-					    2026-11-13). All three hold their place; only a count badge is
-					    conditional, because a permanent "0" is noise and a control that comes
-					    and goes is worse. The theme picker is the marketing shell's own
-					    dropdown, because the choice is about the page in front of the user in
-					    either mode. The bell's count rides the shared store so one poll serves
-					    every surface. The cart is the one surface where money changes hands, so
-					    it should not depend on being non-empty to exist. Studio leaves out the
-					    bell and the cart: creator chrome, not reader chrome. */}
-							<ThemeSelect />
-							{!studio && <NotificationBell />}
-							{!studio && (
-								<Link
-									to="/cart"
-									className="btn btn-ghost btn-sm btn-circle relative"
-									aria-label={
-										cartCount > 0 ? `Cart (${cartCount} item${cartCount > 1 ? "s" : ""})` : "Cart"
-									}
+						<div
+							className="navbar-end w-auto flex-1 min-w-min gap-0.5 sm:gap-1"
+							style={{ width: "auto" }}
+						>
+							{/* Theme, notifications, cart and Help — in that order, left to right
+					    (Parker, 2026-11-13; Help added 2026-12-04). Every one holds its place in
+					    both User and Creator modes, so switching modes never shuffles or drops
+					    the right-hand icons; only a count badge is conditional, because a
+					    permanent "0" is noise and a control that comes and goes is worse.
+					    The theme picker is the marketing shell's own dropdown, because the
+					    choice is about the page in front of the user in either mode. The bell's
+					    count rides the shared store so one poll serves every surface. The cart
+					    is the one surface where money changes hands, so it should not depend on
+					    being non-empty to exist. */}
+							{compactHeader && !creatorSide && (
+								<button
+									type="button"
+									aria-label={phoneSearchOpen ? "Close search" : "Open search"}
+									aria-expanded={phoneSearchOpen}
+									onClick={() => setPhoneSearchOpen((open) => !open)}
+									className="btn btn-ghost btn-sm btn-circle"
 								>
-									<ShoppingCartIcon className="w-5 h-5" />
+									{phoneSearchOpen ? (
+										<XMarkIcon className="w-5 h-5" />
+									) : (
+										<MagnifyingGlassIcon className="w-5 h-5" />
+									)}
+								</button>
+							)}
+							<ThemeSelect />
+							<NotificationBell />
+							<Link
+								to="/cart"
+								className="btn btn-ghost btn-sm btn-circle"
+								aria-label={
+									cartCount > 0 ? `Cart ${cartCount} item${cartCount > 1 ? "s" : ""}` : "Cart"
+								}
+							>
+								<span className="indicator">
 									{cartCount > 0 && (
-										<span className="badge badge-primary badge-xs absolute -top-1 -right-1">
+										<span
+											key={cartPulse.key}
+											className={`indicator-item badge badge-primary badge-xs ${cartPulse.pulsing ? "animate-pop" : ""}`}
+										>
 											{cartCount}
 										</span>
 									)}
-								</Link>
-							)}
+									<ShoppingCartIcon className="w-5 h-5" />
+								</span>
+							</Link>
+							<HelpMenu />
 							{/* The account menu, in the one header both modes share. It replaced the
 							    cards inside the settings pages, so ending a session is one click from
 							    anywhere rather than a trip to the page that happens to hold a card. */}
 							<AccountMenu />
 						</div>
 					</div>
+
+					{compactHeader && !creatorSide && phoneSearchOpen && (
+						<div className="border-t border-base-300/50 px-3 py-2">
+							<div className="flex items-start gap-2">
+								<div className="min-w-0 flex-1">
+									<SearchBar fullWidth autoFocus onDismiss={() => setPhoneSearchOpen(false)} />
+								</div>
+								<button
+									type="button"
+									className="btn btn-ghost btn-sm shrink-0"
+									onClick={() => setPhoneSearchOpen(false)}
+								>
+									Cancel
+								</button>
+							</div>
+						</div>
+					)}
+
+					{compactHeader && topBarContent && (
+						<div className="border-t border-base-300/50 px-3 py-1.5">{topBarContent}</div>
+					)}
 				</header>
 
 				<PublishingPermissionBanner />
@@ -425,36 +584,36 @@ export default function LoggedInLayout() {
 
 				{/* Body: sidebar + main content */}
 				<div className="relative flex flex-1 overflow-hidden">
-					{/* The sidebar's own toggle, riding its right edge level with the mode pair
-				    (Parker, 2026-10-16): chevron-left over the edge collapses the sidebar, and
-				    when it is closed the button sits on the page's left edge as chevron-right.
-				    ONE button in ONE DOM position across the whole life of the layout — kept
-				    MOUNTED through the auth load as invisible rather than removed from the
-				    tree, because a button that appears after auth resolves remounts the
-				    drawer-closed state over the one the provider already opened. Its old
-				    header home had this same treatment; `sidebar-phone.authed.e2e.ts` is the
-				    guard — it measures the sidebar's width, and the remount's signature there
-				    is a closed sidebar on a desktop that should have started open. */}
-					<button
-						type="button"
-						onClick={toggleSidebar}
-						aria-label="Toggle sidebar"
-						aria-hidden={chromeHidden || undefined}
-						tabIndex={chromeHidden ? -1 : undefined}
-						// ⚠️ **On a phone the toggle sits at the RIGHT edge.** At the left it floated
-						// over the page's first letters — the Settings heading at 390px — so it moved
-						// to the edge no page title occupies. From `md` up it returns to the sidebar's
-						// edge, where it is level with the mode pair.
-						className={`btn btn-sm btn-circle border-base-300/60 bg-base-100 shadow-md absolute top-4 z-40 transition-all duration-base ease-in-out ${
-							sidebarOpen
-								? "right-3 left-auto translate-x-0 md:left-64 md:right-auto md:-translate-x-1/2"
-								: "right-3 left-auto translate-x-0 md:left-16 md:right-auto md:-translate-x-1/2"
-						} ${chromeHidden ? "invisible pointer-events-none" : ""}`}
-					>
-						<ChevronLeftIcon
-							className={`w-4 h-4 transition-transform duration-base ${sidebarOpen ? "" : "rotate-180"}`}
-						/>
-					</button>
+					{/* The desktop sidebar's own toggle, riding its right edge level with the mode
+				    pair (Parker, 2026-10-16): chevron-left over the edge collapses the sidebar,
+				    and when it is closed the button sits on the rail's edge as chevron-right.
+				    ⚠️ **It is desktop-only now.** On a drawer-shaped sidebar the same control is
+				    the header's menu button above: a circle floating at the content's top-right
+				    covered the page's own actions — New Work, the Analytics select, Customize Layout —
+				    and whatever sat under it as the page scrolled. Below `md` this element is not
+				    rendered, so there is still exactly ONE button named "Toggle sidebar".
+				    On a desktop it is kept MOUNTED through the auth load as invisible rather
+				    than removed from the tree, because a button that appears after auth resolves
+				    remounts the drawer-closed state over the one the provider already opened;
+				    `sidebar-phone.authed.e2e.ts` is the guard. */}
+					{beside && (
+						<button
+							type="button"
+							onClick={toggleSidebar}
+							aria-label="Toggle sidebar"
+							aria-expanded={sidebarOpen}
+							aria-controls="app-sidebar"
+							aria-hidden={chromeHidden || undefined}
+							tabIndex={chromeHidden ? -1 : undefined}
+							className={`btn btn-sm btn-circle border-base-300/60 bg-base-100 shadow-md absolute top-4 z-40 transition-all duration-base ease-in-out ${
+								sidebarOpen ? "left-64" : "left-16"
+							} -translate-x-1/2 ${chromeHidden ? "invisible pointer-events-none" : ""}`}
+						>
+							<ChevronLeftIcon
+								className={`w-4 h-4 transition-transform duration-base ${sidebarOpen ? "" : "rotate-180"}`}
+							/>
+						</button>
+					)}
 					{/* Persistent sidebar. From `md` up it sits beside the page; below that it is
 				    lifted out of the flex row and laid over the page, so opening it on a phone
 				    never squeezes what it covers. The breakpoint is `SIDEBAR_BESIDE_QUERY`'s, which
@@ -467,73 +626,113 @@ export default function LoggedInLayout() {
 				    illegibility this rule exists to prevent. The rail and the desktop column
 				    keep the tint; the phone gets the solid `base-200` panel. */}
 					<aside
+						id="app-sidebar"
+						// Named so it is distinguishable from a page's own aside (the Cart's column
+						// is the case that made the duplicate `complementary` role fail).
+						aria-label="Sidebar"
 						className={`${!chromeHidden && sidebarOpen ? "w-64 border-r" : chromeHidden ? "w-0" : "w-0 md:w-16 md:border-r"} absolute inset-y-0 left-0 z-30 md:static md:z-auto shrink-0 transition-all duration-base overflow-hidden border-base-300/50 bg-base-200 md:bg-base-200/60`}
 					>
 						<div className={`${rail ? "w-16" : "w-64"} h-full flex flex-col overflow-y-auto`}>
-							{/* Each mode's own nav, and never both: the Studio's places used to be tabs
+							{/* On a drawer-shaped sidebar the mode pair leads the drawer, above whichever
+							    nav is drawn: the phone header has no room for it beside the brand. On a
+							    wide window this branch is not rendered and the header carries it. */}
+							{!beside && creatorMode && !chromeHidden && (
+								<div className="border-b border-base-300/50 px-3 py-3">
+									<ModeSwitch
+										mode={mode}
+										userHome={userHome}
+										creatorHome={creatorHome}
+										pathname={pathname}
+									/>
+								</div>
+							)}
+							{/* Each mode's own nav, and never both: the creator side's places used to be tabs
 						    under a second header inside this layout, beside a sidebar still offering
 						    Library and Discovery. Each nav is named, so a user (and a spec) can
-						    tell which one is on screen. */}
-							{studio ? (
-								<nav aria-label="Studio" className="p-3 flex flex-col gap-0.5">
+						    tell which one is on screen.
+
+						    ⭐ **The creator side's nav is its top-level pages, and a page's second level is
+						    the page's own rows below the divider.** Projects, Works, Posts and
+						    Settings register their rows through the sidebar's `pageContent` slot;
+						    `CreatorAdminLayout` registers Admin's three operational pages while one of
+						    them is open. That is the same shape as the user sidebar, so the top level
+						    reads as peers and a page's options sit together in the lower section. */}
+							{creatorSide ? (
+								<nav aria-label="Creator" className="p-3 flex flex-col gap-0.5">
 									{/* The creator's own profile, where the Dashboard lives now. It leads the nav
 									    because it is the creator's home, and it carries their face rather than an
 									    icon — the one row here that names a person instead of a place in the app. */}
 									<ProfileRow rail={rail} active={pathname === profileUrl(user?.handle ?? "")} />
-									{STUDIO_NAV.map((item) => {
-										const active = isStudioNavActive(item, pathname);
-										return (
-											<Link
-												key={item.to}
-												to={item.to}
-												aria-current={active ? "page" : undefined}
-												title={rail ? item.label : undefined}
-												className={navItemClass(active, rail)}
-											>
-												<item.icon className="w-5 h-5 shrink-0" />
-												{rail ? <span className="sr-only">{item.label}</span> : item.label}
-											</Link>
-										);
-									})}
+									{/* The profile leads apart from the places: a hairline under it separates
+									    who the creator is from where in the creator side they can go. Not
+									    `divider` — that class belongs to the persistent divider below the nav. */}
+									{!rail && (
+										<div
+											data-testid="profile-nav-divider"
+											aria-hidden="true"
+											className="mx-0 my-1.5 h-0.5 bg-base-content/10"
+										/>
+									)}
+									{CREATOR_NAV.map((place) => (
+										<CreatorPlaceRow
+											key={place.to}
+											place={place}
+											active={isCreatorNavActive(place, pathname)}
+											rail={rail}
+										/>
+									))}
 								</nav>
 							) : (
-								<nav aria-label="Anthers" className="p-3 flex flex-col gap-0.5">
+								<nav aria-label="Anthers" className="p-3">
 									{/* One fixed order — Library, Discovery — because the account's starting
-								    tab is a setting rather than a consequence of this list's arrangement.
-								    Nothing here is draggable; see `lib/user-tabs.ts`. */}
-									{USER_TABS.map((link) => (
-										<NavLink
-											key={link.id}
-											to={tabTo(link.to)}
-											title={rail ? link.label : undefined}
-											className={navLinkClass}
-										>
-											<link.icon className="w-5 h-5 shrink-0" />
-											{rail ? <span className="sr-only">{link.label}</span> : link.label}
-										</NavLink>
-									))}
+									    tab is a setting rather than a consequence of this list's arrangement.
+									    Nothing here is draggable; see `lib/user-tabs.ts`.
 
-									{/* Settings — the account's own door, below the three tabs (Parker, 2026-10-23).
-									    It is a row rather than a fourth entry in `USER_TABS`, deliberately: those
-									    three are the tabs a session can start on, and Settings is where a person
-									    manages the account rather than somewhere the site lands them. */}
-									<NavLink
-										to="/settings"
-										title={rail ? "Settings" : undefined}
-										className={navLinkClass}
-									>
-										<Cog6ToothIcon className="w-5 h-5 shrink-0" />
-										{rail ? <span className="sr-only">Settings</span> : "Settings"}
-									</NavLink>
+									    The rows share `topNavItemClass` with the creator nav, so top-level tabs
+									    carry one styling definition across both modes. ⚠️ The collapsed rail keeps
+									    the native `title` rather than a daisyUI tooltip: the aside clips what
+									    overflows it, and a tooltip hung to the right of the rail is outside
+									    the box, so the platform's own label is the one that survives. */}
+									<ul className="flex w-full flex-col gap-0.5">
+										{USER_TABS.map((link) => (
+											<li key={link.id}>
+												<NavLink
+													to={tabTo(link.to)}
+													title={rail ? link.label : undefined}
+													aria-label={rail ? link.label : undefined}
+													className={menuRowClass}
+												>
+													<link.icon className="w-5 h-5 shrink-0" />
+													{rail ? <span className="sr-only">{link.label}</span> : link.label}
+												</NavLink>
+											</li>
+										))}
+
+										{/* Settings — the account's own door, below the three tabs (Parker, 2026-10-23).
+										    It is a row rather than a fourth entry in `USER_TABS`, deliberately: those
+										    three are the tabs a session can start on, and Settings is where a person
+										    manages the account rather than somewhere the site lands them. */}
+										<li>
+											<NavLink
+												to="/settings"
+												title={rail ? "Settings" : undefined}
+												aria-label={rail ? "Settings" : undefined}
+												className={menuRowClass}
+											>
+												<Cog6ToothIcon className="w-5 h-5 shrink-0" />
+												{rail ? <span className="sr-only">Settings</span> : "Settings"}
+											</NavLink>
+										</li>
+									</ul>
 								</nav>
 							)}
 
-							{!studio && !rail && (
+							{!creatorSide && !rail && (
 								<>
 									{/* The divider below the nav is PERSISTENT (Parker, 2026-10-11): it
 								    stands whether or not anything is registered below it, so the
 								    sidebar's shape — tabs above, sections below — never depends on
-								    the page. Studio mode is out of this structure's scope. */}
+								    the page. */}
 									<div className="divider my-0 mx-3" />
 									{/* The lower region: the page's middle section, then the tab-shared
 								    filters behind one more divider (rendered only when both exist —
@@ -547,12 +746,15 @@ export default function LoggedInLayout() {
 									</div>
 								</>
 							)}
-							{/* Studio keeps the old shape — divider only when a page registers
-						    content; none does today. This is the seam if that ever changes. */}
-							{studio && !rail && pageContent && (
+							{/* The creator side shares the user sidebar's structure: the same persistent divider
+						    below the top-level pages, and the open page's own rows — listing filters,
+						    settings sections or Admin's subpages — in the scroll region beneath it. */}
+							{creatorSide && !rail && (
 								<>
 									<div className="divider my-0 mx-3" />
-									<div className="flex-1 p-3 overflow-y-auto">{pageContent}</div>
+									<div className="flex-1 min-h-0 overflow-y-auto">
+										{pageContent && <div className="p-3 pb-1">{pageContent}</div>}
+									</div>
 								</>
 							)}
 						</div>
@@ -577,7 +779,11 @@ export default function LoggedInLayout() {
 					<div className="relative isolate flex flex-1 min-w-0 flex-col">
 						<MeadowBackdrop />
 						<main
-							className={`flex flex-1 min-h-0 flex-col overflow-y-auto [scrollbar-gutter:stable] transition-[padding-bottom] duration-base ease-settle ${
+							id={MAIN_CONTENT_ID}
+							// The skip link's target: focusable for the skip, never in the Tab order itself.
+							tabIndex={-1}
+							aria-label="Main content"
+							className={`flex flex-1 min-h-0 flex-col overflow-y-auto [scrollbar-gutter:stable] transition-[padding-bottom] duration-base ease-settle focus:outline-none ${
 								phoneTabbed ? "phone-tabs-space" : ""
 							} ${currentTrack ? `pb-16 ${phoneTabbed ? "phone-tabs-space-player" : ""}` : ""}`}
 						>
@@ -589,11 +795,11 @@ export default function LoggedInLayout() {
 				</div>
 
 				{/* The creator's onboarding checklist, in the corner every setup checklist
-				    sits in, on the Works page alone: the Studio's front door is where a
+				    sits in, on the Works page alone: the creator side's front door is where a
 				    creator lands, and the Work editor already carries its own card in that
 				    corner. It lifts above the player bar, which is up in either mode when
 				    something is playing. */}
-				{!chromeHidden && studio && pathname === studioUrl("/works") && (
+				{!chromeHidden && creatorSide && pathname === creatorUrl("/works") && (
 					<CreatorChecklist
 						playerUp={playerUp}
 						guide={{ label: "Follow the full walkthrough", href: CREATOR_GUIDE_URL }}

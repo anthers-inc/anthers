@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createSHA256 } from "hash-wasm";
-import { apiAuthHeaders, apiBaseUrl, apiSendsCookies, client } from "./rpc";
+import { apiAuthHeaders, apiBaseUrl, apiSendsCookies, client, nativeUpload } from "./rpc";
 
 /**
  * Upload a media file and return its storage key.
@@ -37,6 +36,7 @@ const PART_CONCURRENCY = 3;
  * a multi-gigabyte file cannot offer; a chained hasher takes slices instead and yields
  * between them, so the page stays alive while a read pass ahead of the upload runs. */
 export async function wholeFileSha256Hex(file: File, signal?: AbortSignal): Promise<string> {
+	const { createSHA256 } = await import("hash-wasm");
 	const hasher = await createSHA256();
 	hasher.init();
 	const CHUNK = 8 * 1024 * 1024;
@@ -89,7 +89,7 @@ export async function uploadMediaFile(
 		formData.append("file", file);
 		formData.append("mediaType", mediaType);
 		formData.append("workId", String(workId));
-		const result = await xhrUploadFormData<{ key: string }>(
+		const result = await uploadFormData<{ key: string }>(
 			"/api/content/media-upload/direct",
 			formData,
 			onProgress,
@@ -112,7 +112,8 @@ export async function uploadMediaFile(
 	);
 }
 
-/** How one part goes up — the XHR PUT by default; one half of the suite's injection seam. */
+/** How one part goes up — through a shell transport when supplied, else the XHR PUT; one
+ *  half of the suite's injection seam. */
 export type SessionPartPutter = (
 	url: string,
 	blob: Blob,
@@ -145,7 +146,7 @@ export async function uploadSessionPlan(
 	onProgress?: (percent: number | null) => void,
 	signal?: AbortSignal,
 	io: SessionRunnerIo = {
-		put: xhrUploadPart,
+		put: uploadPart,
 		complete: async (parts, digest, sessionId) => {
 			const complete = await client.api.content[`media-upload`].session.complete.$post({
 				json: { sessionId, parts, clientSha256: digest },
@@ -267,6 +268,30 @@ function percentOf(bytes: number, total: number): number {
 	return total > 0 ? Math.min(100, Math.round((bytes / total) * 100)) : 100;
 }
 
+/** One part's PUT through the shell transport when it supplies one, else XHR. The part
+ * URL is a presigned storage address, so the transport receives `auth: "none"`. */
+async function uploadPart(
+	url: string,
+	blob: Blob,
+	onLoaded: (chunkLoaded: number) => void,
+	signal?: AbortSignal,
+): Promise<{ etag: string | null; bytes: number }> {
+	const viaShell = await nativeUpload({
+		method: "PUT",
+		url,
+		body: blob,
+		signal,
+		onProgress: (loaded) => onLoaded(loaded),
+	});
+	if (viaShell) {
+		if (viaShell.status >= 200 && viaShell.status < 300) {
+			return { etag: viaShell.headers.get("ETag"), bytes: blob.size };
+		}
+		throw new Error(`Part upload failed with status ${viaShell.status}`);
+	}
+	return xhrUploadPart(url, blob, onLoaded, signal);
+}
+
 /** One part's PUT, with whole-part progress — resolves to the answer's ETag when the
  * response carries it past CORS. */
 function xhrUploadPart(
@@ -294,6 +319,33 @@ function xhrUploadPart(
 		xhr.addEventListener("error", () => reject(new Error("Part upload failed")));
 		xhr.send(blob);
 	});
+}
+
+/** The direct whole-file POST through the shell transport when it supplies one, else XHR. */
+async function uploadFormData<T>(
+	url: string,
+	formData: FormData,
+	onProgress?: (percent: number) => void,
+	signal?: AbortSignal,
+): Promise<T> {
+	const viaShell = await nativeUpload({
+		method: "POST",
+		url,
+		body: formData,
+		signal,
+		onProgress: (loaded, total) => {
+			if (onProgress && total != null && total > 0) {
+				onProgress(Math.round((loaded / total) * 100));
+			}
+		},
+	});
+	if (viaShell) {
+		if (viaShell.status >= 200 && viaShell.status < 300) {
+			return (await viaShell.json()) as T;
+		}
+		throw new Error(`Upload failed with status ${viaShell.status}`);
+	}
+	return xhrUploadFormData<T>(url, formData, onProgress, signal);
 }
 
 function xhrUploadFormData<T>(

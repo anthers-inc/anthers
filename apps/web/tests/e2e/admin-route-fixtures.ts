@@ -122,6 +122,13 @@ export const ADMIN_ROUTES: AdminRoute[] = [
 		content: "No open appeals.",
 	},
 	{
+		path: "/moderation/not-published-appeals",
+		nav: "Not-Published Appeals",
+		title: "Not-Published Appeals — Anthers Admin",
+		heading: "Not-Published Appeals",
+		content: "No open appeals.",
+	},
+	{
 		path: "/moderation/people",
 		nav: "People",
 		title: "People — Anthers Admin",
@@ -155,6 +162,14 @@ export const ADMIN_ROUTES: AdminRoute[] = [
 		title: "Email Library — Anthers Admin",
 		heading: "Email Library",
 		content: "0 templates are in the catalog.",
+	},
+	{
+		// A sub-route of the Email Library rather than a rail item: reached from the catalog's link.
+		path: "/infrastructure/email-library/compose",
+		nav: null,
+		title: "Email Library — Anthers Admin",
+		heading: "Send a One-Off Message",
+		content: "12 accounts",
 	},
 	{
 		path: "/issues",
@@ -347,6 +362,8 @@ const MODERATION_QUEUE = {
 
 const RATING_APPEALS = { appeals: [], total: 0, hasMore: false, limit: 100 };
 
+const NOT_PUBLISHED_APPEALS = { appeals: [], total: 0, hasMore: false, limit: 100 };
+
 const PEOPLE = { people: [], total: 0, hasMore: false };
 
 const JOBS = {
@@ -361,6 +378,40 @@ const RESOURCES = {
 	howToSnapshot: "Run `make resource-snapshot` on the operator machine.",
 	components: [],
 	spendNote: "",
+};
+
+const HEALTH = {
+	state: "operational",
+	components: {
+		database: { state: "operational", ms: 2 },
+		jobQueue: { state: "operational", ms: 3 },
+	},
+	queueDepths: [],
+	memory: {
+		rssBytes: 200 * 1024 ** 2,
+		limitBytes: null,
+		ratio: null,
+		sampledAt: NOW,
+	},
+	checkedAt: NOW,
+	memoryAlertRatio: 0.85,
+};
+
+const ERROR_ISSUES = {
+	issues: [],
+	summary: { total: 0, seenLast24h: 0, bySource: {} },
+	limit: 100,
+};
+
+const STATUS_RECORD = {
+	heartbeat: { state: "operational", lastReportAt: NOW },
+	history: {
+		windowDays: 90,
+		since: null,
+		components: [],
+		incidents: [],
+		generatedAt: NOW,
+	},
 };
 
 const ATPROTO_DRIFT = {
@@ -394,6 +445,33 @@ const EMAIL_LIBRARY = {
 	recipient: "library@example.test",
 	transport: { kind: "mail-catcher", url: "http://localhost:8025" },
 	entries: [],
+};
+
+const BULK_EMAIL = {
+	transport: { kind: "mail-catcher", url: "http://localhost:8025" },
+	maxRecipients: 5_000,
+	sampleLimit: 12,
+	audiences: [
+		{
+			id: "every-user",
+			label: "Every User",
+			description: "Every verified account that is not suspended and is not pending deletion.",
+			count: 12,
+		},
+		{
+			id: "hosted-identity",
+			label: "Every User with a Hosted Identity",
+			description: "The accounts above whose AT Protocol identity Anthers hosts.",
+			count: 10,
+		},
+		{
+			id: "creator",
+			label: "Every Creator",
+			description: "The accounts above with creator standing.",
+			count: 3,
+		},
+	],
+	recent: [],
 };
 
 const ACCOUNTS = {
@@ -627,14 +705,19 @@ export type AdminReadKey =
 	| "moderationQueue"
 	| "blocklist"
 	| "ratingAppeals"
+	| "notPublishedAppeals"
 	| "people"
 	| "person"
 	| "jobs"
 	| "preservation"
 	| "resources"
+	| "health"
+	| "errorIssues"
+	| "statusRecord"
 	| "atprotoDrift"
 	| "failedMail"
 	| "emailLibrary"
+	| "bulkEmail"
 	| "issues"
 	| "financialPlan"
 	| "accounts"
@@ -673,14 +756,19 @@ function keyFor(url: URL): AdminReadKey | null {
 	if (path === "/api/admin/moderation") return "moderationQueue";
 	if (path === "/api/admin/noun-blocklist") return "blocklist";
 	if (path === "/api/admin/rating-appeals") return "ratingAppeals";
+	if (path === "/api/admin/not-published-appeals") return "notPublishedAppeals";
 	if (path === "/api/admin/people") return "people";
 	if (/^\/api\/admin\/people\/\d+$/.test(path)) return "person";
 	if (path === "/api/admin/jobs") return "jobs";
 	if (path === "/api/admin/preservation") return "preservation";
 	if (path === "/api/admin/infrastructure/resources") return "resources";
+	if (path === "/api/admin/infrastructure/health") return "health";
+	if (path === "/api/admin/infrastructure/errors") return "errorIssues";
+	if (path === "/api/admin/infrastructure/status") return "statusRecord";
 	if (path === "/api/admin/atproto/drift") return "atprotoDrift";
 	if (path === "/api/admin/failed-mail") return "failedMail";
 	if (path === "/api/admin/email-library") return "emailLibrary";
+	if (path === "/api/admin/bulk-email") return "bulkEmail";
 	if (path === "/api/admin/issue-reports") return "issues";
 	if (path === "/api/admin/financial-plan") return "financialPlan";
 	if (path === "/api/admin/accounts") return "accounts";
@@ -730,6 +818,8 @@ function defaultFor(key: AdminReadKey, url: URL): AdminReadValue {
 			return BLOCKLIST;
 		case "ratingAppeals":
 			return RATING_APPEALS;
+		case "notPublishedAppeals":
+			return NOT_PUBLISHED_APPEALS;
 		case "people":
 			return PEOPLE;
 		case "person":
@@ -740,12 +830,20 @@ function defaultFor(key: AdminReadKey, url: URL): AdminReadValue {
 			return PRESERVATION;
 		case "resources":
 			return RESOURCES;
+		case "health":
+			return HEALTH;
+		case "errorIssues":
+			return ERROR_ISSUES;
+		case "statusRecord":
+			return STATUS_RECORD;
 		case "atprotoDrift":
 			return ATPROTO_DRIFT;
 		case "failedMail":
 			return FAILED_MAIL;
 		case "emailLibrary":
 			return EMAIL_LIBRARY;
+		case "bulkEmail":
+			return BULK_EMAIL;
 		case "financialPlan":
 			return FINANCIAL_PLAN;
 		case "accounts":

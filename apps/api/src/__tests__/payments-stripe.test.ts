@@ -36,6 +36,7 @@ import {
 	billingReductions,
 	cartItems,
 	charitableLedger,
+	errorEvents,
 	projectItems,
 	projects,
 	purchaseReceipts,
@@ -51,15 +52,27 @@ import {
 	cycleKeyFor,
 	cycleStart,
 	nextCycleKey,
+	previousCycleKey,
 } from "@anthers/shared/billing-cycle";
 import { calculateFees, cardFee, reductionFor } from "@anthers/shared/fees";
+import { SUPPORT_TAX_CODE } from "@anthers/shared/tax-codes";
 import Decimal from "decimal.js";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, like, sql } from "drizzle-orm";
 import Stripe from "stripe";
 import app from "../index";
+import { monthEntitlement } from "../jobs/settle-cycle";
 import { getStripe, setStripeClient } from "../lib/stripe";
 import { anthersUserId } from "../services/anthers-badges";
-import { cancelSubscriptionForUser } from "../services/billing.js";
+import {
+	cancelSubscriptionForUser,
+	ensureBadgeProduct,
+	ensureCreatorProduct,
+} from "../services/billing.js";
+import {
+	MAX_RESUME_CHECKOUTS,
+	PENDING_CHECKOUT_MAX_AGE_MS,
+	sweepExpiredPendingCheckouts,
+} from "../services/pending-checkouts.js";
 import { retryFailedTransfers } from "../services/purchase-split.js";
 import { createAccount } from "./account-fixture";
 import { ensureAnthersLadder } from "./anthers-ladder-fixture";
@@ -114,15 +127,22 @@ interface Call {
 function fakeStripe() {
 	const calls: Call[] = [];
 	const responses: Record<string, unknown> = {};
+	const failures: Record<string, string[]> = {};
 	const real = new Stripe(FAKE_KEY);
 
 	const record =
 		(method: string, fallback: (...args: never[]) => unknown) =>
 		(...args: unknown[]) => {
 			calls.push({ method, args });
+			const failure = failures[method]?.shift();
+			if (failure) return Promise.reject(new Error(failure));
 			const canned = responses[method];
 			return Promise.resolve(
-				canned !== undefined ? canned : (fallback as (...a: unknown[]) => unknown)(...args),
+				canned !== undefined
+					? typeof canned === "function"
+						? (canned as (...a: unknown[]) => unknown)(...args)
+						: canned
+					: (fallback as (...a: unknown[]) => unknown)(...args),
 			);
 		};
 
@@ -311,6 +331,17 @@ function fakeStripe() {
 				livemode: false,
 			})),
 		},
+		balanceTransactions: {
+			// The optional availability read (`?detail=1`): Stripe exposes a pending date only
+			// on a balance transaction, so the tab reads one recent page. Not wrapped in
+			// `record` for the same reason `checkout.sessions.list` is not: the real SDK hands
+			// back an ApiListPromise synchronously, and the route awaits that shape.
+			list: (...args: unknown[]) => {
+				calls.push({ method: "balanceTransactions.list", args });
+				const canned = responses["balanceTransactions.list"];
+				return (canned !== undefined ? canned : { object: "list", data: [] }) as never;
+			},
+		},
 	} as unknown as Stripe;
 
 	return {
@@ -321,6 +352,12 @@ function fakeStripe() {
 		lastAccountCreate: () => lastCreateParams,
 		callsTo: (method: string) => calls.filter((c) => c.method === method),
 		lastCall: (method: string) => calls.filter((c) => c.method === method).at(-1),
+		/** Make the next call to `method` reject once, then fall back to the normal fake. */
+		failNext: (method: string, message = "simulated Stripe failure") => {
+			const queued = failures[method] ?? [];
+			queued.push(message);
+			failures[method] = queued;
+		},
 		reset: () => {
 			calls.length = 0;
 		},
@@ -525,11 +562,61 @@ async function makePaidPost(title: string): Promise<{ slug: string; id: number }
 	return { slug: work.slug, id: work.id };
 }
 
+/** Seed a still-pending Work purchase keyed by a Checkout Session id (test fixture). */
+async function seedPendingPurchase(input: {
+	buyerId: number;
+	workId: number;
+	creatorId: number;
+	sessionId: string;
+	createdAt: Date;
+}): Promise<void> {
+	await db.insert(purchases).values({
+		buyerId: input.buyerId,
+		workId: input.workId,
+		creatorId: input.creatorId,
+		workTitle: "Pending checkout fixture",
+		workType: "game",
+		type: "digital",
+		amount: "3.33",
+		processingFee: "0.45",
+		creatorEarnings: "2.88",
+		stripePaymentIntentId: input.sessionId,
+		status: "pending",
+		createdAt: input.createdAt,
+	});
+}
+
+/** Seed a still-pending Badge charge keyed by a Checkout Session id (test fixture). */
+async function seedPendingBadge(input: {
+	buyerId: number;
+	creatorId: number;
+	sessionId: string;
+	createdAt: Date;
+}): Promise<void> {
+	await db.insert(badgeCharges).values({
+		buyerId: input.buyerId,
+		badgeId: null,
+		creatorId: input.creatorId,
+		badgeLabel: "Pending badge fixture",
+		threshold: "5.00",
+		chargedAmount: "5.00",
+		processingFee: "0.59",
+		billingCycle: currentCycleKey(),
+		stripePaymentIntentId: input.sessionId,
+		status: "pending",
+		createdAt: input.createdAt,
+	});
+}
+
 afterAll(async () => {
 	setStripeClient(realClient);
 	if (previousWebhookSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
 	else process.env.STRIPE_WEBHOOK_SECRET = previousWebhookSecret;
 	await userCleanup();
+	// The deliberate provider refusals and the webhook's unconfigured Stripe call are
+	// answered with 500s, which `app.onError` records as uniquely-fingerprinted events.
+	await db.delete(errorEvents).where(like(errorEvents.message, "%simulated %"));
+	await db.delete(errorEvents).where(like(errorEvents.message, "%refunds.list%"));
 });
 
 /** Run a block with payments unconfigured, restoring the fake afterwards. */
@@ -1004,8 +1091,8 @@ describe("Webhook: payment_intent.succeeded", () => {
 
 	it("apportions a cart session's tax across its rows by value", async () => {
 		// Three rows on one session, odd prices so the pro-rata split cannot divide
-		// evenly: the last row absorbs the rounding remainder, and the rows must sum to
-		// exactly what Stripe collected.
+		// evenly: the rows must sum to exactly what Stripe collected, with no share
+		// driven negative by rounding.
 		const piId = `pi_${uid()}`;
 		const sessionId = `cs_${uid()}`;
 		const amounts = ["3.33", "3.33", "3.34"];
@@ -1035,6 +1122,39 @@ describe("Webhook: payment_intent.succeeded", () => {
 		expect(sum.toFixed(2)).toBe("0.73");
 		// And the address is stamped on every row — each row is a remittance record.
 		expect(rows.every((r) => r.buyerState === "CO")).toBe(true);
+	});
+
+	it("never lets a row's tax share go negative when rounding would overshoot the charge", async () => {
+		// Four equal rows and 2¢ of tax: each exact share is half a cent, and the old
+		// half-up rule rounded three non-last rows UP to 1¢ each (3¢), leaving the last row
+		// absorbing −1¢. Largest-remainder allocation keeps every share non-negative and
+		// the four summing to exactly the 2¢ Stripe collected.
+		const piId = `pi_${uid()}`;
+		const sessionId = `cs_${uid()}`;
+		await db.insert(purchases).values(
+			Array.from({ length: 4 }, () => ({
+				buyerId,
+				workId: webhookWorkId,
+				type: "digital",
+				amount: "1.00",
+				processingFee: "0.33",
+				creatorEarnings: "1.00",
+				stripePaymentIntentId: sessionId,
+				status: "pending",
+			})),
+		);
+
+		const session = fakeSessionFor(piId, { taxCents: 2 });
+		session.id = sessionId;
+		fake.responses["checkout.sessions.list"] = asyncList([session]);
+		const event = stripeEvent("payment_intent.succeeded", { id: piId, object: "payment_intent" });
+		expect((await sendWebhook(event)).status).toBe(200);
+
+		const rows = await db.select().from(purchases).where(eq(purchases.stripePaymentIntentId, piId));
+		expect(rows).toHaveLength(4);
+		const taxes = rows.map((r) => new Decimal(r.salesTax));
+		expect(taxes.every((t) => t.greaterThanOrEqualTo(0))).toBe(true);
+		expect(taxes.reduce((acc, t) => acc.plus(t), new Decimal(0)).toFixed(2)).toBe("0.02");
 	});
 
 	it("links the Customer a checkout created to the buyer's billing row", async () => {
@@ -1334,8 +1454,10 @@ describe("Webhook: the per-creator split at completion", () => {
 			const keys = fake
 				.callsTo("transfers.create")
 				.map((c) => (c.args[1] as { idempotencyKey?: string }).idempotencyKey);
-			expect(keys).toContain(`purchase_transfer_${piId}_${firstCreatorId}`);
-			expect(keys).toContain(`purchase_transfer_${piId}_${secondCreatorId}`);
+			const firstRow = rows.find((r) => r.creatorId === firstCreatorId);
+			const secondRow = rows.find((r) => r.creatorId === secondCreatorId);
+			expect(keys).toContain(`purchase_transfer_${piId}_${firstCreatorId}_p${firstRow?.id}_455`);
+			expect(keys).toContain(`purchase_transfer_${piId}_${secondCreatorId}_p${secondRow?.id}_456`);
 			for (const c of fake.callsTo("transfers.create")) {
 				expect((c.args[0] as Stripe.TransferCreateParams).source_transaction).toMatch(/^ch_/);
 			}
@@ -1387,8 +1509,12 @@ describe("Webhook: the per-creator split at completion", () => {
 			const keys = fake
 				.callsTo("transfers.create")
 				.map((c) => (c.args[1] as { idempotencyKey?: string }).idempotencyKey);
-			expect(keys).not.toContain(`purchase_transfer_${piId}_${firstCreatorId}`);
-			expect(keys).toContain(`purchase_transfer_${piId}_${secondCreatorId}`);
+			expect(keys.some((k) => k?.startsWith(`purchase_transfer_${piId}_${firstCreatorId}_`))).toBe(
+				false,
+			);
+			expect(keys.some((k) => k?.startsWith(`purchase_transfer_${piId}_${secondCreatorId}_`))).toBe(
+				true,
+			);
 
 			// The refunded row stays unstamped forever — there is nothing left to move.
 			const [refundedRow] = await db
@@ -1401,6 +1527,88 @@ describe("Webhook: the per-creator split at completion", () => {
 		} finally {
 			delete fake.responses["transfers.create"];
 		}
+	});
+
+	it("keys a retry on the surviving row set after a crash plus a refund, never replaying the larger transfer", async () => {
+		// Completion made ONE transfer for creator A's two rows on this charge, and then
+		// the process died before stamping them — rebuilt here by clearing the stamps.
+		// A refund of one row lands before the retry: the surviving group is one row and
+		// a smaller amount. With an (intent, creator) key Stripe would replay the larger
+		// original transfer onto that smaller set; the key must name the rows and amount
+		// so the retry is a transfer of its own.
+		const piId = `pi_${uid()}`;
+		const sessionId = `cs_${uid()}`;
+		const chargeId = `ch_${uid()}`;
+		await db.insert(purchases).values([
+			{
+				buyerId,
+				workId: firstWorkId,
+				creatorId: firstCreatorId,
+				workTitle: "Keyed row A",
+				workType: "game",
+				type: "digital",
+				amount: "4.00",
+				processingFee: "0.15",
+				creatorEarnings: "3.85",
+				stripePaymentIntentId: sessionId,
+				status: "pending",
+			},
+			{
+				buyerId,
+				workId: firstWorkId,
+				creatorId: firstCreatorId,
+				workTitle: "Keyed row B",
+				workType: "game",
+				type: "digital",
+				amount: "2.00",
+				processingFee: "0.10",
+				creatorEarnings: "1.90",
+				stripePaymentIntentId: sessionId,
+				status: "pending",
+			},
+		]);
+		const session = fakeSessionFor(piId);
+		session.id = sessionId;
+		fake.responses["checkout.sessions.list"] = asyncList([session]);
+		const event = stripeEvent("payment_intent.succeeded", {
+			id: piId,
+			object: "payment_intent",
+			latest_charge: chargeId,
+		});
+		expect((await sendWebhook(event)).status).toBe(200);
+
+		const rows = await db
+			.select()
+			.from(purchases)
+			.where(eq(purchases.stripePaymentIntentId, piId))
+			.orderBy(purchases.id);
+		expect(rows).toHaveLength(2);
+		const firstCall = fake
+			.callsTo("transfers.create")
+			.find((c) => (c.args[0] as Stripe.TransferCreateParams).metadata?.paymentIntentId === piId);
+		expect((firstCall?.args[0] as Stripe.TransferCreateParams).amount).toBe(575);
+		const originalKey = (firstCall?.args[1] as { idempotencyKey?: string }).idempotencyKey;
+
+		// The crash: Stripe made the transfer, the rows were never stamped.
+		await db
+			.update(purchases)
+			.set({ stripeTransferId: null })
+			.where(eq(purchases.stripePaymentIntentId, piId));
+		// The refund of one row lands before the retry.
+		const [refunded, surviving] = rows;
+		await db.update(purchases).set({ status: "refunded" }).where(eq(purchases.id, refunded.id));
+
+		fake.reset();
+		await retryFailedTransfers();
+		const retried = fake
+			.callsTo("transfers.create")
+			.filter((c) => (c.args[0] as Stripe.TransferCreateParams).metadata?.paymentIntentId === piId);
+		expect(retried).toHaveLength(1);
+		const params = retried[0].args[0] as Stripe.TransferCreateParams;
+		const retryKey = (retried[0].args[1] as { idempotencyKey?: string }).idempotencyKey;
+		expect(params.amount).toBe(190);
+		expect(retryKey).not.toBe(originalKey);
+		expect(retryKey).toBe(`purchase_transfer_${piId}_${firstCreatorId}_p${surviving.id}_190`);
 	});
 });
 
@@ -1629,7 +1837,7 @@ describe("GET /stripe/onboard — reconcile on read", () => {
 
 	/**
 	 * The detail shape: Stripe's requirements, the payout schedule and bank, and the
-	 * connected account's balance — the fuller view the Studio Payments tab renders.
+	 * connected account's balance — the fuller view the Creator side's Payments tab renders.
 	 */
 	it("returns Stripe's requirements, schedule, bank and balance at ?detail=1", async () => {
 		const acctId = await knownGoodRow();
@@ -1657,6 +1865,41 @@ describe("GET /stripe/onboard — reconcile on read", () => {
 			pending: [{ amount: 500, currency: "usd" }],
 			livemode: false,
 		};
+		fake.responses["balanceTransactions.list"] = {
+			object: "list",
+			data: [
+				// The later date arrives first on purpose: the tab keeps the EARLIEST future
+				// date per currency, not whichever transaction Stripe listed first.
+				{
+					id: "txn_later",
+					object: "balance_transaction",
+					amount: 500,
+					net: 500,
+					currency: "usd",
+					available_on: 2524608000,
+					status: "pending",
+				},
+				{
+					id: "txn_earlier",
+					object: "balance_transaction",
+					amount: 500,
+					net: 500,
+					currency: "usd",
+					available_on: 1893456000,
+					status: "pending",
+				},
+				// Already available: a past date is never a pending availability.
+				{
+					id: "txn_past",
+					object: "balance_transaction",
+					amount: 100,
+					net: 100,
+					currency: "usd",
+					available_on: 1,
+					status: "available",
+				},
+			],
+		};
 		try {
 			const res = await req("/api/payments/stripe/onboard?detail=1", {
 				headers: { Cookie: reconCookie },
@@ -1669,9 +1912,144 @@ describe("GET /stripe/onboard — reconcile on read", () => {
 			expect(body.schedule).toEqual({ interval: "manual" });
 			expect(body.externalAccount).toEqual({ bankName: "STRIPE TEST BANK", last4: "6789" });
 			expect(body.balance.available[0]).toEqual({ amount: 1234, currency: "usd" });
-			expect(body.balance.pending[0]).toEqual({ amount: 500, currency: "usd" });
+			expect(body.balance.pending[0]).toEqual({
+				amount: 500,
+				currency: "usd",
+				availableOn: "2030-01-01T00:00:00.000Z",
+			});
 			// The read that ran was FOR this account, at detail only.
 			expect(fake.lastCall("accounts.retrieve")?.args[0]).toBe(acctId);
+			// One bounded page of recent transactions, read on the connected account's behalf.
+			expect(fake.lastCall("balanceTransactions.list")?.args[0]).toEqual({ limit: 100 });
+			expect(fake.lastCall("balanceTransactions.list")?.args[1]).toEqual({
+				stripeAccount: acctId,
+			});
+		} finally {
+			delete fake.responses["accounts.retrieve"];
+			delete fake.responses["balance.retrieve"];
+			delete fake.responses["balanceTransactions.list"];
+		}
+	});
+
+	/** The connected account and balance every availability test reads through. */
+	function detailFixtures(acctId: string, pending: { amount: number; currency: string }[]) {
+		fake.responses["accounts.retrieve"] = {
+			id: acctId,
+			object: "account",
+			charges_enabled: true,
+			payouts_enabled: true,
+			details_submitted: true,
+		};
+		fake.responses["balance.retrieve"] = {
+			object: "balance",
+			available: [],
+			pending,
+			livemode: false,
+		};
+	}
+
+	it("leaves availableOn null when Stripe reports no date for pending money", async () => {
+		const acctId = await knownGoodRow();
+		detailFixtures(acctId, [{ amount: 500, currency: "usd" }]);
+		try {
+			const res = await req("/api/payments/stripe/onboard?detail=1", {
+				headers: { Cookie: reconCookie },
+			});
+			const body = await res.json();
+			expect(res.status).toBe(200);
+			expect(body.balance.pending[0]).toEqual({
+				amount: 500,
+				currency: "usd",
+				availableOn: null,
+			});
+		} finally {
+			delete fake.responses["accounts.retrieve"];
+			delete fake.responses["balance.retrieve"];
+			delete fake.responses["balanceTransactions.list"];
+		}
+	});
+
+	it("ignores a future-dated negative transaction when dating pending money", async () => {
+		const acctId = await knownGoodRow();
+		detailFixtures(acctId, [{ amount: 500, currency: "usd" }]);
+		fake.responses["balanceTransactions.list"] = {
+			object: "list",
+			data: [
+				// A refund scheduled before the incoming payment: future date, pending status,
+				// but money leaving the account. It must not become the availability date.
+				{
+					id: "txn_refund",
+					object: "balance_transaction",
+					amount: -200,
+					net: -200,
+					currency: "usd",
+					available_on: 1893456000,
+					status: "pending",
+				},
+				{
+					id: "txn_incoming",
+					object: "balance_transaction",
+					amount: 500,
+					net: 500,
+					currency: "usd",
+					available_on: 1956528000,
+					status: "pending",
+				},
+			],
+		};
+		try {
+			const res = await req("/api/payments/stripe/onboard?detail=1", {
+				headers: { Cookie: reconCookie },
+			});
+			const body = await res.json();
+			expect(res.status).toBe(200);
+			expect(body.balance.pending[0].availableOn).toBe("2032-01-01T00:00:00.000Z");
+		} finally {
+			delete fake.responses["accounts.retrieve"];
+			delete fake.responses["balance.retrieve"];
+			delete fake.responses["balanceTransactions.list"];
+		}
+	});
+
+	it("still answers the account when the optional availability read fails", async () => {
+		const acctId = await knownGoodRow();
+		detailFixtures(acctId, [{ amount: 500, currency: "usd" }]);
+		// A response whose transaction list cannot be read, shaped like a failed Stripe read.
+		// The getter throws where the route iterates, inside its optional-read guard.
+		fake.responses["balanceTransactions.list"] = {
+			object: "list",
+			get data(): never {
+				throw new Error("stripe balance transactions unavailable");
+			},
+		};
+		try {
+			const res = await req("/api/payments/stripe/onboard?detail=1", {
+				headers: { Cookie: reconCookie },
+			});
+			const body = await res.json();
+			// The date is optional enrichment, so its failure becomes an absent date rather
+			// than a failed tab or a missing balance.
+			expect(res.status).toBe(200);
+			expect(body.balance.available).toEqual([]);
+			expect(body.balance.pending[0].availableOn).toBeNull();
+		} finally {
+			delete fake.responses["accounts.retrieve"];
+			delete fake.responses["balance.retrieve"];
+			delete fake.responses["balanceTransactions.list"];
+		}
+	});
+
+	it("reads no balance transactions when nothing is pending", async () => {
+		const acctId = await knownGoodRow();
+		detailFixtures(acctId, []);
+		const before = fake.callsTo("balanceTransactions.list").length;
+		try {
+			const res = await req("/api/payments/stripe/onboard?detail=1", {
+				headers: { Cookie: reconCookie },
+			});
+			const body = await res.json();
+			expect(body.balance.pending).toEqual([]);
+			expect(fake.callsTo("balanceTransactions.list")).toHaveLength(before);
 		} finally {
 			delete fake.responses["accounts.retrieve"];
 			delete fake.responses["balance.retrieve"];
@@ -2357,6 +2735,289 @@ describe("Cart checkout — one charge, one card fee", () => {
 		await clearCartDirect();
 		const { res } = await cart([]);
 		expect(res.status).toBe(400);
+	});
+
+	it("cleans recent expired abandoned single and Badge checkouts beside a cart session and ignores stale ones", async () => {
+		const fresh = await signUp(`resume_clean_${run}`);
+		const added = await req("/api/payments/cart/items", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: fresh.cookie },
+			body: JSON.stringify({ workId: items[0].id }),
+		});
+		expect(added.status).toBe(200);
+
+		const cartSessionId = `cs_cart_${uid()}`;
+		fake.responses["checkout.sessions.create"] = {
+			id: cartSessionId,
+			client_secret: `${cartSessionId}_secret_test`,
+		};
+		const created = await req("/api/payments/cart/checkout", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: fresh.cookie },
+			body: JSON.stringify({}),
+		});
+		expect(created.status).toBe(200);
+
+		const old = new Date(Date.now() - PENDING_CHECKOUT_MAX_AGE_MS - 60 * 60 * 1000);
+		const recent = new Date(Date.now() - 15 * 60 * 1000);
+		const ids = {
+			oldSingle: `cs_old_single_${uid()}`,
+			oldBadge: `cs_old_badge_${uid()}`,
+			recentSingle: `cs_recent_single_${uid()}`,
+			recentBadge: `cs_recent_badge_${uid()}`,
+		};
+		await seedPendingPurchase({
+			buyerId: fresh.id,
+			workId: items[0].id,
+			creatorId,
+			sessionId: ids.oldSingle,
+			createdAt: old,
+		});
+		await seedPendingBadge({
+			buyerId: fresh.id,
+			creatorId,
+			sessionId: ids.oldBadge,
+			createdAt: old,
+		});
+		await seedPendingPurchase({
+			buyerId: fresh.id,
+			workId: items[0].id,
+			creatorId,
+			sessionId: ids.recentSingle,
+			createdAt: recent,
+		});
+		await seedPendingBadge({
+			buyerId: fresh.id,
+			creatorId,
+			sessionId: ids.recentBadge,
+			createdAt: recent,
+		});
+		fake.responses["checkout.sessions.retrieve"] = (id: string) =>
+			id === cartSessionId
+				? {
+						id,
+						object: "checkout.session",
+						status: "open",
+						client_secret: `${cartSessionId}_secret_test`,
+						metadata: {
+							kind: "direct_purchase_cart",
+							contentKey: `w${items[0].id}`,
+							workIds: String(items[0].id),
+							badgeIds: "",
+						},
+					}
+				: { id, object: "checkout.session", status: "expired" };
+		fake.reset();
+		try {
+			const resumed = await req("/api/payments/cart/checkout", {
+				method: "POST",
+				headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: fresh.cookie },
+				body: JSON.stringify({}),
+			});
+			expect(resumed.status).toBe(200);
+			expect(((await resumed.json()) as { clientSecret: string }).clientSecret).toBe(
+				`${cartSessionId}_secret_test`,
+			);
+			const retrieved = fake.callsTo("checkout.sessions.retrieve").map((call) => call.args[0]);
+			expect(retrieved).toContain(cartSessionId);
+			expect(retrieved).toContain(ids.recentSingle);
+			expect(retrieved).toContain(ids.recentBadge);
+			expect(retrieved).not.toContain(ids.oldSingle);
+			expect(retrieved).not.toContain(ids.oldBadge);
+			expect(fake.callsTo("checkout.sessions.create")).toHaveLength(0);
+
+			const statusOf = async (id: string) => {
+				const [work] = await db
+					.select({ status: purchases.status })
+					.from(purchases)
+					.where(eq(purchases.stripePaymentIntentId, id));
+				if (work) return work.status;
+				const [badge] = await db
+					.select({ status: badgeCharges.status })
+					.from(badgeCharges)
+					.where(eq(badgeCharges.stripePaymentIntentId, id));
+				return badge?.status;
+			};
+			expect(await statusOf(ids.recentSingle)).toBe("failed");
+			expect(await statusOf(ids.recentBadge)).toBe("failed");
+			expect(await statusOf(ids.oldSingle)).toBe("pending");
+			expect(await statusOf(ids.oldBadge)).toBe("pending");
+		} finally {
+			delete fake.responses["checkout.sessions.create"];
+			delete fake.responses["checkout.sessions.retrieve"];
+			await db
+				.delete(purchases)
+				.where(
+					inArray(purchases.stripePaymentIntentId, [
+						cartSessionId,
+						ids.oldSingle,
+						ids.recentSingle,
+					]),
+				);
+			await db
+				.delete(badgeCharges)
+				.where(inArray(badgeCharges.stripePaymentIntentId, [ids.oldBadge, ids.recentBadge]));
+		}
+	});
+
+	it("bounds and pipelines Stripe reads when many abandoned checkouts accumulated", async () => {
+		const fresh = await signUp(`resume_bound_${run}`);
+		const added = await req("/api/payments/cart/items", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: fresh.cookie },
+			body: JSON.stringify({ workId: items[0].id }),
+		});
+		expect(added.status).toBe(200);
+
+		const cartSessionId = `cs_cart_${uid()}`;
+		fake.responses["checkout.sessions.create"] = {
+			id: cartSessionId,
+			client_secret: `${cartSessionId}_secret_test`,
+		};
+		const created = await req("/api/payments/cart/checkout", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: fresh.cookie },
+			body: JSON.stringify({}),
+		});
+		expect(created.status).toBe(200);
+
+		const purchaseIds: string[] = [cartSessionId];
+		const badgeIds: string[] = [];
+		const base = Date.now() - 60_000;
+		for (let i = 0; i < MAX_RESUME_CHECKOUTS * 2; i++) {
+			const purchaseId = `cs_abandoned_p_${i}_${uid()}`;
+			const badgeId = `cs_abandoned_b_${i}_${uid()}`;
+			purchaseIds.push(purchaseId);
+			badgeIds.push(badgeId);
+			await seedPendingPurchase({
+				buyerId: fresh.id,
+				workId: items[0].id,
+				creatorId,
+				sessionId: purchaseId,
+				createdAt: new Date(base - i),
+			});
+			await seedPendingBadge({
+				buyerId: fresh.id,
+				creatorId,
+				sessionId: badgeId,
+				createdAt: new Date(base - i),
+			});
+		}
+
+		let inFlight = 0;
+		let maxInFlight = 0;
+		fake.responses["checkout.sessions.retrieve"] = async (id: string) => {
+			inFlight += 1;
+			maxInFlight = Math.max(maxInFlight, inFlight);
+			await new Promise((resolve) => setTimeout(resolve, 15));
+			inFlight -= 1;
+			if (id === cartSessionId) {
+				return {
+					id,
+					object: "checkout.session",
+					status: "open",
+					client_secret: `${cartSessionId}_secret_test`,
+					metadata: {
+						kind: "direct_purchase_cart",
+						contentKey: `w${items[0].id}`,
+						workIds: String(items[0].id),
+						badgeIds: "",
+					},
+				};
+			}
+			return { id, object: "checkout.session", status: "expired" };
+		};
+		fake.reset();
+		try {
+			const resumed = await req("/api/payments/cart/checkout", {
+				method: "POST",
+				headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: fresh.cookie },
+				body: JSON.stringify({}),
+			});
+			expect(resumed.status).toBe(200);
+			expect(((await resumed.json()) as { clientSecret: string }).clientSecret).toBe(
+				`${cartSessionId}_secret_test`,
+			);
+			expect(fake.callsTo("checkout.sessions.retrieve")).toHaveLength(MAX_RESUME_CHECKOUTS);
+			expect(maxInFlight).toBeGreaterThan(1);
+		} finally {
+			delete fake.responses["checkout.sessions.create"];
+			delete fake.responses["checkout.sessions.retrieve"];
+			await db.delete(purchases).where(inArray(purchases.stripePaymentIntentId, purchaseIds));
+			await db.delete(badgeCharges).where(inArray(badgeCharges.stripePaymentIntentId, badgeIds));
+		}
+	});
+
+	it("sweeps stale expired checkouts while leaving paid and recent pending rows alone", async () => {
+		const fresh = await signUp(`resume_sweep_${run}`);
+		const old = new Date(Date.now() - PENDING_CHECKOUT_MAX_AGE_MS - 60 * 60 * 1000);
+		const recent = new Date(Date.now() - 15 * 60 * 1000);
+		const ids = {
+			oldSingle: `cs_sweep_old_single_${uid()}`,
+			oldBadge: `cs_sweep_old_badge_${uid()}`,
+			oldPaid: `cs_sweep_old_paid_${uid()}`,
+			recentSingle: `cs_sweep_recent_single_${uid()}`,
+		};
+		await seedPendingPurchase({
+			buyerId: fresh.id,
+			workId: items[0].id,
+			creatorId,
+			sessionId: ids.oldSingle,
+			createdAt: old,
+		});
+		await seedPendingBadge({
+			buyerId: fresh.id,
+			creatorId,
+			sessionId: ids.oldBadge,
+			createdAt: old,
+		});
+		await seedPendingPurchase({
+			buyerId: fresh.id,
+			workId: items[0].id,
+			creatorId,
+			sessionId: ids.oldPaid,
+			createdAt: old,
+		});
+		await seedPendingPurchase({
+			buyerId: fresh.id,
+			workId: items[0].id,
+			creatorId,
+			sessionId: ids.recentSingle,
+			createdAt: recent,
+		});
+		fake.responses["checkout.sessions.retrieve"] = (id: string) =>
+			id === ids.oldPaid
+				? { id, object: "checkout.session", status: "complete", payment_status: "paid" }
+				: { id, object: "checkout.session", status: "expired" };
+		try {
+			const result = await sweepExpiredPendingCheckouts(new Date(), { limit: 500 });
+			expect(result.purchases).toBeGreaterThanOrEqual(1);
+			expect(result.badges).toBeGreaterThanOrEqual(1);
+			const statusOf = async (id: string) => {
+				const [work] = await db
+					.select({ status: purchases.status })
+					.from(purchases)
+					.where(eq(purchases.stripePaymentIntentId, id));
+				if (work) return work.status;
+				const [badge] = await db
+					.select({ status: badgeCharges.status })
+					.from(badgeCharges)
+					.where(eq(badgeCharges.stripePaymentIntentId, id));
+				return badge?.status;
+			};
+			expect(await statusOf(ids.oldSingle)).toBe("failed");
+			expect(await statusOf(ids.oldBadge)).toBe("failed");
+			expect(await statusOf(ids.oldPaid)).toBe("pending");
+			expect(await statusOf(ids.recentSingle)).toBe("pending");
+		} finally {
+			delete fake.responses["checkout.sessions.retrieve"];
+			await db
+				.delete(purchases)
+				.where(
+					inArray(purchases.stripePaymentIntentId, [ids.oldSingle, ids.oldPaid, ids.recentSingle]),
+				);
+			await db.delete(badgeCharges).where(eq(badgeCharges.stripePaymentIntentId, ids.oldBadge));
+		}
 	});
 });
 
@@ -3177,6 +3838,48 @@ describe("Webhook: the Badge first transaction's completion", () => {
 		expect(fake.callsTo("transfers.create")).toHaveLength(0);
 	});
 
+	it("🚨 stamps a Badge charge with the cycle it completes in, so its holding and settlement month agree", async () => {
+		const buyer = await freshBuyer("cross_cycle_buyer");
+		const subId = `sub_${uid()}`;
+		await db
+			.insert(stripeCustomers)
+			.values({ userId: buyer, stripeCustomerId: `cus_${uid()}`, stripeSubscriptionId: subId })
+			.onConflictDoUpdate({ target: stripeCustomers.userId, set: { stripeSubscriptionId: subId } });
+		fake.responses["subscriptions.retrieve"] = subscription({ id: subId, anthers: 3 });
+
+		// The Checkout Session was opened in the previous cycle; the webhook lands in this one
+		// (the block's clock is pinned to 2026-11-15).
+		const completedCycle = cycleKeyFor(new Date());
+		const startedCycle = previousCycleKey(completedCycle);
+		const { sessionId, event } = completedSession(buyer, { paymentMethod: false });
+		const piId = (event.data.object as { id: string }).id;
+		await pendingBadgeCharge(buyer, sessionId, { billingCycle: startedCycle });
+
+		expect((await sendWebhook(event)).status).toBe(200);
+
+		const [row] = await db
+			.select()
+			.from(badgeCharges)
+			.where(eq(badgeCharges.stripePaymentIntentId, piId));
+		expect(row.status).toBe("completed");
+		expect(row.billingCycle).toBe(completedCycle);
+
+		const holding = await db
+			.select()
+			.from(userBadges)
+			.where(and(eq(userBadges.userId, buyer), eq(userBadges.billingCycle, completedCycle)));
+		expect(holding).toHaveLength(1);
+		expect(holding[0].badgeId).toBe(rungId);
+
+		// Settlement's own month read sees the charge in the completion cycle and not in the
+		// cycle the checkout started in.
+		const completedMonth = await monthEntitlement(buyer, completedCycle, 0);
+		expect(completedMonth.charges).toHaveLength(1);
+		expect(completedMonth.charges[0].directed.get(issuerId)?.toFixed(2)).toBe("6.00");
+		const startedMonth = await monthEntitlement(buyer, startedCycle, 0);
+		expect(startedMonth.charges).toHaveLength(0);
+	});
+
 	it("creates a TRIAL to the next 1st for a buyer with none — the saved card riding it, no invoice today", async () => {
 		const buyer = await freshBuyer("fresh_buyer");
 		const { sessionId, event } = completedSession(buyer);
@@ -3300,6 +4003,55 @@ describe("Webhook: the Badge first transaction's completion", () => {
 				and(eq(userBadges.userId, buyer), eq(userBadges.billingCycle, cycleKeyFor(new Date()))),
 			);
 		expect(holdings).toHaveLength(1);
+	});
+
+	it("🚨 finishes Badge completion when a failure leaves the row pending and the webhook is redelivered", async () => {
+		const buyer = await freshBuyer("retry_buyer");
+		const subId = `sub_${uid()}`;
+		await db
+			.insert(stripeCustomers)
+			.values({ userId: buyer, stripeSubscriptionId: subId })
+			.onConflictDoUpdate({ target: stripeCustomers.userId, set: { stripeSubscriptionId: subId } });
+		fake.responses["subscriptions.retrieve"] = subscription({ id: subId, anthers: 3 });
+
+		const { sessionId, event } = completedSession(buyer, { paymentMethod: false });
+		const piId = (event.data.object as { id: string }).id;
+		await pendingBadgeCharge(buyer, sessionId);
+		fake.failNext("subscriptions.update", "simulated recurrence failure");
+
+		// The completion fails after the charge row was read, before the row is latched.
+		expect((await sendWebhook(event)).status).toBe(500);
+		const pending = await db
+			.select({ status: badgeCharges.status })
+			.from(badgeCharges)
+			.where(eq(badgeCharges.buyerId, buyer));
+		expect(pending.map((r) => r.status)).toEqual(["pending"]);
+		expect(
+			await db.select().from(billingReductions).where(eq(billingReductions.userId, buyer)),
+		).toHaveLength(0);
+
+		// Stripe's redelivery finds the pending row and finishes every remaining step.
+		expect((await sendWebhook(event)).status).toBe(200);
+		const [row] = await db
+			.select()
+			.from(badgeCharges)
+			.where(eq(badgeCharges.stripePaymentIntentId, piId));
+		expect(row.status).toBe("completed");
+		const holdings = await db
+			.select()
+			.from(userBadges)
+			.where(
+				and(eq(userBadges.userId, buyer), eq(userBadges.billingCycle, cycleKeyFor(new Date()))),
+			);
+		expect(holdings).toHaveLength(1);
+		const owed = await db
+			.select()
+			.from(billingReductions)
+			.where(eq(billingReductions.userId, buyer));
+		expect(owed).toHaveLength(1);
+		expect(new Decimal(owed[0].amount).toFixed(2)).toBe(reductionFor(6, new Date()).toFixed(2));
+		expect(fake.callsTo("subscriptions.update")).toHaveLength(2);
+		expect(fake.callsTo("transfers.create")).toHaveLength(0);
 	});
 
 	/**
@@ -3723,6 +4475,127 @@ describe("Webhook: charge.refunded", () => {
 			.from(userBadges)
 			.where(and(eq(userBadges.userId, subscriberId), eq(userBadges.badgeId, badge.id)));
 		expect(held).toEqual([]);
+	});
+});
+
+describe("Product tax codes retry after a failed update", () => {
+	const creatorName = `pay_taxtest_creator_${run}`;
+	const badgeOwnerName = `pay_taxtest_badge_${run}`;
+	const perkOwnerName = `pay_taxtest_perks_${run}`;
+	let creatorId = 0;
+	let badgeOwnerId = 0;
+	let badgeId = 0;
+	let perkOwnerCookie = "";
+	let perkBadgeId = 0;
+
+	async function ownBadge(ownerId: number, label: string): Promise<number> {
+		return (
+			await db
+				.insert(badges)
+				.values({
+					creatorId: ownerId,
+					threshold: "6.00",
+					label,
+					description: "A fixture rung for the tax-code retry suite.",
+				})
+				.returning({ id: badges.id })
+		)[0].id;
+	}
+
+	beforeAll(async () => {
+		({ id: creatorId } = await signUp(creatorName));
+		badgeOwnerId = (await signUp(badgeOwnerName)).id;
+		badgeId = await ownBadge(badgeOwnerId, "Tax retry rung");
+		const perkOwner = await signUp(perkOwnerName);
+		perkOwnerCookie = perkOwner.cookie;
+		perkBadgeId = await ownBadge(perkOwner.id, "Perk restamp rung");
+	});
+
+	beforeEach(() => {
+		fake.reset();
+	});
+
+	it("leaves the creator Product's tax code retryable when Stripe rejects the update", async () => {
+		await db.insert(stripeCustomers).values({
+			userId: creatorId,
+			stripeProductId: `prod_tax_creator_${uid()}`,
+			stripeProductTaxCode: "txcd_stale_creator",
+		});
+
+		fake.failNext("products.update", "simulated Stripe rejection");
+		await ensureCreatorProduct(creatorId, creatorName);
+		let [row] = await db
+			.select({ code: stripeCustomers.stripeProductTaxCode })
+			.from(stripeCustomers)
+			.where(eq(stripeCustomers.userId, creatorId));
+		expect(row.code).toBe("txcd_stale_creator");
+
+		// The next call sees the codes still disagree and retries the update.
+		await ensureCreatorProduct(creatorId, creatorName);
+		[row] = await db
+			.select({ code: stripeCustomers.stripeProductTaxCode })
+			.from(stripeCustomers)
+			.where(eq(stripeCustomers.userId, creatorId));
+		expect(row.code).toBe(SUPPORT_TAX_CODE);
+		expect(fake.callsTo("products.update")).toHaveLength(2);
+	});
+
+	it("leaves the badge Product's tax code retryable when Stripe rejects the update", async () => {
+		await db
+			.update(badges)
+			.set({
+				stripeProductId: `prod_tax_badge_${uid()}`,
+				stripeProductTaxCode: "txcd_stale_badge",
+			})
+			.where(eq(badges.id, badgeId));
+
+		fake.failNext("products.update", "simulated Stripe rejection");
+		await ensureBadgeProduct(badgeId, "Tax retry rung", badgeOwnerName);
+		let [row] = await db
+			.select({ code: badges.stripeProductTaxCode })
+			.from(badges)
+			.where(eq(badges.id, badgeId));
+		expect(row.code).toBe("txcd_stale_badge");
+
+		await ensureBadgeProduct(badgeId, "Tax retry rung", badgeOwnerName);
+		[row] = await db
+			.select({ code: badges.stripeProductTaxCode })
+			.from(badges)
+			.where(eq(badges.id, badgeId));
+		expect(row.code).toBe(SUPPORT_TAX_CODE);
+		expect(fake.callsTo("products.update")).toHaveLength(2);
+	});
+
+	it("leaves the perk-edit restamp retryable when Stripe rejects the update", async () => {
+		await db
+			.update(badges)
+			.set({
+				stripeProductId: `prod_tax_perks_${uid()}`,
+				stripeProductTaxCode: "txcd_stale_perks",
+			})
+			.where(eq(badges.id, perkBadgeId));
+		const putPerks = () =>
+			req(`/api/subscriptions/badges/${perkBadgeId}/perks`, {
+				method: "PUT",
+				headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: perkOwnerCookie },
+				body: JSON.stringify({ perks: [{ kind: "physical_good", label: "Print" }] }),
+			});
+
+		fake.failNext("products.update", "simulated Stripe rejection");
+		expect((await putPerks()).status).toBe(200);
+		let [row] = await db
+			.select({ code: badges.stripeProductTaxCode })
+			.from(badges)
+			.where(eq(badges.id, perkBadgeId));
+		expect(row.code).toBe("txcd_stale_perks");
+
+		expect((await putPerks()).status).toBe(200);
+		[row] = await db
+			.select({ code: badges.stripeProductTaxCode })
+			.from(badges)
+			.where(eq(badges.id, perkBadgeId));
+		expect(row.code).toBe("txcd_99999999");
+		expect(fake.callsTo("products.update")).toHaveLength(2);
 	});
 });
 

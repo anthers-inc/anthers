@@ -11,10 +11,12 @@
  * that an `<img>` accepts whether or not it is the right one.
  */
 import { storage } from "./storage/index.js";
+import { localizeStoredMediaUrl } from "./storage/localize.js";
 
 export async function resolveThumbnailUrl(thumbnail: string | null): Promise<string | null> {
-	if (thumbnail && !/^(https?:)?\/\//.test(thumbnail) && !thumbnail.startsWith("/")) {
+	if (!thumbnail) return thumbnail;
+	if (!/^(https?:)?\/\//.test(thumbnail) && !thumbnail.startsWith("/")) {
 		return storage.getUrl(thumbnail);
 	}
-	return thumbnail;
+	return localizeStoredMediaUrl(thumbnail);
 }

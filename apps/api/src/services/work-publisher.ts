@@ -28,6 +28,7 @@ import { syncWorkRecord, WORK_COLLECTION } from "./atproto-repo.js";
 import { removeCreatorSpace } from "./creator-space.js";
 import { writerForAccount } from "./repo-writer.js";
 import { queueWorkListingSync } from "./work-listing.js";
+import { forgetWorkOwners } from "./work-owners.js";
 
 /**
  * Delete a Work's published record with its publisher's own writer.
@@ -117,6 +118,7 @@ export async function moveWorkPublisher(
 				});
 		}
 	});
+	forgetWorkOwners();
 
 	// 4. The ordinary sync writes the new record and creator-space as the new publisher.
 	await queueWorkListingSync(workId);

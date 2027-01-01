@@ -105,7 +105,7 @@ describe("allowedOrigins in production's actual environment", () => {
 		// to the other branch cannot slip past this assertion.
 		expect(origins.filter((o) => /^https?:\/\/localhost(:|$)/.test(o))).toEqual([]);
 		expect(origins).toContain("https://anthers.org");
-		// The desktop Studio's own origins survive: they are bearer-authenticated, so they
+		// The desktop app's own origins survive: they are bearer-authenticated, so they
 		// carry no ambient authority, and both merely LOOK like localhost.
 		expect(origins).toContain("tauri://localhost");
 		expect(origins).toContain("http://tauri.localhost");
@@ -151,14 +151,22 @@ describe("allowedOrigins in production's actual environment", () => {
 });
 
 /** Read the cookie a browser would actually be sent, rather than the options object. */
-async function setCookieHeader(write: (c: Context) => void): Promise<string> {
+async function setCookieHeader(write: (c: Context) => void, cookie = ""): Promise<string> {
+	const headers = await setCookieHeaders(write, cookie);
+	return headers.join(", ");
+}
+
+async function setCookieHeaders(write: (c: Context) => void, cookie = ""): Promise<string[]> {
 	const app = new Hono();
 	app.get("/", (c) => {
 		write(c);
 		return c.body(null, 204);
 	});
-	const res = await app.request("http://localhost/");
-	return res.headers.get("set-cookie") ?? "";
+	const res = await app.request("http://localhost/", {
+		headers: cookie ? { cookie } : undefined,
+	});
+	const headers = res.headers as Headers & { getSetCookie?: () => string[] };
+	return headers.getSetCookie?.() ?? [headers.get("set-cookie") ?? ""];
 }
 
 describe("cookies in production's actual environment", () => {
@@ -183,6 +191,29 @@ describe("cookies in production's actual environment", () => {
 		);
 		expect(header).toContain(`${PENDING_SIGNUP_COOKIE}=tok`);
 		expect(header).toContain("Secure");
+	});
+
+	it("is host-only, so a sibling host like status.anthers.org never receives the session cookie", async () => {
+		asProduction();
+		const header = await setCookieHeader((c) => setSessionCookie(c, "tok"));
+		expect(header).toContain("session=tok");
+		expect(header.toLowerCase()).not.toContain("domain=");
+		expect(header).not.toContain(".anthers.org");
+	});
+
+	it("clears the legacy parent-domain cookie when a browser still presents one", async () => {
+		asProduction();
+		const headers = await setCookieHeaders(
+			(c) => setSessionCookie(c, "new-token"),
+			"session=old-token",
+		);
+		const set = headers.find((h) => h.startsWith("session=new-token"));
+		expect(set).toBeDefined();
+		expect(set!.toLowerCase()).not.toContain("domain=");
+		const clear = headers.find((h) => h.includes("Domain=.anthers.org"));
+		expect(clear).toBeDefined();
+		expect(clear).toContain("session=;");
+		expect(clear).toContain("Max-Age=0");
 	});
 
 	it("leaves Secure off in development, where the site is plain http", async () => {

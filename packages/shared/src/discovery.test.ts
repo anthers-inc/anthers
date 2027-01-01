@@ -38,6 +38,7 @@ import {
 	type SavedRecipe,
 	sameRecipe,
 	savedRecipesFrom,
+	shuffleEntries,
 	streamRecipe,
 	suggestedRecipeName,
 } from "./discovery";
@@ -122,6 +123,24 @@ describe("interleaveByAuthor", () => {
 	});
 });
 
+describe("shuffleEntries", () => {
+	test("returns a permutation without mutating the input", () => {
+		const input = [1, 2, 3, 4, 5];
+		const shuffled = shuffleEntries(input, () => 0);
+
+		expect(input).toEqual([1, 2, 3, 4, 5]);
+		expect(shuffled).not.toBe(input);
+		expect([...shuffled].sort()).toEqual([1, 2, 3, 4, 5]);
+	});
+
+	test("follows the random source it is given", () => {
+		// j is 0 on every pass, so each element is pulled to the front in turn.
+		expect(shuffleEntries([1, 2, 3, 4], () => 0)).toEqual([2, 3, 4, 1]);
+		// A source that always returns the top of the range leaves the order alone.
+		expect(shuffleEntries([1, 2, 3, 4], () => 0.999999)).toEqual([1, 2, 3, 4]);
+	});
+});
+
 describe("reasonForSource", () => {
 	test("names each route into the feed, and keeps the code machine-readable", () => {
 		const reasons = (["own", "following", "subscribed", "saved", "discovery"] as const).map(
@@ -161,7 +180,7 @@ describe("the recipe bar's stages", () => {
 		streamRecipe({ window: "all", candidates: "everyone", mix: "spread", ...overrides });
 
 	test("names all three stages for every window", () => {
-		for (const window of ["all", "day", "week"] as const) {
+		for (const window of ["all", "year", "month", "week", "day"] as const) {
 			const built = recipe({ window });
 			expect(built.stages.map((stage) => stage.stage)).toEqual(["candidates", "signals", "mix"]);
 			expect(built.sentence).toContain("newest Works and Posts");
@@ -169,10 +188,14 @@ describe("the recipe bar's stages", () => {
 	});
 
 	test("states the window the user chose and the mix that actually ran", () => {
-		expect(recipe({ window: "day" }).sentence).toContain("last 24 hours");
-		expect(recipe({ window: "week" }).stages[1]?.label).toContain("seven days");
+		expect(recipe({ window: "day" }).sentence).toContain("from today");
+		expect(recipe({ window: "week" }).stages[1]?.label).toContain("this week");
+		expect(recipe({ window: "month" }).stages[1]?.label).toContain("this month");
+		expect(recipe({ window: "year" }).stages[1]?.label).toContain("this year");
 		expect(recipe({ window: "all" }).stages[1]?.label).toBe("Newest first");
-		expect(recipe({ window: "all" }).stages[2]?.label).toBe("One card per creator per round");
+		expect(recipe({ window: "all" }).stages[2]?.label).toBe(
+			"Creator Mix, one card per creator per round",
+		);
 	});
 
 	test("says when the stream is drawn from the user's network, and not when it is not", () => {
@@ -189,17 +212,26 @@ describe("the recipe bar's stages", () => {
 		const straight = recipe({ mix: "straight" });
 		expect(straight.sentence).toContain("with no mixing pass");
 		expect(straight.sentence).not.toContain("mixed so one creator");
-		expect(straight.stages[2]?.label).toBe("Straight, no interleaving");
+		expect(straight.stages[2]?.label).toBe("Newest First");
 
 		expect(recipe({ mix: "spread" }).sentence).toContain(
 			"mixed so one creator cannot take the page",
 		);
+		expect(recipe({ mix: "shuffle" }).sentence).toContain("shuffled at random");
+		expect(recipe({ mix: "shuffle" }).stages[2]?.label).toBe("True Shuffle");
 	});
 
 	test("renders every combination as a sentence that names all three choices", () => {
-		for (const candidates of ["everyone", "network"] as const) {
-			for (const mix of ["spread", "straight"] as const) {
-				for (const window of ["all", "day", "week"] as const) {
+		for (const candidates of [
+			"everyone",
+			"network",
+			"subscriptions",
+			"following",
+			"subscribed",
+			"saved",
+		] as const) {
+			for (const mix of ["spread", "straight", "shuffle"] as const) {
+				for (const window of ["all", "year", "month", "week", "day"] as const) {
 					const built = recipe({ candidates, mix, window });
 					expect(built.stages).toHaveLength(3);
 					expect(built.stages.every((stage) => stage.label.length > 0)).toBe(true);
@@ -227,14 +259,19 @@ describe("the recipe bar's stages", () => {
 describe("the recipe's URL values", () => {
 	test("reads each value it knows and falls back to the opening recipe for the rest", () => {
 		expect(asRecipeWindow("day")).toBe("day");
+		expect(asRecipeWindow("week")).toBe("week");
+		expect(asRecipeWindow("month")).toBe("month");
+		expect(asRecipeWindow("year")).toBe("year");
 		expect(asRecipeWindow("fortnight")).toBe("all");
 		expect(asRecipeWindow(null)).toBe("all");
 
 		expect(asRecipeCandidates("network")).toBe("network");
+		expect(asRecipeCandidates("subscriptions")).toBe("subscriptions");
 		expect(asRecipeCandidates("friends")).toBe("everyone");
 		expect(asRecipeCandidates(undefined)).toBe("everyone");
 
 		expect(asRecipeMix("straight")).toBe("straight");
+		expect(asRecipeMix("shuffle")).toBe("shuffle");
 		expect(asRecipeMix("random")).toBe("spread");
 		expect(asRecipeMix("")).toBe("spread");
 		// The route's opening mix depends on the candidate set, so the parser takes the
@@ -254,6 +291,7 @@ describe("the candidate stage covers the whole membership narrowing", () => {
 		expect([...RECIPE_CANDIDATES]).toEqual([
 			"everyone",
 			"network",
+			"subscriptions",
 			"following",
 			"subscribed",
 			"saved",
@@ -266,8 +304,13 @@ describe("the candidate stage covers the whole membership narrowing", () => {
 	test("turns each value into the route's own parameters", () => {
 		expect(recipeQuery("everyone", "spread")).toEqual({ scope: "global", mix: "spread" });
 		expect(recipeQuery("network", "straight")).toEqual({ scope: "network", mix: "straight" });
-		// The narrowed three are the network scope plus the `network_source` the feed route
-		// already read — not a third kind of request.
+		expect(recipeQuery("subscriptions", "shuffle")).toEqual({
+			scope: "network",
+			network_source: "subscriptions",
+			mix: "shuffle",
+		});
+		// The legacy narrowed values still name their own route in, so a stored recipe or
+		// an old link keeps working.
 		for (const value of ["following", "subscribed", "saved"] as const) {
 			expect(recipeQuery(value, "straight")).toEqual({
 				scope: "network",
@@ -278,6 +321,10 @@ describe("the candidate stage covers the whole membership narrowing", () => {
 	});
 
 	test("says which candidate set drew the page, per value", () => {
+		expect(
+			streamRecipe({ window: "all", candidates: "subscriptions", mix: "straight" }).stages[0]
+				?.label,
+		).toBe("The creators you follow or support");
 		expect(
 			streamRecipe({ window: "all", candidates: "following", mix: "straight" }).stages[0]?.label,
 		).toBe("The creators you follow");
@@ -377,10 +424,13 @@ describe("a user's saved recipes", () => {
 
 	test("suggests a name from the candidate stage", () => {
 		expect(suggestedRecipeName({ window: "all", candidates: "following", mix: "spread" })).toBe(
-			"Creators I follow",
+			"Creators I Follow",
 		);
 		expect(suggestedRecipeName({ window: "week", candidates: "everyone", mix: "spread" })).toBe(
-			"Everyone on Anthers",
+			"All Creators",
+		);
+		expect(suggestedRecipeName({ window: "all", candidates: "subscriptions", mix: "spread" })).toBe(
+			"My Subscriptions",
 		);
 	});
 

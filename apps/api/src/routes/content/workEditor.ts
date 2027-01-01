@@ -19,7 +19,13 @@ import {
 	workTranscodingJobs,
 } from "@anthers/db/schema";
 import { hasSourceSet, isGoodsType, isOwnThumbnail } from "@anthers/shared/content";
-import { gridFor, maturityLabel, releaseRatingRefusal } from "@anthers/shared/content-rating";
+import {
+	contentNoteLabel,
+	gridFor,
+	maturityLabel,
+	notPublishedRow,
+	releaseRatingRefusal,
+} from "@anthers/shared/content-rating";
 import { salesProblem } from "@anthers/shared/sale";
 import { zValidator } from "@hono/zod-validator";
 import { and, countDistinct, desc, eq, inArray } from "drizzle-orm";
@@ -34,7 +40,10 @@ import {
 	appealsForWork,
 	declaredRating,
 	declareRating,
+	fileNotPublishedAppeal,
 	fileRatingAppeal,
+	notPublishedAppealsForWork,
+	previewDeclaredRating,
 	ratingOf,
 	resetRatingForTypeChange,
 } from "../../services/content-rating.js";
@@ -46,7 +55,11 @@ import {
 } from "../../services/credit-acceptance.js";
 import { syncAccountRoles } from "../../services/discord.js";
 import { mediaMutabilityRefusal } from "../../services/media-mutability.js";
-import { purgeReplacedWorkMedia, purgeWorkMedia } from "../../services/media-purge.js";
+import {
+	purgeReplacedWorkMedia,
+	purgeWorkMedia,
+	removeWorkAssetStorage,
+} from "../../services/media-purge.js";
 import { notifyMany } from "../../services/notifications.js";
 import { physicalListingFor, savePhysicalListing } from "../../services/physical-listings.js";
 import { sanitizePostHtml } from "../../services/sanitize.js";
@@ -82,6 +95,7 @@ import {
 	createAssetSchema,
 	deleteWorkQuerySchema,
 	IMAGE_THUMBNAIL_REFUSAL,
+	notPublishedAppealSchema,
 	physicalListingSchema,
 	ratingAppealSchema,
 	sourceFilesSchema,
@@ -109,6 +123,7 @@ const workEditorRoutes = new Hono()
 		}
 
 		const data = c.req.valid("json");
+		const now = new Date();
 		if (namesARating(data)) return c.json(RATING_BY_NAME_REFUSAL, 400);
 
 		if (data.slug && data.slug !== work.slug) {
@@ -117,9 +132,16 @@ const workEditorRoutes = new Hono()
 
 		// 🚨 **A retitle re-derives the slug**, the same rule the post route carries
 		// (Parker, 2026-10-16): the trailing `publicId` keeps every old link resolving, and
-		// the slug half of the address reads the Work's current name. An explicit slug wins.
+		// the slug half of the address reads the Work's current name. An explicit slug wins,
+		// and a form-style PATCH that echoes the stored title is not a retitle — it leaves a
+		// hand-chosen slug untouched.
 		let derivedSlug: string | null = null;
-		if (data.slug === undefined && data.title !== undefined && data.title.trim() !== "") {
+		if (
+			data.slug === undefined &&
+			data.title !== undefined &&
+			data.title.trim() !== "" &&
+			data.title !== (work.title ?? "")
+		) {
 			const next = await makeUniqueSlug(data.title, (slug) => workSlugExists(slug, work.id));
 			if (next !== work.slug) derivedSlug = next;
 		}
@@ -191,9 +213,11 @@ const workEditorRoutes = new Hono()
 		// operator-set rating must not be erased by a type change, so that case is refused
 		// ahead of the reset rather than silently destroying the correction.
 		//
-		// The rating reset runs through the rating service: it is the one writer of a Work's
-		// maturity, and the reset erases rows answered against the old grid so the new kind
-		// is rated on its own terms before release.
+		// The rating reset runs through the rating service in the same transaction as the type
+		// write below: it erases rows answered against the old grid so the new kind is rated on
+		// its own terms before release, and it waits until every refusal has passed so a refused
+		// combined edit leaves the existing rating untouched.
+		let typeChanged = false;
 		if (data.type !== undefined && data.type !== work.type) {
 			if (work.visibility === "released") {
 				return c.json(
@@ -224,10 +248,17 @@ const workEditorRoutes = new Hono()
 					409,
 				);
 			}
-			work = await resetRatingForTypeChange(work);
+			typeChanged = true;
 			// The rest of this handler — the closed-rung grid, the rating declaration, the
-			// readiness gates — reads the kind the request LEAVES the Work as.
-			work = { ...work, type: data.type };
+			// readiness gates — reads the kind and reset rating the request LEAVES the Work as.
+			// Nothing is written yet; the reset and type land together after every refusal.
+			work = {
+				...work,
+				type: data.type,
+				maturity: "unrated",
+				maturityRows: {},
+				maturityNotes: [],
+			};
 		}
 
 		const releasing = data.visibility === "released" && work.visibility !== "released";
@@ -261,6 +292,27 @@ const workEditorRoutes = new Hono()
 			);
 		}
 
+		// 🚨 **A live Work may not be answered at the not-published line in place either, and
+		// for a sharper reason than the closed rung.** The line sits above every rung and its
+		// consequence is the removal itself, which is an operator's act with a record and an
+		// appeal in `services/content-rating.ts` — not something a save can perform. Storing
+		// the answer on a Work that stays released would leave it listed and reachable while
+		// its own matrix says it is not published here, which is the one state the standard
+		// forbids. Refused before anything is written, and the message says what to do: make
+		// the Work private and the answer will stick, and release will then refuse it naming
+		// the row.
+		const declaredLine = notPublishedRow(data.maturityRows, gridFor(work.type));
+		if (work.visibility !== "private" && data.visibility !== "private" && declaredLine) {
+			return c.json(
+				{
+					error: `This Work can't be answered at the not-published line while it is out. Its ${contentNoteLabel(declaredLine)} row is at the line where work isn't published on Anthers. Make the Work private and the answer will save.`,
+					code: "maturity_not_published",
+					row: declaredLine,
+				},
+				409,
+			);
+		}
+
 		// 🚨 **The rating is otherwise written BEFORE the release gates, and the order is
 		// the design rather than tidiness.** A creator who declares a rating and ticks
 		// release in one request — the ordinary flow from the editor, which sends the whole
@@ -277,20 +329,37 @@ const workEditorRoutes = new Hono()
 		// here rather than silently dropped — and told where the appeal is, since the
 		// refusal is otherwise indistinguishable from the edit not having saved.
 		if (data.maturityRows !== undefined) {
-			const declared = await declareRating(work, { rows: data.maturityRows });
-			if (declared === "locked") {
-				return c.json(
-					{
-						error:
-							"An operator set this Work's rating. You can make it more cautious at any time; to lower it, appeal.",
-						code: "maturity_locked",
-					},
-					409,
-				);
+			if (typeChanged) {
+				// A kind change stores its fresh answer in the final transaction with the reset,
+				// but the gates below still read the answer this request carries.
+				const preview = previewDeclaredRating(work, { rows: data.maturityRows }, now);
+				if (preview === "locked") {
+					return c.json(
+						{
+							error:
+								"An operator set this Work's rating. You can make it more cautious at any time; to lower it, appeal.",
+							code: "maturity_locked",
+						},
+						409,
+					);
+				}
+				work = preview;
+			} else {
+				const declared = await declareRating(work, { rows: data.maturityRows });
+				if (declared === "locked") {
+					return c.json(
+						{
+							error:
+								"An operator set this Work's rating. You can make it more cautious at any time; to lower it, appeal.",
+							code: "maturity_locked",
+						},
+						409,
+					);
+				}
+				// Re-read, so the gates below and the rest of this handler read the row the
+				// service just wrote rather than the one loaded before it.
+				work = declared;
 			}
-			// Re-read, so the gates below and the rest of this handler read the row the
-			// service just wrote rather than the one loaded before it.
-			work = declared;
 		}
 
 		// 🚨 **The release conditions read the Work as this request leaves it, not as it was
@@ -419,7 +488,7 @@ const workEditorRoutes = new Hono()
 			if (refusal) return c.json(refusal.body, refusal.status);
 		}
 
-		const updates: Record<string, unknown> = { updatedAt: new Date() };
+		const updates: Record<string, unknown> = { updatedAt: now };
 		if (data.type !== undefined) updates.type = data.type;
 		if (data.slug !== undefined) updates.slug = data.slug;
 		else if (derivedSlug) updates.slug = derivedSlug;
@@ -436,7 +505,7 @@ const workEditorRoutes = new Hono()
 		// name it carried then.
 		if (data.versionLabel !== undefined) updates.versionLabel = data.versionLabel.trim();
 		// A physical Work carries no stream/download flags — delivery is being bought
-		// (the goods-works rule), the Studio hides the switches, and any value a raw
+		// (the goods-works rule), the Creator side hides the switches, and any value a raw
 		// PATCH or a stale client still sends is dropped rather than stored: a shirt
 		// marked streamable would be a store page pretending to be a player.
 		if (work.type !== "physical") {
@@ -577,10 +646,21 @@ const workEditorRoutes = new Hono()
 
 		let updated: typeof works.$inferSelect;
 		let archivedKeeps: Set<string> | null = null;
-		if (archivesSource) {
+		if (archivesSource || typeChanged) {
 			const result = await db.transaction(async (tx) => {
-				const archived = await archiveCurrentMedia(work, tx);
-				const [row] = await tx.update(works).set(updates).where(eq(works.id, id)).returning();
+				const archived = archivesSource ? await archiveCurrentMedia(work, tx) : null;
+				const [typed] = await tx.update(works).set(updates).where(eq(works.id, id)).returning();
+				let row = typed;
+				if (typeChanged) {
+					row = await resetRatingForTypeChange(typed, now, tx);
+					if (data.maturityRows !== undefined) {
+						const declared = await declareRating(row, { rows: data.maturityRows }, now, tx);
+						if (declared === "locked") {
+							throw new Error("Rating lock changed during a type change");
+						}
+						row = declared;
+					}
+				}
 				return { row, keeps: archived?.keeps ?? null };
 			});
 			updated = result.row;
@@ -686,7 +766,7 @@ const workEditorRoutes = new Hono()
 		}
 
 		await resolveWorkThumbnail(updated);
-		// The Studio adopts this response, and its player drives `transcoding.hlsManifestUrl`,
+		// The Creator side adopts this response, and its player drives `transcoding.hlsManifestUrl`,
 		// whose raw stored value points at the private bucket — a browser 404 with no CORS
 		// headers, and the console noise Parker reported (2026-10-16). The save answers
 		// through the same delivery rewrite the owner read branch carries below: the row is
@@ -927,6 +1007,78 @@ const workEditorRoutes = new Hono()
 	)
 
 	/**
+	 * A Work's appeals against a removal at the not-published line — the creator's own record
+	 * of what they contested and how it was answered.
+	 *
+	 * Owner-only, and it returns the operator's resolution note rather than only the outcome,
+	 * on the same reasoning the rating appeals read gives: an appeal refused with no answer is
+	 * the version of this feature that teaches creators not to bother filing one.
+	 */
+	.get("/works/:id/not-published-appeals", requireAuth, async (c) => {
+		const user = c.get("user");
+		const id = Number(c.req.param("id"));
+		const [item] = await db
+			.select({ id: works.id })
+			.from(works)
+			.where(and(eq(works.id, id), workOwnedBy(user.id)))
+			.limit(1);
+		if (!item) return c.json({ error: "Work not found" }, 404);
+		return c.json({ appeals: await notPublishedAppealsForWork(id) });
+	})
+
+	/**
+	 * Appealing an operator's removal of this Work at the not-published line.
+	 *
+	 * 🚨 **The removal is the largest consequence the rating standard can impose, and this is
+	 * the way back from it.** A removed Work is not listed and nobody can reach it, so an
+	 * over-cautious call is total rather than partial; a removal with no contest would leave
+	 * that judgment on one operator with no way to argue it. The operator's queue is
+	 * `/api/admin/not-published-appeals`, and the answer is read back from the get route
+	 * beside this one.
+	 */
+	.post(
+		"/works/:id/not-published-appeals",
+		requireAuth,
+		zValidator("json", notPublishedAppealSchema),
+		async (c) => {
+			const user = c.get("user");
+			const id = Number(c.req.param("id"));
+			const [work] = await db
+				.select()
+				.from(works)
+				.where(and(eq(works.id, id), workOwnedBy(user.id)))
+				.limit(1);
+			if (!work) return c.json({ error: "Work not found" }, 404);
+
+			const { statement } = c.req.valid("json");
+			const result = await fileNotPublishedAppeal({
+				work,
+				creatorId: user.id,
+				statement,
+			});
+
+			// Each refusal is something the creator can act on, so each gets its own sentence
+			// rather than one generic 400.
+			if (result === "not-removed") {
+				return c.json(
+					{
+						error: "This Work hasn't been removed, so there is nothing to appeal.",
+						code: "not_removed",
+					},
+					409,
+				);
+			}
+			if (result === "already-open") {
+				return c.json(
+					{ error: "You already have an appeal open on this Work.", code: "already_open" },
+					409,
+				);
+			}
+			return c.json({ appeal: result }, 201);
+		},
+	)
+
+	/**
 	 * A Work's posting history — where it has been announced, and when. Doubles as the
 	 * preview that has to exist before a delete can be an informed choice.
 	 */
@@ -1039,7 +1191,7 @@ const workEditorRoutes = new Hono()
 		await purgeWorkMedia(item, assetRows, jobRows);
 
 		// The creator's own records go before the row that names them. A gated space for a Work
-		// nobody kept has no audience left, so it is deleted with the Work; a studio space
+		// nobody kept has no audience left, so it is deleted with the Work; a private space
 		// belongs to the creator and survives, because it may hold other drafts. Best effort:
 		// the creator asked for the Work to go, and being unable to reach a second server is not
 		// a reason to refuse. Whatever is left is recorded under the account-deletion and backup
@@ -1123,7 +1275,7 @@ const workEditorRoutes = new Hono()
 		const user = c.get("user");
 		const id = Number(c.req.param("id"));
 		const [item] = await db
-			.select({ id: works.id })
+			.select({ id: works.id, creatorId: works.creatorId })
 			.from(works)
 			.where(and(eq(works.id, id), workOwnedBy(user.id)))
 			.limit(1);
@@ -1132,9 +1284,12 @@ const workEditorRoutes = new Hono()
 		const deleted = await db
 			.delete(workAssets)
 			.where(and(eq(workAssets.id, Number(c.req.param("assetId"))), eq(workAssets.workId, id)))
-			.returning({ id: workAssets.id });
+			.returning({ id: workAssets.id, file: workAssets.file });
 
 		if (deleted.length === 0) return c.json({ error: "Not found" }, 404);
+		// The row is gone; retire its object unless an archived version keeps those bytes or
+		// another live asset row still names the same file.
+		await removeWorkAssetStorage(deleted[0], item);
 		return c.body(null, 204);
 	})
 
@@ -1297,9 +1452,9 @@ const workEditorRoutes = new Hono()
 		}
 		const sourceRefusal = await mediaMutabilityRefusal(item);
 		if (sourceRefusal) return c.json(sourceRefusal.body, sourceRefusal.status);
-		const job = await removeSourceFile(item, Number(c.req.param("fileId")));
-		if (!job) return c.json({ error: "Not found" }, 404);
-		return c.json({ transcoding: job });
+		const removed = await removeSourceFile(item, Number(c.req.param("fileId")));
+		if (!removed) return c.json({ error: "Not found" }, 404);
+		return c.json({ transcoding: removed.job });
 	})
 
 	// ── A physical Work's listing — the four answers a good needs ────────────
@@ -1387,7 +1542,7 @@ const workEditorRoutes = new Hono()
  *
  * 🚨 **This closes an asymmetry rather than adding a feature.** `services/account-deletion.ts`
  * has notified buyers since 2026-08-10 when a departing creator's Works are withdrawn.
- * The ordinary withdrawal — a creator deleting a preserved Work from the Studio — reached
+ * The ordinary withdrawal — a creator deleting a preserved Work from the Creator side — reached
  * the same outcome for the same buyer and told them **nothing**. One path told them and
  * the other did not, and which one you got depended on why the creator did it.
  *

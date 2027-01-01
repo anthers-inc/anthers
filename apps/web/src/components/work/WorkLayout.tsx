@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * A Work's page as a user sees it, in parts, shared by the public Work page and the Studio's
+ * A Work's page as a user sees it, in parts, shared by the public Work page and the creator side's
  * Edit page. Parker's direction (2026-09-17) is that the Edit page looks like the Work, with its
  * details editable where they appear, rather than being a form a creator fills in blind.
  *
@@ -23,7 +23,8 @@ import { FONTS } from "@anthers/web-shared/fonts";
 import { profileUrl } from "@anthers/web-shared/profile";
 import { Link } from "@anthers/web-shared/router";
 import { apiBaseUrl } from "@anthers/web-shared/rpc";
-import type { AccessResult, Work, WorkCredit, WorkVersionEntry } from "@anthers/web-shared/types";
+import type { AccessResult, Work, WorkCredit } from "@anthers/web-shared/types";
+import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import { hasSeveralOwners, ownerNames } from "@anthers/web-shared/work-owners";
 import {
 	BookOpenIcon,
@@ -39,8 +40,11 @@ import {
 import { PlayIcon } from "@heroicons/react/24/solid";
 import {
 	type CSSProperties,
+	lazy,
+	memo,
 	type ReactNode,
 	type RefObject,
+	Suspense,
 	useEffect,
 	useMemo,
 	useRef,
@@ -50,6 +54,7 @@ import {
 	readScrollFraction,
 	refreshReadingPositions,
 	SCROLL_OPEN_FLOOR,
+	scrollDepthFraction,
 	serverPositionOf,
 	writeScroll,
 } from "../../lib/reading-positions";
@@ -59,18 +64,23 @@ import { WorkTheaterProvider } from "../../lib/work-theater";
 import GalleryView from "../media/GalleryView";
 import CreditConfirmationControls from "./CreditConfirmationControls";
 import { LyricsBody, WORK_LYRICS_CLASS, WORK_LYRICS_HEADING_CLASS } from "./LyricsPanel";
+import ReadingProgressHairline from "./ReadingProgressHairline";
 import WorkMediaFrame from "./WorkMediaFrame";
 
-// ⭐ The lyrics classes live beside the card that owns them; re-exported for the Studio's InlineField.
+// ⭐ The lyrics classes live beside the card that owns them; re-exported for the creator side's InlineField.
 export { WORK_LYRICS_CLASS, WORK_LYRICS_HEADING_CLASS };
 
-import AudioPlayer from "../media/AudioPlayer";
-import ComicReader from "../media/ComicReader";
-import EbookReader from "../media/EbookReader";
 import { PublicAccessFooter } from "../media/PublicAccessNotice";
-import SpokenPlayer from "../media/SpokenPlayer";
 import TimestampedText from "../media/TimestampedText";
-import VideoPlayer from "../media/VideoPlayer";
+
+// Each medium's player or reader is fetched only when a Work of that kind renders — a
+// text Work should not download the video, audio, comic or reflow reader code.
+const AudioPlayer = lazy(() => import("../media/AudioPlayer"));
+const ComicReader = lazy(() => import("../media/ComicReader"));
+const EbookReader = lazy(() => import("../media/EbookReader"));
+const SpokenPlayer = lazy(() => import("../media/SpokenPlayer"));
+const VideoPlayer = lazy(() => import("../media/VideoPlayer"));
+
 import ProjectEmbed from "../project/ProjectEmbed";
 import ContentTypeBadge from "../ui/ContentTypeBadge";
 import SanitizedHtml from "../ui/SanitizedHtml";
@@ -78,18 +88,13 @@ import SanitizedHtml from "../ui/SanitizedHtml";
 /** A Work as the detail endpoint returns it — with its creator and posting history. */
 export type WorkDetail = Work & {
 	/**
-	 * The creator, as much as a card needs — the name, thumbnail and bio the Showings
-	 * panel's creator card shows, plus whether this user already follows them. The
-	 * page's endpoint sends all of it; the owner's editor fills the same shape from the
-	 * signed-in account.
+	 * The creator, as much as the page needs — the name, avatar and handle the byline
+	 * names them by.
 	 */
 	creator?: {
 		handle: string;
 		displayName: string | null;
 		avatar: string | null;
-		bio?: string | null;
-		isFollowing?: boolean;
-		followerCount?: number;
 	};
 	/** Whether the creator can actually take a direct payment (Connect onboarded). */
 	creatorHasStripe?: boolean;
@@ -105,23 +110,6 @@ export type WorkDetail = Work & {
 		isPublished: boolean;
 		postedAt: string | null;
 	}[];
-	/**
-	 * Where this Work can be found — the facts of the Showings panel. The creator's
-	 * profile is read off `creator`; the Projects carrying it ride here, in the order
-	 * the project places them, and the published posts whose titles name it are the
-	 * conversations about it. Channels, collections and collaborations follow when
-	 * their machinery exists; the panel's stub text is the promise's current shape.
-	 */
-	shownOn?: {
-		projects: Array<{ slug: string; title: string }>;
-		posts?: Array<{
-			slug: string;
-			publicId: number;
-			title: string | null;
-			displayTitle: string | null;
-			publishedAt: string | null;
-		}>;
-	};
 };
 
 /** The title's typography, so a control standing in for the title reads as the title. */
@@ -139,7 +127,7 @@ export const WORK_DESCRIPTION_CLASS = "max-w-none text-base-content/80";
  *  of them: small, named, uppercased (Parker, 2026-10-13; conformed across every tab as
  *  the page's one heading style, 2026-10-16). */
 export const WORK_DETAILS_HEADING_CLASS =
-	"text-xs font-semibold uppercase tracking-wider text-base-content/50";
+	"text-xs font-semibold uppercase tracking-wider text-base-content/70";
 
 /**
  * Whether a Work is a piece of writing, which reads as an article rather than as a player.
@@ -190,38 +178,61 @@ export function isGoods(type: string): boolean {
 /**
  * The empty deliverable's silhouette, for a draft the creator is looking at before any
  * file has arrived: an outlined area in the shape and aspect their Work will occupy, so
- * the page reads as a page rather than nothing, and the one line that says how the box
- * gets filled. A draft is private, so the note here is never shown to a user.
+ * the page reads as a page rather than nothing. The kind's name is screen-reader text,
+ * because a screen reader does not see the shape or the icon (UI copy's no-filler rule:
+ * the status region's accessible text may name the kind, once and plainly), and the
+ * creator's editor draws nothing else of its own — its note and intake say what is
+ * happening. A draft is private, so the note here is never shown to a user.
  *
  * `status` is the shape's second tenant (the placeholder task, 2026-10-16): the state
  * between "nothing attached" and "the deliverable exists" — the landed file under
  * processing — renders here rather than in the deliverable's place, so the box the
  * creator was looking at keeps its proportions and the progress lives inside it
  * (SoundCloud's greyed cloud, status inside, while the track processes). Visitors see
- * this form too, on a Work whose pages are still being made; with no note passed, the
- * label alone says what the box becomes.
+ * this form too, on a Work whose pages are still being made or a draft previewed through
+ * View As; the read view passes `viewerState` because a box with only an icon reads as
+ * blank to someone who did not just leave the editor.
  */
 type PlaceholderShape = {
 	icon: typeof PhotoIcon;
+	/** The status region's screen-reader text: the kind, named as the kind badge names it. */
 	label: string;
 };
 
 /**
- * The silhouette's tenant and its line, per kind — and only those two. The shapes
+ * What the read view's placeholder says under the icon, for a user who is not the
+ * creator. Decided from facts the page already holds: `"empty"` when the Work has no
+ * deliverable yet (`deliverableIsEmpty`), `"preparing"` while its landed file is waiting
+ * to process or processing, and `"canceled"` when processing was stopped before the file
+ * was ready — nothing is running there, so it may not claim progress.
+ *
+ * The creator's editor passes nothing: its own intake, note and upload status already
+ * say what is happening.
+ */
+type ViewerPlaceholderState = "empty" | "preparing" | "canceled";
+
+const VIEWER_STATUS_LINE: Record<ViewerPlaceholderState, string> = {
+	empty: "Nothing has been added to this Work yet.",
+	preparing: "This Work's file is still being prepared.",
+	canceled: "This Work isn't ready to open yet.",
+};
+
+/**
+ * The silhouette's tenant and its name, per kind — and only those two. The shapes
  * themselves are not per kind anymore (the media-frame task, 2026-10-16): the
  * silhouette mounts inside the page's `WorkMediaFrame`, whose one profile is every
  * kind's shape, so the aspect a draft's box draws no longer moves between kinds.
  */
 const PLACEHOLDER_SHAPES: Record<string, PlaceholderShape> = {
-	video: { icon: VideoCameraIcon, label: "The player starts here" },
-	music: { icon: SpeakerWaveIcon, label: "The player starts here — the lyrics sit under it" },
-	audio: { icon: SpeakerWaveIcon, label: "The player starts here" },
-	image: { icon: PhotoIcon, label: "The picture hangs here" },
-	comic: { icon: BookOpenIcon, label: "The pages open here" },
-	ebook: { icon: BookOpenIcon, label: "The book opens here" },
-	text: { icon: DocumentTextIcon, label: "The article reads here" },
-	game: { icon: PuzzlePieceIcon, label: "The game plays here" },
-	software: { icon: PuzzlePieceIcon, label: "The program runs here" },
+	video: { icon: VideoCameraIcon, label: "Video" },
+	music: { icon: SpeakerWaveIcon, label: "Music" },
+	audio: { icon: SpeakerWaveIcon, label: "Audio" },
+	image: { icon: PhotoIcon, label: "Image" },
+	comic: { icon: BookOpenIcon, label: "Comic" },
+	ebook: { icon: BookOpenIcon, label: "Book" },
+	text: { icon: DocumentTextIcon, label: "Writing" },
+	game: { icon: PuzzlePieceIcon, label: "Game" },
+	software: { icon: PuzzlePieceIcon, label: "Software" },
 };
 
 export function WorkPlaceholder({
@@ -229,6 +240,7 @@ export function WorkPlaceholder({
 	note,
 	status,
 	action,
+	viewerState,
 }: {
 	type: string;
 	note: string;
@@ -241,10 +253,16 @@ export function WorkPlaceholder({
 	 * when the box is the creator's to fill; the visitor's silhouette passes nothing.
 	 */
 	action?: ReactNode;
+	/**
+	 * Set by the read-view call sites (WorkPage and EmbedWorkPage) and never by the
+	 * creator's editor — see {@link ViewerPlaceholderState}. One muted line under the
+	 * icon, so the non-owner's box does not read as blank.
+	 */
+	viewerState?: ViewerPlaceholderState;
 }) {
 	const shape = PLACEHOLDER_SHAPES[type] ?? {
 		icon: DocumentTextIcon,
-		label: "The Work goes here",
+		label: "Work",
 	};
 	const Icon = shape.icon;
 	return (
@@ -256,7 +274,10 @@ export function WorkPlaceholder({
 			className="flex h-full w-full flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed border-base-300 bg-base-100/50 p-6 text-center"
 		>
 			<Icon className="size-10 text-base-content/30" aria-hidden />
-			<p className="text-sm text-base-content/60">{shape.label}.</p>
+			<p className="sr-only">{shape.label}.</p>
+			{viewerState && (
+				<p className="text-sm text-base-content/70">{VIEWER_STATUS_LINE[viewerState]}</p>
+			)}
 			{note && <p className="max-w-prose text-xs text-base-content/40">{note}</p>}
 			{status}
 			{action && <div className="w-full max-w-2xl">{action}</div>}
@@ -378,7 +399,7 @@ export function pageHoldsTheMeter(type: string): boolean {
  * The page's column, shared so the Edit page is the width a user's page is. A piece of writing
  * gets a reading column, narrow enough that a line of its body stays a comfortable length.
  *
- * `wide` is the Studio Edit page's own width, and deliberately not the user's: the Edit page
+ * `wide` is the creator-side Edit page's own width, and deliberately not the user's: the Edit page
  * is a working form whose Access table, rating matrix and credits editor are controls rather
  * than reader surfaces, and each scrunched badly at the reading width (the "Widen and Reorder
  * the Work Edit Layout" task). The one-layout rule still binds — the parts above are the same
@@ -538,11 +559,12 @@ export function WorkRating({ work }: { work: WorkDetail }) {
  * The access chip, for the byline strip: what opening this Work costs, in one badge.
  *
  * A user page passes the resolver's own verdict — `isFree` says Public Access, a
- * purchasable Work its price, a badge-gated one Members — because the *user's* chip
- * must be the truth they stand in, not the setting behind it (`presentsAsLocked`'s
- * lesson: a signed-out visitor is refused free bytes too, and calling that "Gated"
- * would rename the commons). The creator's page passes no verdict and the chip reads
- * the table's setting instead — their own draft, gated or public by choice.
+ * purchasable Work its price, a badge-gated one Gated (the word the guide and the creator
+ * side use for the same state) — because the *user's* chip must be the truth they stand
+ * in, not the setting behind it (`presentsAsLocked`'s lesson: a signed-out visitor is
+ * refused free bytes too, and calling that "Gated" would rename the commons). The
+ * creator's page passes no verdict and the chip reads the table's setting instead — their
+ * own draft, gated or public by choice.
  */
 export function WorkAccessChip({
 	publicAccess,
@@ -562,7 +584,7 @@ export function WorkAccessChip({
 			return <span className="badge badge-sm badge-outline badge-secondary">${access.price}</span>;
 		}
 		if (!access.canAccess) {
-			return <span className="badge badge-sm badge-outline">Members</span>;
+			return <span className="badge badge-sm badge-outline">Gated</span>;
 		}
 		return <span className="badge badge-sm badge-outline">Yours</span>;
 	}
@@ -596,12 +618,6 @@ export interface WorkBylineProps {
 	 * (Parker, 2026-11-06). A user's page sends nothing and gets `WorkDateLine`.
 	 */
 	dates?: ReactNode;
-	/**
-	 * Versions added after release, oldest first. The newest rides the date line; the
-	 * Details tab lists every one. Empty or absent means the Work has not changed since
-	 * it went public.
-	 */
-	versions?: WorkVersionEntry[];
 }
 
 /**
@@ -621,37 +637,14 @@ export interface WorkBylineProps {
  * (Parker, 2026-10-19), so a user finds the raw ATProto record where the release is
  * stated. A draft, with no release date, renders nothing.
  *
- * The versions added *after* release ride that line too: how many there have been, and the
- * newest by name and date. That is the page's one-line statement that the Work has been
- * maintained, and it exists because a single date reads as the only upload the Work ever
- * had. Every such version is listed in the Details tab; this line is the summary.
+ * The versions added after release are listed in the Details tab and nowhere else: the
+ * byline used to carry a one-line summary of them, and the list already says the same
+ * thing in full (Parker, 2026-12-28).
  */
-export function WorkByline({
-	work,
-	title,
-	actions,
-	chips,
-	kindChip,
-	dates,
-	versions = [],
-}: WorkBylineProps) {
+export function WorkByline({ work, title, actions, chips, kindChip, dates }: WorkBylineProps) {
 	const creatorName = hasSeveralOwners(work.owners)
 		? ownerNames(work.owners)
 		: work.creator?.displayName || work.creator?.handle || "this creator";
-	// The newest version added after release. History before the release is the creator's
-	// and the release build is the baseline, so an empty list means nothing has changed
-	// since the Work went public. The count is stated because one date on its own reads as
-	// the only upload the Work ever had, which is the impression this line exists to correct.
-	const latestVersion = versions.at(-1) ?? null;
-	const latestDate = latestVersion ? formatVersionDate(latestVersion.addedAt) : null;
-	const latestNamed = latestVersion?.versionLabel
-		? `${latestVersion.versionLabel} on ${latestDate}`
-		: latestDate;
-	const versionSummary = latestVersion
-		? versions.length === 1
-			? `Updated once since release, ${latestNamed}`
-			: `Updated ${versions.length} times since release, most recently ${latestNamed}`
-		: null;
 	const creatorEl = hasSeveralOwners(work.owners) ? (
 		<span className="flex items-center gap-2">
 			<ComboAvatar owners={work.owners ?? []} size={24} />
@@ -707,7 +700,6 @@ export function WorkByline({
 			</div>
 			<div className="flex flex-col items-center gap-0.5 text-sm text-base-content/60">
 				{dates ?? <WorkDateLine work={work} scheduled={work.scheduledReleaseAt} />}
-				{versionSummary && <p>{versionSummary}</p>}
 			</div>
 		</header>
 	);
@@ -737,6 +729,7 @@ export function WorkDeliverable({
 	persistentMiniPlayer = false,
 	framed = true,
 	overlay,
+	autoPlay = false,
 }: {
 	work: WorkDetail;
 	shareToken?: string | null;
@@ -762,7 +755,7 @@ export function WorkDeliverable({
 	/**
 	 * Audio playback rides the persistent footer bar instead of the page — the
 	 * account's Use Persistent Miniplayer setting, decided by the routes: the user's
-	 * Work page passes it, the embed and the Studio preview do not, because an
+	 * Work page passes it, the embed and the creator-side preview do not, because an
 	 * embedded frame has no bar and a preview should not take over the creator's
 	 * bar as they type.
 	 */
@@ -780,11 +773,24 @@ export function WorkDeliverable({
 	 * hang it on. Both carry `group` and `data-media-stage` for it (`SharedWorkNotice`).
 	 */
 	overlay?: ReactNode;
+	/**
+	 * Start the Work's player on its own. Set by a creator's Work Embed block with
+	 * autoplay on; the Work page, embed route and creator-side preview leave it off.
+	 */
+	autoPlay?: boolean;
 }) {
 	/** The chapters the description carries — one parse, shared by every player branch. */
 	const chapters = useMemo(() => workChapters(work.description ?? ""), [work.description]);
 	/** The Work's own track, for the bar-driven modes of the audio players — see them. */
 	const track = persistentMiniPlayer ? trackFromWork(work) : undefined;
+	/**
+	 * What the listened stage names under its cover, written the way the byline writes
+	 * it: the Work's owners when it has several, else its creator's display name or
+	 * handle. Computed once so every player branch passes the same string.
+	 */
+	const creatorName = hasSeveralOwners(work.owners)
+		? ownerNames(work.owners)
+		: work.creator?.displayName || work.creator?.handle || "this creator";
 	/**
 	 * The meter the page holds, for the kinds that are neither video nor listened
 	 * (their players render their own) — it rides inside the branch's frame so a
@@ -792,28 +798,59 @@ export function WorkDeliverable({
 	 */
 	const holdsMeter = pageHoldsTheMeter(work.type);
 	/**
+	 * How far through the reading surface the reader is, 0–1 — fed by whichever reading
+	 * branch is mounted (a Writing Work's scroll depth, a book's page position) and drawn
+	 * by the hairline at the stage's top. Only the reading branches ever pass `progress`
+	 * to `frame`, so no other kind draws it.
+	 */
+	const [readingFraction, setReadingFraction] = useState(0);
+	/**
 	 * The branch's mount, through the page's one media card when the caller wants it:
 	 * a fill branch (video, a hosted build, a picture) hands `fill` because its medium
 	 * draws its own box; everything else is a composition inside the stage. The page's
 	 * meter, where this kind owns one, rides the frame's footer slot so a fill medium
 	 * never clips it and a composition reads it after the content.
+	 *
+	 * `progress` puts the reading hairline over the stage's top edge (a sticky rule with
+	 * no net height on the bare embed, whose deliverable scrolls with the window).
 	 */
-	const frame = (node: ReactNode, fill = false) => {
+	const frame = (node: ReactNode, fill = false, progress = false) => {
 		const meter = holdsMeter ? <PublicAccessFooter /> : undefined;
 		return framed ? (
-			<WorkMediaFrame fill={fill} footer={meter} overlay={overlay}>
+			<WorkMediaFrame
+				fill={fill}
+				footer={meter}
+				overlay={
+					<>
+						{progress && <ReadingProgressHairline fraction={readingFraction} />}
+						{overlay}
+					</>
+				}
+			>
 				{node}
 			</WorkMediaFrame>
 		) : (
 			// The embed's bare window: no card to hold the page's shape, but the overlay still
 			// needs a positioned, hoverable box around the medium it stands over.
 			<div className="group relative h-full w-full" data-media-stage>
+				{progress && <ReadingProgressHairline fraction={readingFraction} placement="sticky" />}
 				{node}
 				{meter}
 				{overlay}
 			</div>
 		);
 	};
+	const load = (node: ReactNode) => (
+		<Suspense
+			fallback={
+				<div className="flex h-full min-h-60 w-full items-center justify-center">
+					<LoadingSpinner size="lg" />
+				</div>
+			}
+		>
+			{node}
+		</Suspense>
+	);
 	return (
 		// The provider the media card and every player read: theater mode is the page's
 		// state, and the control that flips it lives in each player's transport. The embed
@@ -830,37 +867,43 @@ export function WorkDeliverable({
 			{work.type === "video" &&
 				work.transcoding?.hlsManifestUrl &&
 				frame(
-					<VideoPlayer
-						fillsFrame={framed}
-						src={work.transcoding.hlsManifestUrl}
-						// Original Media, in the quality menu as the opted-into alternative to the
-						// ladder's rungs (the Jellyfin-shaped offer): the route is the same
-						// access-checked one the pre-ladder baseline plays from, so the gate, the
-						// meter and the household limit already hold.
-						originalUrl={work.originalUrl}
-						poster={work.thumbnail ?? undefined}
-						attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
-						publicAccess={work.publicAccess ?? false}
-						captions={work.captions}
-						chapters={chapters}
-						startSeconds={startSeconds}
-					/>,
+					load(
+						<VideoPlayer
+							fillsFrame={framed}
+							src={work.transcoding.hlsManifestUrl}
+							// Original Media, in the quality menu as the opted-into alternative to the
+							// ladder's rungs (the Jellyfin-shaped offer): the route is the same
+							// access-checked one the pre-ladder baseline plays from, so the gate, the
+							// meter and the household limit already hold.
+							originalUrl={work.originalUrl}
+							poster={work.thumbnail ?? undefined}
+							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
+							publicAccess={work.publicAccess ?? false}
+							captions={work.captions}
+							chapters={chapters}
+							startSeconds={startSeconds}
+							autoPlay={autoPlay}
+						/>,
+					),
 					true,
 				)}
 			{work.type === "video" &&
 				!work.transcoding?.hlsManifestUrl &&
 				work.originalUrl &&
 				frame(
-					<VideoPlayer
-						fillsFrame={framed}
-						src={work.originalUrl}
-						poster={work.thumbnail ?? undefined}
-						attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
-						publicAccess={work.publicAccess ?? false}
-						captions={work.captions}
-						chapters={chapters}
-						startSeconds={startSeconds}
-					/>,
+					load(
+						<VideoPlayer
+							fillsFrame={framed}
+							src={work.originalUrl}
+							poster={work.thumbnail ?? undefined}
+							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
+							publicAccess={work.publicAccess ?? false}
+							captions={work.captions}
+							chapters={chapters}
+							startSeconds={startSeconds}
+							autoPlay={autoPlay}
+						/>,
+					),
 					true,
 				)}
 			{/*
@@ -886,37 +929,51 @@ export function WorkDeliverable({
 					// frame's one profile. The fallback plays its original with the same
 					// stage the processed track gets, for the same reason the fallback
 					// once shared the strip: what differs is only the address.
-					<AudioPlayer
-						stage={framed}
-						src={work.originalUrl}
-						attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
-						publicAccess={work.publicAccess ?? false}
-						chapters={chapters}
-						startSeconds={startSeconds}
-					/>,
+					load(
+						<AudioPlayer
+							stage={framed}
+							src={work.originalUrl}
+							title={work.title}
+							creator={creatorName}
+							thumbnail={work.thumbnail}
+							durationSeconds={work.durationSeconds}
+							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
+							publicAccess={work.publicAccess ?? false}
+							chapters={chapters}
+							startSeconds={startSeconds}
+							autoPlay={autoPlay}
+						/>,
+					),
 				)}
 			{work.type === "music" &&
 				work.transcoding?.outputFileUrl &&
 				frame(
-					<AudioPlayer
-						stage={framed}
-						src={work.transcoding.outputFileUrl}
-						waveform={work.transcoding.waveformData ?? undefined}
-						attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
-						publicAccess={work.publicAccess ?? false}
-						chapters={chapters}
-						startSeconds={startSeconds}
-						persistent={track}
-						// The stage's aside drawer, the song's words: the creator's field
-						// when there is one; the words when the gate let them through. It
-						// starts closed for everyone — the drawer is the toggle's to open,
-						// whichever face is inside it (Parker, 2026-10-19). Gated with the
-						// audio: the API blanks them for a user without access, so reaching
-						// this branch at all means the user may read them.
-						aside={
-							lyrics ?? (work.lyrics?.trim() ? <LyricsBody lyrics={work.lyrics ?? ""} /> : null)
-						}
-					/>,
+					load(
+						<AudioPlayer
+							stage={framed}
+							src={work.transcoding.outputFileUrl}
+							waveform={work.transcoding.waveformData ?? undefined}
+							title={work.title}
+							creator={creatorName}
+							thumbnail={work.thumbnail}
+							durationSeconds={work.durationSeconds}
+							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
+							publicAccess={work.publicAccess ?? false}
+							chapters={chapters}
+							startSeconds={startSeconds}
+							persistent={track}
+							autoPlay={autoPlay}
+							// The stage's aside drawer, the song's words: the creator's field
+							// when there is one; the words when the gate let them through. It
+							// starts closed for everyone — the drawer is the toggle's to open,
+							// whichever face is inside it (Parker, 2026-10-19). Gated with the
+							// audio: the API blanks them for a user without access, so reaching
+							// this branch at all means the user may read them.
+							aside={
+								lyrics ?? (work.lyrics?.trim() ? <LyricsBody lyrics={work.lyrics ?? ""} /> : null)
+							}
+						/>,
+					),
 				)}
 			{/* Spoken word takes its own player — listening to talk wants fixed-step skips,
 			    a rate control and a remembered position, none of which a song does. Its
@@ -927,30 +984,44 @@ export function WorkDeliverable({
 				!work.transcoding?.outputFileUrl &&
 				work.originalUrl &&
 				frame(
-					<SpokenPlayer
-						stage={framed}
-						src={work.originalUrl}
-						workId={work.id}
-						attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
-						publicAccess={work.publicAccess ?? false}
-						chapters={chapters}
-						startSeconds={startSeconds}
-					/>,
+					load(
+						<SpokenPlayer
+							stage={framed}
+							src={work.originalUrl}
+							workId={work.id}
+							title={work.title}
+							creator={creatorName}
+							thumbnail={work.thumbnail}
+							durationSeconds={work.durationSeconds}
+							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
+							publicAccess={work.publicAccess ?? false}
+							chapters={chapters}
+							startSeconds={startSeconds}
+							autoPlay={autoPlay}
+						/>,
+					),
 				)}
 			{work.type === "audio" &&
 				work.transcoding?.outputFileUrl &&
 				frame(
-					<SpokenPlayer
-						stage={framed}
-						src={work.transcoding.outputFileUrl}
-						workId={work.id}
-						waveform={work.transcoding.waveformData ?? undefined}
-						attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
-						publicAccess={work.publicAccess ?? false}
-						chapters={chapters}
-						startSeconds={startSeconds}
-						persistent={track}
-					/>,
+					load(
+						<SpokenPlayer
+							stage={framed}
+							src={work.transcoding.outputFileUrl}
+							workId={work.id}
+							waveform={work.transcoding.waveformData ?? undefined}
+							title={work.title}
+							creator={creatorName}
+							thumbnail={work.thumbnail}
+							durationSeconds={work.durationSeconds}
+							attention={{ creatorId: work.creatorId ?? null, workId: work.id }}
+							publicAccess={work.publicAccess ?? false}
+							chapters={chapters}
+							startSeconds={startSeconds}
+							persistent={track}
+							autoPlay={autoPlay}
+						/>,
+					),
 				)}
 			{isPaged(work.type) &&
 				// The ingest's own shape signal: sections exist → the reflow reader on the
@@ -964,25 +1035,35 @@ export function WorkDeliverable({
 							// width of its own would also shrink-to-fit here and crush its seek
 							// bar to a zero-width input (the CI ebook failure's finding). The
 							// embed route has no stage to fill, so it keeps a viewport height.
-							<div className={framed ? "h-full w-full" : "h-[70vh] w-full"}>
-								<EbookReader
-									workId={work.id}
-									apiBase={apiBaseUrl()}
-									title={work.title ?? "Untitled"}
-									shareToken={shareToken}
-								/>
-							</div>,
+							load(
+								<div className={framed ? "h-full w-full" : "h-[70vh] w-full"}>
+									<EbookReader
+										workId={work.id}
+										apiBase={apiBaseUrl()}
+										title={work.title ?? "Untitled"}
+										shareToken={shareToken}
+										onProgress={setReadingFraction}
+									/>
+								</div>,
+							),
+							false,
+							true,
 						)
 					: frame(
-							<div className={framed ? "h-full w-full" : "h-[70vh] w-full"}>
-								<ComicReader
-									workId={work.id}
-									pageCount={work.pageCount ?? 0}
-									apiBase={apiBaseUrl()}
-									title={work.title ?? "Untitled"}
-									shareToken={shareToken}
-								/>
-							</div>,
+							load(
+								<div className={framed ? "h-full w-full" : "h-[70vh] w-full"}>
+									<ComicReader
+										workId={work.id}
+										pageCount={work.pageCount ?? 0}
+										apiBase={apiBaseUrl()}
+										title={work.title ?? "Untitled"}
+										shareToken={shareToken}
+										onProgress={setReadingFraction}
+									/>
+								</div>,
+							),
+							false,
+							(work.pageCount ?? 0) > 0,
 						))}
 			{work.type === "image" &&
 				work.sourceKey &&
@@ -1061,8 +1142,14 @@ export function WorkDeliverable({
 						frame(
 							<div className="mx-auto w-full max-w-2xl">
 								{lead}
-								<WorkArticle html={work.bodyHtml} workId={work.id} />
+								<WorkArticle
+									html={work.bodyHtml}
+									workId={work.id}
+									onProgress={setReadingFraction}
+								/>
 							</div>,
+							false,
+							true,
 						)
 					: frame(
 							// Same `w-full` as the users: the prose column takes the stage's
@@ -1179,8 +1266,7 @@ export function WorkDescription({ work }: { work: WorkDetail }) {
 /**
  * The description's body for the editor's inline read — the same truncation
  * `WorkDescription` carries, in the plain paragraph the edit textarea wrote: the
- * creator's copy is the user's Details tab rendering, and no read of the page should
- * promise a length the user's page does not keep.
+ * creator's copy carries the same length the user's page keeps.
  */
 export function DescriptionBody({ description }: { description: string | null }) {
 	const truncated = (description?.length ?? 0) > DESCRIPTION_THRESHOLD;
@@ -1226,10 +1312,17 @@ export function DescriptionBody({ description }: { description: string | null })
  *
  * A nudge of scroll (below `SCROLL_OPEN_FLOOR`) still records locally — depth is depth —
  * but is never pushed, so an accidental jiggle never puts a Work on the rail.
+ *
+ * Reports the live fraction to `onProgress` for the stage's hairline: the same
+ * `scrollDepthFraction` the store writes, updated on every scroll rather than on the write
+ * throttle, and measured on mount (after any resume) so the line opens where the reader
+ * already stands. The callback is the only thing updated per scroll tick — the article
+ * itself never re-renders, so the prose's DOM is untouched while the reader moves.
  */
 function useArticleScrollProgress(
 	workId: number | undefined,
 	ref: RefObject<HTMLElement | null>,
+	onProgress?: (fraction: number) => void,
 ): void {
 	useEffect(() => {
 		if (!workId || !ref.current) return;
@@ -1243,19 +1336,36 @@ function useArticleScrollProgress(
 		const scroller = el.closest<HTMLElement>("[data-media-scroll]");
 		const scrollSurface: HTMLElement | Window = scroller ?? window;
 
+		/** The depth the article stands at now, or `null` while it has no height yet. */
+		const measure = (): number | null => {
+			const height = el.offsetHeight;
+			if (height <= 0) return null;
+			return scroller
+				? scrollDepthFraction(
+						el.getBoundingClientRect().top,
+						height,
+						scroller.getBoundingClientRect().bottom,
+					)
+				: scrollDepthFraction(el.offsetTop, height, window.scrollY + window.innerHeight);
+		};
+		const report = (depth: number | null) => {
+			if (depth != null) onProgress?.(depth);
+		};
+
 		let restored = false;
-		const resumeAt = (fraction: number) => {
+		const resumeAt = (depth: number) => {
 			if (scroller) {
 				const top =
 					el.getBoundingClientRect().top -
 					scroller.getBoundingClientRect().top +
 					scroller.scrollTop;
-				const target = top + fraction * el.offsetHeight - scroller.clientHeight * 0.8;
+				const target = top + depth * el.offsetHeight - scroller.clientHeight * 0.8;
 				scroller.scrollTo({ top: Math.max(0, target) });
-				return;
+			} else {
+				const target = el.offsetTop + depth * el.offsetHeight - window.innerHeight * 0.8;
+				window.scrollTo(0, Math.max(0, target));
 			}
-			const target = el.offsetTop + fraction * el.offsetHeight - window.innerHeight * 0.8;
-			window.scrollTo(0, Math.max(0, target));
+			report(measure());
 		};
 
 		// Resume from the device's own depth, or — on a device that has never read this
@@ -1265,6 +1375,7 @@ function useArticleScrollProgress(
 			restored = true;
 			resumeAt(restoredFraction);
 		} else {
+			report(measure());
 			void refreshReadingPositions().then(() => {
 				if (restored) return;
 				const adoptedFraction = readScrollFraction(workId) ?? serverPositionOf(workId)?.progress;
@@ -1277,31 +1388,44 @@ function useArticleScrollProgress(
 
 		let lastWrite = 0;
 		const onScroll = () => {
+			const depth = measure();
+			if (depth == null) return;
+			// The hairline follows every scroll; the stored write keeps its one-second beat.
+			onProgress?.(depth);
 			const now = Date.now();
 			if (now - lastWrite < 1000) return;
 			lastWrite = now;
-			const height = el.offsetHeight;
-			if (height <= 0) return;
-			const depth = scroller
-				? (scroller.getBoundingClientRect().bottom - el.getBoundingClientRect().top) / height
-				: (window.scrollY + window.innerHeight - el.offsetTop) / height;
-			writeScroll(workId, Math.min(1, Math.max(0, depth)));
+			writeScroll(workId, depth);
 		};
 		scrollSurface.addEventListener("scroll", onScroll, { passive: true });
 		return () => scrollSurface.removeEventListener("scroll", onScroll);
-	}, [workId, ref]);
+	}, [workId, ref, onProgress]);
 }
 
-/** A piece of writing's body, set for reading. */
-export function WorkArticle({ html, workId }: { html: string; workId?: number }) {
+/**
+ * A piece of writing's body, set for reading. `onProgress` reports the depth-scrolled
+ * fraction upward so the stage's hairline can draw the same number the store records.
+ *
+ * `memo` keeps the article — and the sanitized/language-filtered DOM inside it — out of
+ * the per-scroll re-render the parent's hairline state causes.
+ */
+export const WorkArticle = memo(function WorkArticle({
+	html,
+	workId,
+	onProgress,
+}: {
+	html: string;
+	workId?: number;
+	onProgress?: (fraction: number) => void;
+}) {
 	const ref = useRef<HTMLElement>(null);
-	useArticleScrollProgress(workId, ref);
+	useArticleScrollProgress(workId, ref, onProgress);
 	return (
 		<article ref={ref} className={WRITING_ARTICLE_CLASS} style={WRITING_BODY_STYLE}>
 			<SanitizedHtml html={html} />
 		</article>
 	);
-}
+});
 
 /**
  * How a single credit's machine involvement is badged. A bare `generated` row is simply
@@ -1353,7 +1477,7 @@ export function WorkCredits({
 	if (credits.length === 0) return null;
 	return (
 		<section className="flex flex-col gap-2">
-			<h3 className={WORK_DETAILS_HEADING_CLASS}>Credits</h3>
+			<h2 className={WORK_DETAILS_HEADING_CLASS}>Credits</h2>
 			<div className="overflow-x-auto">
 				<table className="table table-sm w-full table-fixed">
 					<tbody>

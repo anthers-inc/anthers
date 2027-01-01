@@ -285,7 +285,7 @@ test("a video Work takes its file on the page and edits while the file uploads",
 
 	// The empty media card is the intake now: the dropper rides inside the box the Work
 	// will fill (the media-area task, 2026-10-23).
-	const box = page.getByRole("status").filter({ hasText: /player starts here/i });
+	const box = page.getByRole("status").filter({ hasText: /Video\./ });
 	await box.locator('input[type="file"]').setInputFiles({
 		name: `${STEM}.mp4`,
 		mimeType: "video/mp4",
@@ -304,7 +304,30 @@ test("a video Work takes its file on the page and edits while the file uploads",
 	const climbing = page.getByRole("status").filter({ hasText: /It's uploading now/ });
 	await expect(climbing).toBeVisible();
 	await expect(climbing.getByText(/keep this tab open/)).toBeVisible();
-	await expect(climbing.locator("progress")).toBeVisible();
+	// The upload row's bar is a real progressbar named for the file it is carrying, so a
+	// screen reader hears which upload is moving as well as that something is.
+	const uploadBar = climbing.getByRole("progressbar", {
+		name: new RegExp(`Uploading.*${STEM}`),
+	});
+	await expect(uploadBar).toBeVisible();
+
+	// The Works table's media-status cell renders the same bar for the same upload: the
+	// store outlives an in-app navigation, so the table row shows the held file moving
+	// while the Work's own page says it too. Then back to the Work, still uploading.
+	await page
+		.getByRole("navigation", { name: "User or Creator", exact: true })
+		.getByRole("link", { name: "Creator", exact: true })
+		.click();
+	await expect(page).toHaveURL(/\/creator\/works$/, { timeout: 15_000 });
+	const uploadingRow = rowFor(page);
+	await expect(uploadingRow).toHaveCount(1);
+	await expect(
+		uploadingRow.getByRole("progressbar", { name: new RegExp(`Uploading.*${STEM}`) }),
+	).toBeVisible();
+	await uploadingRow.getByRole("link", { name: STEM }).click();
+	await expect(page).toHaveURL(/\/works\/[^/?]+$/, { timeout: 15_000 });
+	await expect(page.locator("h1").filter({ hasText: STEM })).toBeVisible();
+
 	// A Work whose file has not arrived cannot be released (`media_missing`), and the
 	// control says so rather than earning the refusal.
 	await page.getByRole("button", { name: "Edit Title and Dates" }).click();
@@ -312,10 +335,11 @@ test("a video Work takes its file on the page and edits while the file uploads",
 	await expect(page.getByRole("button", { name: "Save Title and Dates" })).toBeDisabled();
 
 	// The per-field model is what this walk is about: the description saves THROUGH the
-	// upload, not after it — one field, one save, whatever else is in flight.
-	await page.getByRole("button", { name: "Edit Details" }).click();
+	// upload, not after it — one field, one save, whatever else is in flight. The field
+	// is the one under the byline now, not the Details tab.
+	await page.getByRole("button", { name: "Edit Description" }).click();
 	await page.getByPlaceholder("Describe this Work…").fill("Written while it uploaded.");
-	await page.getByRole("button", { name: "Save Details" }).click();
+	await page.getByRole("button", { name: "Save Description" }).click();
 	await expect(page.getByText("Written while it uploaded.")).toBeVisible();
 
 	// ── The file lands while the page is open ───────────────────────────────
@@ -338,7 +362,7 @@ test("a video Work takes its file on the page and edits while the file uploads",
 	await expect(page.getByText("Written while it uploaded.")).toBeVisible();
 
 	// ── And the server holds the same ───────────────────────────────────────
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 	await expect(rowFor(page)).not.toContainText("No file");
 
 	const [work] = (await ownWorks()).filter((w) => w.title === STEM);
@@ -353,7 +377,7 @@ test("a video Work takes its file on the page and edits while the file uploads",
  * A comic is made from page images and a book from a PDF — the two paged kinds' sources,
  * through the same pick, upload and render join.
  *
- * The Studio could not make an ebook at all until 2026-09-16, though everything downstream of the
+ * The creator side could not make an ebook at all until 2026-09-16, though everything downstream of the
  * upload — the rasterizer, the page route, the user — already existed. What this walk proves is
  * the join: the kind is offered, the file goes up as a private asset, and arriving starts the
  * rendering. A comic takes JPG or PNG (Parker, 2026-10-19); a book still takes a PDF. No worker
@@ -394,7 +418,7 @@ for (const source of [
 		await expect(page).toHaveURL(/\/works\/[a-z0-9-]+$/, { timeout: 15_000 });
 		const box = page
 			.getByRole("status")
-			.filter({ hasText: source.type === "comic" ? /pages open here/i : /book opens here/i });
+			.filter({ hasText: source.type === "comic" ? /Comic\./ : /Book\./ });
 		await box.locator('input[type="file"]').setInputFiles({
 			name: source.name,
 			mimeType: source.mimeType,
@@ -456,7 +480,7 @@ test("a Work's page and the Works list follow its processing", async ({ page, co
 		etaSeconds: 150,
 	});
 
-	await page.goto(`/studio/works/${work.publicId}/edit`);
+	await page.goto(`/creator/works/${work.publicId}/edit`);
 	// The editing surface is the Work's own page (2026-10-13); the processing reads in the
 	// media manager's Source section, where the file's machinery lives (2026-10-23).
 	await expect(page).toHaveURL(/\/works\/[^/?]+$/);
@@ -469,12 +493,12 @@ test("a Work's page and the Works list follow its processing", async ({ page, co
 	// (Parker, 2026-10-17): the original and the ladder — each yellow while the run has
 	// not produced it — and the estimate a line of its own, because a chip has no room
 	// for it.
-	await page.goto("/studio/works");
+	await page.goto("/creator/works");
 	const row = page.locator("tbody tr").filter({ hasText: `${STEM} processing` });
 	await expect(row.getByText("Original", { exact: true })).toBeVisible();
 	await expect(row.getByText("Ladder", { exact: true })).toBeVisible();
 	await expect(row.getByText("About 3 minutes left")).toBeVisible();
-	await page.goto(`/studio/works/${work.publicId}/edit`);
+	await page.goto(`/creator/works/${work.publicId}/edit`);
 	// The fresh page opens on the Work's own page; the processing lives in the media
 	// manager's Source section, which each visit opens on Delivery.
 	await page.getByRole("button", { name: "Edit Media" }).click();

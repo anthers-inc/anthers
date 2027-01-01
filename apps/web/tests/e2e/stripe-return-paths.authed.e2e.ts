@@ -12,7 +12,7 @@
  *
  * ⚠️ **Assert what is on the page, never only the URL.** A wrong path here resolves — that is
  * the whole trap — so `toHaveURL` would pass on the broken version. The same lesson
- * `studio-routes.authed.e2e.ts` learned when three Studio buttons went to real, wrong pages.
+ * `creator-routes.authed.e2e.ts` learned when three creator-side buttons went to real, wrong pages.
  */
 
 import { STRIPE_RETURN_PATHS } from "@anthers/shared/redirect-paths";
@@ -29,7 +29,7 @@ import { signInAsCreator } from "./fixtures";
  */
 const EXPECTATIONS: Record<keyof typeof STRIPE_RETURN_PATHS, (page: Page) => Promise<void>> = {
 	/**
-	 * The Payments tab, inside the Studio shell — payout setup's home.
+	 * The Payments tab, inside the creator-side shell — payout setup's home.
 	 *
 	 * ⭐ The `?stripe=complete` acknowledgment itself is deliberately not asserted: it renders
 	 * only for an account Stripe has not yet enabled, so whether the fixture creator sees it
@@ -39,8 +39,8 @@ const EXPECTATIONS: Record<keyof typeof STRIPE_RETURN_PATHS, (page: Page) => Pro
 	connectReturn: async (page) => {
 		await expect(page.getByRole("heading", { name: "Payments" })).toBeVisible();
 		await expect(
-			page.getByRole("navigation", { name: "Studio", exact: true }),
-			"left the Studio shell — this is the catch-all rendering something else",
+			page.getByRole("navigation", { name: "Creator", exact: true }),
+			"left the creator-side shell — this is the catch-all rendering something else",
 		).toBeVisible();
 	},
 
@@ -98,7 +98,7 @@ test("every Stripe return path is pinned here", () => {
 for (const [key, path] of Object.entries(STRIPE_RETURN_PATHS)) {
 	test(`Stripe's ${key} lands on a page that answers: ${path}`, async ({ page, context }) => {
 		// Signed in as the creator rather than the stored user: two of the three paths sit
-		// behind the Studio's creator gate, and signed out every route on this app renders the
+		// behind the creator side's gate, and signed out every route on this app renders the
 		// same marketing page — which would make all three assertions vacuous.
 		await signInAsCreator(context);
 
@@ -110,3 +110,20 @@ for (const [key, path] of Object.entries(STRIPE_RETURN_PATHS)) {
 		expect(errors, `${path} threw`).toEqual([]);
 	});
 }
+
+test("a Stripe return addressed to the old creator prefix still lands on Payments with its parameter", async ({
+	page,
+	context,
+}) => {
+	// Checkout sessions created before the address moved carry the old return legs in
+	// Stripe's own session, so the redirect has to keep `?stripe=` intact for them.
+	await signInAsCreator(context);
+
+	const errors: string[] = [];
+	page.on("pageerror", (e) => errors.push(e.message));
+
+	await page.goto("/studio/payments?stripe=refresh");
+	await expect(page).toHaveURL(/\/creator\/payments\?stripe=refresh$/);
+	await EXPECTATIONS.connectRefresh(page);
+	expect(errors, "the old return path threw").toEqual([]);
+});

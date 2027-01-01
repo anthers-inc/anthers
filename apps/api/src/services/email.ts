@@ -135,6 +135,26 @@ export function mailCatcherUrl(
 }
 
 /**
+ * Where this process's mail actually goes, so a screen can name it.
+ *
+ * 🚨 **The catcher wins inside a session even when a provider key is present**, exactly as it
+ * does inside {@link sendEmail}. A panel that read the key first would tell an operator a send
+ * reaches a real inbox while the session's mail catcher is the thing taking it.
+ */
+export type MailTransport =
+	| { kind: "mail-catcher"; url: string }
+	| { kind: "provider" }
+	| { kind: "none" };
+
+export function mailTransport(
+	env: Record<string, string | undefined> = process.env,
+): MailTransport {
+	const catcher = mailCatcherUrl(env);
+	if (catcher) return { kind: "mail-catcher", url: catcher };
+	return env.RESEND_API_KEY ? { kind: "provider" } : { kind: "none" };
+}
+
+/**
  * Hand a message to the session's mail catcher through its send API.
  *
  * ⭐ **It takes precedence over Resend inside a session**, including when `make dev` has put the dev
@@ -400,6 +420,33 @@ export async function sendSignInCodeEmail(to: string, code: string): Promise<voi
 	const { subject, html } = renderSignInCodeEmail(code);
 	const { sent } = await sendEmail({ to, subject, html });
 	if (!sent) console.warn(`[email] sign-in code for ${redactAddress(to)} was not sent`);
+}
+
+/**
+ * The signed-out export link — the one way an account with no live session gets a copy of its
+ * data. The link is single-use and short-lived; `services/export-links.ts` owns those rules and
+ * builds the URL, and this owns only the words around it.
+ */
+export function renderExportLinkEmail(link: string, expiresMinutes: number): RenderedEmail {
+	return {
+		subject: "Your Anthers export link",
+		html: shell(
+			"Your Anthers export link",
+			`<p style="margin:0 0 18px;">You asked for a copy of your Anthers data. This link downloads it as a JSON file:</p>
+			<p style="margin:0 0 22px;"><a href="${escapeHtml(link)}" style="color:${BRAND};font-weight:600;">Download your data</a></p>
+			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">The link works once and expires in ${expiresMinutes} minutes. If you didn't ask for this, you can ignore this email; nothing has changed.</p>`,
+		),
+	};
+}
+
+export async function sendExportLinkEmail(
+	to: string,
+	link: string,
+	expiresMinutes: number,
+): Promise<void> {
+	const { subject, html } = renderExportLinkEmail(link, expiresMinutes);
+	const { sent } = await sendEmail({ to, subject, html });
+	if (!sent) console.warn(`[email] export link for ${redactAddress(to)} was not sent`);
 }
 
 /**
@@ -817,18 +864,26 @@ function receiptLineHtml(line: ReceiptLine): string {
 }
 
 /**
- * The itemized table at a receipt's center: one row per Work bought, an optional tax
- * line, and the bold closing figure. The tax line is the buyer's copies only — it was
- * never the creator's money, so the creator's tables name their own closing figure
- * ("Your earnings, after the card fee") and carry no tax row.
+ * The itemized table at a receipt's center: one row per Work bought, an optional shipping
+ * line, an optional tax line, and the bold closing figure. The tax line is the buyer's
+ * copies only — it was never the creator's money, so the creator's tables name their own
+ * closing figure ("Your earnings, after the card fee") and carry no tax row. A receipt
+ * that carried no shipping passes none, and no line is drawn for it.
  */
 function itemsTable(opts: {
 	lines: ReceiptLine[];
+	shipping?: string;
 	tax?: string;
 	totalLabel: string;
 	total: string;
 }): string {
 	const rows = opts.lines.map(receiptLineHtml).join("\n");
+	const shippingRow = opts.shipping
+		? `\n\t\t<tr>
+			<td style="padding:6px 12px 6px 0;color:${MEADOW.muted};font-size:13px;">Shipping</td>
+			<td style="padding:6px 0 6px 12px;color:${MEADOW.muted};font-size:13px;text-align:right;white-space:nowrap;">${usd(opts.shipping)}</td>
+		</tr>`
+		: "";
 	const taxRow = opts.tax
 		? `<tr>
 			<td style="padding:6px 12px 6px 0;color:${MEADOW.muted};font-size:13px;">Sales tax</td>
@@ -836,7 +891,7 @@ function itemsTable(opts: {
 		</tr>`
 		: "";
 	return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px;border-collapse:collapse;">
-		${rows}
+		${rows}${shippingRow}
 		${taxRow}
 		<tr>
 			<td style="padding:10px 12px 0 0;color:${MEADOW.ink};font-size:15px;font-weight:700;">${escapeHtml(opts.totalLabel)}</td>
@@ -856,7 +911,8 @@ function receiptMeta(date: Date, reference: string): string {
 
 /**
  * A buyer's receipt for a completed purchase: what they bought, each item and its
- * price, the sales tax added on top, and the total their card was charged.
+ * price, the shipping added on top where a good carried it, the sales tax added on top,
+ * and the total their card was charged.
  *
  * The link is to their Library page, where the purchase is already waiting; a receipt
  * that can point at the thing you now own is worth more than one pointing at a history
@@ -868,6 +924,7 @@ export function renderPurchaseReceiptEmail(args: {
 	reference: string;
 	date: Date;
 	lines: ReceiptLine[];
+	shipping?: string;
 	tax: string;
 	total: string;
 }): RenderedEmail {
@@ -877,7 +934,7 @@ export function renderPurchaseReceiptEmail(args: {
 			"Your Anthers receipt",
 			`${receiptMeta(args.date, args.reference)}
 			<p style="margin:0 0 14px;">Thanks for supporting creators directly. Here's what your payment covered:</p>
-			${itemsTable({ lines: args.lines, tax: args.tax, totalLabel: "Total charged", total: args.total })}
+			${itemsTable({ lines: args.lines, shipping: args.shipping, tax: args.tax, totalLabel: "Total charged", total: args.total })}
 			<p style="margin:0 0 18px;"><a href="${frontendUrl()}/library" style="color:${BRAND};">Your purchases are in your Library</a>, ready to read, watch, play or listen. They stay there.</p>
 			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">You're receiving this because a purchase was made from your account. Anthers keeps none of your payment: after the processor's at-cost fee, it goes to the creator.</p>`,
 		),
@@ -889,6 +946,7 @@ export async function sendPurchaseReceiptEmail(args: {
 	reference: string;
 	date: Date;
 	lines: ReceiptLine[];
+	shipping?: string;
 	tax: string;
 	total: string;
 }): Promise<SendResult> {
@@ -920,7 +978,7 @@ export function renderCreatorSaleReceiptEmail(args: {
 			<p style="margin:0 0 14px;">A user bought something of yours. Here's what sold:</p>
 			${itemsTable({ lines: args.lines, totalLabel: "Your earnings, after the card fee", total: args.earnings })}
 			<p style="margin:0 0 18px;">After the card processor's at-cost fee, <strong style="color:${MEADOW.ink};">${usd(args.earnings)}</strong> is on its way to your connected account.</p>
-			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">You're receiving this because receipt emails are on for your creator account; you can turn them off in your Studio settings. Anthers keeps none of the sale's price.</p>`,
+			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">You're receiving this because receipt emails are on for your creator account; you can turn them off in Creator Settings. Anthers keeps none of the sale's price.</p>`,
 		),
 	};
 }
@@ -937,9 +995,10 @@ export async function sendCreatorSaleReceiptEmail(args: {
 }
 
 /**
- * A buyer's receipt for a refund: the item(s) returned, and the amount going back to
- * their card. The amounts are passed already signed negative by the caller, because the
- * row's own figure is what the refund returned — the template stays arithmetic-free.
+ * A buyer's receipt for a refund: the item(s) returned, the shipping returned with them
+ * where the purchase carried it, and the amount going back to their card. The amounts are
+ * passed already signed negative by the caller, because the row's own figure is what the
+ * refund returned — the template stays arithmetic-free.
  *
  * The copy does not apologize or explain: the refund's reason is on the row and the
  * platform-initiated cases (a takedown, a defect) are already messaged where they
@@ -950,6 +1009,7 @@ export function renderRefundReceiptEmail(args: {
 	reference: string;
 	date: Date;
 	lines: ReceiptLine[];
+	shipping?: string;
 	tax: string;
 	total: string;
 }): RenderedEmail {
@@ -959,7 +1019,7 @@ export function renderRefundReceiptEmail(args: {
 			"Your Anthers refund receipt",
 			`${receiptMeta(args.date, args.reference)}
 			<p style="margin:0 0 14px;">A refund was issued on your purchase:</p>
-			${itemsTable({ lines: args.lines, tax: args.tax, totalLabel: "Total refunded", total: args.total })}
+			${itemsTable({ lines: args.lines, shipping: args.shipping, tax: args.tax, totalLabel: "Total refunded", total: args.total })}
 			<p style="margin:0 0 18px;">The refund goes back to the card you paid with; banks usually post it within 5–10 business days. Your access to the refunded work ends when it does.</p>
 			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">You're receiving this because a refund was made on a purchase from your account. Questions about a refund can go to contact@anthers.org.</p>`,
 		),
@@ -971,6 +1031,7 @@ export async function sendRefundReceiptEmail(args: {
 	reference: string;
 	date: Date;
 	lines: ReceiptLine[];
+	shipping?: string;
 	tax: string;
 	total: string;
 }): Promise<SendResult> {
@@ -999,7 +1060,7 @@ export function renderCreatorRefundReceiptEmail(args: {
 			<p style="margin:0 0 14px;">A purchase from your work was refunded:</p>
 			${itemsTable({ lines: args.lines, totalLabel: "Your earnings, returned", total: args.earnings })}
 			<p style="margin:0 0 18px;"><strong style="color:${MEADOW.ink};">${usd(args.earnings)}</strong> comes back from the transfer, so it never stays with a sale that was undone.</p>
-			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">You're receiving this because receipt emails are on for your creator account; you can turn them off in your Studio settings.</p>`,
+			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">You're receiving this because receipt emails are on for your creator account; you can turn them off in Creator Settings.</p>`,
 		),
 	};
 }
@@ -1025,7 +1086,7 @@ export async function sendCreatorRefundReceiptEmail(args: {
  * its own fee. This email marks the first, so it says the money is in their balance and
  * waiting, not "sent to your bank" — that step is theirs, and these accounts pay out
  * manually. The line they'll match it against is the transfer record shown on their
- * Studio Payments page.
+ * Creator Payments page.
  *
  * Deliberately a receipt and not a notification (Parker, 2026-10-08): money stays out of
  * the in-app feed, the bell is for people, not payments. The transfer row is the money
@@ -1050,8 +1111,8 @@ export function renderPayoutReceiptEmail(args: {
 				total: args.amount,
 			})}
 			<p style="margin:0 0 18px;"><strong style="color:${MEADOW.ink};">${usd(args.amount)}</strong> is in your account's balance now. Moving it to your bank is your choice, whenever you like — that payout, and its fee, stays yours.</p>
-			<p style="margin:0 0 18px;"><a href="${frontendUrl()}/studio/payments" style="color:${BRAND};">Your balance and transfer record</a> are on your Studio's Payments page.</p>
-			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">You're receiving this because receipt emails are on for your creator account; you can turn them off in your Studio settings. Anthers keeps none of this money.</p>`,
+			<p style="margin:0 0 18px;"><a href="${frontendUrl()}/creator/payments" style="color:${BRAND};">Your balance and transfer record</a> are on your Creator Payments page.</p>
+			<p style="margin:22px 0 0;color:${MEADOW.muted};font-size:12px;">You're receiving this because receipt emails are on for your creator account; you can turn them off in Creator Settings. Anthers keeps none of this money.</p>`,
 		),
 	};
 }

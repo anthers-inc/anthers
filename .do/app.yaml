@@ -72,8 +72,8 @@ domains:
     type: PRIMARY
   - domain: www.anthers.org
     type: ALIAS
-  # The admin app. On this app rather than its own, because it is a second static site over the
-  # same API and database; the ingress rule below is what sends its host to the admin site.
+  # The admin app. On this app rather than its own, because it is a second app over the same
+  # API and database; the ingress rule below is what sends its host to the admin service.
   - domain: admin.anthers.org
     type: ALIAS
 
@@ -251,11 +251,6 @@ envs:
   - key: DISCORD_REDIRECT_URI
     scope: RUN_TIME
     value: https://anthers.org/api/discord/callback
-  # COOKIE_DOMAIN lives on the api component below, NOT here — see the note there.
-  # It was declared at app level and valueless in this file for weeks while production
-  # ran `.anthers.org` on the component, which is the drift `make spec-diff` exists to
-  # catch and very nearly didn't: the two entries sat at different paths, so a key-set
-  # comparison reported "one here, one there" without ever comparing the values.
   # Stripe — LIVE mode in production since the 2026-10-03 cutover, on the Anthers, Inc.
   # account. Every Stripe object in the live app is `livemode: true` and real money moves:
   # the publishable key below is a `pk_live_…`, and the two signing secrets the platform
@@ -370,6 +365,15 @@ envs:
   - key: ATPROTO_CLIENT_JWK
     scope: RUN_TIME
     type: SECRET
+  # The app's P-256 key for OAuth client authentication: private half only; the public half is
+  # published alongside the attestation key in /api/atproto/client-metadata.json and the client
+  # authenticates with private_key_jwt. Separate from ATPROTO_CLIENT_JWK so rotating one does
+  # not invalidate the other. A confidential client's OAuth sessions last up to two years
+  # instead of the two weeks bsky.social gives a public client. Filed in Bitwarden Secrets
+  # ("Anthers Prod") and dashboard-set here, like the other app-level secrets.
+  - key: ATPROTO_OAUTH_CLIENT_JWK
+    scope: RUN_TIME
+    type: SECRET
   # The key Anthers signs access receipts and delivery grants with: private half only, since
   # the public JWKS is derived and served at /api/content/access/issuer.json. A deployment
   # without it signs no receipt (the job records why) and mints no grant, rather than
@@ -422,7 +426,7 @@ ingress:
         name: api
         preserve_path_prefix: true
     # 🚨 The admin host's API rules have to name the host themselves. A rule that matches on
-    # authority outranks one that matches on path alone, so without these the admin site's
+    # authority outranks one that matches on path alone, so without these the admin app's
     # catch-all below took `/api` on admin.anthers.org as well: a GET came back as the app's own
     # index.html with a 200 and a POST as a storage error, and the app could not sign anybody in.
     # The admin app's pages call `/api` on their own origin, which is what these route.
@@ -442,9 +446,9 @@ ingress:
       component:
         name: api
         preserve_path_prefix: true
-    # Everything else on the admin host is the admin site. Listed before the site's catch-all so
+    # Everything else on the admin host is the admin app. Listed before the site's catch-all so
     # the host match is not shadowed by it. The API itself refuses operator routes on any other
-    # host, so a routing mistake between the two sites fails closed.
+    # host, so a routing mistake between the two apps fails closed.
     - match:
         authority:
           exact: admin.anthers.org
@@ -514,21 +518,8 @@ services:
       - key: ADMIN_URL
         scope: RUN_TIME
         value: https://admin.anthers.org
-      # Session-cookie domain, read by routes/auth.ts on set AND on delete.
-      #
-      # `.anthers.org` — DOT-PREFIXED, so the cookie is sent to the apex and to every
-      # subdomain. ⚠️ The reason changed on 2026-08-11 and the value did not. It was here
-      # for `studio.anthers.org`, which no longer exists — the Studio is `/studio` on this
-      # origin now. What still requires it is **`www.anthers.org`**, an ALIAS domain on
-      # this same app: a host-only cookie set at the apex is not sent to `www`, so signing
-      # in on one and browsing the other would silently sign you out.
-      #
-      # Do NOT "tidy" this to empty on the strength of the Studio being gone — that is the
-      # exact reasoning that would break it. A cookie set with a domain can only be cleared
-      # with the same domain, so changing it strands every live session until it expires.
-      - key: COOKIE_DOMAIN
-        scope: RUN_TIME
-        value: .anthers.org
+      # Cookies are host-only on the apex (`apps/api/src/lib/cookies.ts`); `www.anthers.org`
+      # redirects to the apex in `apps/web/serve.ts`, and no `COOKIE_DOMAIN` is set.
       # The Personal Data Server that issues Anthers handles. Declared here as well as on the
       # worker rather than app-level, for the reason `FRONTEND_URL` gives over there: the two
       # components each name it explicitly, so there is no precedence question and no empty
@@ -617,6 +608,28 @@ services:
       - key: SITE_ORIGIN
         scope: RUN_TIME
         value: https://anthers.org
+
+  # The operator console, served at admin.anthers.org by the ingress rule above. It is a Bun
+  # service rather than an App Platform static site because a static site cannot set response
+  # headers: the admin HTML must carry `Content-Security-Policy: frame-ancestors 'none'` and
+  # `X-Frame-Options: DENY`, or a same-site page can frame the console (apps/admin/serve.ts).
+  - name: admin
+    source_dir: /
+    github:
+      repo: anthers-inc/anthers
+      branch: release
+      deploy_on_push: false
+    build_command: bun install && bun run --cwd apps/admin build
+    run_command: bun run apps/admin/serve.ts
+    http_port: 3000
+    instance_size_slug: basic-xxs
+    instance_count: 1
+    health_check:
+      http_path: /_health
+    envs:
+      - key: PORT
+        scope: RUN_TIME
+        value: "3000"
 
 workers:
   - name: worker
@@ -714,16 +727,4 @@ jobs:
     instance_size_slug: basic-xxs
     instance_count: 1
 
-static_sites:
-  # The admin app, served at admin.anthers.org by the ingress rule above. Not typechecked here:
-  # the site's build above typechecks the whole monorepo at the same commit, and doing it twice
-  # would only double the deploy.
-  - name: admin
-    source_dir: /
-    github:
-      repo: anthers-inc/anthers
-      branch: release
-      deploy_on_push: false
-    build_command: bun install && bun run --cwd apps/admin build
-    output_dir: apps/admin/dist
-    catchall_document: index.html
+

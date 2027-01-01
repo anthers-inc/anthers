@@ -15,7 +15,7 @@
 import { expect, test, WEB_ORIGIN } from "./fixtures";
 
 const CREATORS_LINE =
-	"Publish games, videos, music, and writing under one identity, with no platform cut on what your audience gives you.";
+	"Publish games, videos, music, writing, comics, software, and more under one identity, with no platform cut on what your audience gives you.";
 
 test("a marketing page previews as itself, at its own address", async ({ page }) => {
 	const res = await page.request.get(`${WEB_ORIGIN}/for-creators`);

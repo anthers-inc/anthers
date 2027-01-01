@@ -6,7 +6,7 @@
  * 🚨 **The assertion worth the spec is the player, not the progress.** A track used to
  * read as a foreground process: from the file's landing until the worker finished, the
  * deliverable's place was the `TranscodingStatus` block, and the creator heard nothing
- * of their own Work. The ruling's shape (the Studio walked it for video in #482) is that
+ * of their own Work. The ruling's shape (the creator side walked it for video in #482) is that
  * the processed MP3 is the *upgrade*, and the original — which exists from the landing —
  * is the deliverable until then. This walk uploads a track and pins, in the no-worker
  * state every e2e session shares (`work-upload`'s: the job row is created, the worker
@@ -96,7 +96,7 @@ test("a music Work plays its original while processing runs", async ({ page, con
 	// card's dropper (Parker, 2026-10-23).
 	const draft = await createDraftWork(page, { type: "music", title: STEM });
 	await page.goto(draft.url);
-	const box = page.getByRole("status").filter({ hasText: /player starts here/i });
+	const box = page.getByRole("status").filter({ hasText: /Music\./ });
 	await box.locator('input[type="file"]').setInputFiles({
 		name: `${STEM}.wav`,
 		mimeType: "audio/wav",

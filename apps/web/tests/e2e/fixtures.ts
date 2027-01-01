@@ -154,7 +154,7 @@ export function signInAsWalker(context: BrowserContext): Promise<string> {
  * Sign in as the gauntlet CREATOR.
  *
  * The `authed` project's stored state belongs to the gauntlet *user*, who is not a creator —
- * so anything behind the Studio's creator gate needs this instead.
+ * so anything behind the creator side's creator gate needs this instead.
  */
 export function signInAsCreator(context: BrowserContext): Promise<string> {
 	return signInAs(context, GAUNTLET_CREATOR_EMAIL);

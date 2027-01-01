@@ -35,6 +35,7 @@ import { resolveStorageConfig } from "../services/storage/config";
 const KEY_FOR: Record<string, string> = {
 	avatar: "creators/7/avatars/abc123.png",
 	banner: "creators/7/banners/abc123.jpg",
+	background: "creators/7/backgrounds/abc123.webp",
 	// The retired words, accepted as aliases: `header` now lands in banners/, while `cover`
 	// still lands in the old covers/ prefix so a tab opened across the rename works.
 	header: "creators/7/banners/abc123.jpg",
@@ -95,6 +96,7 @@ describe("what counts as public, by key", () => {
 	it("accepts display chrome", () => {
 		for (const key of [
 			KEY_FOR.avatar,
+			KEY_FOR.background,
 			KEY_FOR.header,
 			KEY_FOR.cover,
 			KEY_FOR.thumbnail,

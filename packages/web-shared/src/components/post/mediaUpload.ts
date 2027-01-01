@@ -14,6 +14,7 @@ export type ImageMediaType =
 	| "image"
 	| "thumbnail"
 	| "banner"
+	| "background"
 	| "inline-image"
 	| "preview-image"
 	| "avatar"

@@ -24,7 +24,15 @@ describe("upload ACL allowlist", () => {
 		// The imagery a user is meant to see before they have access. Enumerated
 		// rather than looped over the set, so deleting an entry fails a test instead
 		// of quietly shrinking both sides of the assertion.
-		for (const type of ["avatar", "banner", "header", "cover", "thumbnail", "inline-image"]) {
+		for (const type of [
+			"avatar",
+			"banner",
+			"header",
+			"background",
+			"cover",
+			"thumbnail",
+			"inline-image",
+		]) {
 			expect(aclForMediaType(type), type).toBe("public");
 		}
 	});

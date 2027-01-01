@@ -21,6 +21,7 @@
  * `packages/db/src/media-fixture.ts` for why borrowing the gauntlet's was not an option.
  */
 import {
+	MEDIA_FIXTURE_DISPLAY_NAME,
 	MEDIA_FIXTURE_PROJECT,
 	MEDIA_FIXTURE_TRACKS,
 	MEDIA_FIXTURE_USERNAME,
@@ -279,4 +280,48 @@ test("a failed audio load is not reported as a spent allowance", async ({ page }
 
 	await expect(page.locator(BAR)).toBeVisible();
 	await expect(page.getByText(/That's your .* hours of Public Access this month/i)).toHaveCount(0);
+});
+
+test("the stage names the Work, its creator and its cover", async ({ page }) => {
+	await page.goto(`/works/${FREE_WITH_LYRICS.slug}-${FREE_WITH_LYRICS.publicId}`);
+	const stage = page.locator("[data-media-stage]");
+	const player = page.locator("[data-testid=audio-player]");
+
+	// The identity is inside the stage, not only in the byline below it.
+	await expect(stage.getByTestId("stage-title")).toHaveText(FREE_WITH_LYRICS.title);
+	await expect(stage.getByTestId("stage-creator")).toHaveText(MEDIA_FIXTURE_DISPLAY_NAME);
+	await expect(player.getByTestId("stage-identity")).toBeVisible();
+
+	// The Work's own thumbnail, with alt text derived from its title.
+	const cover = stage.getByTestId("stage-cover").locator("img");
+	await expect(cover).toHaveCount(1);
+	await expect(cover).toHaveAttribute("alt", `${FREE_WITH_LYRICS.title} cover art`);
+
+	// The length is known before anything plays.
+	await expect(page.locator("[data-testid=audio-remaining]")).toHaveText(/^-(?!0:00)\d+:\d{2}$/);
+});
+
+test("a Work with no cover shows its kind's drawn poster in the stage", async ({ page }) => {
+	const coverless = MEDIA_FIXTURE_TRACKS[1];
+	await page.goto(`/works/${coverless.slug}-${coverless.publicId}`);
+	const stage = page.locator("[data-media-stage]");
+	await expect(stage.getByTestId("stage-title")).toHaveText(coverless.title);
+	const cover = stage.getByTestId("stage-cover");
+	await expect(cover.locator("img")).toHaveCount(0);
+	const poster = cover.locator("[data-testid=work-poster]");
+	await expect(poster).toBeVisible();
+	await expect(poster).toHaveAttribute("data-work-type", "music");
+});
+
+test("the transport centers the play cluster in the stage", async ({ page }) => {
+	await page.goto(`/works/${FREE_WITH_LYRICS.slug}-${FREE_WITH_LYRICS.publicId}`);
+	const stageBox = await page.locator("[data-media-stage]").boundingBox();
+	const playBox = await page
+		.locator("[data-testid=audio-player]")
+		.getByRole("button", { name: "Play", exact: true })
+		.boundingBox();
+	if (!stageBox || !playBox) throw new Error("the stage and its play button were not laid out");
+	const stageCenter = stageBox.x + stageBox.width / 2;
+	const playCenter = playBox.x + playBox.width / 2;
+	expect(Math.abs(playCenter - stageCenter)).toBeLessThan(8);
 });

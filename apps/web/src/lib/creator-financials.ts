@@ -39,6 +39,7 @@ import {
 	STORAGE_PER_GIB_MONTH,
 	storageGibFor,
 	supportBreakdownDisplay,
+	taxServiceFeeDisplay,
 } from "@anthers/shared/constants";
 import { videoStore } from "../components/calculators/video-model";
 import { cent, crossover, storefrontItemReach } from "./media-month";
@@ -155,8 +156,9 @@ export interface FreeViewerRow {
  * eligible free accounts with the per-account amount capped at a Root supporter's Time
  * Pool. What the Fund pays is runtime data; where it is unpublished this row is a
  * stated gap, and the page totals it as one. Their directed support is their
- * own charge: everything past its at-cost card fee reaches you — the lone-worst case
- * ($3 on a bare account) is `DIRECTED_SUPPORT_WORST_CASE`, and the copy quotes it.
+ * own charge: everything past its at-cost payment processing (card processing and, where
+ * Stripe Tax calculates tax, its 0.5% tax-calculation fee) reaches you — the lone-worst
+ * case ($3 on a bare account) is `DIRECTED_SUPPORT_WORST_CASE`, and the copy quotes it.
  */
 export function freeViewerRow(g: FreeViewerGroup, slicePerAccount: number | null): FreeViewerRow {
 	const safeTotal = g.hoursTotal > 0 ? g.hoursTotal : 0.0001;
@@ -185,6 +187,8 @@ export interface SalesCase {
 	buyers: number;
 	/** The at-cost card fee per charge. */
 	card: number;
+	/** The worst-case Stripe tax-service fee per charge (0.5% where Stripe Tax calculates tax). */
+	taxService: number;
 	/** What reaches you per sale on Anthers — each purchase is its own charge. */
 	reachAnthers: number;
 	/** What reaches per sale on a percentage-cut storefront pricing the same item. */
@@ -194,21 +198,24 @@ export interface SalesCase {
 }
 
 /**
- * A purchase is its own charge, each sale settling separately — the at-cost card fee
- * sits inside the price, and everything past it reaches you. Rival side: a percentage
- * cut that absorbs its processing, at the published 30%; the computed crossover is
- * where the two agree, and below it that storefront wins — conceded, as every losing
- * case on a calculator is.
+ * A purchase is its own charge, each sale settling separately — the at-cost payment
+ * processing (card processing and, where Stripe Tax calculates tax, its 0.5%
+ * tax-calculation fee) sits inside the price, and everything past it reaches you. Rival
+ * side: a percentage cut that absorbs its processing, at the published 30%; the computed
+ * crossover is where the two agree, and below it that storefront wins — conceded, as
+ * every losing case on a calculator is.
  */
 export function salesCase(price: number, buyers: number): SalesCase {
 	const card = cardFeeDisplay(price);
-	const reachAnthers = cent(price - card);
+	const taxService = taxServiceFeeDisplay(price);
+	const reachAnthers = cent(price - card - taxService);
 	const reachStorefront = storefrontItemReach(price);
 	const n = Math.max(0, Math.round(buyers));
 	return {
 		price,
 		buyers: n,
 		card,
+		taxService,
 		reachAnthers,
 		reachStorefront,
 		storefrontWins: price < crossover(),

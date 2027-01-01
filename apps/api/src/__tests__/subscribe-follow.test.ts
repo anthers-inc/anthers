@@ -22,7 +22,7 @@ import { applyDirectedSupport, syncSubscriptionToAccount } from "../services/bil
 import { blockUser } from "../services/blocks.js";
 import { createAccount, type FixtureAccount } from "./account-fixture";
 import { ensureAnthersLadder } from "./anthers-ladder-fixture";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountIds, purgeAccountsCreatedHere } from "./cleanup";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 
 purgeAccountsCreatedHere();
@@ -61,10 +61,15 @@ describe("subscribing to a Badge follows its creator", () => {
 	}, DB_SETUP_TIMEOUT);
 
 	afterAll(async () => {
-		// Everything here cascades from the fixture accounts: the badge, the holdings,
-		// the follow, the block, the notification. The Anthers ladder fixture manages
-		// its own owner, whose email sits outside this prefix.
-		await db.delete(users).where(like(users.email, `${PREFIX}%`));
+		// The shared purge takes back what cascades from the fixture accounts (the badge,
+		// the holdings, the follow, the block, the notification) and the hosted identities
+		// a raw user delete would strand. The Anthers ladder fixture's owner sits outside
+		// this prefix.
+		const accounts = await db
+			.select({ id: users.id })
+			.from(users)
+			.where(like(users.email, `${PREFIX}%`));
+		await purgeAccountIds(accounts.map((a) => a.id));
 	});
 
 	it("🚨 creates the follow when the holding is applied", async () => {

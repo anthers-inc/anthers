@@ -18,14 +18,18 @@
 import { afterAll, beforeEach, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import {
+	attentionEvents,
 	badgeCharges,
 	badges,
 	charitableLedger,
 	creatorCredits,
+	financialPlanSettings,
 	invoiceLines,
 	invoices,
 	poolDistributions,
+	poolDistributionWorks,
 	poolFundLedger,
+	purchases,
 	settlementMonths,
 	stickers,
 	stripeCustomers,
@@ -37,17 +41,32 @@ import { paymentsSplit } from "@anthers/shared/fees";
 import { SHARE_LINK_POOL_FRACTION } from "@anthers/shared/public-access";
 import { timePoolFundActual } from "@anthers/shared/time-pool-fund";
 import Decimal from "decimal.js";
-import { and, eq, inArray, like, sql } from "drizzle-orm";
-import app from "../index";
+import { and, desc, eq, gt, inArray, like, sql } from "drizzle-orm";
+import { backfillPoolWorks } from "../jobs/backfill-pool-works";
 import { distributePool } from "../jobs/distribute-pool";
 import { settleCycle } from "../jobs/settle-cycle";
 import { createAccount } from "./account-fixture";
 import { ensureAnthersLadder } from "./anthers-ladder-fixture";
 import { insertAttentionRange } from "./attention-fixture.js";
 import { purgeAccountIds, purgeAccountsCreatedHere } from "./cleanup";
+import { insertWork } from "./work-fixtures";
 
 await ensureAnthersLadder();
 purgeAccountsCreatedHere();
+
+/**
+ * The Fund ledger row a settlement actualizes is keyed on the month — including months
+ * a full run reaches that this suite never named — so the rows this file creates are
+ * taken back by the id above this mark rather than by a list of cycles.
+ */
+const ledgerWater = (async () => {
+	const [row] = await db
+		.select({ id: poolFundLedger.id })
+		.from(poolFundLedger)
+		.orderBy(desc(poolFundLedger.id))
+		.limit(1);
+	return row?.id ?? 0;
+})();
 
 /** A month far enough out that it cannot collide with fixture or dev data. */
 const MONTH = "2031-05-01";
@@ -92,10 +111,13 @@ afterAll(async () => {
 			.delete(charitableLedger)
 			.where(like(charitableLedger.description, `[settle u${userId} %`));
 	}
-	if (markedMonths.length > 0) {
-		await db.delete(settlementMonths).where(inArray(settlementMonths.billingCycle, markedMonths));
-	}
-	await db.delete(poolFundLedger).where(inArray(poolFundLedger.billingCycle, [MONTH]));
+	await db
+		.delete(settlementMonths)
+		.where(inArray(settlementMonths.billingCycle, [MONTH, ...markedMonths]));
+	// Actualizing the Fund seeded the singleton settings row when it was absent, and the
+	// ledger rows the settlement reached go by the mark taken before the run.
+	await db.delete(financialPlanSettings);
+	await db.delete(poolFundLedger).where(gt(poolFundLedger.id, await ledgerWater));
 });
 
 async function makeUser(kind: string): Promise<number> {
@@ -259,16 +281,23 @@ async function watch(
 	userId: number,
 	creatorId: number,
 	seconds: number,
-	opts: { publicAccess?: boolean; viaShareLink?: boolean } = {},
+	opts: {
+		publicAccess?: boolean;
+		viaShareLink?: boolean;
+		workId?: number | null;
+		/** A distinct window for a second range; overlapping ranges are split, not summed. */
+		endsAt?: Date;
+	} = {},
 ) {
 	await insertAttentionRange({
 		userId,
 		creatorId,
+		workId: opts.workId ?? null,
 		eventType: "watch",
 		seconds,
 		publicAccess: opts.publicAccess ?? true,
 		viaShareLink: opts.viaShareLink ?? false,
-		endsAt: WATCHED_AT,
+		endsAt: opts.endsAt ?? WATCHED_AT,
 	});
 }
 
@@ -318,6 +347,48 @@ describe("settling a month from what was paid for it", () => {
 		expect(total(creatorA, "support")).toBe(
 			new Decimal(4).minus(paymentsSplit(6, 4).creator).toFixed(2),
 		);
+	});
+
+	it("🚨 leaves a physical sale credit alone when the buyer's supporter month also settles", async () => {
+		const creator = await makeUser("creator");
+		const { userId } = await makeSupporter(6);
+		await paidInvoice(userId, { anthers: 6 });
+		await watch(userId, creator, 1800);
+
+		const [purchase] = await db
+			.insert(purchases)
+			.values({
+				buyerId: userId,
+				creatorId: creator,
+				workTitle: "A mug",
+				workType: "physical",
+				workPublicId: 1,
+				type: "physical",
+				amount: "20.00",
+				processingFee: "0.88",
+				salesTax: "0.00",
+				creatorEarnings: "19.12",
+				stripePaymentIntentId: `pi_EXAMPLE_${crypto.randomUUID().slice(0, 12)}`,
+				status: "completed",
+			})
+			.returning({ id: purchases.id });
+		await db.insert(creatorCredits).values({
+			creatorId: creator,
+			subscriberId: userId,
+			billingCycle: MONTH,
+			kind: "sale",
+			fundedBy: "buyer",
+			amount: "19.12",
+			settledAt: WATCHED_AT,
+			purchaseId: purchase.id,
+		});
+
+		await settle(userId);
+
+		const { rows, total } = await creditsFrom(userId);
+		expect(total(creator, "time_pool")).toBe(new Decimal(timePoolFor(6)).toFixed(2));
+		expect(total(creator, "sale")).toBe("19.12");
+		expect(rows.filter((r) => r.kind === "sale")).toHaveLength(1);
 	});
 
 	it("🚨 follows the two charged amounts across a mid-month Badge's first months", async () => {
@@ -597,25 +668,128 @@ describe("the month's rows and its marker", () => {
 		expect(new Decimal(row.poolAmount).toFixed(2)).toBe(new Decimal(timePoolFor(6)).toFixed(2));
 	});
 
-	it("🚨 tells a creator whether their month is still an estimate", async () => {
-		const creator = await makeUserWithCookie("creator");
+	it("🚨 stamps the per-Work split final, and it sums to the credited pool", async () => {
+		const creator = await makeUser("creator");
+		const main = await insertWork({ creatorId: creator, type: "game", title: "The main Work" });
+		const short = await insertWork({ creatorId: creator, type: "game", title: "The short Work" });
+		const { userId, accountId } = await makeSupporter(12);
+
+		// Two non-overlapping ranges, a quarter and three quarters of the credited time.
+		await watch(userId, creator, 600, {
+			workId: short.id,
+			endsAt: new Date("2031-05-15T10:00:00Z"),
+		});
+		await watch(userId, creator, 1800, {
+			workId: main.id,
+			endsAt: new Date("2031-05-15T12:00:00Z"),
+		});
+		// The estimate reads the $12 held today; the paid month is $6.
+		await distributePool({ accountId });
+		await paidInvoice(userId, { anthers: 6 });
+		await settle(userId);
+
+		const [poolRow] = await db
+			.select()
+			.from(poolDistributions)
+			.where(
+				and(
+					eq(poolDistributions.subscriberId, userId),
+					eq(poolDistributions.creatorId, creator),
+					eq(poolDistributions.billingCycle, MONTH),
+				),
+			);
+		const rows = await db
+			.select()
+			.from(poolDistributionWorks)
+			.where(
+				and(
+					eq(poolDistributionWorks.subscriberId, userId),
+					eq(poolDistributionWorks.creatorId, creator),
+					eq(poolDistributionWorks.billingCycle, MONTH),
+				),
+			);
+		expect(rows).toHaveLength(2);
+		expect(rows.every((row) => row.settledAt != null)).toBe(true);
+
+		const workTotal = rows.reduce((sum, row) => sum.plus(row.poolAmount), new Decimal(0));
+		expect(workTotal.toFixed(2)).toBe(new Decimal(poolRow.poolAmount).toFixed(2));
+		// The sum is the money the creator was actually credited, not a parallel arithmetic.
+		expect(workTotal.toFixed(2)).toBe((await creditsFrom(userId)).total(creator, "time_pool"));
+		const shortRow = rows.find((row) => row.workId === short.id)!;
+		expect(new Decimal(shortRow.poolAmount).div(poolRow.poolAmount).toNumber()).toBeCloseTo(
+			0.25,
+			2,
+		);
+		expect(shortRow.attentionSeconds).toBe(600);
+	});
+
+	it("never adds a per-Work estimate row to a settled month", async () => {
+		const creator = await makeUser("creator");
+		const work = await insertWork({ creatorId: creator, type: "game", title: "The settled Work" });
+		const { userId, accountId } = await makeSupporter(12);
+		await watch(userId, creator, 1800, { workId: work.id });
+		await paidInvoice(userId, { anthers: 6 });
+		await settle(userId);
+
+		const before = await db
+			.select()
+			.from(poolDistributionWorks)
+			.where(
+				and(
+					eq(poolDistributionWorks.subscriberId, userId),
+					eq(poolDistributionWorks.creatorId, creator),
+					eq(poolDistributionWorks.billingCycle, MONTH),
+				),
+			);
+		expect(before).toHaveLength(1);
+
+		// Time that arrives after the month closed — the estimate still runs against the month
+		// because the account's period did not advance, and it must not add a row beside the
+		// final ones or rewrite what they say.
+		const lateWork = await insertWork({ creatorId: creator, type: "game", title: "A late Work" });
+		await watch(userId, creator, 600, {
+			workId: lateWork.id,
+			endsAt: new Date("2031-05-16T12:00:00Z"),
+		});
+		await distributePool({ accountId });
+
+		const after = await db
+			.select()
+			.from(poolDistributionWorks)
+			.where(
+				and(
+					eq(poolDistributionWorks.subscriberId, userId),
+					eq(poolDistributionWorks.creatorId, creator),
+					eq(poolDistributionWorks.billingCycle, MONTH),
+				),
+			);
+		expect(after).toHaveLength(1);
+		expect(after[0]).toMatchObject({
+			workId: work.id,
+			poolAmount: before[0].poolAmount,
+			settledAt: before[0].settledAt,
+		});
+	});
+
+	it("🚨 writes the month marker that says a creator's month is no longer an estimate", async () => {
+		const creator = await makeUser("creator");
 		const { userId, accountId } = await makeSupporter(6);
-		await watch(userId, creator.userId, 1800);
+		await watch(userId, creator, 1800);
 		await distributePool({ accountId });
 		await paidInvoice(userId, { anthers: 6 });
 
-		const earnings = async () => {
-			const res = await app.fetch(
-				new Request(`http://localhost/api/subscriptions/earnings?cycle=${MONTH}`, {
-					headers: { Cookie: creator.cookie },
-				}),
-			);
-			return (await res.json()) as { settled: boolean; poolTotal: string };
-		};
-
-		expect((await earnings()).settled).toBe(false);
-		await settle(userId);
-		expect(await earnings()).toMatchObject({ settled: true });
+		// Earlier cases settle the same fixture month. Reset the marker this case owns so its
+		// before/after assertion cannot inherit green from a previous test.
+		await db.delete(settlementMonths).where(eq(settlementMonths.billingCycle, MONTH));
+		expect(
+			await db.select().from(settlementMonths).where(eq(settlementMonths.billingCycle, MONTH)),
+		).toHaveLength(0);
+		// Only a full run writes the month's marker; a supporter-scoped settlement deliberately
+		// leaves it open while other supporters may still fail.
+		await settleCycle({ now: AFTER });
+		expect(
+			await db.select().from(settlementMonths).where(eq(settlementMonths.billingCycle, MONTH)),
+		).toHaveLength(1);
 	});
 
 	it("marks a month settled on a full run, and a scoped run marks nothing", async () => {
@@ -637,6 +811,145 @@ describe("the month's rows and its marker", () => {
 			.from(settlementMonths)
 			.where(eq(settlementMonths.billingCycle, month));
 		expect(marker?.settledAt.getTime()).toBe(inFebruary.getTime());
+	});
+});
+
+/**
+ * The one-time backfill for cycles settled before `pool_distribution_works` existed.
+ *
+ * It reads the settled cents as the authority and the retained raw attention as the proportions,
+ * so the tests care about two things: the rebuilt rows sum to the settled pool row, and a window
+ * that no longer matches the settled seconds is refused rather than guessed at.
+ */
+describe("backfilling a settled month's Work split", () => {
+	it("rebuilds the split from the retained attention and the settled cents", async () => {
+		const creator = await makeUser("creator");
+		const main = await insertWork({ creatorId: creator, type: "game", title: "The main Work" });
+		const short = await insertWork({ creatorId: creator, type: "game", title: "The short Work" });
+		const { userId } = await makeSupporter(12);
+
+		await watch(userId, creator, 1800, { workId: main.id });
+		await watch(userId, creator, 600, {
+			workId: short.id,
+			endsAt: new Date("2031-05-15T10:00:00Z"),
+		});
+		await paidInvoice(userId, { anthers: 6 });
+		await settle(userId);
+
+		const [poolRow] = await db
+			.select()
+			.from(poolDistributions)
+			.where(
+				and(
+					eq(poolDistributions.subscriberId, userId),
+					eq(poolDistributions.creatorId, creator),
+					eq(poolDistributions.billingCycle, MONTH),
+				),
+			);
+		// The pre-feature state: the month settled and the pool row is final, but no Work
+		// split was ever recorded.
+		await db
+			.delete(poolDistributionWorks)
+			.where(
+				and(
+					eq(poolDistributionWorks.subscriberId, userId),
+					eq(poolDistributionWorks.billingCycle, MONTH),
+				),
+			);
+
+		const result = await backfillPoolWorks({
+			apply: true,
+			now: AFTER,
+			cycle: MONTH,
+			subscriberId: userId,
+		});
+		expect(result).toMatchObject({ creators: 1, rows: 2, skipped: [] });
+
+		const rows = await db
+			.select()
+			.from(poolDistributionWorks)
+			.where(
+				and(
+					eq(poolDistributionWorks.subscriberId, userId),
+					eq(poolDistributionWorks.creatorId, creator),
+					eq(poolDistributionWorks.billingCycle, MONTH),
+				),
+			);
+		expect(rows).toHaveLength(2);
+		expect(rows.every((row) => row.settledAt?.getTime() === poolRow.settledAt?.getTime())).toBe(
+			true,
+		);
+		const rebuiltTotal = rows.reduce((sum, row) => sum.plus(row.poolAmount), new Decimal(0));
+		expect(rebuiltTotal.toFixed(2)).toBe(new Decimal(poolRow.poolAmount).toFixed(2));
+		const shortRow = rows.find((row) => row.workId === short.id)!;
+		expect(shortRow.attentionSeconds).toBe(600);
+		expect(new Decimal(shortRow.poolAmount).div(poolRow.poolAmount).toNumber()).toBeCloseTo(
+			0.25,
+			2,
+		);
+
+		// A second run finds the creator covered and writes nothing.
+		const again = await backfillPoolWorks({
+			apply: true,
+			now: AFTER,
+			cycle: MONTH,
+			subscriberId: userId,
+		});
+		expect(again.rows).toBe(0);
+		expect(again.skipped).toEqual([]);
+	});
+
+	it("refuses a split whose retained seconds no longer match the settled row", async () => {
+		const creator = await makeUser("creator");
+		const main = await insertWork({ creatorId: creator, type: "game", title: "The pruned Work" });
+		const short = await insertWork({
+			creatorId: creator,
+			type: "game",
+			title: "The retained Work",
+		});
+		const { userId } = await makeSupporter(12);
+
+		await watch(userId, creator, 1800, { workId: main.id });
+		await watch(userId, creator, 600, {
+			workId: short.id,
+			endsAt: new Date("2031-05-15T10:00:00Z"),
+		});
+		await paidInvoice(userId, { anthers: 6 });
+		await settle(userId);
+
+		await db
+			.delete(poolDistributionWorks)
+			.where(
+				and(
+					eq(poolDistributionWorks.subscriberId, userId),
+					eq(poolDistributionWorks.billingCycle, MONTH),
+				),
+			);
+		// The main Work's seconds are gone, as a retention prune would leave them: the
+		// remaining window can no longer reproduce the settled 2,400 seconds.
+		await db
+			.delete(attentionEvents)
+			.where(and(eq(attentionEvents.userId, userId), eq(attentionEvents.workId, main.id)));
+
+		const result = await backfillPoolWorks({
+			apply: true,
+			now: AFTER,
+			cycle: MONTH,
+			subscriberId: userId,
+		});
+		expect(result.rows).toBe(0);
+		expect(result.skipped).toHaveLength(1);
+		expect(result.skipped[0]?.reason).toContain("no longer match");
+		const rows = await db
+			.select()
+			.from(poolDistributionWorks)
+			.where(
+				and(
+					eq(poolDistributionWorks.subscriberId, userId),
+					eq(poolDistributionWorks.billingCycle, MONTH),
+				),
+			);
+		expect(rows).toHaveLength(0);
 	});
 });
 

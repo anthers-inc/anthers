@@ -5,7 +5,7 @@
  * 🚨 **The operator's correction is the one that matters.** A rating decides whether a listing
  * may exist at all, and an Adult Work is never published — so a correction into Adult that
  * asked for nothing left the Work's title and description public on the network until the
- * nightly reconcile got to it. Creator edits, quarantine and takedowns already asked; the
+ * reconcile sweep got to it. Creator edits, quarantine and takedowns already asked; the
  * rating service was the one writer of a publishability-deciding field that did not.
  *
  * ⚠️ **`queue.send` is replaced for the duration**, so nothing is enqueued and no worker is
@@ -79,7 +79,7 @@ describe("a rating change asks for the listing to be re-synced", () => {
 	it("🚨 when an operator corrects a Work into Adult", async () => {
 		const w = await work();
 		sent = [];
-		await correctRating({ workId: w.id, maturity: "adult", adminId: operatorId });
+		await correctRating({ workId: w.id, row: "sexual-themes", cell: "adult", adminId: operatorId });
 		expect(listingSyncs()).toContainEqual({ workId: w.id });
 	});
 
@@ -92,9 +92,15 @@ describe("a rating change asks for the listing to be re-synced", () => {
 
 	it("when an appeal against a correction is granted", async () => {
 		const w = await work();
-		const corrected = await correctRating({ workId: w.id, maturity: "adult", adminId: operatorId });
+		const corrected = await correctRating({
+			workId: w.id,
+			row: "sexual-themes",
+			cell: "adult",
+			adminId: operatorId,
+		});
+		if (corrected === null || typeof corrected === "string") throw new Error("correction refused");
 		const appeal = await fileRatingAppeal({
-			work: corrected!,
+			work: corrected,
 			creatorId,
 			requestedMaturity: "mature",
 			statement: "Nothing here is explicit.",
@@ -108,9 +114,15 @@ describe("a rating change asks for the listing to be re-synced", () => {
 
 	it("asks for nothing when an appeal is upheld, because nothing about the Work changed", async () => {
 		const w = await work();
-		const corrected = await correctRating({ workId: w.id, maturity: "adult", adminId: operatorId });
+		const corrected = await correctRating({
+			workId: w.id,
+			row: "sexual-themes",
+			cell: "adult",
+			adminId: operatorId,
+		});
+		if (corrected === null || typeof corrected === "string") throw new Error("correction refused");
 		const appeal = await fileRatingAppeal({
-			work: corrected!,
+			work: corrected,
 			creatorId,
 			requestedMaturity: "mature",
 			statement: "Nothing here is explicit.",

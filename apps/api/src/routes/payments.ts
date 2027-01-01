@@ -45,13 +45,13 @@ import {
 } from "@anthers/db/schema";
 import { currentCycleKey, cycleEnd, cycleStart } from "@anthers/shared/billing-cycle";
 import { isChargeableAmount, MAX_CART_ITEMS, REFUND_AUTO_CAP } from "@anthers/shared/constants";
-import { allocateFeeByValue, calculateFees } from "@anthers/shared/fees";
+import { allocateFeeByValue, calculateFees, stripeTaxFee } from "@anthers/shared/fees";
 import { STRIPE_RETURN_PATHS } from "@anthers/shared/redirect-paths";
 import type { WorkType } from "@anthers/shared/tax-codes";
 import { purchaseTaxCode, SHIPPING_TAX_CODE } from "@anthers/shared/tax-codes";
 import { zValidator } from "@hono/zod-validator";
 import Decimal from "decimal.js";
-import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type Stripe from "stripe";
 import { z } from "zod";
@@ -61,6 +61,7 @@ import {
 	createCheckoutSession,
 	createConnectAccount,
 	expireCheckoutSession,
+	listBalanceTransactions,
 	listCheckoutSessions,
 	listRefundsForCharge,
 	paymentsConfigured,
@@ -70,6 +71,7 @@ import {
 	retrieveSubscription,
 	verifyWebhookSignature,
 } from "../lib/processor.js";
+import { stripeKeyRefusal, warnStripeRefusalOnce } from "../lib/stripe-mode.js";
 import { getOptionalUserId, requireAuth, requireVerified } from "../middleware/auth.js";
 import { resolveAccess } from "../services/access.js";
 import { oweAccessReceipt } from "../services/access-receipts.js";
@@ -105,6 +107,11 @@ import { saveOnPurchase } from "../services/library.js";
 import { recordNettingForDispute, reverseNettingForWonDispute } from "../services/netting.js";
 import { stripeFlagPatchFromAccount } from "../services/payouts.js";
 import {
+	failPendingCheckoutRows,
+	MAX_RESUME_CHECKOUTS,
+	PENDING_CHECKOUT_MAX_AGE_MS,
+} from "../services/pending-checkouts.js";
+import {
 	type BuyerListing,
 	physicalStorefront,
 	quotePhysicalTax,
@@ -123,6 +130,8 @@ import {
 	sendSupportReceipt,
 } from "../services/receipts.js";
 import {
+	handleEarlyFraudWarning,
+	reconcilePartialRefund,
 	refundPurchase,
 	refundsAfterDownloadInWindow,
 	reverseCreatorShares,
@@ -925,6 +934,44 @@ async function hasActiveSupportSubscription(userId: number): Promise<boolean> {
 }
 
 /**
+ * Split a whole number of cents across weighted entries by largest remainder.
+ *
+ * 🚨 **Rounding every non-last share independently and letting the last absorb the
+ * remainder can drive that share negative.** Half-up rounding overshoots on repeated
+ * small shares (four equal $1 rows with 2¢ of tax gave the last row −1¢), so the row that
+ * is supposed to be a remittance record carried a tax figure no state ever charged.
+ * Largest-remainder allocation floors every share, then gives the leftover cents to the
+ * entries with the largest fractional remainders (ties by index), so every share is
+ * non-negative and the parts sum to the whole. The sum is asserted because a silent
+ * disagreement here is a mis-booked charge.
+ */
+function allocateCents(weights: readonly Decimal[], totalCents: number): number[] {
+	if (weights.length === 0) return [];
+	if (totalCents <= 0) return weights.map(() => 0);
+	const total = weights.reduce((sum, w) => sum.plus(w), new Decimal(0));
+	// All-zero weights leave nothing to weigh by; the whole figure goes to the last entry
+	// so the sum still holds and no share goes negative.
+	if (!total.greaterThan(0)) {
+		return weights.map((_, index) => (index === weights.length - 1 ? totalCents : 0));
+	}
+	const exact = weights.map((w) => new Decimal(totalCents).times(w).dividedBy(total));
+	const shares = exact.map((e) => e.floor().toNumber());
+	const leftover = totalCents - shares.reduce((sum, s) => sum + s, 0);
+	const order = exact
+		.map((e, index) => ({ index, remainder: e.minus(new Decimal(shares[index])) }))
+		.sort((a, b) => b.remainder.comparedTo(a.remainder) || a.index - b.index);
+	for (let i = 0; i < leftover; i++) {
+		const target = order[i % order.length];
+		if (target) shares[target.index] += 1;
+	}
+	const sum = shares.reduce((acc, s) => acc + s, 0);
+	if (sum !== totalCents || shares.some((s) => s < 0)) {
+		throw new Error(`cents allocation ${sum} does not equal ${totalCents}`);
+	}
+	return shares;
+}
+
+/**
  * Complete the purchases a Checkout Session was created for: re-key the rows from the
  * session id to the PaymentIntent it produced, and stamp the tax Stripe Tax collected plus
  * the buyer's resolved billing address.
@@ -934,9 +981,13 @@ async function hasActiveSupportSubscription(userId: number): Promise<boolean> {
  * and buyer location — retrofitting onto past charges is the expensive direction, which is
  * why the columns are stamped here rather than derived later. `salesTax` was zero at
  * checkout because Anthers' arithmetic cannot know the buyer's location; the session can.
- * Since the Badge purchase rides the same checkout, `badge_charges` rows are stamped by
- * the same latch and share the charge's ONE tax figure (apportioned across the union of
- * everything the charge carried).
+ * Since the Badge purchase rides the same checkout, `badge_charges` rows ride the same final
+ * latch and share the charge's ONE tax figure (apportioned across the union of everything the
+ * charge carried). The same latch re-stamps each Badge row to the cycle the completion lands
+ * in, matching the holding it writes — a Checkout Session opened in one month and completed in
+ * the next must not leave the charge keyed to the month before. The final latch commits only
+ * after every completion step succeeds, so a redelivered webhook still finds the pending rows
+ * and re-drives the unfinished work.
  *
  * ⚠️ **US billing only, enforced here as the backstop.** The buy surfaces collect the
  * address through Anthers' own US-only form — there is no country field to enter
@@ -1006,6 +1057,13 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 		);
 	if (rows.length === 0 && badgesPending.length === 0) return;
 
+	// The cycle this completion lands in, captured once. The Badge rows were stamped with a
+	// provisional cycle when the Checkout Session was created, but a session left open across
+	// the 1st completes in a different cycle — the holding, the row's cycle and settlement's
+	// month read must all key to the cycle the charge actually completed in.
+	const completedAt = new Date();
+	const completionCycle = currentCycleKey(completedAt);
+
 	// The charge's ONE tax figure apportioned across EVERYTHING it carried — purchase
 	// rows and Badge charge rows together, pro-rata by item value, the very last line of
 	// the union absorbing the rounding remainder, so the rows of both tables sum to what
@@ -1025,51 +1083,67 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 	];
 	const subtotal = union.reduce((acc, e) => acc.plus(new Decimal(e.amount)), new Decimal(0));
 	const taxTotal = new Decimal(tax);
-	let allocated = new Decimal(0);
-	const stampedUnion = union.map((entry, idx) => {
-		const isLast = idx === union.length - 1;
-		const share = isLast
-			? taxTotal.minus(allocated)
-			: taxTotal.times(new Decimal(entry.amount)).dividedBy(subtotal).toDecimalPlaces(2);
-		if (!isLast) allocated = allocated.plus(share);
-		return { ...entry, share };
-	});
-	const stamped = stampedUnion.filter(
-		(e): e is Exclude<(typeof stampedUnion)[number], { kind: "badge" }> => e.kind === "purchase",
+	// Largest-remainder allocation across the union by value (see `allocateCents`): every
+	// row's share is non-negative and the rows sum to exactly what Stripe collected.
+	const taxShares = allocateCents(
+		union.map((entry) => new Decimal(entry.amount)),
+		Math.max(0, Math.round(taxCents)),
 	);
-	const stampedBadges = stampedUnion.filter(
-		(e): e is Extract<(typeof stampedUnion)[number], { kind: "badge" }> => e.kind === "badge",
-	);
+	const stampedUnion = union.map((entry, idx) => ({
+		...entry,
+		share: new Decimal(taxShares[idx] ?? 0).dividedBy(100),
+	}));
+	// The Stripe tax-service fee (0.5% of the charge, tax included) applies only where
+	// Stripe Tax calculated tax on the charge. Allocate it across the completed rows by
+	// their taxed value (row amount + its allocated tax) with the same largest-remainder
+	// helper, and deduct each share from the creator side: a purchase row's creatorEarnings
+	// and processingFee both move, and a Badge row's pinned processingFee gains its share
+	// for settlement to credit net of it.
+	const taxedUnion = (() => {
+		if (taxCents <= 0)
+			return stampedUnion.map((entry) => ({ ...entry, taxFeeShare: new Decimal(0) }));
+		const taxServiceTotal = stripeTaxFee(subtotal.plus(taxTotal));
+		const feeCents = taxServiceTotal
+			.times(100)
+			.toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+			.toNumber();
+		const feeShares = allocateCents(
+			stampedUnion.map((entry) => new Decimal(entry.amount).plus(entry.share)),
+			feeCents,
+		);
+		return stampedUnion.map((entry, idx) => ({
+			...entry,
+			taxFeeShare: new Decimal(feeShares[idx] ?? 0).dividedBy(100),
+		}));
+	})();
+	const stamped = taxedUnion
+		.filter(
+			(e): e is Exclude<(typeof taxedUnion)[number], { kind: "badge" }> => e.kind === "purchase",
+		)
+		.map((entry) => ({
+			...entry,
+			row: {
+				...entry.row,
+				processingFee: new Decimal(entry.row.processingFee).plus(entry.taxFeeShare).toFixed(2),
+				creatorEarnings: new Decimal(entry.row.creatorEarnings).minus(entry.taxFeeShare).toFixed(2),
+			},
+		}));
+	const stampedBadges = taxedUnion
+		.filter((e): e is Extract<(typeof taxedUnion)[number], { kind: "badge" }> => e.kind === "badge")
+		.map((entry) => ({
+			...entry,
+			row: {
+				...entry.row,
+				processingFee: new Decimal(entry.row.processingFee).plus(entry.taxFeeShare).toFixed(2),
+			},
+		}));
 
-	for (const { row, share } of stamped) {
-		await db
-			.update(purchases)
-			.set({
-				stripePaymentIntentId: intentId,
-				salesTax: share.toFixed(2),
-				buyerCountry: address.country,
-				buyerState: address.state ?? null,
-				buyerPostalCode: address.postal_code ?? null,
-				buyerAddressLine1: address.line1 ?? null,
-				buyerAddressLine2: address.line2 ?? null,
-				buyerCity: address.city ?? null,
-				updatedAt: new Date(),
-			})
-			.where(and(eq(purchases.id, row.id), eq(purchases.status, "pending")));
-	}
-	for (const { row, share } of stampedBadges) {
-		await db
-			.update(badgeCharges)
-			.set({
-				stripePaymentIntentId: intentId,
-				salesTax: share.toFixed(2),
-				status: "completed",
-				updatedAt: new Date(),
-			})
-			.where(and(eq(badgeCharges.id, row.id), eq(badgeCharges.status, "pending")));
-	}
+	// The rows stay pending and keyed to the Checkout Session until every post-stamp step
+	// below succeeds. The final transaction re-keys them, flips the Badge rows completed and
+	// records their reductions together, so a failure above leaves the whole completion
+	// re-drivable by Stripe's redelivery rather than finding already-completed Badge rows.
 
-	// ── The split, after the rows are keyed to the intent ─────────────────────
+	// ── The split, before the rows are latched to the intent ──────────────────
 	// The platform charge collected everyone's money; now each creator's share moves out,
 	// one transfer per creator funded by the charge. The amounts are the rows' pinned
 	// earnings, so a failure leaves a row unstamped and the retry job the owner of the
@@ -1083,7 +1157,7 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 		stamped.map(({ row }) => row),
 	);
 
-	// ── Link the checkout's Customer, after the rows are stamped ─────────────
+	// ── Link the checkout's Customer, before the rows are latched ────────────
 	// Under the 2026-10-11 posture a session without a saved customer carries one only
 	// when Stripe created it (`if_required`); linking it here is what makes the buyer's
 	// NEXT purchase reuse that one instead of leaving a second customer object behind.
@@ -1145,8 +1219,9 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 	// `applyDirectedSupport`, which rides the follow along), the recurrence line (no
 	// charge today — the checkout carried the first transaction), and the day-exact
 	// missed-days reduction on the next renewal. The money never transfers here; the
-	// cycle's settlement reads these rows beside the invoices. A redelivered event finds
-	// no pending rows and is a no-op by the same latch.
+	// cycle's settlement reads these rows beside the invoices. A redelivered event after
+	// a full completion finds no pending rows and is a no-op by the same latch.
+	const badgeReductions: { creatorId: number; amount: number }[] = [];
 	if (stampedBadges.length > 0 && Number.isFinite(buyerUserId)) {
 		const withIssuer = stampedBadges.filter(({ row }) => row.creatorId != null);
 		const orphans = stampedBadges.length - withIssuer.length;
@@ -1216,7 +1291,8 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 					amount: Number(row.threshold),
 				});
 			}
-			if (supportPicks.length > 0) await applyDirectedSupport(buyerUserId, supportPicks);
+			if (supportPicks.length > 0)
+				await applyDirectedSupport(buyerUserId, supportPicks, completionCycle);
 
 			// The recurrence lines, one per Badge: the publisher's own Product when the rung
 			// survives, the publisher's per-creator Product when it was deleted. The line's
@@ -1293,6 +1369,7 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 				// already had a subscription): the existing-sub branch needs nothing, and
 				// the fresh creation falls back to the honest failed-renewal path.
 				typeof pi.payment_method === "string" ? pi.payment_method : null,
+				completedAt,
 			);
 
 			// The day-exact missed-days reduction — a Badge's first transaction charged a
@@ -1300,24 +1377,60 @@ async function completeSessionPurchases(pi: Stripe.PaymentIntent): Promise<void>
 			// next renewal exactly as a subscription-side raise records them. It is one
 			// line per **publisher**, carrying the group's full first transaction; the
 			// owners' shares are settlement, not separate subscription lines.
-			const reductions: { creatorId: number; amount: number }[] = [];
 			for (const [badgeId, group] of byBadge) {
 				const badge = badgeById.get(badgeId);
 				const creatorId = badge?.creatorId ?? (group[0].row.creatorId as number);
-				reductions.push({
+				badgeReductions.push({
 					creatorId,
 					amount: group.reduce((sum, { row }) => sum + Number(row.chargedAmount), 0),
 				});
 			}
 			for (const { row } of loose) {
-				reductions.push({
+				badgeReductions.push({
 					creatorId: row.creatorId as number,
 					amount: Number(row.chargedAmount),
 				});
 			}
-			await recordReductions(buyerUserId, new Date(), reductions);
 		}
 	}
+
+	// ── Latch the completion only once every step has succeeded ──────────────
+	await db.transaction(async (tx) => {
+		for (const { row, share } of stamped) {
+			await tx
+				.update(purchases)
+				.set({
+					stripePaymentIntentId: intentId,
+					salesTax: share.toFixed(2),
+					processingFee: row.processingFee,
+					creatorEarnings: row.creatorEarnings,
+					buyerCountry: address.country,
+					buyerState: address.state ?? null,
+					buyerPostalCode: address.postal_code ?? null,
+					buyerAddressLine1: address.line1 ?? null,
+					buyerAddressLine2: address.line2 ?? null,
+					buyerCity: address.city ?? null,
+					updatedAt: new Date(),
+				})
+				.where(and(eq(purchases.id, row.id), eq(purchases.status, "pending")));
+		}
+		for (const { row, share } of stampedBadges) {
+			await tx
+				.update(badgeCharges)
+				.set({
+					stripePaymentIntentId: intentId,
+					salesTax: share.toFixed(2),
+					processingFee: row.processingFee,
+					billingCycle: completionCycle,
+					status: "completed",
+					updatedAt: new Date(),
+				})
+				.where(and(eq(badgeCharges.id, row.id), eq(badgeCharges.status, "pending")));
+		}
+		if (badgeReductions.length > 0 && Number.isFinite(buyerUserId)) {
+			await recordReductions(buyerUserId, completedAt, badgeReductions, tx);
+		}
+	});
 }
 
 // ─── Cart storage: the shared read the storage routes answer with ─────────
@@ -1556,53 +1669,6 @@ function sessionCartContentKey(metadata: Stripe.Metadata | null): string {
 }
 
 /**
- * Settle a checkout session's still-pending ledger rows as failed.
- *
- * A session that expired, or one this visit expired because the cart it carried is no
- * longer the cart the buyer is looking at, will never be paid — its rows are dead
- * weight in the purchases ledger and in any later reconciliation. A `complete` session is
- * deliberately NOT passed here: its payment succeeded and the webhook owns those rows,
- * which may simply not have landed yet.
- */
-async function failPendingCartRows(sessionId: string): Promise<void> {
-	const failed = await db
-		.update(purchases)
-		.set({ status: "failed", updatedAt: new Date() })
-		.where(and(eq(purchases.stripePaymentIntentId, sessionId), eq(purchases.status, "pending")))
-		.returning();
-	// A session that will never be paid gives its goods back to the shelf now rather than
-	// at the sweep's horizon — the buyer is not going to pay for them, and somebody else
-	// may want the last one this afternoon.
-	const physical = failed.filter(
-		(row) => row.type === "physical" && row.workId != null && !row.stockReleasedAt,
-	);
-	if (physical.length > 0) {
-		await releaseStock(
-			physical.map((row) => ({
-				workId: row.workId as number,
-				picks: row.options ?? [],
-				quantity: row.quantity ?? 1,
-			})),
-		);
-		await db
-			.update(purchases)
-			.set({ stockReleasedAt: new Date() })
-			.where(
-				inArray(
-					purchases.id,
-					physical.map((row) => row.id),
-				),
-			);
-	}
-	await db
-		.update(badgeCharges)
-		.set({ status: "failed", updatedAt: new Date() })
-		.where(
-			and(eq(badgeCharges.stripePaymentIntentId, sessionId), eq(badgeCharges.status, "pending")),
-		);
-}
-
-/**
  * What the account's existing cart sessions mean for a checkout attempt right now.
  *
  * - `resume` — an open session for exactly this cart, whose client secret is handed back.
@@ -1627,6 +1693,12 @@ type CartSessionState =
  * already expired) is closed and its pending rows failed, and a new one is built from what
  * the buyer actually holds.
  *
+ * The read is bounded to recent pending rows and a fixed number of session ids, fetched
+ * concurrently, so abandoned single and Badge checkouts can never turn a cart visit into
+ * an unbounded Stripe walk. Expired sessions that were fetched have their pending rows
+ * failed even beside a resumable cart session; rows older than the checkout window are
+ * settled by the daily pending-checkout sweep rather than by this request.
+ *
  * A session whose id cannot be read is skipped rather than fatal — an unreachable
  * processor degrades to "build a new one", the same fail-open the checkout already
  * accepts.
@@ -1635,21 +1707,63 @@ async function resumeCartSession(
 	userId: number,
 	contentKey: string,
 ): Promise<CartSessionState | null> {
+	const cutoff = new Date(Date.now() - PENDING_CHECKOUT_MAX_AGE_MS);
 	const [workSessions, badgeSessions] = await Promise.all([
 		db
-			.selectDistinct({ id: purchases.stripePaymentIntentId })
+			.select({ id: purchases.stripePaymentIntentId, createdAt: purchases.createdAt })
 			.from(purchases)
-			.where(and(eq(purchases.buyerId, userId), eq(purchases.status, "pending"))),
+			.where(
+				and(
+					eq(purchases.buyerId, userId),
+					eq(purchases.status, "pending"),
+					gte(purchases.createdAt, cutoff),
+				),
+			)
+			.orderBy(desc(purchases.createdAt))
+			.limit(MAX_RESUME_CHECKOUTS),
 		db
-			.selectDistinct({ id: badgeCharges.stripePaymentIntentId })
+			.select({ id: badgeCharges.stripePaymentIntentId, createdAt: badgeCharges.createdAt })
 			.from(badgeCharges)
-			.where(and(eq(badgeCharges.buyerId, userId), eq(badgeCharges.status, "pending"))),
+			.where(
+				and(
+					eq(badgeCharges.buyerId, userId),
+					eq(badgeCharges.status, "pending"),
+					gte(badgeCharges.createdAt, cutoff),
+				),
+			)
+			.orderBy(desc(badgeCharges.createdAt))
+			.limit(MAX_RESUME_CHECKOUTS),
 	]);
-	const ids = [...new Set([...workSessions, ...badgeSessions].map((row) => row.id))];
+	const newestById = new Map<string, number>();
+	for (const row of [...workSessions, ...badgeSessions]) {
+		const at = row.createdAt.getTime();
+		if ((newestById.get(row.id) ?? Number.NEGATIVE_INFINITY) < at) newestById.set(row.id, at);
+	}
+	const ids = [...newestById.entries()]
+		.sort((a, b) => b[1] - a[1])
+		.slice(0, MAX_RESUME_CHECKOUTS)
+		.map(([id]) => id);
 
-	for (const id of ids) {
-		const session = await retrieveCheckoutSession(id);
-		if (!session) continue;
+	const sessions = await Promise.all(
+		ids.map(async (id) => {
+			try {
+				return { id, session: await retrieveCheckoutSession(id) };
+			} catch {
+				// A session whose id cannot be read is skipped rather than fatal — an
+				// unreachable processor degrades to "build a new one".
+				return { id, session: null };
+			}
+		}),
+	);
+
+	// Settle expired sessions that were read, including abandoned buy-now and Badge
+	// checkouts, even when a live cart session is found beside them.
+	for (const { id, session } of sessions) {
+		if (session?.status === "expired") await failPendingCheckoutRows(id);
+	}
+
+	for (const { id, session } of sessions) {
+		if (!session || session.status === "expired") continue;
 		// Only a CART session may be resumed or refused here — a buy-now Badge charge
 		// leaves its own pending rows, and its session is not this cart's even when the
 		// ids happen to coincide.
@@ -1664,7 +1778,7 @@ async function resumeCartSession(
 			// The cart changed under it: nobody may pay this one any more, and its
 			// ledger rows will never complete.
 			await expireCheckoutSession(id);
-			await failPendingCartRows(id);
+			await failPendingCheckoutRows(id);
 			continue;
 		}
 		// A paid session for this very cart is mid-confirmation: its rows are still
@@ -1672,19 +1786,81 @@ async function resumeCartSession(
 		if (sameCart && session.status === "complete" && session.payment_status === "paid") {
 			return { state: "confirming" };
 		}
-		if (session.status === "expired") await failPendingCartRows(id);
 	}
 	return null;
 }
 
 // ─── Routes ──────────────────────────────────────────────────────────────────
 
+/**
+ * When Stripe next expects each pending currency to become available.
+ *
+ * 🚨 **A Balance's `pending` entries carry no date, and the payout schedule's `delayDays` is
+ * not one.** The only availability date Stripe exposes is a balance transaction's
+ * `available_on`, so this reads one page of recent transactions on the connected account and
+ * keeps the EARLIEST future date per currency. That is a next-expected date for part of the
+ * pending money, never a guarantee for the whole pending amount.
+ *
+ * ⚠️ **Only a pending transaction's positive net counts as incoming money.** A future-dated
+ * refund, fee or adjustment also carries an `available_on`, but it is money leaving the
+ * account rather than money becoming available, so it must not become the date a creator
+ * reads as "when my pending funds arrive".
+ *
+ * The read is optional enrichment: any failure yields an empty map, so the account response
+ * still renders and each pending entry says Stripe provided no date. It runs only when a
+ * pending entry exists, and unconfigured payments never reach it because the balance read
+ * already answered null.
+ */
+async function pendingAvailabilityByCurrency(accountId: string): Promise<Map<string, string>> {
+	const dates = new Map<string, string>();
+	try {
+		const recent = listBalanceTransactions({ limit: 100 }, accountId);
+		if (!recent) return dates;
+		// One page, not an auto-paginated walk: `limit: 100` bounds what this tab load costs.
+		const page = await recent;
+		const nowSeconds = Math.floor(Date.now() / 1000);
+		for (const transaction of page.data) {
+			if (!transaction.currency) continue;
+			// A pending, money-coming-in transaction is the only kind whose date is an
+			// availability date for the pending balance.
+			if (transaction.status !== "pending" || transaction.net <= 0) continue;
+			if (transaction.available_on <= nowSeconds) continue;
+			const iso = new Date(transaction.available_on * 1000).toISOString();
+			const current = dates.get(transaction.currency);
+			if (!current || Date.parse(iso) < Date.parse(current)) {
+				dates.set(transaction.currency, iso);
+			}
+		}
+	} catch {
+		// A failed transaction read must not take the whole account response down with it.
+	}
+	return dates;
+}
+
 const paymentRoutes = new Hono()
 	// ── Public config ────────────────────────────────────────────────────────
 	// The publishable key is meant to be public (it ships in client JS); serving it
 	// keeps the key in one place (server env) with no build-time injection to maintain.
+	//
+	// 🛑 **Never a live key off a public deployment** (`lib/stripe-mode.ts` owns the rule). A
+	// browser handed the live publishable key mounts the live payment form — how a copy started
+	// from `make dev` offered one on 2026-12-23. The refusal is an answer of its own so the
+	// reason is visible, and the empty `publishableKey` is what keeps the browser from mounting
+	// the form at all.
+	//
+	// ⚠️ **Answered 200, not an error status.** A refused key is the route doing its job, not a
+	// client mistake; a browser that loads this on every payment surface logs a non-2xx as a
+	// console error, and the specs that fail on any console error read that as a defect on the
+	// page. The refusal travels in `refusal` — the page reads only `publishableKey`, which is
+	// empty, and mounts no form.
 	.get("/stripe/config", (c) => {
-		return c.json({ publishableKey: process.env.STRIPE_PUBLISHABLE_KEY?.trim() ?? "" });
+		const key = process.env.STRIPE_PUBLISHABLE_KEY?.trim() ?? "";
+		const refusal = stripeKeyRefusal(key);
+		if (refusal) {
+			warnStripeRefusalOnce(refusal);
+			return c.json({ publishableKey: "", refusal, code: "stripe_key_refused" });
+		}
+		return c.json({ publishableKey: key });
 	})
 
 	// ── Stripe Connect Onboarding ────────────────────────────────────────────
@@ -1716,7 +1892,7 @@ const paymentRoutes = new Hono()
 		 * have — through the flag derivation in `services/payouts.ts`, which the webhook now
 		 * shares, so the two cannot drift.
 		 *
-		 * The reconcile IS a Stripe read, and the detail view (the Studio Payments tab, next
+		 * The reconcile IS a Stripe read, and the detail view (the Creator side's Payments tab, next
 		 * block) needs the same read for its requirements/schedule/balance display, so the two
 		 * share one retrieval: a reconcile already paid for is a detail view for free, and the
 		 * detail view is what justifies the read on the tab (no poller pays it).
@@ -1748,7 +1924,7 @@ const paymentRoutes = new Hono()
 		}
 
 		/**
-		 * The fuller view the Studio Payments tab renders, when it asks. `?detail` costs one
+		 * The fuller view the Creator side's Payments tab renders, when it asks. `?detail` costs one
 		 * more Stripe read (`accounts.retrieve` on a complete account, which the reconcile
 		 * above may have just done), and every lightweight poller (`usePayoutsReady`, the
 		 * settings summary card, the worklist) reads the cheap base shape without it.
@@ -1763,6 +1939,14 @@ const paymentRoutes = new Hono()
 					? liveAcct.external_accounts.data.find((e) => e.object === "bank_account")
 					: undefined;
 				const balance = await retrieveConnectBalance(account.stripeAccountId);
+				/**
+				 * Read only when pending entries exist; a failed optional read leaves every
+				 * date null rather than failing the whole tab.
+				 */
+				const pendingAvailability =
+					balance && balance.pending.length > 0
+						? await pendingAvailabilityByCurrency(account.stripeAccountId)
+						: new Map<string, string>();
 				return c.json({
 					hasAccount: true,
 					stripeAccountId: account.stripeAccountId,
@@ -1793,7 +1977,11 @@ const paymentRoutes = new Hono()
 										amount: b.amount,
 										currency: b.currency,
 									})),
-									pending: balance.pending.map((b) => ({ amount: b.amount, currency: b.currency })),
+									pending: balance.pending.map((b) => ({
+										amount: b.amount,
+										currency: b.currency,
+										availableOn: pendingAvailability.get(b.currency) ?? null,
+									})),
 								},
 					detailsSubmitted: liveAcct.details_submitted,
 				});
@@ -2802,9 +2990,10 @@ const paymentRoutes = new Hono()
 		 * its pinned card-fee share evenly across the owner set, the last owner absorbing
 		 * the rounding cent. `threshold` stays the full Badge amount on every row, because
 		 * it is what the holding names; `chargedAmount` is what this owner is owed from
-		 * this charge. The cycle is the one the first Month covers (today's — a checkout
-		 * left pending past a cycle turn is the webhook's problem, rows keyed `pending`
-		 * waiting for it), and status rides the same pending latch the purchase rows use.
+		 * this charge. The cycle starts as today's provisional stamp and is re-stamped by
+		 * `completeSessionPurchases` to the cycle the charge actually completed in, so a
+		 * checkout left pending across a cycle turn keys its holding and settlement to the
+		 * completion month. Status rides the same pending latch the purchase rows use.
 		 */
 		const badgeOwners = await badgeOwnerIdsForBadges(badgeLines.map((item) => item.badge.id));
 		const badgeChargeRows = badgeLines.flatMap((item) => {
@@ -3085,7 +3274,10 @@ const paymentRoutes = new Hono()
 		return c.json({
 			refunded: true,
 			alreadyRefunded: result.alreadyRefunded,
-			amount: new Decimal(purchase.amount).plus(purchase.salesTax).toFixed(2),
+			amount: new Decimal(purchase.amount)
+				.plus(purchase.shippingAmount ?? 0)
+				.plus(purchase.salesTax)
+				.toFixed(2),
 			refundsRemaining: Math.max(
 				0,
 				REFUND_AUTO_CAP - (await refundsAfterDownloadInWindow(user.id)),
@@ -3203,16 +3395,15 @@ const paymentRoutes = new Hono()
 				.where(and(eq(purchases.stripePaymentIntentId, pi.id), eq(purchases.status, "pending")));
 		} else if (event.type === "charge.refunded") {
 			const charge = event.data.object as Stripe.Charge;
-			// Only a FULL refund unwinds the purchase. `charge.refunded` also fires for
-			// partials, where `refunded` stays false — and a partial refund must not
-			// revoke access, because the buyer still paid for part of what they hold.
-			// Partial refunds aren't a thing this model issues; ignoring them here is
-			// deliberate rather than an omission.
-			if (charge.refunded && charge.payment_intent) {
-				const intentId =
-					typeof charge.payment_intent === "string"
-						? charge.payment_intent
-						: charge.payment_intent.id;
+			const intentId = charge.payment_intent
+				? typeof charge.payment_intent === "string"
+					? charge.payment_intent
+					: charge.payment_intent.id
+				: null;
+			// A FULL refund unwinds every purchase on the charge. `charge.refunded` also
+			// fires for partials, where `refunded` stays false — `reconcilePartialRefund`
+			// below is that half.
+			if (charge.refunded && intentId) {
 				// A support charge refunded in full is never credited, or is netted if it already was.
 				await markInvoiceMoneyReturned(intentId, "refunded");
 				// The Badge lines on the same charge: mark them refunded and remove the
@@ -3225,14 +3416,7 @@ const paymentRoutes = new Hono()
 				// This branch runs only when the charge is **wholly** refunded, so on a
 				// cart it means every item is gone and every row must be settled. Our own
 				// per-item refunds arrive here as *partial* refunds (`refunded: false`) and
-				// are skipped by the guard above, having already settled their own row.
-				//
-				// ⚠️ **A partial refund issued from the Stripe DASHBOARD is still not
-				// handled**, and carts make that reachable where it wasn't before: the
-				// money goes back and the row stays `completed`, so the buyer keeps access.
-				// Nothing in a charge says *which* item an operator meant, so this cannot be
-				// inferred — operator refunds have to go through the app. Worth a real fix
-				// once there is a takedown path that issues them.
+				// are handled by the branch below, having already settled their own row.
 				const refundedRows = await db
 					.select()
 					.from(purchases)
@@ -3297,6 +3481,31 @@ const paymentRoutes = new Hono()
 						and(eq(purchases.stripePaymentIntentId, intentId), eq(purchases.status, "refunded")),
 					);
 				await sendRefundReceipts(settledRows);
+			} else if (intentId) {
+				/**
+				 * A PARTIAL refund on the charge. The reachable case is a dashboard refund
+				 * of one item's full amount on a cart charge: the money went back for that
+				 * item, so its row must end (revoking access and clawing the creator's
+				 * share) while its siblings stay `completed`. `reconcilePartialRefund` reads
+				 * the refund's own amount against each completed row's buyer total, settles
+				 * the one exact match, and logs anything it cannot attribute — a partial
+				 * refund of PART of an item is forbidden by the refund model and cannot be
+				 * settled without billing the creator for money the buyer never got back.
+				 *
+				 * The refund objects are read the same way the full branch reads them: the
+				 * live event snapshot may omit the list, so Stripe's own charge refund list
+				 * is the truth when the event carries none (or carries entries without
+				 * amounts, which cannot be matched).
+				 */
+				let partialRefunds = charge.refunds?.data ?? [];
+				if (
+					partialRefunds.every((r) => typeof r.amount !== "number") &&
+					typeof charge.id === "string"
+				) {
+					partialRefunds = (await listRefundsForCharge(charge.id))?.data ?? [];
+				}
+				const settledByPartial = await reconcilePartialRefund(intentId, partialRefunds);
+				if (settledByPartial.length > 0) await sendRefundReceipts(settledByPartial);
 			}
 		} else if (event.type === "charge.dispute.created") {
 			/**
@@ -3326,22 +3535,25 @@ const paymentRoutes = new Hono()
 			if (intentId) await markInvoiceMoneyReturned(intentId, "disputed");
 			await recordDisputeCreated(dispute);
 
-			// The netting row, on the purchase path only. The dispute row was just written,
-			// so it is read back by Stripe id — the purchase it names was already flipped to
-			// `disputed`, and the netting amount is read off the row the receipt kept.
+			// The netting rows, on the purchase path only. The dispute row was just written,
+			// so it is read back by Stripe id — and **every** purchase on its intent is read,
+			// not only the one the dispute row links: a basket's other purchases were
+			// transferred at completion too, so their creators' shares are unrecovered the
+			// same way. `recordNettingForDispute` sums each creator's shares across them.
 			if (dispute.id) {
 				const [disputeRow] = await db
 					.select()
 					.from(disputes)
 					.where(eq(disputes.stripeDisputeId, dispute.id))
 					.limit(1);
-				if (disputeRow?.purchaseId != null) {
-					const [purchaseRow] = await db
+				const nettingIntentId = disputeRow?.stripePaymentIntentId ?? intentId;
+				if (disputeRow && nettingIntentId) {
+					const purchaseRows = await db
 						.select()
 						.from(purchases)
-						.where(eq(purchases.id, disputeRow.purchaseId))
-						.limit(1);
-					await recordNettingForDispute(disputeRow, purchaseRow ?? null, new Date());
+						.where(eq(purchases.stripePaymentIntentId, nettingIntentId))
+						.orderBy(asc(purchases.id));
+					await recordNettingForDispute(disputeRow, purchaseRows, new Date());
 				}
 			}
 		} else if (event.type === "charge.dispute.closed") {
@@ -3373,6 +3585,24 @@ const paymentRoutes = new Hono()
 					.limit(1);
 				if (disputeRow) await reverseNettingForWonDispute(disputeRow.id, new Date());
 			}
+		} else if (event.type === "radar.early_fraud_warning.created") {
+			/**
+			 * 📡 **An early fraud warning is the card issuer telling Stripe a charge may be
+			 * fraudulent, before any chargeback lands** — and the one moment the account
+			 * can avoid the dispute and its fee rather than merely record it.
+			 *
+			 * The decision lives in `services/refunds.ts` (and the attention record in
+			 * `services/disputes.ts`): a warning on a purchase charge at or below
+			 * `DISPUTE_FEE` refunds automatically through `refundPurchase`, as
+			 * platform-initiated; a larger one, or one outside the purchase path, lands on
+			 * the admin dispute list with the `fraud-warning` flag for a person to decide.
+			 * The route stays thin, as the dispute branches beside it do.
+			 *
+			 * `radar.early_fraud_warning.updated` is deliberately NOT handled: the two
+			 * meaningful states are the warning landing (once, `created`) and what we do
+			 * about it, and nothing here waits on an update.
+			 */
+			await handleEarlyFraudWarning(event.data.object as Stripe.Radar.EarlyFraudWarning);
 		} else if (event.type === "account.updated") {
 			// The flags come from the shared derivation in `services/payouts.ts`, so this
 			// writer and the reconcile-on-read in the GET route cannot drift apart.

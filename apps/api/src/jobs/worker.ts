@@ -28,11 +28,13 @@ import {
 	restoreWork,
 	retryUnsentCounterNotices,
 } from "../services/dmca.js";
+import { sweepExpiredExportLinks } from "../services/export-links.js";
 import {
 	liftExpiredSuspensions,
 	notifySupportersOfSuspensions,
 	runEscalationSweep,
 } from "../services/moderation.js";
+import { runOperationsReport } from "../services/operations-report.js";
 import { releaseStalePayoutHolds } from "../services/payouts.js";
 import { sweepRateLimits } from "../services/rate-limit.js";
 import { runRetentionSweep } from "../services/retention.js";
@@ -40,6 +42,7 @@ import { sweepSignupChallenges } from "../services/signup-challenges.js";
 import { deleteExpiredSignupCodes } from "../services/signup-codes.js";
 import { publishFundLedger } from "../services/time-pool-fund.js";
 import { type AccessReceiptsJobData, accessReceiptsJob } from "./access-receipts.js";
+import { runBulkEmailSend } from "./bulk-email.js";
 import { runConnectionCensus } from "./connection-census.js";
 import { runDeadlineReminderSweep } from "./deadline-reminders.js";
 import { type DistributePoolData, distributePool } from "./distribute-pool.js";
@@ -47,6 +50,7 @@ import { type ExtractFrameData, extractFrame } from "./extract-frame.js";
 import { runHlsOrphanSweep } from "./hls-orphan-sweep.js";
 import { type IngestEbookData, ingestEbook } from "./ingest-ebook.js";
 import { runMediaJob } from "./media-lane.js";
+import { runPendingCheckoutSweep } from "./pending-checkout-sweep.js";
 import { handlePruneAttention, type PruneAttentionData } from "./prune-attention.js";
 import { handlePruneTraffic, type PruneTrafficData } from "./prune-traffic.js";
 import { publishScheduled } from "./publish-scheduled.js";
@@ -169,6 +173,15 @@ async function start() {
 			}
 		},
 	);
+
+	// One one-off message at a time, so the provider sees one paced stream rather than several
+	// racing sends. The job's payload is the send id; the row carries the frozen recipients and
+	// the message, and the ledger inside is what makes a duplicate delivery harmless.
+	await queue.work<{ sendId: number }>(QUEUES.BULK_EMAIL, { localConcurrency: 1 }, async (jobs) => {
+		for (const job of jobs) {
+			await runBulkEmailSend(job.data.sendId);
+		}
+	});
 
 	await queue.work<SyncWorkListingData>(
 		QUEUES.SYNC_WORK_LISTING,
@@ -349,6 +362,17 @@ async function start() {
 		}
 	});
 
+	await queue.work(QUEUES.PENDING_CHECKOUT_SWEEP, async (jobs) => {
+		for (const job of jobs) {
+			const swept = await runPendingCheckoutSweep();
+			if (swept.sessions > 0) {
+				console.log(
+					`[pending-checkout-sweep] job ${job.id}: failed ${swept.purchases} purchase row(s) and ${swept.badges} badge row(s) across ${swept.sessions} expired checkout(s)`,
+				);
+			}
+		}
+	});
+
 	await queue.work(QUEUES.PURCHASE_TRANSFER_RETRY, async (jobs) => {
 		for (const job of jobs) {
 			const attempted = await runPurchaseTransferRetry();
@@ -392,6 +416,7 @@ async function start() {
 				adminCodesGone,
 				challengesGone,
 				limitsGone,
+				exportLinksGone,
 			] = await Promise.all([
 				deleteExpiredSessions(),
 				deleteExpiredSignupCodes(),
@@ -399,6 +424,7 @@ async function start() {
 				deleteExpiredAdminSignInCodes(),
 				sweepSignupChallenges(),
 				sweepRateLimits(),
+				sweepExpiredExportLinks(),
 			]);
 			if (
 				sessionsGone +
@@ -406,11 +432,12 @@ async function start() {
 					adminSessionsGone +
 					adminCodesGone +
 					challengesGone +
-					limitsGone >
+					limitsGone +
+					exportLinksGone >
 				0
 			) {
 				console.log(
-					`[prune-credentials] job ${job.id}: removed ${sessionsGone} expired session(s), ${codesGone} expired signup code(s), ${adminSessionsGone} expired admin session(s), ${adminCodesGone} expired admin sign-in code(s), ${challengesGone} spent or expired signup challenge(s), ${limitsGone} spent rate-limit window(s)`,
+					`[prune-credentials] job ${job.id}: removed ${sessionsGone} expired session(s), ${codesGone} expired signup code(s), ${adminSessionsGone} expired admin session(s), ${adminCodesGone} expired admin sign-in code(s), ${challengesGone} spent or expired signup challenge(s), ${limitsGone} spent rate-limit window(s), ${exportLinksGone} expired export link(s)`,
 				);
 			}
 		}
@@ -576,6 +603,18 @@ async function start() {
 					`[connection-census] job ${job.id}: alerted (${result.used} of ${result.usable} usable in use${result.error ? `; read failed: ${result.error}` : ""})`,
 				);
 			}
+		}
+	});
+
+	// The daily calm-day operations reading: connection census and queue depth in one email.
+	// Unlike the threshold alarms beside it, this one always says its piece when the cron
+	// fires, so the log records whether the report reached the operator.
+	await queue.work(QUEUES.OPERATIONS_REPORT, async (jobs) => {
+		for (const job of jobs) {
+			const report = await runOperationsReport();
+			console.log(
+				`[operations-report] job ${job.id}: ${report.subject}${report.sent ? "" : " (not sent)"}`,
+			);
 		}
 	});
 

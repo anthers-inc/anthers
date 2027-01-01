@@ -98,14 +98,26 @@ describe("the fork property", () => {
 	});
 
 	it("commits the generated markup rather than a manifest to resolve", () => {
-		// Compared as booleans rather than with `toContain`, because the file is a
-		// megabyte of path data and a failed assertion would print all of it.
+		// Compared as booleans rather than with `toContain`, because the modules hold
+		// hundreds of kilobytes of path data and a failed assertion would print all of it.
 		const generated = "packages/brand/src/generated/icons.ts";
+		const modules = scan("packages/brand/src/generated/icon-modules/*.ts");
 		expect(existsSync(join(REPO, generated))).toBe(true);
-		const source = read(generated);
+		expect(modules.length).toBeGreaterThan(0);
+		const sources = [
+			read(generated),
+			read("packages/brand/src/generated/icons-core.ts"),
+			read("packages/brand/src/generated/icons-lazy.ts"),
+			...modules.map(read),
+		];
 		expect({
-			inlinesGeometry: source.includes("viewBox:") && source.includes("inner:"),
-			resolvesAtRuntime: /await\s+import|readFileSync|fetch\(/.test(source),
+			inlinesGeometry: modules.every((p) => {
+				const source = read(p);
+				return source.includes("viewBox:") && source.includes("inner:");
+			}),
+			resolvesAtRuntime: sources.some((source) =>
+				/await\s+import|readFileSync|fetch\(/.test(source),
+			),
 		}).toEqual({ inlinesGeometry: true, resolvesAtRuntime: false });
 	});
 });

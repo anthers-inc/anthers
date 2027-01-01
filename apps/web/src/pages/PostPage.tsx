@@ -18,7 +18,7 @@
 import { useAuth } from "@anthers/web-shared/auth";
 import MentionTitleInput from "@anthers/web-shared/content/MentionTitleInput";
 import { RecordLinkButton } from "@anthers/web-shared/content/RecordLink";
-import RichTextEditor from "@anthers/web-shared/editor/RichTextEditor";
+import { creatorUrl } from "@anthers/web-shared/creator";
 import { isoToLocalInput, localInputToIso } from "@anthers/web-shared/local-datetime";
 import { usePageTitle } from "@anthers/web-shared/page-title";
 import { usePayoutsReady } from "@anthers/web-shared/payouts";
@@ -29,12 +29,12 @@ import { profileUrl } from "@anthers/web-shared/profile";
 import { usePublishingPermissionMissing } from "@anthers/web-shared/publishing";
 import { Link, useLocation, useNavigate, useParams } from "@anthers/web-shared/router";
 import { client } from "@anthers/web-shared/rpc";
-import { studioUrl } from "@anthers/web-shared/studio";
 import type { Post, PostListItem } from "@anthers/web-shared/types";
 import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
 import Modal from "@anthers/web-shared/ui/Modal";
+import Skeleton, { SkeletonText } from "@anthers/web-shared/ui/Skeleton";
 import { XMarkIcon } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import WorkCard from "../components/cards/WorkCard";
 import SaveButton from "../components/library/SaveButton";
 import CommentThread from "../components/post/CommentThread";
@@ -44,19 +44,56 @@ import SharePostButton from "../components/post/SharePostButton";
 import StickerBar from "../components/post/StickerBar";
 import VoteControl from "../components/post/VoteControl";
 import { InlineField } from "../components/work/Editing";
+import { usePostRead } from "./page-reads";
 
 const SCHEDULE_FALLBACK = "Couldn't save this just now.";
 
+// The rich-text editor costs ~340 KB, so it is fetched only when a creator opens the edit state.
+const RichTextEditor = lazy(() => import("@anthers/web-shared/editor/RichTextEditor"));
+
 /** A post PATCH's wire shape: the row's own fields plus the editor's `bodyHtml`. */
 type PostPatch = Partial<Post> & { bodyHtml?: string };
+
+function PostPageSkeleton() {
+	return (
+		<div role="status" aria-live="polite" className="container mx-auto px-4 py-8 max-w-3xl">
+			<span className="sr-only">Loading…</span>
+			<div aria-hidden="true">
+				<div className="mb-4 flex items-center gap-3">
+					<Skeleton className="size-10 rounded-full" />
+					<Skeleton className="h-4 w-32" />
+				</div>
+				<div className="mb-6">
+					<Skeleton className="mb-3 h-9 w-3/4" />
+					<Skeleton className="h-4 w-48" />
+				</div>
+				<div className="mb-8 rounded-xl border border-base-300 bg-base-100 p-6 sm:p-8">
+					<div className="flex flex-col gap-5">
+						<SkeletonText lines={4} />
+						<SkeletonText lines={3} />
+						<SkeletonText lines={2} />
+					</div>
+				</div>
+				<div className="flex flex-wrap items-center gap-3">
+					<Skeleton className="h-8 w-24" />
+					<Skeleton className="h-8 w-24" />
+					<Skeleton className="h-8 w-24" />
+					<div className="ml-auto flex items-center gap-1">
+						<Skeleton className="size-8" />
+						<Skeleton className="h-8 w-20" />
+					</div>
+				</div>
+			</div>
+		</div>
+	);
+}
 
 export default function PostPage() {
 	const { slug } = useParams<{ slug: string }>();
 	const location = useLocation();
 	const navigate = useNavigate();
 	const { isAuthenticated, user } = useAuth();
-	const [post, setPost] = useState<Post | null>(null);
-	const [loading, setLoading] = useState(true);
+	const { post, loading, applyLoaded } = usePostRead(slug);
 	usePageTitle(post?.displayTitle ?? post?.title ?? null);
 
 	// ── Owner actions (publish / pin) ──
@@ -73,50 +110,23 @@ export default function PostPage() {
 	const payoutsReady = usePayoutsReady();
 	const permissionMissing = usePublishingPermissionMissing();
 
-	/** Path whose post is already in state — see the skip below. */
-	const loadedPath = useRef<string | null>(null);
-
-	/** Put a loaded post in state, remembering the canonical address its guards use. */
-	const applyLoaded = useCallback((loaded: Post) => {
-		setPost(loaded);
-		loadedPath.current = postUrl(loaded);
-	}, []);
-
-	useEffect(() => {
-		if (!slug) return;
-		// Don't re-fetch when the URL merely settled to its canonical form. The canonicalize
-		// effect below rewrites a bare `/posts/{slug}` to `/posts/{slug}-{publicId}`, which
-		// changes the route param and re-runs this effect — so without the guard the page
-		// fetched itself a second time behind a `setLoading(true)` that tore the rendered
-		// page down to a spinner first.
-		if (loadedPath.current === `/posts/${slug}`) return;
-		setLoading(true);
-
-		// Only the post. Comments belong to <CommentThread>, which fetches and owns them —
-		// this page used to fetch them too, into state nothing rendered, so every post view
-		// asked the API for the same comments twice.
-		client.api.content.posts[":slug"]
-			.$get({ param: { slug } })
-			.then(async (res) => (res.ok ? ((await res.json()) as unknown as { post: Post }) : null))
-			.then((postData) => {
-				if (postData?.post) applyLoaded(postData.post);
-			})
-			.catch(console.error)
-			.finally(() => setLoading(false));
-	}, [slug, applyLoaded]);
-
 	// Canonicalize the URL to /posts/{slug}-{publicId} once the post resolves — on load,
 	// and after a retitle save (the slug re-derives from the title, and the save adopts
 	// the post whose canonical address is the new one).
-	// Guard: only navigate when the path differs, so replacing (which re-runs this
-	// effect via the new slug param) settles rather than looping.
+	// Guard: only navigate when the path differs and the route's slug names this post, so
+	// replacing settles rather than looping and a stale post cannot pull another post's
+	// address back to itself.
 	useEffect(() => {
-		if (!post) return;
+		if (!post || !slug) return;
 		const canonical = postUrl(post);
-		if (location.pathname !== canonical) {
+		const belongs =
+			slug === post.slug ||
+			slug === `${post.slug}-${post.publicId}` ||
+			slug === String(post.publicId);
+		if (belongs && location.pathname !== canonical) {
 			navigate(canonical, { replace: true });
 		}
-	}, [post, location.pathname, navigate]);
+	}, [post, slug, location.pathname, navigate]);
 
 	// Escape closes whichever modal is open, the keyboard half of the door; the pointer
 	// half is each modal's own ✕ / Cancel.
@@ -135,13 +145,7 @@ export default function PostPage() {
 	// No transcode poller and no Time Pool claim here, deliberately. A post owns no media
 	// and earns nothing — both belong to the Work, and both live on WorkPage now.
 
-	if (loading) {
-		return (
-			<div className="flex justify-center items-center min-h-[60vh]">
-				<LoadingSpinner size="lg" />
-			</div>
-		);
-	}
+	if (loading) return <PostPageSkeleton />;
 
 	if (!post) {
 		return (
@@ -193,10 +197,13 @@ export default function PostPage() {
 		const fresh = await client.api.content.posts[":slug"].$get({
 			param: { slug: adopted.slug },
 		});
-		if (fresh.ok) {
-			applyLoaded(((await fresh.json()) as unknown as { post: Post }).post);
-		} else {
-			applyLoaded({ ...post, ...adopted });
+		const loaded = fresh.ok
+			? ((await fresh.json()) as unknown as { post: Post }).post
+			: { ...post, ...adopted };
+		applyLoaded(loaded);
+		const canonical = postUrl(loaded);
+		if (location.pathname !== canonical) {
+			navigate(canonical, { replace: true });
 		}
 	};
 
@@ -306,11 +313,19 @@ export default function PostPage() {
 				)
 			}
 			renderEdit={(draft, setDraft) => (
-				<RichTextEditor
-					content={draft}
-					onChange={(html) => setDraft(html)}
-					placeholder="Write your post... (use #tags to categorize)"
-				/>
+				<Suspense
+					fallback={
+						<div className="flex min-h-40 items-center justify-center">
+							<LoadingSpinner size="lg" />
+						</div>
+					}
+				>
+					<RichTextEditor
+						content={draft}
+						onChange={(html) => setDraft(html)}
+						placeholder="Write your post... (use #tags to categorize)"
+					/>
+				</Suspense>
 			)}
 			// Tags derive from the body's own text (`lib/post-tags.ts`), so a body save
 			// recomputes them — there is no tag field to fall out of step.
@@ -383,8 +398,8 @@ export default function PostPage() {
 			{/* The creator's action pack sits at the title's right (Parker, 2026-10-19):
 			    one pair for the post's state — Publish/Unpublish and Pin/Unpin — where the
 			    page used to scatter a publish button, an unpublish link, a delete link and
-			    two toggles across three rows. Delete lives in the Studio's Posts table. */}
-			<div className="flex items-start justify-between gap-4">
+			    two toggles across three rows. Delete lives in the creator side's Posts table. */}
+			<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
 				<div className="min-w-0">
 					{isOwner ? (
 						titleField
@@ -474,8 +489,8 @@ export default function PostPage() {
 							<>
 								<strong>Anthers can't publish for you yet.</strong> A post is written into your own
 								repository when it goes out, and we don't have your permission to do that.{" "}
-								<Link to={studioUrl("/payments")} className="link">
-									Give it in the Studio's Payments tab
+								<Link to={creatorUrl("/payments")} className="link">
+									Give it in Creator Payments
 								</Link>
 								.
 							</>
@@ -483,8 +498,8 @@ export default function PostPage() {
 							<>
 								<strong>Set up payouts before publishing.</strong> A post can be paid for with
 								Stickers, and payout setup is also what lets us say every creator here is an adult.{" "}
-								<Link to={studioUrl("/payments")} className="link">
-									Set it up in the Studio's Payments tab
+								<Link to={creatorUrl("/payments")} className="link">
+									Set it up in Creator Payments
 								</Link>
 								.
 							</>

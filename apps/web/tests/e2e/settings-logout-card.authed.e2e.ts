@@ -39,7 +39,7 @@ test("the header menu names the account and holds Profile, Settings and Log out"
 	await expect(menu.getByRole("menuitem", { name: "Settings" })).toBeVisible();
 	await expect(menu.getByRole("menuitem", { name: "Log out" })).toBeVisible();
 
-	// Settings is the account's own page; the Studio's settings have their own sidebar row.
+	// Settings is the account's own page; the creator side's settings have their own sidebar row.
 	await menu.getByRole("menuitem", { name: "Settings" }).click();
 	await expect(page).toHaveURL(/\/settings$/);
 	await expect(
@@ -48,12 +48,12 @@ test("the header menu names the account and holds Profile, Settings and Log out"
 });
 
 test("the creator settings page reaches the same menu", async ({ browser }) => {
-	// The `authed` project's stored state is the walker, who is not a creator, so the Studio's
+	// The `authed` project's stored state is the walker, who is not a creator, so the creator side's
 	// gate would bounce this page. A second context signs in as the creator.
 	const creatorContext = await browser.newContext();
 	await signInAsCreator(creatorContext);
 	const creatorPage = await creatorContext.newPage();
-	await creatorPage.goto("/studio/settings");
+	await creatorPage.goto("/creator/settings");
 
 	await expect(creatorPage.getByRole("heading", { name: "Creator Settings" })).toBeVisible();
 	await menuButton(creatorPage).click();

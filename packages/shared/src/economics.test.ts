@@ -246,17 +246,23 @@ describe("supportBreakdownDisplay — the spend calculator's copy of the whole c
 		const toCent = (n: number) => Math.round(n * 100) / 100;
 		for (const a of anthersSides) {
 			for (const d of directedSides) {
-				const money = supportBreakdown({ anthersDollars: a, creatorDollars: d });
+				const money = supportBreakdown({
+					anthersDollars: a,
+					creatorDollars: d,
+					taxCalculated: true,
+				});
 				const s = supportBreakdownDisplay(a, d);
 				expect(toCent(s.charge)).toBe(money.supportSubtotal.toNumber());
 				expect(toCent(s.card)).toBe(money.payments.toNumber());
+				expect(toCent(s.taxService)).toBe(money.taxService.toNumber());
 				// The split, by way of the money version's own derivation:
 				// cardOnDirected is creatorDirect − creatorNet, and the two halves
 				// must reconstruct the whole fee.
 				expect(toCent(s.cardOnDirected)).toBe(
-					money.creatorDirect.minus(money.creatorNet).toNumber(),
+					money.creatorDirect.minus(money.creatorNet).minus(money.taxCreator).toNumber(),
 				);
 				expect(toCent(s.cardOnAnthers + s.cardOnDirected)).toBe(money.payments.toNumber());
+				expect(toCent(s.taxOnAnthers + s.taxOnDirected)).toBe(money.taxService.toNumber());
 				expect(s.timePool).toBeCloseTo(money.timePool.toNumber(), 8);
 				expect(s.remainder).toBeCloseTo(money.foundation.toNumber(), 8);
 				expect(toCent(s.directedNet)).toBe(money.creatorNet.toNumber());
@@ -267,7 +273,10 @@ describe("supportBreakdownDisplay — the spend calculator's copy of the whole c
 				// published slice), not part of what was given, and `foundation` is 0 by
 				// construction.
 				if (s.anthers > 0) {
-					expect(s.timePool + s.remainder + s.cardOnAnthers).toBeCloseTo(s.anthers, 8);
+					expect(s.timePool + s.remainder + s.cardOnAnthers + s.taxOnAnthers).toBeCloseTo(
+						s.anthers,
+						8,
+					);
 				} else {
 					expect(s.timePool).toBe(0);
 					expect(s.remainder).toBe(0);
@@ -297,23 +306,27 @@ describe("supportBreakdownDisplay — the spend calculator's copy of the whole c
 			expect(s.support).toBeCloseTo(supportLineFor(a), 8);
 			expect(s.timePoolByTime + s.stickers).toBeCloseTo(s.timePool, 8);
 			expect(s.storage + s.support).toBeCloseTo(s.remainder, 8);
-			expect(s.timePoolByTime + s.stickers + s.storage + s.cardOnAnthers + s.support).toBeCloseTo(
-				s.anthers,
-				8,
-			);
+			expect(
+				s.timePoolByTime + s.stickers + s.storage + s.cardOnAnthers + s.taxOnAnthers + s.support,
+			).toBeCloseTo(s.anthers, 8);
 		}
 	});
 
-	test("a batched charge takes this side's share of the fee, not the whole fee", () => {
+	test("a batched charge takes this side's share of the fees, not the whole fees", () => {
 		const alone = supportBreakdownDisplay(6, 0);
 		const batched = supportBreakdownDisplay(6, 6);
 		expect(batched.cardOnAnthers).toBeLessThan(alone.cardOnAnthers);
-		expect(batched.support).toBeCloseTo(supportLineFor(6, batched.cardOnAnthers), 8);
+		expect(batched.taxOnAnthers).toBeLessThanOrEqual(alone.taxOnAnthers);
+		expect(batched.support).toBeCloseTo(
+			supportLineFor(6, batched.cardOnAnthers, batched.taxOnAnthers),
+			8,
+		);
 		expect(
 			batched.timePoolByTime +
 				batched.stickers +
 				batched.storage +
 				batched.cardOnAnthers +
+				batched.taxOnAnthers +
 				batched.support,
 		).toBeCloseTo(batched.anthers, 8);
 	});
@@ -468,7 +481,7 @@ describe("calculateFees — direct purchase, all-in list price, zero platform cu
 		expect(digital.buyerTotal.toFixed(2)).toBe("20.00");
 	});
 
-	test("the flat $0.30 dominates at the small end — this is the number Studio must show", () => {
+	test("the flat $0.30 dominates at the small end — this is the number the creator side must show", () => {
 		const f = calculateFees(new Decimal("1.00"), { type: "digital" });
 		// $1.00 − ($0.029 + $0.30) = $0.67, and 90% of that deduction is the flat fee.
 		expect(f.creatorEarnings.toFixed(2)).toBe("0.67");
@@ -652,6 +665,44 @@ describe("badgeTable — the published ladder adds up", () => {
 	test("no paying rung's support is negative at its allowance's full use", () => {
 		for (const r of rows)
 			expect(new Decimal(r.support).gte(0), `${r.badge} is underwater`).toBe(true);
+	});
+});
+
+/**
+ * `figures.ts` keeps `BADGE_TABLE` as plain numbers, maintained by hand, because the SPA
+ * must never import `fees.ts` — and its own comment says nothing fails the build when the
+ * two disagree. This is the failure. The 2026-11-02 guard census changed Root's published
+ * storage from `0.81` to `0.82` and the whole suite stayed green, because only `timePool`
+ * and `remainder` were pinned. The wiki's Badge table — and the crossover that reads the
+ * remainder — publish these figures, so a wrong one reaches a page while the suite is green.
+ *
+ * The comparison is the whole row rather than the field that happened to be caught: a
+ * storage-only assertion would close the example and leave `stickers`, `timePoolByTime`,
+ * `payments` and `support` unheld behind it.
+ */
+describe("BADGE_TABLE — every published field is the model's", () => {
+	test("each row equals the ladder's lines, field for field", () => {
+		for (const row of BADGE_TABLE) {
+			const model = supportBreakdownDisplay(row.monthly, 0);
+			expect<string>(row.charge, `${row.badge} charge`).toBe(model.charge.toFixed(2));
+			expect<string>(row.timePool, `${row.badge} timePool`).toBe(model.timePool.toFixed(2));
+			expect<string>(row.timePoolByTime, `${row.badge} timePoolByTime`).toBe(
+				model.timePoolByTime.toFixed(2),
+			);
+			expect<string>(row.stickers, `${row.badge} stickers`).toBe(model.stickers.toFixed(2));
+			expect<string>(row.storage, `${row.badge} storage`).toBe(model.storage.toFixed(2));
+			expect<string>(row.payments, `${row.badge} payments`).toBe(
+				(model.cardOnAnthers + model.taxOnAnthers).toFixed(2),
+			);
+			expect<string>(row.remainder, `${row.badge} remainder`).toBe(model.remainder.toFixed(2));
+			expect<string>(row.support, `${row.badge} support`).toBe(model.support.toFixed(2));
+		}
+	});
+
+	test("it is the paid ladder exactly — no missing rung and no free one", () => {
+		// The canonical derived ladder, so a row that quietly disappears is a failure
+		// rather than one fewer loop iteration.
+		expect<string[]>(BADGE_TABLE.map((r) => r.badge)).toEqual(badgeTable().map((r) => r.badge));
 	});
 });
 

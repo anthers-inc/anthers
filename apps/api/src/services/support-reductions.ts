@@ -41,6 +41,8 @@ import { allInvoiceLines, cycleInvoicePaysFor } from "./stripe-invoice.js";
 /** Money in the shape the columns hold it. */
 const money = (d: Decimal.Value) => new Decimal(d).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 /**
  * The destination label a reduction is keyed by — the same vocabulary as a subscription
  * item's `metadata.destination`, because the two are compared directly.
@@ -77,6 +79,7 @@ export async function recordReductions(
 	userId: number,
 	startedOn: Date,
 	lines: StartedLine[],
+	exec: typeof db | Tx = db,
 ): Promise<void> {
 	const cycle = nextCycleKey(cycleKeyFor(startedOn));
 	const rows = lines
@@ -93,7 +96,7 @@ export async function recordReductions(
 		.map((row) => ({ ...row, amount: row.amount.toFixed(2) }));
 
 	if (rows.length === 0) return;
-	await db.insert(billingReductions).values(rows);
+	await exec.insert(billingReductions).values(rows);
 }
 
 /** An unapplied reduction, as the apply pass reads it. */

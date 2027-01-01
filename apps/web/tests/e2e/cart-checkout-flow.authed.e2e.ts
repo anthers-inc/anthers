@@ -121,7 +121,7 @@ test.beforeAll(async ({ browser }) => {
 
 	await sweep();
 
-	// Create and price the Work directly through the API — the Studio's access editor is
+	// Create and price the Work directly through the API — the creator side's access editor is
 	// another surface's business. The access shape is two rows: a denied baseline and an
 	// allowed row whose price is the list price (`resolveAccess` reads the cheapest
 	// allowed row's price). A `software` Work needs no media file, nothing waits on
@@ -156,7 +156,7 @@ test.beforeAll(async ({ browser }) => {
 			// Release refuses a Work whose rating matrix is incomplete
 			// (`maturity_undeclared`), so the matrix is answered here — every row
 			// General, the same move `rowsRatedAs("general")` makes for the specs that
-			// go through the Studio's grid.
+			// go through the creator side's grid.
 			maturityRows: rowsRatedAs("general"),
 			access: [
 				{ threshold: 0, allow: false, price: "0" },
@@ -261,7 +261,7 @@ test.describe("the cart purchase flow", () => {
 		// Landed on the cart, with the item in it and the badge moved.
 		await expect(page).toHaveURL(/\/cart$/);
 		await expect(page.getByText(TITLE)).toBeVisible();
-		await expect(header.getByRole("link", { name: /Cart \(1 item\)/ })).toBeVisible();
+		await expect(header.getByRole("link", { name: /Cart 1 item/ })).toBeVisible();
 
 		// The receipt renders real numbers from the quote — subtotal and at-cost fee, with
 		// tax named as coming (never estimated).
@@ -380,7 +380,7 @@ test.describe("the cart purchase flow", () => {
 		await expect(page).not.toHaveURL(/\/cart\/?(\?.*)?$/);
 		await expect(page.getByText("In your cart")).toBeVisible();
 		const header = page.getByRole("banner");
-		await expect(header.getByRole("link", { name: /Cart \(1 item\)/ })).toBeVisible();
+		await expect(header.getByRole("link", { name: /Cart 1 item/ })).toBeVisible();
 	});
 
 	test("a failed checkout session surfaces the server's own message and offers a retry", async ({

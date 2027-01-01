@@ -526,7 +526,7 @@ const atprotoRoutes = new Hono()
 				}
 
 				// ⚠️ A decline is an answer rather than a failure, so it is not logged as a refusal —
-				// but it leaves the creator unable to publish, and Studio settings says so when the
+				// but it leaves the creator unable to publish, and Creator Settings says so when the
 				// browser lands there.
 				if (result.status === "declined") return back({ success: "publish_declined", next });
 
@@ -647,7 +647,7 @@ const atprotoRoutes = new Hono()
 			// proved themselves at their identity server — which is the grant. Minting the code
 			// now and sending the browser to the app's landing page is what keeps them from
 			// being asked to approve a device they already approved, on a page whose copy still
-			// called it the Studio.
+			// called it the Creator side.
 			if (appState.deviceChallenge) {
 				const code = await authorizeDesktopAuth(
 					appState.deviceChallenge,
@@ -673,7 +673,7 @@ const atprotoRoutes = new Hono()
 			// `access_denied` rather than with a narrower grant, so the `declined` branch above
 			// never sees it — and without this a creator who said no was shown "sign-in didn't
 			// work" and a link back to log in, from an account they were already signed in to.
-			// It lands where a narrower grant does, on Studio settings saying what it means.
+			// It lands where a narrower grant does, on Creator Settings saying what it means.
 			const denied = deniedPublishGrant(err);
 			if (denied) {
 				if (!expectedState || denied.nonce !== expectedState) return fail("state_mismatch");
@@ -844,7 +844,7 @@ const atprotoRoutes = new Hono()
 	// ── Publishing a creator's records into their own repository ─────────────
 	//
 	// 🚨 **`ungranted` is a warning, never an offer.** A creator in it cannot publish anything
-	// until they give the permission again, and the banner, Studio settings and every publish
+	// until they give the permission again, and the banner, Creator Settings and every publish
 	// control read this to say so before they try. The route answers for any signed-in account,
 	// because whether somebody is a creator is not this endpoint's question to ask.
 	//
@@ -853,7 +853,15 @@ const atprotoRoutes = new Hono()
 	// reaches a refusal. See `recheckPublishingGrant`.
 	.get("/publishing", requireAuth, async (c) => {
 		const user = c.get("user");
-		return c.json(await publishingStateFor(user.id, { recheck: true }));
+		const state = await publishingStateFor(user.id, { recheck: true });
+		// A recheck that found the identity's OAuth session expired or revoked ended this
+		// account's Anthers sessions. Answer as signed out and clear the cookie so the page
+		// does not render the permission banner for a session that is already gone.
+		if (!(await validateSession(c.get("sessionToken")))) {
+			clearSecureCookie(c, "session");
+			return c.json({ error: "Session expired. Sign in again." }, 401);
+		}
+		return c.json(state);
 	})
 
 	// ── Stop publishing ──────────────────────────────────────────────────────

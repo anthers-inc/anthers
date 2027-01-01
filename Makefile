@@ -5,7 +5,7 @@
         gauntlet-reset gauntlet-clean stripe-webhooks \
         verify verify-inner verify-fast verify-fast-inner verify-docs typecheck test lint lint-fix format \
         ffmpeg-verify \
-        e2e-install e2e-preflight screenshots test-e2e test-e2e-inner test-e2e-ui test-e2e-ui-inner test-gauntlet test-gauntlet-inner \
+        e2e-install e2e-preflight screenshots accessibility-audit accessibility-audit-inner test-e2e test-e2e-inner test-e2e-ui test-e2e-ui-inner test-gauntlet test-gauntlet-inner \
         spec-diff spec-apply lex-publish deploy-status promote-version release-notes-audit resource-snapshot resource-alerts webhook-check stripe-walk dev-local \
         worktree worktrees worktree-remove \
 
@@ -500,6 +500,16 @@ e2e-preflight: ## Assert the browser Playwright drives can launch
 screenshots: ## Screenshot routes and flag JS errors (ROUTES="/a /b" to override)
 	cd apps/web && bun run build.ts && bun run scripts/screenshot.ts $(ROUTES)
 
+accessibility-audit: e2e-preflight ## Audit web routes for accessibility with axe-core and a keyboard walk (heavy — waits behind another session's run when one is live)
+	@sh scripts/heavy-run.sh make --no-print-directory accessibility-audit-inner
+
+# Inner body under the heavy-run lock the wrapper holds — run the make target, never this.
+accessibility-audit-inner:
+	$(SESSION_BROWSER) bun run scripts/accessibility-audit.ts
+
+measure-web: ## Measure the production web build's landing page over local HTTP/2 (decoded bytes per response)
+	bun run scripts/measure-web.ts
+
 test-e2e: e2e-preflight ## Run the Playwright e2e suite in its own session (heavy — waits behind another session's run when one is live)
 	@sh scripts/heavy-run.sh make --no-print-directory test-e2e-inner
 
@@ -532,7 +542,7 @@ test-gauntlet-inner:
 
 
 # ─── Desktop Studio (Tauri) ───
-# The desktop shell wraps the SAME apps/web build the site serves, opening it at /studio.
+# The desktop shell wraps the SAME apps/web build the site serves, opening it at /creator.
 # Its package scripts are deliberately not named dev/build, so the root's
 # `--filter '*'` globs can't launch a window during `make dev` or force a Rust
 # build on every web build — drive them from here instead.

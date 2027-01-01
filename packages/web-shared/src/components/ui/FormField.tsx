@@ -104,7 +104,7 @@ export default function FormField({
 			) : (
 				hint && (
 					<div className={`label whitespace-normal ${spaced ? "mt-2.5" : ""}`}>
-						<span className="label-text-alt leading-relaxed text-base-content/55">{hint}</span>
+						<span className="label-text-alt leading-relaxed text-base-content/70">{hint}</span>
 					</div>
 				)
 			)}

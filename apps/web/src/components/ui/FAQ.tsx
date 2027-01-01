@@ -86,7 +86,7 @@ export function FAQBlock({ surface }: { surface: FAQSurface }) {
 				))}
 			</div>
 			<Reveal delay={120}>
-				<p className="mt-8 text-sm text-base-content/55">
+				<p className="mt-8 text-sm text-base-content/70">
 					More of them, and the longer answers, on the{" "}
 					<Link to="/faq" className="link text-primary decoration-primary/40">
 						full FAQ

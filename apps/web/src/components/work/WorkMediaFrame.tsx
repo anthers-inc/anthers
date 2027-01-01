@@ -48,9 +48,17 @@ export default function WorkMediaFrame({
 	footer,
 	overlay,
 	fill = false,
+	tallOnPhone = false,
 	className = "",
 }: {
 	children: ReactNode;
+	/**
+	 * The creator's editing compositions — the media manager and the empty draft's intake —
+	 * grow past 16:9 on a phone. At 390px a 16:9 stage is about 190px tall, which leaves the
+	 * manager's tabs and fields a slit to scroll inside; from `md` up the one 16:9 profile
+	 * returns. Visitor-facing stages keep the fixed frame.
+	 */
+	tallOnPhone?: boolean;
 	/**
 	 * The page-held Public Access countdown, when the kind's meter belongs to the page
 	 * rather than a player. It is a sibling of the medium, not part of it: a fill medium
@@ -104,7 +112,13 @@ export default function WorkMediaFrame({
 			}
 		>
 			<div
-				className={`group relative ${grown ? "h-full w-full" : "aspect-video w-full"} overflow-hidden rounded-sm bg-base-300`}
+				className={`group relative ${
+					grown
+						? "h-full w-full"
+						: tallOnPhone
+							? "w-full min-h-[70dvh] md:aspect-video md:min-h-0"
+							: "aspect-video w-full"
+				} overflow-hidden rounded-sm bg-base-300`}
 				data-media-stage
 			>
 				{fill ? (

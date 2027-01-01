@@ -165,7 +165,7 @@ test("desktop invitations read and answer with the bearer transport", async ({ p
 	await injectRuntime(page, "desktop", token);
 	const server = await mockInvitations(page, token);
 
-	await page.goto("/studio/settings?tab=collabs");
+	await page.goto("/creator/settings?tab=collabs");
 	const badges = section(page, "Badges");
 	const works = section(page, "Works");
 	await expect(badges.getByText("Badge Owner invited you to co-own Supporter")).toBeVisible();
@@ -185,7 +185,7 @@ test("Android invitations read and answer with the bearer transport", async ({ p
 	await injectRuntime(page, "android", token);
 	const server = await mockInvitations(page, token);
 
-	await page.goto("/studio/settings?tab=collabs");
+	await page.goto("/creator/settings?tab=collabs");
 	const badges = section(page, "Badges");
 	const works = section(page, "Works");
 	await expect(badges.getByText("Badge Owner invited you to co-own Supporter")).toBeVisible();

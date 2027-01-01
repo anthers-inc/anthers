@@ -39,6 +39,7 @@ function openWork(overrides: Partial<PublishableWork> = {}): PublishableWork {
 		maturity: "general",
 		takedownStatus: "active",
 		quarantineStatus: "none",
+		notPublishedAt: null,
 		visibility: "released",
 		access: [{ threshold: 0, allow: true, price: "0" }] as never,
 		type: "video",

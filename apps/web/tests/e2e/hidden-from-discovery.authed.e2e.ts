@@ -9,18 +9,50 @@
  * page nobody can put anything in. So each walk goes the whole circle: hide from the tile,
  * find it named in *Hidden from Discovery*, show it again, and see the tile return.
  *
- * ⚠️ **The walker account is shared with every authed spec**, so both lists are cleared for
- * the fixture subject before and after each test, on the success and failure paths alike.
+ * ⚠️ **This spec uses its own throwaway account, not the shared walker.** Hiding a creator
+ * removes every Work that creator owns from Discovery for that account, and the walker is
+ * shared with `feed-grid.authed.e2e.ts`, which follows `media_fixture` and expects its
+ * video and audio tiles in the stream. Hiding the fixture creator on the walker made the
+ * feed-grid walk fail only when the two files overlapped in a full parallel run. The account
+ * is minted the canonical way (`db:local-account`) and purged in `afterAll`, so its hidden
+ * lists stay private and its cleanup still runs on the success and failure paths alike.
  */
+import { fileURLToPath } from "node:url";
 import { mediaFixtureWork } from "@anthers/db/media-fixture";
 import type { Page } from "@playwright/test";
-import { API_URL, expect, test, WEB_ORIGIN } from "./fixtures";
+import { purgeAccountIds } from "../../../api/src/__tests__/purge";
+import { API_URL, expect, leashedExecFileSync, mintSession, test, WEB_ORIGIN } from "./fixtures";
+
+const REPO_ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
 
 /** A fixture Work no sibling spec hides, and whose title nothing else in the stream shares. */
 const SUBJECT = mediaFixtureWork("episode");
 const FIXTURE_DISPLAY_NAME = "Media Fixture";
 
 test.describe.configure({ mode: "serial" });
+
+let accountId = 0;
+let accountSession = "";
+
+test.beforeAll(async () => {
+	const name = `e2e_hidden_discovery_${crypto.randomUUID().slice(0, 8)}`;
+	const out = JSON.parse(
+		leashedExecFileSync(
+			"bun",
+			["run", "db:local-account", "--name", name, "--email", `${name}@example.com`],
+			{ cwd: REPO_ROOT, encoding: "utf8" },
+		)
+			.trim()
+			.split("\n")
+			.at(-1) as string,
+	) as { userId: number };
+	accountId = out.userId;
+	accountSession = await mintSession(accountId, "anthers e2e hidden discovery");
+});
+
+test.afterAll(async () => {
+	await purgeAccountIds([accountId]);
+});
 
 /** The subject's own ids, read once: both lists key on them, and cleanup has to name them. */
 let ids: { workId: number; creatorId: number } | null = null;
@@ -57,7 +89,21 @@ async function clearHides(page: Page) {
 	}
 }
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, context }) => {
+	// Replace the project's walker cookie with this spec's own account before the page loads.
+	await context.clearCookies();
+	await context.addCookies([
+		{
+			name: "session",
+			value: accountSession,
+			domain: "localhost",
+			path: "/",
+			expires: Math.floor(Date.now() / 1000) + 3600,
+			httpOnly: true,
+			secure: false,
+			sameSite: "Lax",
+		},
+	]);
 	await clearHides(page);
 });
 test.afterEach(async ({ page }) => {
@@ -70,7 +116,7 @@ const tile = (page: Page) =>
 
 /**
  * The stream, narrowed to the subject by the Filter mode's term and drawn from everyone —
- * the walker account's own recipe is My Network, which the media fixture is not in.
+ * the account's own recipe is My Network, which the media fixture is not in.
  */
 const stream = (page: Page) =>
 	page.goto(`/discovery?candidates=everyone&window=all&q=${encodeURIComponent(SUBJECT.title)}`);

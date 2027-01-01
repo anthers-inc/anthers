@@ -43,9 +43,9 @@ export async function createConnectAccount(
 /**
  * Mirrors `stripe.accounts.retrieve` — the connected account's live state, read by
  * `GET /stripe/onboard` (the reconcile-on-read self-heal, and the `?detail` shape the
- * Studio Payments tab renders): when our `stripe_connect_accounts` row disagrees with Stripe,
- * Stripe is what the row should say. Returns null when payments are unconfigured; callers
- * keep their 503 / skip behavior.
+ * Creator side's Payments tab renders): when our `stripe_connect_accounts` row disagrees
+ * with Stripe, Stripe is what the row should say. Returns null when payments are
+ * unconfigured; callers keep their 503 / skip behavior.
  */
 export async function retrieveConnectAccount(accountId: string): Promise<Stripe.Account | null> {
 	return (
@@ -59,8 +59,8 @@ export async function retrieveConnectAccount(accountId: string): Promise<Stripe.
  * Mirrors `stripe.balance.retrieve` reading the connected account's own balance — the
  * account target rides the REQUEST OPTIONS' `stripeAccount` (a read on the account's
  * behalf, made from the platform's signing key), not the params object, which the SDK's
- * `BalanceRetrieveParams` does not carry. Its value is what the Studio Payments tab renders
- * as the Stripe balance card.
+ * `BalanceRetrieveParams` does not carry. Its value is what the Creator side's Payments
+ * tab renders as the Stripe balance card.
  */
 export async function retrieveConnectBalance(
 	accountId: string,
@@ -72,6 +72,23 @@ export async function retrieveConnectBalance(
 	);
 }
 
+/**
+ * Mirrors `stripe.balanceTransactions.list` reading the connected account's recent balance
+ * transactions — the only place Stripe exposes when pending money becomes available, since a
+ * Balance's `pending` entries carry amounts and currencies but no date. The account rides the
+ * request options' `stripeAccount`, exactly as the balance read above does.
+ *
+ * ⚠️ **The list has no `available_on` filter and the date is not a query.** A caller reads one
+ * page of recent transactions and picks the date it needs; asking Stripe for "pending money
+ * available after now" is not an operation this API offers.
+ */
+export function listBalanceTransactions(
+	params: Stripe.BalanceTransactionListParams,
+	accountId: string,
+): Stripe.ApiListPromise<Stripe.BalanceTransaction> | null {
+	return getStripe()?.balanceTransactions.list(params, { stripeAccount: accountId }) ?? null;
+}
+
 /** Mirrors `stripe.accountLinks.create` — the hosted onboarding flow for an account. */
 export async function createAccountOnboardingLink(
 	params: Stripe.AccountLinkCreateParams,
@@ -81,8 +98,9 @@ export async function createAccountOnboardingLink(
 
 /**
  * Mirrors `stripe.accounts.createLoginLink` — a one-click door into the connected
- * account's own Express Dashboard, which the Studio Payments tab opens for a creator who
- * wants to change their payout schedule, read Stripe's notifications or see Stripe's fee
+ * account's own Express Dashboard, which the Creator side's Payments tab opens for a
+ * creator who wants to change their payout schedule, read Stripe's notifications or see
+ * Stripe's fee
  * figures. The platform profile named that dashboard the creator's manual-payout surface,
  * so this is the door rather than a second payout UI beside it.
  */

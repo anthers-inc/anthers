@@ -142,7 +142,7 @@ test("Creator Settings reflows its tables and Communications buttons", async ({
 }) => {
 	await signInAsCreator(context);
 	await page.setViewportSize({ width: 390, height: 844 });
-	await page.goto("/studio/settings?tab=communications");
+	await page.goto("/creator/settings?tab=communications");
 
 	const firstNone = page.getByRole("button", { name: "None", exact: true }).first();
 	const noneBox = await firstNone.boundingBox();

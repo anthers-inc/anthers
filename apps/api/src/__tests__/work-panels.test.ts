@@ -13,14 +13,14 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { db } from "@anthers/db/client";
-import { users, workPages, works, workTranscodingJobs } from "@anthers/db/schema";
+import { workPages, works, workTranscodingJobs } from "@anthers/db/schema";
 import { rowsRatedAs } from "@anthers/shared/content-rating-fixtures";
 import { eq } from "drizzle-orm";
 import app from "../index";
 import { renderPaged } from "../jobs/render-paged.js";
 import { storage } from "../services/storage/index.js";
 import { createAccount } from "./account-fixture";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountIds, purgeAccountsCreatedHere } from "./cleanup";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 
 purgeAccountsCreatedHere();
@@ -144,7 +144,7 @@ describe("/works/:id/panels", () => {
 		}
 		await storage.deletePrefix(`creators/${creatorId}/comics/panels_${RUN}`);
 		await db.delete(works).where(eq(works.creatorId, creatorId));
-		await db.delete(users).where(eq(users.id, creatorId));
+		await purgeAccountIds([creatorId]);
 	});
 
 	it("GET returns the detected panels for every page", async () => {
@@ -199,7 +199,7 @@ describe("/works/:id/panels", () => {
 			};
 			expect(readerWork.pageCount).toBe(2);
 		} finally {
-			await db.delete(users).where(eq(users.id, user.userId as number));
+			await purgeAccountIds([user.userId as number]);
 		}
 	});
 
@@ -239,7 +239,7 @@ describe("/works/:id/panels", () => {
 			expect(pages.every((p) => p.guidedView === false)).toBe(true);
 			expect(pages.flatMap((p) => p.panels)).toEqual([]);
 		} finally {
-			await db.delete(users).where(eq(users.id, user.userId as number));
+			await purgeAccountIds([user.userId as number]);
 		}
 	});
 
@@ -266,7 +266,7 @@ describe("/works/:id/panels", () => {
 			expect(pages[1]?.guidedView).toBe(false);
 			expect(pages[1]?.panels).toEqual([]);
 		} finally {
-			await db.delete(users).where(eq(users.id, user.userId as number));
+			await purgeAccountIds([user.userId as number]);
 		}
 	});
 
@@ -284,7 +284,7 @@ describe("/works/:id/panels", () => {
 			const { pages } = (await res.json()) as { pages: Array<{ panels: unknown[] }> };
 			expect(pages.flatMap((p) => p.panels)).toEqual([]);
 		} finally {
-			await db.delete(users).where(eq(users.id, user.userId as number));
+			await purgeAccountIds([user.userId as number]);
 		}
 	});
 
@@ -320,7 +320,7 @@ describe("/works/:id/panels", () => {
 
 	it("clears a previous attempt's error when the render completes", async () => {
 		// The row was seeded with an error, the shape a pg-boss retry leaves behind. A
-		// finished row must not keep telling the Studio that it failed.
+		// finished row must not keep telling the Creator side that it failed.
 		const [row] = await db
 			.select({
 				status: workTranscodingJobs.status,

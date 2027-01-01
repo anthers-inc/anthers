@@ -125,6 +125,42 @@ afterAll(() => {
 	setStripeClient(realClient);
 });
 
+it("the dry run reads the processor and the database, and writes nothing", async () => {
+	const summary = await repairMissingBadgeRecurrences({
+		handles: [account.handle],
+		apply: false,
+	});
+	expect(summary).toHaveLength(1);
+	expect(summary[0]).toMatchObject({
+		handle: account.handle,
+		subscription: null,
+		status: "dry run",
+		applied: false,
+	});
+	expect(summary[0]?.reductions).toEqual([
+		{ cycle: "2026-12-01", destination: String(account.userId), amount: "0.50", line: "3.00" },
+	]);
+	// It read the processor: the subscription list, the charge's PaymentIntent and the card.
+	expect(fake.callsTo("subscriptions.list")).toHaveLength(1);
+	expect(fake.callsTo("paymentIntents.retrieve")).toHaveLength(1);
+	expect(fake.callsTo("paymentMethods.retrieve")).toHaveLength(1);
+	// It wrote nothing to the processor...
+	expect(fake.callsTo("paymentMethods.attach")).toEqual([]);
+	expect(fake.callsTo("customers.update")).toEqual([]);
+	expect(fake.callsTo("subscriptions.create")).toEqual([]);
+	// ...and nothing to the database.
+	const [row] = await db
+		.select({ subscription: stripeCustomers.stripeSubscriptionId })
+		.from(stripeCustomers)
+		.where(eq(stripeCustomers.userId, account.userId));
+	expect(row?.subscription).toBe("");
+	const reductions = await db
+		.select()
+		.from(billingReductions)
+		.where(eq(billingReductions.userId, account.userId));
+	expect(reductions).toEqual([]);
+});
+
 it("attaches the card, creates the trial, and records the reduction from the charge date", async () => {
 	const summary = await repairMissingBadgeRecurrences({
 		handles: [account.handle],

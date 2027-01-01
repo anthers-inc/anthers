@@ -52,7 +52,12 @@ function sslBossOptions(dsn: string) {
 
 export interface SendOptions {
 	retryLimit?: number;
-	retryDelay?: number; // seconds, flat
+	/** Base delay in seconds between retries (fixed unless `retryBackoff` is set). */
+	retryDelay?: number;
+	/** Exponential backoff with jitter on `retryDelay` instead of a fixed delay. */
+	retryBackoff?: boolean;
+	/** Ceiling in seconds on any single backoff delay. */
+	retryDelayMax?: number;
 	expireInMinutes?: number;
 	/** Expected heartbeat interval in seconds. When set, pg-boss's worker refreshes
 	 * the job's heartbeat while its handler runs, and pg-boss's maintenance fails a
@@ -78,6 +83,8 @@ export function toBossSendOptions(options?: SendOptions): Record<string, unknown
 	const out: Record<string, unknown> = {};
 	if (options?.retryLimit !== undefined) out.retryLimit = options.retryLimit;
 	if (options?.retryDelay !== undefined) out.retryDelay = options.retryDelay;
+	if (options?.retryBackoff !== undefined) out.retryBackoff = options.retryBackoff;
+	if (options?.retryDelayMax !== undefined) out.retryDelayMax = options.retryDelayMax;
 	if (options?.expireInMinutes !== undefined) out.expireInSeconds = options.expireInMinutes * 60;
 	if (options?.heartbeatSeconds !== undefined) out.heartbeatSeconds = options.heartbeatSeconds;
 	if (options?.startAfter !== undefined) out.startAfter = new Date(options.startAfter);
@@ -437,6 +444,10 @@ export const QUEUES = {
 	// half of the 2026-09-14 decision. Deduped per item+kind through `outbound_emails`, so
 	// a daily re-gather of the same rows never mails twice.
 	DEADLINE_REMINDERS: "deadline-reminders",
+	// Drain one one-off message's frozen recipient snapshot, pacing the provider and writing a
+	// ledger row before each send so a retry cannot mail the same person twice. The send row,
+	// not the job payload, carries who and what. See jobs/bulk-email.ts.
+	BULK_EMAIL: "bulk-email",
 	// Take back the video HLS run prefixes no transcode row points at — the partial
 	// ladders of encodes that died mid-job, since 2026-10-10's per-variant restructure
 	// gives every retry its own prefix. Enumeration from storage, references from rows;
@@ -446,6 +457,9 @@ export const QUEUES = {
 	// incomplete multipart uploads while they are held, so an abandoned session is a
 	// meter running rather than idle bytes. See upload-session-sweep.ts.
 	UPLOAD_SESSION_SWEEP: "upload-session-sweep",
+	// Fail purchase/Badge rows left pending by an expired Checkout Session. Bounded
+	// per run and off the cart request path; see pending-checkout-sweep.ts.
+	PENDING_CHECKOUT_SWEEP: "pending-checkout-sweep",
 	// Re-attempt the creator shares a purchase's completion could not transfer — the
 	// rows stay `stripe_transfer_id`-null and this sweep re-runs them through the same
 	// idempotency key, so the money an outage delayed is money still owed rather than
@@ -457,6 +471,9 @@ export const QUEUES = {
 	// alarm when a poll or fetch hits the exhaustion shape itself. See
 	// `connection-census.ts` for why the dedupe is in memory rather than in a table.
 	CONNECTION_CENSUS: "connection-census",
+	// The daily calm-day baseline beside the alarms: connection census and non-idle queue
+	// depths in one operational email. See services/operations-report.ts.
+	OPERATIONS_REPORT: "operations-report",
 	PURCHASE_TRANSFER_RETRY: "purchase-transfer-retry",
 	// Sample every component of the composed public status answer into the recorded
 	// history — the day tallies behind the status page's uptime bars and the transitions
@@ -559,25 +576,37 @@ export const JOB_OPTIONS: Record<string, SendOptions> = {
 	// matters.** A create that never lands is a listing nobody has; a delete that never lands
 	// is a listing advertising something its creator withdrew, which is the failure this whole
 	// design is shaped around. The work is one small write, so retrying costs nothing.
+	//
+	// Backoff doubles from a 30-second base up to a 5-minute ceiling, so ten retries span
+	// roughly forty minutes of continuous PDS failure instead of burning eight tries in eight
+	// flat minutes and dropping the record during a short outage. `expireInMinutes` bounds one
+	// running attempt (pg-boss only expires `active` jobs), never the retry window.
 	[QUEUES.SYNC_WORK_LISTING]: {
-		retryLimit: 8,
-		retryDelay: 60,
+		retryLimit: 10,
+		retryDelay: 30,
+		retryBackoff: true,
+		retryDelayMax: 300,
 		expireInMinutes: 10,
 	},
 	// The same budget as a Work's listing, for the same reason: one small write, and a delete
 	// that never lands is a record advertising something its owner took down.
 	[QUEUES.SYNC_ATPROTO_RECORD]: {
-		retryLimit: 8,
-		retryDelay: 60,
+		retryLimit: 10,
+		retryDelay: 30,
+		retryBackoff: true,
+		retryDelayMax: 300,
 		expireInMinutes: 10,
 	},
 	// ⚠️ **The most generous budget of the three, because nothing else will ever catch this
 	// one.** A sync that never runs is found again by the reconciling sweep, which re-reads the
 	// row and re-decides; this job's row is gone, so the sweep has nothing to find it by. If the
-	// retries run out the record stays on the network permanently.
+	// retries run out the record stays on the network permanently. Backoff capped at 15 minutes
+	// lets sixteen tries ride out roughly three hours of an unreachable repository server.
 	[QUEUES.REMOVE_ATPROTO_RECORD]: {
-		retryLimit: 12,
-		retryDelay: 120,
+		retryLimit: 16,
+		retryDelay: 30,
+		retryBackoff: true,
+		retryDelayMax: 900,
 		expireInMinutes: 10,
 	},
 	[QUEUES.DISTRIBUTE_POOL]: {
@@ -642,6 +671,13 @@ export const JOB_OPTIONS: Record<string, SendOptions> = {
 		retryDelay: 300,
 		expireInMinutes: 30,
 	},
+	[QUEUES.PENDING_CHECKOUT_SWEEP]: {
+		// The sweep is its own retry — the next daily run re-reads what is still pending —
+		// and a retry only saves a day of latency on a row that is already stale.
+		retryLimit: 1,
+		retryDelay: 300,
+		expireInMinutes: 30,
+	},
 	[QUEUES.PURCHASE_TRANSFER_RETRY]: {
 		// The sweep is its own retry: every run re-derives the whole owed worklist, so a
 		// failed job costs fifteen minutes of latency rather than a lost share. Small
@@ -672,6 +708,16 @@ export const JOB_OPTIONS: Record<string, SendOptions> = {
 	[QUEUES.DEADLINE_REMINDERS]: {
 		retryLimit: 2,
 		expireInMinutes: 30,
+	},
+	// The handler paces one recipient every 600 ms, so the 5,000-recipient cap is about fifty
+	// minutes; three hours leaves room for a slow provider and a re-delivery. The heartbeat is
+	// what notices a worker that died mid-send, and the per-recipient ledger latch makes the
+	// re-delivery safe rather than a second mail.
+	[QUEUES.BULK_EMAIL]: {
+		retryLimit: 2,
+		retryDelay: 60,
+		expireInMinutes: 180,
+		heartbeatSeconds: 60,
 	},
 };
 
@@ -806,10 +852,12 @@ export const CRON_SCHEDULES: ReadonlyArray<
 	// See the queue comment for why hourly rather than daily: the remedy it protects expires
 	// in 72 hours.
 	[QUEUES.WATCH_IDENTITIES, "23 * * * *"],
-	// 4:20 AM daily, off the hour and after the night's other sweeps. A disagreement between a
-	// Work and its listing is not urgent by the minute — the per-event enqueue already covers
-	// the ordinary case — but it must not go unnoticed for a week.
-	[QUEUES.RECONCILE_LISTINGS, "20 4 * * *"],
+	// Every 15 minutes at :04, :19, :34 and :49, off the shared quarter-hour marks. Per-event
+	// enqueues and their backoff retries carry the ordinary case; this sweep catches what they
+	// cannot — retries exhausted during a longer PDS outage, a swallowed enqueue, or a SQL-side
+	// change — and catches it for granted brought identities as well as hosted ones. On a
+	// healthy network it is a handful of LIMIT 500 reads that find nothing.
+	[QUEUES.RECONCILE_LISTINGS, "4,19,34,49 * * * *"],
 	[QUEUES.PRUNE_ATTENTION, "0 3 * * *"],
 	// 3:45 AM daily. No ordering dependency — traffic pays nobody, so it cannot
 	// strand earnings the way prune-attention would have run ahead of distribute-pool
@@ -869,6 +917,9 @@ export const CRON_SCHEDULES: ReadonlyArray<
 	// 7:15 AM daily, after the prefix sweep — the same family (storage nobody can
 	// reach and nobody is billed against by a client), just later off-hours.
 	[QUEUES.UPLOAD_SESSION_SWEEP, "15 7 * * *"],
+	// 7:25 AM daily, after the upload-session sweep. Stale pending checkouts are at least
+	// a day old before this touches them, so a few minutes' cadence drift changes nothing.
+	[QUEUES.PENDING_CHECKOUT_SWEEP, "25 7 * * *"],
 	// Every fifteen minutes: an owed purchase share is a creator's earned money sitting
 	// on the platform balance, which is the posture the split decision keeps to seconds —
 	// so the retry cadence is minutes, not the small hours. The scan is one query on an
@@ -890,4 +941,7 @@ export const CRON_SCHEDULES: ReadonlyArray<
 	// failure. The read is one cheap query pair, and the alarm's day budget already bounds
 	// what repetition costs.
 	[QUEUES.CONNECTION_CENSUS, "*/15 * * * *"],
+	// 6:00 AM daily, after the night's money and sweep jobs have settled, so the recurring
+	// reading catches any backlog they left. See services/operations-report.ts.
+	[QUEUES.OPERATIONS_REPORT, "0 6 * * *"],
 ] as const;

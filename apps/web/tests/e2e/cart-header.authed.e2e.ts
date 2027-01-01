@@ -175,7 +175,7 @@ test.beforeAll(async ({ browser }) => {
 
 	await sweep();
 
-	// Create and price the Work directly through the API — the Studio's access editor is
+	// Create and price the Work directly through the API — the creator side's access editor is
 	// another surface's business (`cart-checkout-flow.authed.e2e.ts` carries the full
 	// reasoning for the shape: software type, released, priced, credited, payout-ready
 	// creator — the fixture carries that).
@@ -205,7 +205,7 @@ test.beforeAll(async ({ browser }) => {
 			// Release refuses a Work whose rating matrix is incomplete
 			// (`maturity_undeclared`), so the matrix is answered here — every row
 			// General, the same move `rowsRatedAs("general")` makes for the specs that
-			// go through the Studio's grid.
+			// go through the creator side's grid.
 			maturityRows: rowsRatedAs("general"),
 			access: [
 				{ threshold: 0, allow: false, price: "0" },
@@ -258,7 +258,7 @@ test("the header's cart badge counts what the cart holds and drops when the serv
 	// 🚨 **A tab coming back into view re-reads the server** — no reload. The count must
 	// not wait for a full page load to notice a cart that changed elsewhere.
 	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-	const link = header(page).getByRole("link", { name: /Cart \(1 item\)/ });
+	const link = header(page).getByRole("link", { name: /Cart 1 item/ });
 	await expect(link, "the cart count did not appear in the header").toBeVisible();
 	await expect(link).toHaveAttribute("href", "/cart");
 	// The count badge is the load-bearing part — the link alone says a cart exists, not
@@ -311,7 +311,7 @@ test("the cart link reaches the cart page and shows the seeded item", async ({ b
 	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
 	await header(page)
-		.getByRole("link", { name: /Cart \(1 item\)/ })
+		.getByRole("link", { name: /Cart 1 item/ })
 		.click();
 	await expect(page).toHaveURL("/cart");
 	// The item the seed put on the server is what the page reads — a count from a
@@ -332,7 +332,7 @@ test("the header cart is the one door on a phone", async ({ browser }) => {
 	// The header link is visible and is the only Cart link on the page — the sidebar row
 	// that used to share this job is gone, and this is the width where losing it would
 	// have stranded a buyer.
-	const link = header(page).getByRole("link", { name: /Cart \(1 item\)/ });
+	const link = header(page).getByRole("link", { name: /Cart 1 item/ });
 	await expect(link).toBeVisible();
 	await expect(page.getByRole("link", { name: /Cart/ })).toHaveCount(1);
 	await link.click();

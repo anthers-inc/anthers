@@ -139,7 +139,7 @@ export default function StickerChooser({
 			)}
 			<details
 				ref={detailsRef}
-				className="dropdown dropdown-end"
+				className="group dropdown dropdown-end"
 				onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}
 			>
 				<summary
@@ -149,7 +149,7 @@ export default function StickerChooser({
 					<PlusIcon className="size-4" aria-hidden />
 					Sticker
 				</summary>
-				<div className="dropdown-content z-20 mt-2 w-60 rounded-box border border-base-300 bg-base-100 p-2 shadow-lg">
+				<div className="dropdown-content z-20 mt-2 w-60 origin-top rounded-box border border-base-300 bg-base-100 p-2 shadow-lg group-open:animate-menu-in">
 					{CURRENT_BATCH.art.map((art: StickerArt) => {
 						// `null` while the allowance is loading, so rows stay enabled and the server
 						// stays the authority — the counts are orientation for the giver, not the gate.

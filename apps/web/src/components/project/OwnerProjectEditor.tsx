@@ -5,8 +5,8 @@
  * creator and any user see the SAME page, and the creator's edit controls live inline in
  * the very places the user sees the result.
  *
- * ⭐ **The Studio ends at the Projects list.** Editing one Project happens on its page,
- * which is a place users can see; what a user never sees is the studio edit route, which
+ * ⭐ **The creator side ends at the Projects list.** Editing one Project happens on its page,
+ * which is a place users can see; what a user never sees is the creator-side edit route, which
  * folds away to a redirect, and the editable shelves below — working lists, the same
  * exemption a Work's media manager carries.
  *
@@ -25,6 +25,7 @@ import type { ImageCrop } from "@anthers/shared/image-frame";
 import ProjectPosts from "@anthers/web-shared/content/ProjectPosts";
 import ProjectWorks from "@anthers/web-shared/content/ProjectWorks";
 import { RecordLinkButton } from "@anthers/web-shared/content/RecordLink";
+import { creatorUrl } from "@anthers/web-shared/creator";
 import ComboAvatar from "@anthers/web-shared/creator/ComboAvatar";
 import { usePayoutsReady } from "@anthers/web-shared/payouts";
 import {
@@ -32,11 +33,11 @@ import {
 	keyToPreview,
 	uploadImageSource,
 } from "@anthers/web-shared/post/mediaUpload";
+import ProseMarkdown from "@anthers/web-shared/post/ProseMarkdown";
 import ProjectCollaboratorsPanel from "@anthers/web-shared/project/ProjectCollaboratorsPanel";
 import { publishingPermissionMissing, usePublishingState } from "@anthers/web-shared/publishing";
 import { Link, useNavigate } from "@anthers/web-shared/router";
 import { client } from "@anthers/web-shared/rpc";
-import { studioUrl } from "@anthers/web-shared/studio";
 import type { Project, ProjectChild } from "@anthers/web-shared/types";
 import ImageEditMenu from "@anthers/web-shared/ui/ImageEditMenu";
 import ImageFrameModal from "@anthers/web-shared/ui/ImageFrameModal";
@@ -44,8 +45,6 @@ import Modal from "@anthers/web-shared/ui/Modal";
 import { hasSeveralOwners, ownerNames } from "@anthers/web-shared/work-owners";
 import { PhotoIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useEffect, useRef, useState } from "react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { InlineField } from "../work/Editing";
 import ProjectBreadcrumb from "./ProjectBreadcrumb";
 import ProjectChildren from "./ProjectChildren";
@@ -414,7 +413,7 @@ export default function OwnerProjectEditor({
 					renderRead={() =>
 						project.description ? (
 							<div className="prose prose-sm max-w-none">
-								<Markdown remarkPlugins={[remarkGfm]}>{project.description}</Markdown>
+								<ProseMarkdown markdown={project.description} />
 							</div>
 						) : (
 							<p className="text-sm text-base-content/40">No description yet.</p>
@@ -502,8 +501,8 @@ export default function OwnerProjectEditor({
 							{permissionMissing === true && (
 								<p className="text-xs text-warning">
 									Give Anthers permission to publish in{" "}
-									<Link to={studioUrl("/settings")} className="link">
-										Studio settings
+									<Link to={creatorUrl("/settings")} className="link">
+										Creator Settings
 									</Link>{" "}
 									before publishing, since a project is written into your own repository. You can
 									keep building the project as a draft until then.
@@ -512,8 +511,8 @@ export default function OwnerProjectEditor({
 							{payoutsReady === false && (
 								<p className="text-xs text-warning">
 									Set up payouts in{" "}
-									<Link to={studioUrl("/payments")} className="link">
-										the Studio's Payments tab
+									<Link to={creatorUrl("/payments")} className="link">
+										Creator Payments
 									</Link>{" "}
 									before publishing. You can keep building the project as a draft until then.
 								</p>
@@ -652,7 +651,7 @@ export default function OwnerProjectEditor({
 				<ProjectCollaboratorsPanel
 					projectSlug={project.slug}
 					projectTitle={project.title}
-					onLeft={() => navigate(studioUrl("/projects"))}
+					onLeft={() => navigate(creatorUrl("/projects"))}
 				/>
 			</div>
 

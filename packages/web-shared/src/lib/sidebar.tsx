@@ -9,6 +9,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useMediaQuery } from "./media-query";
 import { useLocation } from "./router";
 
 /**
@@ -22,11 +23,23 @@ import { useLocation } from "./router";
  * this sidebar carries the same breakpoint in its classes, and `sidebar-phone.authed.e2e.ts`
  * is the guard.
  */
-const SIDEBAR_BESIDE_QUERY = "(min-width: 48rem)";
+export const SIDEBAR_BESIDE_QUERY = "(min-width: 48rem)";
 
 /** No window to measure: assume the wide layout, which is the one the sidebar is designed as. */
 const sidebarFitsBeside = () =>
-	typeof window === "undefined" || window.matchMedia(SIDEBAR_BESIDE_QUERY).matches;
+	typeof window === "undefined" ||
+	typeof window.matchMedia !== "function" ||
+	window.matchMedia(SIDEBAR_BESIDE_QUERY).matches;
+
+/**
+ * Whether the sidebar sits beside the page right now (Tailwind's `md` and up), as live
+ * state. The layout uses it to choose ONE toggle — in the top bar on a phone, on the
+ * sidebar's edge on a desktop — and the checklists use it to start collapsed where a card
+ * would cover the page.
+ */
+export function useSidebarBeside(): boolean {
+	return useMediaQuery(SIDEBAR_BESIDE_QUERY, true);
+}
 
 interface SidebarContextValue {
 	/** Whether the sidebar drawer is open */

@@ -39,7 +39,7 @@ const PAGES: Record<string, PageMeta> = {
 	"/for-creators": {
 		title: "For Creators",
 		description:
-			"Publish games, videos, music, and writing under one identity, with no platform cut on what your audience gives you.",
+			"Publish games, videos, music, writing, comics, software, and more under one identity, with no platform cut on what your audience gives you.",
 	},
 	"/compare/itch-io": {
 		title: "Compared to itch.io",
@@ -74,16 +74,6 @@ const PAGES: Record<string, PageMeta> = {
 	"/copyright": {
 		title: "Copyright & DMCA",
 		description: "How to report copyright infringement on Anthers, and what happens next.",
-	},
-	"/resources": {
-		title: "Resources",
-		description:
-			"The arithmetic behind Anthers, in the open: what a user's money does, what a creator keeps, and where the organization's share goes.",
-	},
-	"/resources/pay-comparison": {
-		title: "How Our Pay Compares",
-		description:
-			"What reaches a creator on Anthers compared with YouTube, Spotify, Steam, Bandcamp, Patreon, and Substack, on the current numbers.",
 	},
 	"/resources/creator-financials": {
 		title: "Your Financials on Anthers",

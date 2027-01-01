@@ -510,6 +510,7 @@ function rewriteVersionMedia(
 	if (media.kind === "set") return { ...media, files: media.files.map(mapFile) };
 	return {
 		...media,
+		...(media.source ? { source: mapFile(media.source) } : {}),
 		assets: media.assets.map(mapFile),
 		webBuilds: media.webBuilds.map((build) => ({
 			...build,

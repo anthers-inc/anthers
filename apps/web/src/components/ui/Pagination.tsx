@@ -21,26 +21,28 @@ export default function Pagination({
 	if (totalPages <= 1) return null;
 
 	return (
-		<div className="flex items-center justify-center gap-4 mt-8">
-			<button
-				type="button"
-				className="btn btn-sm btn-outline"
-				disabled={!previous}
-				onClick={() => onPageChange(currentPage - 1)}
-			>
-				Previous
-			</button>
-			<span className="text-sm text-base-content/70">
-				Page {currentPage} of {totalPages}
-			</span>
-			<button
-				type="button"
-				className="btn btn-sm btn-outline"
-				disabled={!next}
-				onClick={() => onPageChange(currentPage + 1)}
-			>
-				Next
-			</button>
-		</div>
+		<nav aria-label="Pagination" className="mt-8 flex justify-center">
+			<div className="join">
+				<button
+					type="button"
+					className="btn btn-sm join-item"
+					disabled={!previous}
+					onClick={() => onPageChange(currentPage - 1)}
+				>
+					Previous
+				</button>
+				<span className="join-item flex items-center border border-base-300 bg-base-100 px-4 text-sm text-base-content/70">
+					Page {currentPage} of {totalPages}
+				</span>
+				<button
+					type="button"
+					className="btn btn-sm join-item"
+					disabled={!next}
+					onClick={() => onPageChange(currentPage + 1)}
+				>
+					Next
+				</button>
+			</div>
+		</nav>
 	);
 }

@@ -319,7 +319,13 @@ export default function ProjectWorks({ projectSlug }: { projectSlug: string }) {
 							</span>
 							<div className="h-12 w-16 shrink-0 overflow-hidden rounded bg-base-200 flex items-center justify-center">
 								{preview ? (
-									<img src={preview} alt="" className="h-full w-full object-cover" />
+									<img
+										loading="lazy"
+										decoding="async"
+										src={preview}
+										alt=""
+										className="h-full w-full object-cover"
+									/>
 								) : (
 									<TypeIcon type={work.type} className="w-5 h-5 text-base-content/30" />
 								)}

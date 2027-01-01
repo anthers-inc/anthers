@@ -33,6 +33,7 @@ import {
 	badgeCharges,
 	charitableLedger,
 	creatorNettings,
+	errorEvents,
 	purchaseReceipts,
 	purchases,
 	users,
@@ -42,7 +43,7 @@ import { currentCycleKey } from "@anthers/shared/billing-cycle";
 import { REFUND_AUTO_CAP, REFUND_CAP_WINDOW_MONTHS } from "@anthers/shared/constants";
 import { calculateFees } from "@anthers/shared/fees";
 import Decimal from "decimal.js";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, like, or, sql } from "drizzle-orm";
 import Stripe from "stripe";
 import app from "../index";
 import { getStripe, setStripeClient } from "../lib/stripe";
@@ -86,11 +87,18 @@ let refundList: Stripe.ApiList<Stripe.Refund>;
 function refundObjects(
 	refundId?: string,
 	transferReversal?: string,
+	amountCents?: number,
 ): Stripe.ApiList<Stripe.Refund> {
 	return {
 		object: "list",
 		data: refundId
-			? [{ id: refundId, source_transfer_reversal: transferReversal ?? null } as Stripe.Refund]
+			? [
+					{
+						id: refundId,
+						source_transfer_reversal: transferReversal ?? null,
+						...(amountCents === undefined ? {} : { amount: amountCents }),
+					} as Stripe.Refund,
+				]
 			: [],
 		has_more: false,
 		url: "/v1/refunds",
@@ -354,6 +362,9 @@ afterAll(async () => {
 	await db.execute(
 		sql`DELETE FROM users WHERE email IN (${sql.join([sql`${`${creatorName}@example.com`}`, sql`${`${buyerName}@example.com`}`, sql`${`${otherName}@example.com`}`], sql`, `)})`,
 	);
+	// The deliberate ledger failure is answered with a 500, which the app's onError
+	// captures as an `error_events` row keyed by a unique fingerprint.
+	await db.delete(errorEvents).where(like(errorEvents.message, "%Refund shortfall%"));
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -497,6 +508,62 @@ describe("A cart refunds one item at a time", () => {
 		// The long-tested path for the common case: no `amount` means the whole charge,
 		// and there is no reason to move it onto the cart's arithmetic for symmetry.
 		expect(params.amount).toBeUndefined();
+	});
+
+	it("returns a physical item's shipping with its goods and tax", async () => {
+		// A good's shipping sits beside `amount` and is part of what the buyer paid for
+		// that line — and of the creator earnings the clawback reverses. A cart refund that
+		// named only goods + tax returned the mug and kept the postage.
+		const intent = `pi_cart_${uid()}`;
+		const [physical] = await db
+			.insert(purchases)
+			.values({
+				buyerId,
+				workId: await makeWork(`Physical cart item ${uid()}`),
+				creatorId,
+				workTitle: "A mug",
+				workType: "physical",
+				workPublicId: null,
+				type: "physical",
+				amount: "18.00",
+				processingFee: "1.34",
+				salesTax: "2.11",
+				shippingAmount: "6.50",
+				quantity: 1,
+				options: [],
+				creatorEarnings: "23.16",
+				stripePaymentIntentId: intent,
+				stripeTransferId: `tr_${uid()}`,
+				status: "completed",
+			})
+			.returning();
+		await db.insert(purchases).values({
+			buyerId,
+			workId: await makeWork(`Sibling cart item ${uid()}`),
+			creatorId,
+			workTitle: "A sibling",
+			workType: "audio",
+			workPublicId: null,
+			type: "digital",
+			amount: "5.00",
+			processingFee: "0.45",
+			salesTax: "0.31",
+			creatorEarnings: "4.55",
+			stripePaymentIntentId: intent,
+			stripeTransferId: `tr_${uid()}`,
+			status: "completed",
+		});
+
+		const res = await refundAs(buyerCookie, physical.id);
+		expect(res.status).toBe(200);
+		const params = fake.lastCall("refunds.create")?.args[0] as Stripe.RefundCreateParams;
+		// Goods $18.00 + shipping $6.50 + tax $2.11 — everything the buyer paid for the line.
+		expect(params.amount).toBe(2661);
+		const body = (await res.json()) as { amount?: string };
+		expect(body.amount).toBe("26.61");
+		// And the creator's share reversed is their full recorded earnings, shipping included.
+		const reversal = fake.lastCall("transfers.createReversal");
+		expect((reversal?.args[1] as { amount?: number }).amount).toBe(2316);
 	});
 });
 
@@ -904,6 +971,81 @@ describe("charge.refunded — the refund that didn't come through our route", ()
 		expect(await ledgerFor(purchase.id)).toHaveLength(0);
 	});
 
+	it("settles the one item a partial dashboard refund covers, on a cart", async () => {
+		// A dashboard operator refunds ONE item's full amount on a cart charge: the event
+		// arrives with `refunded: false`, and the whole branch used to skip it — money back
+		// for that item, its row still `completed`, the buyer keeping access to it. The
+		// refund's own amount names the item when it equals exactly one row's buyer total.
+		const intent = `pi_cart_${uid()}`;
+		const firstTransfer = `tr_${uid()}`;
+		const secondTransfer = `tr_${uid()}`;
+		const [first] = await db
+			.insert(purchases)
+			.values({
+				buyerId,
+				workId: await makeWork(`Partial A ${uid()}`),
+				creatorId,
+				workTitle: "Partial item A",
+				workType: "audio",
+				workPublicId: null,
+				type: "digital",
+				amount: "5.00",
+				processingFee: "0.45",
+				salesTax: "0.31",
+				creatorEarnings: "4.55",
+				stripePaymentIntentId: intent,
+				stripeTransferId: firstTransfer,
+				status: "completed",
+			})
+			.returning();
+		const [second] = await db
+			.insert(purchases)
+			.values({
+				buyerId,
+				workId: await makeWork(`Partial B ${uid()}`),
+				creatorId,
+				workTitle: "Partial item B",
+				workType: "audio",
+				workPublicId: null,
+				type: "digital",
+				amount: "7.00",
+				processingFee: "0.50",
+				salesTax: "0.43",
+				creatorEarnings: "6.50",
+				stripePaymentIntentId: intent,
+				stripeTransferId: secondTransfer,
+				status: "completed",
+			})
+			.returning();
+
+		const refundId = `re_${uid()}`;
+		// 5.00 goods + 0.31 tax = 5.31, exactly the first row's buyer total.
+		fake.setRefundList(refundObjects(refundId, undefined, 531));
+		const event = stripeEvent(
+			"charge.refunded",
+			charge({ intent, refunded: false, noRefundsList: true }),
+		);
+		expect((await sendWebhook(event)).status).toBe(200);
+
+		const refunded = await reload(first.id);
+		expect(refunded.status).toBe("refunded");
+		expect(refunded.stripeRefundId).toBe(refundId);
+		expect(refunded.refundInitiator).toBe("platform");
+		// The sibling keeps its access and its money.
+		expect((await reload(second.id)).status).toBe("completed");
+		expect(await ledgerFor(second.id)).toHaveLength(0);
+		// The refunded item's creator share was clawed back and its shortfall booked.
+		const reversal = fake.lastCall("transfers.createReversal");
+		expect(reversal?.args[0]).toBe(firstTransfer);
+		expect((reversal?.args[1] as { amount?: number }).amount).toBe(455);
+		expect(await ledgerFor(first.id)).toHaveLength(1);
+
+		// A redelivered event is a no-op — the row's refund id latches.
+		await sendWebhook(event);
+		expect(await ledgerFor(first.id)).toHaveLength(1);
+		expect(fake.callsTo("transfers.createReversal")).toHaveLength(1);
+	});
+
 	it("is a no-op for the refund our own route just made", async () => {
 		const purchase = await completedPurchase({ downloadedAt: new Date() });
 		await refundAs(buyerCookie, purchase.id);
@@ -989,6 +1131,82 @@ describe("charge.refunded — the refund that didn't come through our route", ()
 		expect(nettings[0].stripeRefundId).toBe(refundId);
 		// The netting's amount is the row's own earnings, never the whole charge.
 		expect(nettings[0].amount).toBe(fees.creatorEarnings.toFixed(2));
+	});
+
+	it("🚨 rolls back a failed settlement and writes netting and ledger on redelivery", async () => {
+		const purchase = await completedPurchase({ downloadedAt: new Date() });
+		const refundId = `re_${uid()}`;
+		fake.setRefundList(refundObjects(refundId));
+		// A paid-out creator so the settlement also owes a netting row, not only the shortfall.
+		fake.failures["transfers.createReversal"] = new Error("balance_insufficient: cannot reverse");
+
+		// Make only this purchase's charitable-ledger insert fail, after the status flip
+		// and the netting write would have run.
+		const fn = `refund_fail_ledger_${uid()}`;
+		await db.execute(
+			sql.raw(
+				`CREATE FUNCTION ${fn}() RETURNS trigger AS $$ BEGIN IF NEW.purchase_id = ${purchase.id} THEN RAISE EXCEPTION 'simulated ledger failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`,
+			),
+		);
+		await db.execute(
+			sql.raw(
+				`CREATE TRIGGER ${fn} BEFORE INSERT ON charitable_ledger FOR EACH ROW EXECUTE FUNCTION ${fn}()`,
+			),
+		);
+		let triggerDropped = false;
+		try {
+			const failed = await sendWebhook(
+				stripeEvent(
+					"charge.refunded",
+					charge({
+						intent: purchase.stripePaymentIntentId,
+						refunded: true,
+						noRefundsList: true,
+					}),
+				),
+			);
+			expect(failed.status).toBe(500);
+
+			// The latch, netting row and ledger row are one transaction, so the failure
+			// leaves none of them behind and the row stays refundable.
+			expect((await reload(purchase.id)).status).toBe("completed");
+			expect(await nettingFor(purchase.id)).toHaveLength(0);
+			expect(await ledgerFor(purchase.id)).toHaveLength(0);
+
+			await db.execute(sql.raw(`DROP TRIGGER ${fn} ON charitable_ledger`));
+			triggerDropped = true;
+
+			// Stripe's redelivery runs the whole settlement again and writes both records.
+			const retried = await sendWebhook(
+				stripeEvent(
+					"charge.refunded",
+					charge({
+						intent: purchase.stripePaymentIntentId,
+						refunded: true,
+						noRefundsList: true,
+					}),
+				),
+			);
+			expect(retried.status).toBe(200);
+		} finally {
+			if (!triggerDropped) {
+				await db.execute(sql.raw(`DROP TRIGGER IF EXISTS ${fn} ON charitable_ledger`));
+			}
+			await db.execute(sql.raw(`DROP FUNCTION IF EXISTS ${fn}()`));
+		}
+
+		const row = await reload(purchase.id);
+		expect(row.status).toBe("refunded");
+		expect(row.stripeRefundId).toBe(refundId);
+		const nettings = await nettingFor(purchase.id);
+		expect(nettings).toHaveLength(1);
+		expect(nettings[0].stripeRefundId).toBe(refundId);
+		expect(nettings[0].amount).toBe(fees.creatorEarnings.toFixed(2));
+		const ledger = await ledgerFor(purchase.id);
+		expect(ledger).toHaveLength(1);
+		expect(new Decimal(ledger[0].amount).toFixed(2)).toBe(
+			new Decimal(fees.processingFee).negated().toFixed(2),
+		);
 	});
 });
 

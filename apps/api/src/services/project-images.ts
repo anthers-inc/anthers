@@ -5,9 +5,14 @@
  * Every other Project image is minted under `projects/{projectId}/` by the upload door. The
  * one exception is the create form, which uploads its thumbnail before the Project row
  * exists and so has nowhere to name — its two objects land under `creators/{userId}/`.
- * This adopts them at creation: copy each object to its Project-scoped key, rewrite the row,
- * and only then delete the uploader's copy, so a storage hiccup loses neither the image nor
- * the Project.
+ * This adopts them at creation: copy each object to its Project-scoped key, rewrite the row
+ * to that image's **address** rather than its bare key, and only then delete the uploader's
+ * copy, so a storage hiccup loses neither the image nor the Project.
+ *
+ * 🚨 **The row holds the URL `storage.getUrl` builds, not the key.** The Project page, the
+ * Library card and the Music Player lens render `projects.thumbnail` directly as an `<img
+ * src>`; a bare key is a relative path the browser resolves against the Project's own page,
+ * which renders as a broken image.
  *
  * ⚠️ **The row rewrite and the copy are not one transaction**, and the order is deliberate.
  * A failure after the copy but before the rewrite leaves both objects and the old reference,
@@ -46,7 +51,7 @@ export async function adoptProjectImagesAtCreation(project: ProjectRow): Promise
 			const bytes = await storage.read(key);
 			if (!bytes) continue;
 			await storage.upload(next, Buffer.from(bytes), "image/webp", aclForKey(next));
-			updates[field] = next;
+			updates[field] = await storage.getUrl(next);
 			copied.push(key);
 		} catch (error) {
 			console.error(`[project-images] could not adopt ${key} for Project ${project.id}:`, error);

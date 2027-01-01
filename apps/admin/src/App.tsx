@@ -20,6 +20,7 @@ import Infrastructure from "./pages/Infrastructure";
 import EmailLibrary from "./pages/infrastructure/EmailLibrary";
 import FailedMail from "./pages/infrastructure/FailedMail";
 import IssueReports from "./pages/infrastructure/IssueReports";
+import SendOneOffEmail from "./pages/infrastructure/SendOneOffEmail";
 import AbuseReports from "./pages/legal/AbuseReports";
 import Dmca from "./pages/legal/Dmca";
 import LegalHolds from "./pages/legal/LegalHolds";
@@ -27,6 +28,7 @@ import Quarantine from "./pages/legal/Quarantine";
 import RightsRequests from "./pages/legal/RightsRequests";
 import BadgeBlocklist from "./pages/moderation/BadgeBlocklist";
 import ModerationQueue from "./pages/moderation/ModerationQueue";
+import NotPublishedAppeals from "./pages/moderation/NotPublishedAppeals";
 import People from "./pages/moderation/People";
 import RatingAppeals from "./pages/moderation/RatingAppeals";
 import SignIn from "./pages/SignIn";
@@ -54,12 +56,14 @@ export default function App() {
 				<Route path="moderation" element={<ModerationQueue />} />
 				<Route path="moderation/noun-blocklist" element={<BadgeBlocklist />} />
 				<Route path="moderation/appeals" element={<RatingAppeals />} />
+				<Route path="moderation/not-published-appeals" element={<NotPublishedAppeals />} />
 				<Route path="moderation/people" element={<People />} />
 				<Route path="moderation/people/:id" element={<People />} />
 				<Route path="infrastructure" element={<Infrastructure />} />
 				<Route path="infrastructure/atproto" element={<AtProtoRecords />} />
 				<Route path="infrastructure/failed-mail" element={<FailedMail />} />
 				<Route path="infrastructure/email-library" element={<EmailLibrary />} />
+				<Route path="infrastructure/email-library/compose" element={<SendOneOffEmail />} />
 				<Route path="issues" element={<IssueReports />} />
 				<Route path="books/sales-tax" element={<SalesTaxWorksheet />} />
 				<Route path="books/sales-tax-forecast" element={<SalesTaxForecast />} />

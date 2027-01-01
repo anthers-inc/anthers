@@ -377,6 +377,27 @@ describe("GET /api/admin/disputes — the flags", () => {
 		expect(row?.buyer?.id).toBe(creatorId);
 		expect(row?.creator?.id).toBe(creatorId);
 	});
+
+	it("flags an early fraud warning entry as fraud-warning, beside the dispute flags", async () => {
+		// A warning above the automatic refund line lands on this list as a
+		// `warning_early_fraud` row for a person to decide. It carries its own flag and
+		// stays radar rather than a dispute that landed, so the open count skips it.
+		const p = await purchase({ buyer: otherBuyerId });
+		const warning = await dispute({
+			purchaseId: p.id,
+			userId: otherBuyerId,
+			status: "warning_early_fraud",
+			evidenceDueBy: null,
+		});
+		const body = await disputesList();
+		const row = body.items.find((i) => i.id === warning.id);
+		expect(row).toBeDefined();
+		expect(row?.kind).toBe("purchase");
+		expect(row?.flags).toContain("fraud-warning");
+		expect(body.standing.openCount).toBe(
+			body.items.filter((i) => i.outcome === null && !i.status.startsWith("warning_")).length,
+		);
+	});
 });
 
 describe("the evidence deadline", () => {

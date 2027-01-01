@@ -101,6 +101,7 @@ const CENTS = (d: Decimal) => d.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
 
 type Purchase = typeof purchases.$inferSelect;
 type Dispute = typeof disputes.$inferSelect;
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** The kind of a compensating credit row — `creator_credits.kind`'s netting-reversal value. */
 export const NETTING_REVERSAL_KIND = "netting_reversal";
@@ -139,33 +140,55 @@ export async function openNettingFor(creatorId: number) {
  * Write a netting row for a purchase dispute — the chargeback path.
  *
  * Called by the webhook's `charge.dispute.created` branch after `recordDisputeCreated`,
- * with the dispute row and the purchase row it landed on. The netting amount is each
- * owner's share of the sale that has now been undone — the purchase row's own
- * `creatorEarnings` on a solo Work, or the frozen `purchase_splits` slice on a Collab
- * Work — never the buyer's full charge, never the tax, never the platform's share.
+ * with the dispute row and **every** purchase row the disputed charge carried. A basket
+ * puts several purchases on one PaymentIntent and the chargeback takes the whole charge,
+ * so every item's shares were paid out at completion and every item's shares are
+ * unrecovered — netting one row's purchase would leave the other creators paid for a sale
+ * that no longer exists.
  *
- * Idempotent on (dispute, creator): the `uq_creator_nettings_dispute` unique is the
- * mechanism, so a redelivered event finds the row and changes nothing — the same shape as
- * the dispute insert itself, and the grain a co-owned Work needs. A dispute with no
- * purchase behind it has no share to net, and a share whose owner deleted their account
- * has nobody to recover from: both no-op, because a netting row with no creator would be
- * a receivable nobody can ever read.
+ * The netting amount is each owner's share of the sale that has now been undone — the
+ * purchase row's own `creatorEarnings` on a solo Work, or the frozen `purchase_splits`
+ * slice on a Collab Work — never the buyer's full charge, never the tax, never the
+ * platform's share. One row per creator, **summed across the charge's purchases**: a
+ * creator with two Works in one basket has both shares recovered by the same row, because
+ * the ledger's identity for a dispute is (dispute, creator) (`uq_creator_nettings_dispute`).
+ *
+ * Idempotent on (dispute, creator): the unique is the mechanism, so a redelivered event
+ * finds the row and changes nothing — the same shape as the dispute insert itself, and the
+ * grain a co-owned Work needs. A dispute with no purchase behind it has no share to net,
+ * and a share whose owner deleted their account has nobody to recover from: both no-op,
+ * because a netting row with no creator would be a receivable nobody can ever read.
  */
 export async function recordNettingForDispute(
 	dispute: Dispute,
-	purchase: Purchase | null,
+	purchaseOrPurchases: Purchase | readonly Purchase[] | null,
 	now: Date,
 ): Promise<void> {
-	if (!purchase) return;
-	const shares = await purchaseShares(purchase);
-	for (const share of shares) {
-		if (!share.amount.greaterThan(0)) continue;
+	const purchases =
+		purchaseOrPurchases == null
+			? []
+			: Array.isArray(purchaseOrPurchases)
+				? purchaseOrPurchases
+				: [purchaseOrPurchases];
+	if (purchases.length === 0) return;
+
+	const byCreator = new Map<number, Decimal>();
+	for (const purchase of purchases) {
+		for (const share of await purchaseShares(purchase)) {
+			if (!share.amount.greaterThan(0)) continue;
+			byCreator.set(
+				share.creatorId,
+				(byCreator.get(share.creatorId) ?? new Decimal(0)).plus(share.amount),
+			);
+		}
+	}
+	for (const [creatorId, amount] of byCreator) {
 		await db
 			.insert(creatorNettings)
 			.values({
-				creatorId: share.creatorId,
+				creatorId,
 				disputeId: dispute.id,
-				amount: share.amount.toFixed(2),
+				amount: amount.toFixed(2),
 				openedAt: now,
 			})
 			.onConflictDoNothing({ target: [creatorNettings.disputeId, creatorNettings.creatorId] });
@@ -193,11 +216,12 @@ export async function recordNettingForRefund(
 	stripeRefundId: string | null | undefined,
 	now: Date,
 	share: { creatorId: number; amount: Decimal },
+	exec: typeof db | Tx = db,
 ): Promise<void> {
 	if (!stripeRefundId) return;
 	if (!share.amount.greaterThan(0)) return;
 
-	await db
+	await exec
 		.insert(creatorNettings)
 		.values({
 			creatorId: share.creatorId,

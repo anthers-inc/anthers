@@ -331,6 +331,20 @@ describe("Discovery's graph and ticker routes", () => {
 		);
 	});
 
+	it("returns the same entries in a different order for True Shuffle", async () => {
+		const straight = await feed(viewerCookie, "?scope=network&mix=straight");
+		const shuffled = await feed(viewerCookie, "?scope=network&mix=shuffle");
+
+		expect(shuffled.entries.map((entry) => entry.id).sort()).toEqual(
+			straight.entries.map((entry) => entry.id).sort(),
+		);
+		// A route that ignored the mix would return the straight order and pass the set
+		// check above. The chance a real shuffle reproduces it is negligible.
+		expect(shuffled.entries.map((entry) => entry.id)).not.toEqual(
+			straight.entries.map((entry) => entry.id),
+		);
+	});
+
 	it("keeps the network feed's own default order when no recipe names a mix", async () => {
 		const bare = await feed(viewerCookie, "?scope=network");
 		const straight = await feed(viewerCookie, "?scope=network&mix=straight");

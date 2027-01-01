@@ -17,7 +17,7 @@ import { useLocation } from "react-router-dom";
  * once worked for a signed-in user, which is why nobody spotted it: the failure is invisible
  * unless the outgoing page is long AND the incoming one is a different page. Found
  * 2026-08-17 landing on the project editor after creating a Project — the new page came up
- * scrolled 222px down with its `<h1>` at y=-40, tucked behind the sticky Studio header, so
+ * scrolled 222px down with its `<h1>` at y=-40, tucked behind the sticky creator-side header, so
  * the creator's confirmation that anything had happened was off-screen.
  *
  * The generalizable half: **a scroll reset is a claim about whichever element actually

@@ -4,7 +4,7 @@
  *
  * The suite exercises the properties the feature is for, not the UI: a Project is one row
  * with an owner set, an invitation is private until accepted, every owner can edit and add
- * their own Works but only remove themselves, the Project appears in each owner's Studio and
+ * their own Works but only remove themselves, the Project appears in each owner's Creator side and
  * profile, and the publisher role can be handed over without changing the Project or anyone's
  * ownership. The image namespace is the Project's own, so none of these moves a byte.
  */
@@ -15,11 +15,18 @@ import { and, eq, inArray } from "drizzle-orm";
 import app from "../index";
 import { deletionPreview, eraseAccount } from "../services/account-deletion.js";
 import { createAccount } from "./account-fixture";
-import { purgeAccountsCreatedHere } from "./cleanup";
+import { purgeAccountsCreatedHere, purgeHostedIdentityDids } from "./cleanup";
 import { DB_SETUP_TIMEOUT } from "./setup-timeouts.js";
 import { insertWork } from "./work-fixtures";
 
 purgeAccountsCreatedHere();
+
+/**
+ * The publisher erased below leaves its identity behind by design; the DIDs recorded here
+ * are what takes those hosted rows back once the account row is gone.
+ */
+const madeDids: string[] = [];
+afterAll(() => purgeHostedIdentityDids(madeDids));
 
 const ORIGIN = "http://localhost:3000";
 const RUN = crypto.randomUUID().slice(0, 8);
@@ -74,6 +81,7 @@ beforeAll(async () => {
 	publisher = await createAccount(`cp_pub_${RUN}`, { fields: { creatorMode: true } });
 	collaborator = await createAccount(`cp_col_${RUN}`, { fields: { creatorMode: true } });
 	outsider = await createAccount(`cp_out_${RUN}`, { fields: { creatorMode: true } });
+	madeDids.push(publisher.did, collaborator.did, outsider.did);
 }, DB_SETUP_TIMEOUT);
 
 afterAll(async () => {
@@ -297,6 +305,7 @@ describe("account deletion", () => {
 	it("hands a co-owned Project to its oldest co-owner instead of erasing it", async () => {
 		const leaver = await createAccount(`cp_del_pub_${RUN}`, { fields: { creatorMode: true } });
 		const keeper = await createAccount(`cp_del_col_${RUN}`, { fields: { creatorMode: true } });
+		madeDids.push(leaver.did, keeper.did);
 		const project = await createProject(leaver.cookie, `cp-delete-${RUN}`);
 		await db.insert(projectCollaborators).values({
 			projectId: project.id,

@@ -23,8 +23,9 @@
 // A locked Work reads as washed as well as blurred: the cover's picture keeps
 // its blur and loses half its color, and the card's own background behind the
 // body is desaturated with it, so the tile settles back beside its unlocked
-// neighbors at a glance. The text and chips keep their color — the card is
-// quieter, never unreadable.
+// neighbors at a glance. A coverless Work keeps its kind's poster under the same
+// wash, so a locked tile still reads as its kind rather than a gray block. The
+// text and chips keep their color — the card is quieter, never unreadable.
 //
 // A goods Work (physical) is never locked presentation while buyable — the
 // purchase gates receiving it, never seeing it — so its tile shows the art
@@ -43,7 +44,6 @@
 // every consumer is in this app; if a different package wants this shape, move
 // it to @anthers/web-shared then, not now.
 
-import { isListened } from "@anthers/shared/content";
 import { contentNoteLabel } from "@anthers/shared/content-rating";
 import { isDiscoveryReason } from "@anthers/shared/discovery";
 import { useAuth } from "@anthers/web-shared/auth";
@@ -55,7 +55,14 @@ import {
 } from "@anthers/web-shared/content-preferences";
 import ComboAvatar from "@anthers/web-shared/creator/ComboAvatar";
 import { FONTS } from "@anthers/web-shared/fonts";
-import { LockedCover, lockedByBadge, presentsAsLocked } from "@anthers/web-shared/post/unlock";
+import {
+	gateBadgeLabel,
+	gatedAtBadge,
+	LockedCover,
+	lockedAccessibleName,
+	lockedByBadge,
+	presentsAsLocked,
+} from "@anthers/web-shared/post/unlock";
 import { postUrl, workUrl } from "@anthers/web-shared/postUrl";
 import { creatorProjectUrl } from "@anthers/web-shared/profile";
 import { Link } from "@anthers/web-shared/router";
@@ -70,7 +77,6 @@ import { hasSeveralOwners, ownerNames } from "@anthers/web-shared/work-owners";
 import {
 	DocumentTextIcon,
 	LinkIcon,
-	PlayIcon,
 	RectangleStackIcon,
 	UserIcon,
 } from "@heroicons/react/24/solid";
@@ -185,7 +191,7 @@ function TypographicBand({ label, title }: { label: string; title: string | null
 	);
 }
 
-/** A thumbnail as the band, with a video platform's duration chip and hover play. */
+/** A thumbnail as the band, with a video platform's duration chip. */
 function CoverBand({
 	work,
 	src,
@@ -200,35 +206,27 @@ function CoverBand({
 	onDone: () => void;
 }) {
 	const duration = work.type === "video" ? durationLabel(work.durationSeconds) : "";
-	// The play affordance belongs to what actually plays: a covered video or a
-	// listened (audio-family) Work. Everything else a thumbnail can stand for — a
-	// shirt, a book, a comic — gets NO hover overlay of its own: the purchase gates
-	// receiving, never seeing, and the tile's own highlight is the whole hover story
-	// (Parker, the feed's quiet hover).
-	const playable = work.type === "video" || isListened(work.type);
+	// No hover overlay or play icon on any kind: the tile's own ring and tint are the
+	// whole hover highlight, so the band and its contents never shift or zoom.
 	return (
 		<div className="relative aspect-video bg-base-300">
-			<img src={src} alt="" className="w-full h-full object-cover" />
+			<img
+				loading="lazy"
+				decoding="async"
+				src={src}
+				alt=""
+				className="w-full h-full object-cover"
+			/>
 			{previewing && (
 				<TileHoverPreview
 					work={{ id: work.id, type: work.type, creatorId: work.creatorId ?? null }}
 					onDone={onDone}
 				/>
 			)}
-			{playable && (
-				<div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors" />
-			)}
 			{duration && (
 				<span className="absolute bottom-2 right-2 rounded bg-black/70 px-1.5 py-0.5 text-xs font-medium text-white">
 					{duration}
 				</span>
-			)}
-			{playable && !previewing && (
-				<div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-					<div className="h-10 w-14 rounded-lg bg-white/90 flex items-center justify-center">
-						<PlayIcon className="w-5 h-5 text-black ml-0.5" />
-					</div>
-				</div>
 			)}
 		</div>
 	);
@@ -250,7 +248,7 @@ function ContentBand({ text }: { text: string }) {
 
 /**
  * What a locked Work asks for, carried on its cover under the lock badge: the
- * price a purchase needs, or the word for a gate with no price. It belongs to
+ * price a purchase needs, or the Badge that opens a gate. It belongs to
  * the cover rather than the card body because it describes the lock — a body
  * that repeated the same ask read as a second gate.
  *
@@ -262,8 +260,8 @@ function LockAskChip({ access }: { access: AccessResult | null }) {
 	if (access.requiresPurchase && access.price) {
 		return <span className="badge badge-sm badge-secondary">${access.price}</span>;
 	}
-	if (access.reason === "gated") {
-		return <span className="badge badge-sm badge-neutral">Members</span>;
+	if (gatedAtBadge(access)) {
+		return <span className="badge badge-sm badge-neutral">{gateBadgeLabel(access)}</span>;
 	}
 	return null;
 }
@@ -298,6 +296,7 @@ function ReleaseBand({
 				thumbnail={artwork}
 				className="aspect-video"
 				lockedBy={access ? lockedByBadge(access, creatorName(work)) : null}
+				poster={<WorkPoster type={work.type} className="h-full w-full" />}
 			>
 				<LockAskChip access={access} />
 			</LockedCover>
@@ -362,7 +361,13 @@ function PostBand({ post }: { post: FeedPost }) {
 		// highlight is the whole hover story.
 		return (
 			<div className="relative aspect-video bg-base-300">
-				<img src={post.thumbnail} alt="" className="w-full h-full object-cover" />
+				<img
+					loading="lazy"
+					decoding="async"
+					src={post.thumbnail}
+					alt=""
+					className="w-full h-full object-cover"
+				/>
 			</div>
 		);
 	}
@@ -379,7 +384,13 @@ function ProjectBand({ project }: { project: FeedProject }) {
 	if (project.thumbnail) {
 		return (
 			<div className="relative aspect-video bg-base-300">
-				<img src={project.thumbnail} alt="" className="w-full h-full object-cover" />
+				<img
+					loading="lazy"
+					decoding="async"
+					src={project.thumbnail}
+					alt=""
+					className="w-full h-full object-cover"
+				/>
 			</div>
 		);
 	}
@@ -445,17 +456,25 @@ function MetaRow({
 			{hasSeveralOwners(owners) ? (
 				<ComboAvatar owners={owners ?? []} size={24} />
 			) : avatar ? (
-				<img src={avatar} alt={name} className="w-6 h-6 rounded-full object-cover shrink-0" />
+				<div className="avatar shrink-0">
+					<div className="w-6 rounded-full">
+						<img loading="lazy" decoding="async" src={avatar} alt={name} />
+					</div>
+				</div>
 			) : handle ? (
-				<div className="w-6 h-6 rounded-full bg-base-300 flex items-center justify-center text-xs font-bold shrink-0">
-					{name.charAt(0).toUpperCase()}
+				<div className="avatar avatar-placeholder shrink-0">
+					<div className="w-6 rounded-full bg-base-300 text-base-content text-xs font-bold">
+						{name.charAt(0).toUpperCase()}
+					</div>
 				</div>
 			) : (
 				// A tombstoned creator or a row whose account went away: a neutral face
 				// rather than a bubble holding a "?" — the missing-identity fallback the
 				// tile family used to print wherever a join was absent.
-				<div className="w-6 h-6 rounded-full bg-base-300 flex items-center justify-center shrink-0">
-					<UserIcon className="w-3.5 h-3.5 text-base-content/40" />
+				<div className="avatar avatar-placeholder shrink-0">
+					<div className="w-6 rounded-full bg-base-300 text-base-content/40">
+						<UserIcon className="w-3.5 h-3.5" />
+					</div>
 				</div>
 			)}
 			{/* The name is the creator's way out of the tile: it rises past the tile's
@@ -479,6 +498,15 @@ function MetaRow({
 			{trailing}
 		</div>
 	);
+}
+
+/**
+ * The tile root's classes, shared by every kind so one hover treatment covers them all:
+ * a ring, a soft tint and a shadow change, and nothing else. No lift, no transform and no
+ * padding change — the card and everything inside it hold their exact geometry on hover.
+ */
+function tileRootClass(extraClassName?: string): string {
+	return `card group relative isolate flex flex-col text-left h-full rounded-2xl p-2 bg-base-200 ring-1 ring-transparent hover:ring-2 hover:ring-primary/60 hover:bg-[color-mix(in_oklch,var(--color-primary)_12%,var(--color-base-300))] hover:shadow-lg transition-[box-shadow,background-color] duration-base ease-settle${extraClassName ? ` ${extraClassName}` : ""}`;
 }
 
 function TileBody({ children }: { children: ReactNode }) {
@@ -548,6 +576,9 @@ function ReleaseTile({ entry, extras }: { entry: FeedEntry; extras: FeedTileExtr
 	const access = isAccessResult(work.access) ? work.access : null;
 	const isGoods = work.type === "physical";
 	const locked = presentsAsLocked(access) && !(isGoods && access?.reason === "payment_required");
+	// A locked tile's accessible name carries both the lock and what opens it, since
+	// neither the cover's chip nor the ask chip is reachable through the overlay's name.
+	const lockName = locked && access ? lockedAccessibleName(access, creatorName(work)) : null;
 
 	// ── The hover preview's state ───────────────────────────────────────────────
 	//
@@ -613,7 +644,7 @@ function ReleaseTile({ entry, extras }: { entry: FeedEntry; extras: FeedTileExtr
 	// No `overflow-hidden` on the root: the three-dot menu's panel has to escape the
 	// card, and the cover wrapper already clips its own rounded corners. `isolate`
 	// keeps a locked tile's wash behind its own content rather than the page's.
-	const tileClass = `group relative isolate flex flex-col text-left h-full rounded-2xl p-2 bg-base-200 ring-1 ring-transparent hover:ring-base-300/80 hover:bg-base-300/30 transition-all duration-150${extras.className ? ` ${extras.className}` : ""}`;
+	const tileClass = tileRootClass(extras.className);
 	return (
 		<div
 			className={tileClass}
@@ -689,7 +720,7 @@ function ReleaseTile({ entry, extras }: { entry: FeedEntry; extras: FeedTileExtr
 			<Link
 				to={workUrl(work)}
 				className="absolute inset-0"
-				aria-label={`${work.title || label}${reason ? `. Why this card: ${reason}` : ""}`}
+				aria-label={`${work.title || label}${lockName ? `. ${lockName}` : ""}${reason ? `. Why this card: ${reason}` : ""}`}
 			/>
 		</div>
 	);
@@ -708,12 +739,10 @@ function PostTile({ entry, extras }: { entry: FeedEntry; extras: FeedTileExtras 
 	// post's ContentBand — the card adds nothing; when the band is a thumbnail, the
 	// card's excerpt is the tile's only text.
 	const bandCarriesContent = Boolean(post.thumbnail) === false && Boolean(post.excerpt);
-	// The hover highlight (Parker, against YouTube's own row): the tile gains a soft
-	// background tint and a hairline outline — nothing more; no type plays a hover
-	// overlay that its content cannot answer. The band sits inset from the tile's
-	// rounded edge by the tile's own padding, so the tint reads AROUND the preview
-	// the way YouTube's tinted frame reads around a thumbnail.
-	const tileClass = `group relative isolate flex flex-col text-left h-full rounded-2xl p-2 bg-base-200 ring-1 ring-transparent hover:ring-base-300/80 hover:bg-base-300/30 transition-all duration-150${extras.className ? ` ${extras.className}` : ""}`;
+	// The hover highlight is a ring, a background tint and a shadow on the tile itself
+	// (tileRootClass): the card's position, size and padding never change, and the
+	// artwork neither scales nor gains a play overlay.
+	const tileClass = tileRootClass(extras.className);
 	return (
 		<div className={tileClass} data-testid="feed-tile">
 			<div className="rounded-lg overflow-hidden">
@@ -778,7 +807,7 @@ function ProjectTile({ entry, extras }: { entry: FeedEntry; extras: FeedTileExtr
 	const project = entry as unknown as FeedProject;
 	const creator = projectCreator(project);
 	const trackCount = project.trackCount ?? 0;
-	const tileClass = `group relative isolate flex flex-col text-left h-full rounded-2xl p-2 bg-base-200 ring-1 ring-transparent hover:ring-base-300/80 hover:bg-base-300/30 transition-all duration-150${extras.className ? ` ${extras.className}` : ""}`;
+	const tileClass = tileRootClass(extras.className);
 	return (
 		<div className={tileClass} data-testid="feed-tile">
 			<div className="rounded-lg overflow-hidden">

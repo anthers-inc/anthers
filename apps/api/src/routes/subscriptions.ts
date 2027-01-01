@@ -134,6 +134,12 @@ import {
 import { notBlockedBy } from "../services/blocks.js";
 import { commentAncestry, rootOfAncestry } from "../services/comment-thread.js";
 import { isCreator } from "../services/creator-standing.js";
+import {
+	creatorEarningsReport,
+	defaultGrainFor,
+	isEarningsGrain,
+	isEarningsScope,
+} from "../services/earnings.js";
 import { notify } from "../services/notifications.js";
 import { budgetRefusal } from "../services/noun-budget.js";
 import { canBePaid } from "../services/payouts.js";
@@ -145,6 +151,8 @@ import { storage } from "../services/storage/index.js";
 import { recordReductions } from "../services/support-reductions.js";
 import { publishedFundLedger } from "../services/time-pool-fund.js";
 import { workOwnedBy } from "../services/work-owners.js";
+
+export type { CreatorCycleDeltas, CreatorCycleEarnings } from "../services/earnings.js";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -303,9 +311,10 @@ async function stickersDirectedIn(userId: number, billingCycle: string): Promise
  * The creator of a Work or post a user can see, or null when there is nothing public there.
  *
  * ⚠️ **Only something already in front of people can carry a Sticker.** A private Work, a
- * draft post, a Work taken down or quarantined — none of them was put there by somebody set
- * up to be paid, and a Sticker on one would direct money at a subject no user could have
- * found. Answered as absent rather than refused, so a guessed id learns nothing.
+ * draft post, a Work taken down, quarantined or removed at the rating standard's not-published
+ * line — none of them was put there by somebody set up to be paid, and a Sticker on one would
+ * direct money at a subject no user could have found. Answered as absent rather than refused,
+ * so a guessed id learns nothing.
  */
 async function publicCreatorOf(kind: "work" | "post", id: number): Promise<number | null> {
 	if (kind === "work") {
@@ -318,6 +327,7 @@ async function publicCreatorOf(kind: "work" | "post", id: number): Promise<numbe
 					eq(works.visibility, "released"),
 					eq(works.takedownStatus, "active"),
 					ne(works.quarantineStatus, "quarantined"),
+					isNull(works.notPublishedAt),
 				),
 			)
 			.limit(1);
@@ -810,6 +820,319 @@ async function earningsBySource(creatorId: number): Promise<{
 		earnedTotal: sources
 			.reduce((total, line) => total.plus(line.earned), new Decimal(0))
 			.toFixed(2),
+	};
+}
+
+// ── Earnings by Work ─────────────────────────────────────────────────────────
+
+/** One Work's lifetime line in the per-Work revenue view. */
+export interface CreatorWorkEarningsLine {
+	/** The Work's row id, or null when the money cannot name one. */
+	workId: number | null;
+	/** The durable half of the Work's URL; null only for the not-tied-to-a-Work row. */
+	publicId: number | null;
+	/** The creator's URL slug, when the Work still exists to supply one. */
+	slug: string | null;
+	title: string;
+	type: string | null;
+	/** Settled Time Pool money this Work's Public Access seconds earned. */
+	timePool: string;
+	/** Sale credits whose receipt names this Work, before returned money comes off. */
+	sales: string;
+	/** The two columns added; the server's figure, never a browser-side sum. */
+	total: string;
+}
+
+/** A pending per-Work line while the two ledgers are merged by identity. */
+interface WorkLedgerLine {
+	workId: number | null;
+	publicId: number | null;
+	slug: string | null;
+	title: string | null;
+	type: string | null;
+	timePool: Decimal;
+	sales: Decimal;
+}
+
+/**
+ * The same lifetime money the card already totals, divided by the Work it came from.
+ *
+ * 🚨 **Two ledgers, one identity each.** Time Pool money is read from
+ * `pool_distribution_works`, where settlement recorded the Work split from the same seconds it
+ * credited; sale credits are read from `creator_credits` and named by their purchase's Work.
+ * Both are settled money: a `pool_distribution_works` row is only counted once `settled_at` is
+ * stamped, and a sale credit is already final when it is written.
+ *
+ * ⚠️ **The not-tied-to-a-Work row is where the remainder goes, never the floor of a dropped
+ * row.** `netting_reversal` credits have no purchase, a receipt whose Work was deleted keeps
+ * only its snapshot, and seconds that named no Work land in `work_id = 0`. Folding all of them
+ * into one line is what lets the Sales column sum to the card's Sales source line; the Time
+ * Pool column sums to the settled pool credits for the cycles recorded since this table began.
+ */
+async function earningsByWork(creatorId: number): Promise<{
+	works: CreatorWorkEarningsLine[];
+	totals: { timePool: string; sales: string; total: string };
+}> {
+	const [poolResult, salesResult] = await Promise.all([
+		db.execute(sql`
+			SELECT
+				pdw.work_id AS work_id,
+				w.public_id AS public_id,
+				w.slug AS slug,
+				w.title AS title,
+				w.type AS type,
+				SUM(CAST(pdw.pool_amount AS numeric)) AS time_pool
+			FROM pool_distribution_works pdw
+			LEFT JOIN works w ON w.id = pdw.work_id
+			WHERE pdw.creator_id = ${creatorId}
+				AND pdw.settled_at IS NOT NULL
+			GROUP BY pdw.work_id, w.public_id, w.slug, w.title, w.type
+		`),
+		db.execute(sql`
+			SELECT
+				COALESCE(p.work_id, 0) AS work_id,
+				COALESCE(w.public_id, p.work_public_id) AS public_id,
+				w.slug AS slug,
+				COALESCE(w.title, p.work_title) AS title,
+				COALESCE(w.type, p.work_type) AS type,
+				SUM(CAST(cc.amount AS numeric)) AS sales
+			FROM creator_credits cc
+			LEFT JOIN purchases p ON p.id = cc.purchase_id
+			LEFT JOIN works w ON w.id = p.work_id
+			WHERE cc.creator_id = ${creatorId}
+				AND cc.kind IN ('sale', 'netting_reversal')
+			GROUP BY
+				COALESCE(p.work_id, 0),
+				COALESCE(w.public_id, p.work_public_id),
+				w.slug,
+				COALESCE(w.title, p.work_title),
+				COALESCE(w.type, p.work_type)
+		`),
+	]);
+
+	const lines = new Map<string, WorkLedgerLine>();
+	/**
+	 * A live Work is keyed by its row id; a sale whose Work is gone is keyed by the receipt's
+	 * public id, the durable half that survives deletion; everything else shares the no-Work
+	 * line. The keys never collide across the three cases.
+	 */
+	const keyOf = (row: { workId: number | null; publicId: number | null }) => {
+		if (row.workId != null && row.workId > 0) return `work:${row.workId}`;
+		if (row.publicId != null) return `public:${row.publicId}`;
+		return "none";
+	};
+	const lineOf = (row: {
+		workId: number | null;
+		publicId: number | null;
+		slug: string | null;
+		title: string | null;
+		type: string | null;
+	}) => {
+		const key = keyOf(row);
+		let line = lines.get(key);
+		if (!line) {
+			line = {
+				workId: row.workId != null && row.workId > 0 ? row.workId : null,
+				publicId: row.publicId,
+				slug: row.slug,
+				title: row.title,
+				type: row.type,
+				timePool: new Decimal(0),
+				sales: new Decimal(0),
+			};
+			lines.set(key, line);
+		}
+		// The live Work's own fields win, and a receipt's snapshot fills only what the live
+		// row cannot (a Work deleted after the sale). A later null never erases an earlier
+		// title.
+		if (row.publicId != null) line.publicId = row.publicId;
+		if (row.slug != null) line.slug = row.slug;
+		if (row.title != null) line.title = row.title;
+		if (row.type != null) line.type = row.type;
+		return line;
+	};
+
+	for (const row of rowsOf<{
+		work_id: number | null;
+		public_id: string | number | null;
+		slug: string | null;
+		title: string | null;
+		type: string | null;
+		time_pool: string | null;
+	}>(poolResult)) {
+		const line = lineOf({
+			workId: row.work_id,
+			publicId: row.public_id == null ? null : Number(row.public_id),
+			slug: row.slug,
+			title: row.title,
+			type: row.type,
+		});
+		line.timePool = line.timePool.plus(row.time_pool ?? 0);
+	}
+
+	for (const row of rowsOf<{
+		work_id: number | null;
+		public_id: string | number | null;
+		slug: string | null;
+		title: string | null;
+		type: string | null;
+		sales: string | null;
+	}>(salesResult)) {
+		const line = lineOf({
+			workId: row.work_id,
+			publicId: row.public_id == null ? null : Number(row.public_id),
+			slug: row.slug,
+			title: row.title,
+			type: row.type,
+		});
+		line.sales = line.sales.plus(row.sales ?? 0);
+	}
+
+	let timePoolTotal = new Decimal(0);
+	let salesTotal = new Decimal(0);
+	for (const line of lines.values()) {
+		timePoolTotal = timePoolTotal.plus(line.timePool);
+		salesTotal = salesTotal.plus(line.sales);
+	}
+
+	const displayTitle = (line: WorkLedgerLine) =>
+		line.title ??
+		(line.workId == null && line.publicId == null ? "Not tied to a Work" : "Deleted Work");
+
+	const works = [...lines.values()]
+		.filter((line) => !line.timePool.isZero() || !line.sales.isZero())
+		.sort((a, b) => {
+			const byTotal = b.timePool.plus(b.sales).comparedTo(a.timePool.plus(a.sales));
+			if (byTotal !== 0) return byTotal;
+			return displayTitle(a).localeCompare(displayTitle(b));
+		})
+		.map((line) => {
+			const title = displayTitle(line);
+			return {
+				workId: line.workId,
+				publicId: line.publicId,
+				slug: line.slug,
+				title,
+				type: line.type,
+				timePool: line.timePool.toFixed(2),
+				sales: line.sales.toFixed(2),
+				total: line.timePool.plus(line.sales).toFixed(2),
+			};
+		});
+
+	return {
+		works,
+		totals: {
+			timePool: timePoolTotal.toFixed(2),
+			sales: salesTotal.toFixed(2),
+			total: timePoolTotal.plus(salesTotal).toFixed(2),
+		},
+	};
+}
+
+// ── Digital and service sales, lifetime ─────────────────────────────────────
+
+/**
+ * What a creator's digital and service sales have earned, and where each share stands.
+ *
+ * 🚨 **A separate statement from the credit ledger, never an addition to it.**
+ * `creator_credits` holds support and physical goods — the money the lifetime card's
+ * Earned / Held / Transferred / Recovered strip divides — while a digital or service sale is
+ * recorded on its purchase and its frozen `purchase_splits`. So the two halves are read
+ * side by side and never summed: a single "lifetime earned" across both is a figure no
+ * ledger here can prove.
+ *
+ * ⚠️ **`transferRecordedTotal` is a historical transfer marker, not a balance.** It counts
+ * every share whose own record carries a transfer id, whether the completion path or its retry
+ * stamped it, across completed, refunded and disputed purchases alike. **A successful transfer reversal is not persisted
+ * anywhere** — nothing clears the id — so a refunded purchase that once transferred cannot
+ * say whether the money came back. Reading the presence of a transfer id as "still paid",
+ * or building `earned − returned = held + transferred` for this half, would be exactly the
+ * claim this read refuses to make.
+ *
+ * ⚠️ **`returnedTotal` reports the purchase's state, not proof of recovery.** It answers
+ * "this sale is refunded or disputed now", which is what a creator can act on; whether the
+ * money was clawed back lives in the refund path's reversal result and nowhere durable.
+ */
+export interface CreatorDigitalSales {
+	/** Gross money of every share whose purchase completed at least once. */
+	earnedTotal: string;
+	/** Shares whose own record carries a transfer id, from completion or a later retry. */
+	transferRecordedTotal: string;
+	/** Completed shares with no transfer id — the money still on its way to the creator. */
+	awaitingTransferTotal: string;
+	/** Shares whose purchase is refunded or disputed now. Purchase state, not recovery. */
+	returnedTotal: string;
+}
+
+/**
+ * The lifetime digital and service money, from one derived share set.
+ *
+ * 🚨 **Two records, and one share comes from exactly one of them.** A co-owned Work froze its
+ * owners' shares into `purchase_splits` at completion, and the purchase row's
+ * `creator_earnings` is the whole group's money — reading both would pay the primary owner
+ * twice. A solo Work has no split rows, so the purchase row is its record, which is what the
+ * `NOT EXISTS` gates. A physical purchase is absent on purpose on both branches: its money
+ * is a `creator_credits` row read by the lifetime card's own ledger, and counting the purchase
+ * as well would state it twice.
+ *
+ * ⚠️ **The three completion states are the whole share set.** `completed`, `refunded` and
+ * `disputed` each prove the sale completed at least once — a won dispute flips its purchase
+ * back to `completed` — while `pending` and `failed` earned nothing to report. Every figure
+ * below is a subset of that set, so no figure can disagree with another about which sales
+ * count. Four aggregates and one round trip: a second query could drift.
+ */
+async function lifetimeDigitalSales(creatorId: number): Promise<CreatorDigitalSales> {
+	const result = await db.execute(sql`
+		SELECT
+			COALESCE(SUM(shares.amount), 0) AS earned,
+			COALESCE(SUM(shares.amount) FILTER (WHERE shares.transfer_id IS NOT NULL), 0) AS paid,
+			COALESCE(
+				SUM(shares.amount) FILTER (
+					WHERE shares.status = 'completed' AND shares.transfer_id IS NULL
+				),
+				0
+			) AS awaiting,
+			COALESCE(
+				SUM(shares.amount) FILTER (WHERE shares.status IN ('refunded', 'disputed')),
+				0
+			) AS returned
+		FROM (
+			SELECT
+				split.amount AS amount,
+				split.stripe_transfer_id AS transfer_id,
+				purchase.status AS status
+			FROM purchase_splits split
+			JOIN purchases purchase ON purchase.id = split.purchase_id
+			WHERE split.creator_id = ${creatorId}
+				AND purchase.type IN ('digital', 'service')
+				AND purchase.status IN ('completed', 'refunded', 'disputed')
+			UNION ALL
+			SELECT
+				purchase.creator_earnings AS amount,
+				purchase.stripe_transfer_id AS transfer_id,
+				purchase.status AS status
+			FROM purchases purchase
+			WHERE purchase.creator_id = ${creatorId}
+				AND purchase.type IN ('digital', 'service')
+				AND purchase.status IN ('completed', 'refunded', 'disputed')
+				AND NOT EXISTS (
+					SELECT 1 FROM purchase_splits split
+					WHERE split.purchase_id = purchase.id
+				)
+		) AS shares
+	`);
+	const [row] = rowsOf<{
+		earned: string | null;
+		paid: string | null;
+		awaiting: string | null;
+		returned: string | null;
+	}>(result);
+	return {
+		earnedTotal: new Decimal(row?.earned ?? 0).toFixed(2),
+		transferRecordedTotal: new Decimal(row?.paid ?? 0).toFixed(2),
+		awaitingTransferTotal: new Decimal(row?.awaiting ?? 0).toFixed(2),
+		returnedTotal: new Decimal(row?.returned ?? 0).toFixed(2),
 	};
 }
 
@@ -1948,31 +2271,52 @@ const subscriptionRoutes = new Hono()
 	// ── Creator Earnings ─────────────────────────────────────────────────────
 	.get("/earnings", requireAuth, async (c) => {
 		const user = c.get("user");
-		const cycle = c.req.query("cycle") ?? currentCycleKey();
+		const asked = c.req.query("cycle") ?? currentCycleKey();
 
-		const [earnings] = await db
-			.select({
-				poolTotal: sql<string>`COALESCE(SUM(CAST(pool_amount AS numeric)), 0)`,
-				badgeTotal: sql<string>`COALESCE(SUM(CAST(badge_amount AS numeric)), 0)`,
-				stickerTotal: sql<string>`COALESCE(SUM(CAST(sticker_amount AS numeric)), 0)`,
-				subscriberCount: sql<number>`COUNT(DISTINCT subscriber_id)::int`,
-				estimateRows: sql<number>`COUNT(*) FILTER (WHERE settled_at IS NULL)::int`,
-			})
-			.from(poolDistributions)
-			.where(
-				and(eq(poolDistributions.creatorId, user.id), eq(poolDistributions.billingCycle, cycle)),
-			);
+		/**
+		 * 🚨 **Refuse a month that is not one, rather than answering a month of zeros.** A
+		 * malformed key, a 13th month (which passes the shape check and no table can hold), and
+		 * a cycle still in the future would all render as a real, empty month — a plausible
+		 * number for a question nobody can answer. The window runs backwards from the selected
+		 * cycle, so a bad key also decides every other month on the chart.
+		 */
+		if (
+			!isCycleKey(asked) ||
+			Number.isNaN(cycleStart(asked).getTime()) ||
+			asked > currentCycleKey()
+		) {
+			return c.json({ error: "Bad cycle" }, 400);
+		}
 
-		// 🚨 **All three columns, or the month is short by whatever was directed by hand.**
-		// `sticker_amount` is part of the pool's own money rather than a fourth source — a
-		// Sticker overrides the Time Pool instead of sitting beside it — but it is its own
-		// column on the row, so a total that added only pool and badge omitted every Sticker
-		// a creator received and still rendered as a plausible number.
-		const total = (
-			Number(earnings.poolTotal) +
-			Number(earnings.stickerTotal) +
-			Number(earnings.badgeTotal)
-		).toFixed(2);
+		/**
+		 * ⚠️ **A named scope or grain that is not one is a 400, not a silent default.** The
+		 * omitted parameter takes its default — `cycle`, and `daily` within a cycle — while a
+		 * caller that asked for `week` or `hourly` gets a refusal rather than a chart of
+		 * something else.
+		 */
+		const scopeParam = c.req.query("scope");
+		if (scopeParam !== undefined && !isEarningsScope(scopeParam)) {
+			return c.json({ error: "Bad scope" }, 400);
+		}
+		const scope = scopeParam ?? "cycle";
+		const grainParam = c.req.query("grain");
+		if (grainParam !== undefined && !isEarningsGrain(grainParam)) {
+			return c.json({ error: "Bad grain" }, 400);
+		}
+		const grain = grainParam ?? defaultGrainFor(scope);
+
+		/**
+		 * 🚨 **One read owns the summary, the previous scope, the deltas and the chart.** The
+		 * scope's figures are summed from its own cycles, so a quarter and a year are the same
+		 * arithmetic over more months; a second read for the previous window could disagree
+		 * with the one beside it about a month while looking equally authoritative.
+		 */
+		const report = await creatorEarningsReport({
+			creatorId: user.id,
+			scope,
+			grain,
+			anchorCycle: asked,
+		});
 
 		// The transfer split, beside the month's figures: what settlement has credited
 		// that is still held (no coverage row names it) and what has already moved into
@@ -2022,26 +2366,22 @@ const subscriptionRoutes = new Hono()
 		// pages already publish, and the rows have to reconcile to a division of the ledger
 		// rather than to a second arithmetic that could disagree with it.
 		const bySource = await earningsBySource(user.id);
+		const byWork = await earningsByWork(user.id);
+		// The other half of a creator's sales, read from the purchases that record it rather
+		// than from the credit ledger the figures above divide. Reported beside them, never
+		// added: see `lifetimeDigitalSales` for why one unified lifetime gross is not a
+		// figure this system can prove.
+		const digitalSales = await lifetimeDigitalSales(user.id);
 
 		return c.json({
-			poolTotal: earnings.poolTotal,
-			badgeTotal: earnings.badgeTotal,
 			/**
-			 * What supporters directed at this creator by hand, from the same row's
-			 * `sticker_amount`. Part of the pool's money rather than a fourth source — the pool
-			 * distributes by time only what was not directed — and counted into `total` with the
-			 * other two, which it was not until 2026-10-25.
+			 * ⭐ **The scope owns these totals.** `scope` names the window — the current cycle,
+			 * the current quarter, the current year or every recorded cycle through it — and
+			 * each figure below is the whole window's, never the anchor cycle's alone. A
+			 * multi-cycle `subscriberCount` is `COUNT(DISTINCT subscriber_id)` across the scope,
+			 * so a supporter who gave in three months is one supporter rather than three.
 			 */
-			stickerTotal: earnings.stickerTotal,
-			total,
-			subscriberCount: Number(earnings.subscriberCount),
-			cycle,
-			/**
-			 * 🚨 **Whether these figures are money or an estimate.** A month is estimated nightly
-			 * from what supporters give today and credited once it ends from what they actually
-			 * paid, so the two can differ; a page showing the running month must say which it is.
-			 */
-			settled: Number(earnings.estimateRows) === 0 && Number(earnings.subscriberCount) > 0,
+			...report,
 			/**
 			 * Settled money that has not yet been transferred into the connected account —
 			 * held behind its own 14-day hold or the account's readiness, and still owed.
@@ -2075,6 +2415,27 @@ const subscriptionRoutes = new Hono()
 			sources: bySource.sources,
 			/** Lifetime credits across every source, before returned money is recovered. */
 			earnedTotal: bySource.earnedTotal,
+			/**
+			 * The same lifetime money divided by the Work behind it, for the two sources that
+			 * name one: settled Time Pool shares and sale credits whose receipt names a Work.
+			 * Badges and Stickers are directed at the creator, so they have no row here; the
+			 * card's by-source table is where they stay.
+			 */
+			works: byWork.works,
+			/** The two Work columns' own totals, computed server-side so the table reconciles. */
+			worksTotals: byWork.totals,
+			/**
+			 * 🚨 **Digital and service sales, lifetime — reported separately from the credit
+			 * ledger above, and never added to it.** `earnedTotal`, `heldTotal` and
+			 * `transferredTotal` are a partition of `creator_credits` (support and physical
+			 * goods); a digital or service sale is recorded on its purchase and its shares
+			 * instead. There is no unified lifetime gross here because a successful transfer
+			 * reversal is not persisted: a refunded purchase with a transfer id cannot say
+			 * whether that money came back, so such a total would be a claim the ledger cannot
+			 * support. `transferRecordedTotal` is a historical transfer marker and
+			 * `returnedTotal` is the purchase's own state, not proof of recovery.
+			 */
+			digitalSales,
 		});
 	})
 
@@ -2497,7 +2858,7 @@ const subscriptionRoutes = new Hono()
 				kind: "collab_invite",
 				title: `${user.displayName || user.handle} invited you to co-own ${badge.label}`,
 				body: "Both of you can edit it, each of you can leave, and its support is split evenly.",
-				linkPath: "/studio/settings?tab=collabs",
+				linkPath: "/creator/settings?tab=collabs",
 				dedupeKey: `collab-invite:${badgeId}:${target.id}:${row.createdAt.getTime()}`,
 			});
 
@@ -2679,7 +3040,7 @@ const subscriptionRoutes = new Hono()
 				kind: "collab_declined",
 				title: `${user.displayName || user.handle} declined the ${badge.label} collaboration`,
 				body: "The Badge stays with its current owners. You can send another invitation later.",
-				linkPath: "/studio/settings?tab=collabs",
+				linkPath: "/creator/settings?tab=collabs",
 				dedupeKey: `collab-declined:${row.id}:${Date.now()}`,
 			});
 		}
@@ -2893,7 +3254,7 @@ const subscriptionRoutes = new Hono()
 				kind: "publisher_handover",
 				title: `${user.displayName || user.handle} wants to make you the publisher of ${badge.label}`,
 				body: "The publisher holds the Badge's billing and art home. Your share, editing rights and the split do not change.",
-				linkPath: "/studio/settings?tab=collabs",
+				linkPath: "/creator/settings?tab=collabs",
 				dedupeKey: `publisher-handover:${handover.id}`,
 			});
 
@@ -3000,7 +3361,7 @@ const subscriptionRoutes = new Hono()
 			kind: "publisher_handover_accepted",
 			title: `${user.displayName || user.handle} accepted the publisher role for ${badge.label}`,
 			body: "The Badge's billing and art home has moved. Ownership, editing and the split are unchanged.",
-			linkPath: "/studio/settings?tab=collabs",
+			linkPath: "/creator/settings?tab=collabs",
 			dedupeKey: `publisher-handover-accepted:${handover.id}`,
 		});
 
@@ -3040,7 +3401,7 @@ const subscriptionRoutes = new Hono()
 			kind: "publisher_handover_declined",
 			title: `${user.displayName || user.handle} declined the publisher role for ${badge?.label ?? "your Badge"}`,
 			body: "The Badge stays as it is. You can ask another owner later.",
-			linkPath: "/studio/settings?tab=collabs",
+			linkPath: "/creator/settings?tab=collabs",
 			dedupeKey: `publisher-handover-declined:${handover.id}`,
 		});
 
@@ -3493,11 +3854,15 @@ const subscriptionRoutes = new Hono()
 			if (row?.stripeProductId) {
 				const taxCode = await taxCodeForBadge(badgeId);
 				if (row.stripeProductTaxCode !== taxCode) {
-					await updateProduct(row.stripeProductId, { tax_code: taxCode }).catch(() => null);
-					await db
-						.update(badges)
-						.set({ stripeProductTaxCode: taxCode, updatedAt: new Date() })
-						.where(eq(badges.id, badgeId));
+					const updated = await updateProduct(row.stripeProductId, { tax_code: taxCode }).catch(
+						() => null,
+					);
+					if (updated) {
+						await db
+							.update(badges)
+							.set({ stripeProductTaxCode: taxCode, updatedAt: new Date() })
+							.where(eq(badges.id, badgeId));
+					}
 				}
 			}
 

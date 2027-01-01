@@ -193,7 +193,7 @@ function UnlockCard({
 					<Icon className="w-6 h-6 text-base-content/70" />
 				</div>
 				<h3 className="font-bold text-lg">{heading ?? "Unlock this Work"}</h3>
-				{blurb ? <p className="text-sm text-base-content/60 max-w-sm">{blurb}</p> : null}
+				{blurb ? <p className="text-sm text-base-content/70 max-w-sm">{blurb}</p> : null}
 				{children}
 			</div>
 		</div>

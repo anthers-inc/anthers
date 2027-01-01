@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The Studio's Projects page's sidebar filters — SEARCH over the title and description,
+ * The creator side's Projects page's sidebar filters — SEARCH over the title and description,
  * STATUS (published or draft), and TYPES matching any Work the project holds. The
  * Works table's sections' twin (`works-filters.tsx`), with this page's vocabulary: a
  * Project has no visibility ladder of its own (a project publishes or is a draft — the
@@ -17,7 +17,7 @@ import {
 	sectionHeadingClass,
 	sectionTitleClass,
 	sectionTitleRowClass,
-} from "./studio-filter-classes";
+} from "./creator-filter-classes";
 import { LIBRARY_TYPE_OPTIONS, TypeIcon, typeLabel } from "./works";
 
 const STATUSES = [
@@ -43,7 +43,7 @@ export default function ProjectsFilterSections({
 	contentType: string;
 	onUpdateParams: (updates: Record<string, string>) => void;
 }) {
-	// The kinds present across every project's works, in the Studio's type order — the
+	// The kinds present across every project's works, in the creator side's type order — the
 	// same vocabulary the Works table's sections offer, computed over the members.
 	const kinds = useMemo(() => {
 		const present = new Set(items.flatMap((p) => (p.worksSummary ?? []).map((w) => w.type)));
@@ -60,19 +60,22 @@ export default function ProjectsFilterSections({
 						text="Search narrows the table to Projects whose title or description contains the text. It combines with the sections below it, and the address bar carries the result, so a filtered table can be bookmarked or sent."
 					/>
 				</div>
-				<label className="input input-bordered input-xs flex items-center gap-1.5 w-full">
-					<MagnifyingGlassIcon className="w-3 h-3 text-base-content/40" />
+				{/* The input carries the `input` class itself so the focus ring daisyUI draws lands
+				    on the focused control rather than on a wrapping label (which suppresses the
+				    inner input's own outline); the icon sits in the input's left padding. */}
+				<div className="relative w-full">
+					<MagnifyingGlassIcon className="pointer-events-none absolute left-[0.8125rem] top-1/2 w-3 h-3 -translate-y-1/2 text-base-content/40" />
 					<input
 						type="text"
-						className="grow min-w-0 bg-transparent text-xs outline-none"
+						className="input input-bordered input-xs w-full pl-[1.875rem] pr-3 text-xs"
 						placeholder="Filter by title or description…"
-						// The accessible name, spelled out: the surrounding label carries no text
-						// (only an icon), and a placeholder is a hint, not a name.
+						// The accessible name, spelled out: the field's only visible content is a
+						// placeholder hint, and a placeholder is a hint, not a name.
 						aria-label="Filter projects by title or description"
 						value={q}
 						onChange={(e) => onUpdateParams({ q: e.target.value })}
 					/>
-				</label>
+				</div>
 			</section>
 
 			<section>
@@ -85,7 +88,7 @@ export default function ProjectsFilterSections({
 							className={`flex-1 text-xs py-1.5 rounded-md transition-colors font-medium ${
 								status === mode.id
 									? "bg-base-100 text-base-content shadow-sm"
-									: "text-base-content/50 hover:text-base-content/70"
+									: "text-base-content/70 hover:text-base-content/90"
 							}`}
 							onClick={() => onUpdateParams({ status: mode.id })}
 						>

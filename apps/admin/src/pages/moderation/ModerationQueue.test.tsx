@@ -14,6 +14,7 @@
  * transport answers only the session and the reads each test chooses.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { act } from "../../lib/render-hooks";
 import { accessibleName } from "../../lib/test-accessibility";
 import { button, click, mockAdminReads, pageText, renderPage, settle } from "../../lib/test-reads";
 import ModerationQueue from "./ModerationQueue";
@@ -64,6 +65,9 @@ const WORK = {
 	context: { kind: "work", slug: "the-long-winter", title: "The Long Winter" },
 	moderatable: false,
 	maturity: "general",
+	// A novel, so the correction reads the rating standard on the light grid: its third
+	// rung is called Explicit there and only Sexual Content reaches the cells above it.
+	workType: "text",
 	openReports: 1,
 	totalReports: 1,
 	reasons: ["harassment"],
@@ -107,6 +111,26 @@ function labelsFor(prefix: string): string[] {
 	return rowButtons()
 		.filter((b) => accessibleName(b).startsWith(prefix))
 		.map((b) => (b.textContent ?? "").trim());
+}
+
+/** The selects inside the open dialog, by the id their labels point at. */
+function dialogSelect(id: string): HTMLSelectElement {
+	const field = document.querySelector(`[role="dialog"] select#${id}`);
+	if (!(field instanceof HTMLSelectElement)) throw new Error(`No select #${id} in the dialog.`);
+	return field;
+}
+
+/** The option labels a select offers, in order, with the placeholder first. */
+function optionLabels(field: HTMLSelectElement): string[] {
+	return [...field.options].map((option) => option.textContent ?? "");
+}
+
+/** Pick an option the way the operator does, so React sees the choice. */
+function choose(field: HTMLSelectElement, value: string): void {
+	act(() => {
+		field.value = value;
+		field.dispatchEvent(new Event("change", { bubbles: true }));
+	});
 }
 
 const SECOND_COMMENT = {
@@ -273,7 +297,7 @@ describe("ModerationQueue", () => {
 			);
 			expect(button("Dismiss")?.disabled).toBe(true);
 			expect(button("Route to Copyright")?.disabled).toBe(true);
-			expect(button("Adult")?.disabled).toBe(true);
+			expect(button("Correct Rating")?.disabled).toBe(true);
 			expect(button("Dismiss")?.title).toContain("Refresh before dismissing");
 
 			// A retry keeps the stale label until something answers.
@@ -378,23 +402,12 @@ describe("ModerationQueue", () => {
 			]);
 			expect(labelsFor("Account")).toEqual(["Account", "Account"]);
 
-			// A Work's rating choices are three buttons repeated per row, so each names its Work.
-			expect(namesFor("Rate")).toEqual([
-				"Rate the Work “The Long Winter” as General",
-				"Rate the Work “The Long Winter” as Mature",
-				"Rate the Work “The Long Winter” as Adult",
-				"Rate the Work “A Quiet Year” as General",
-				"Rate the Work “A Quiet Year” as Mature",
-				"Rate the Work “A Quiet Year” as Adult",
+			// A Work's correction is one control repeated per row, so each names its Work.
+			expect(namesFor("Correct")).toEqual([
+				"Correct the rating of the Work “The Long Winter”",
+				"Correct the rating of the Work “A Quiet Year”",
 			]);
-			expect(labelsFor("Rate")).toEqual([
-				"General",
-				"Mature",
-				"Adult",
-				"General",
-				"Mature",
-				"Adult",
-			]);
+			expect(labelsFor("Correct")).toEqual(["Correct Rating", "Correct Rating"]);
 		} finally {
 			mounted.unmount();
 		}
@@ -434,6 +447,151 @@ describe("ModerationQueue", () => {
 			]);
 			expect(labelsFor("Restore")).toEqual(["Restore", "Restore"]);
 			expect(namesFor("Hide")).toEqual([]);
+		} finally {
+			mounted.unmount();
+		}
+	});
+});
+
+describe("ModerationQueue rating correction", () => {
+	test("sends the row and the not-published cell, and shows the removal from the answer", async () => {
+		const mounted = renderPage(<ModerationQueue />);
+		try {
+			transport.reads[0].respond({ status: 200, body: queueBody({ items: [WORK], total: 1 }) });
+			await settle();
+
+			click("Correct Rating");
+			expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+			expect(pageText()).toContain(
+				"A correction records the row of the rating standard you name and the cell it reached.",
+			);
+
+			const row = dialogSelect("correct-row");
+			// The standard's table, row for row, in the order the table prints them.
+			expect(optionLabels(row)).toEqual([
+				"Choose a row…",
+				"Violence",
+				"Sexual Content",
+				"Substance Use",
+				"Self-Harm and Suicide",
+				"Intense Horror",
+				"Strong Language",
+			]);
+			// Nothing is named yet, so the cell picker is closed and the submit waits for both.
+			expect(dialogSelect("correct-cell").disabled).toBe(true);
+			expect(button("Save Correction")?.disabled).toBe(true);
+
+			choose(row, "sexual-themes");
+			const cell = dialogSelect("correct-cell");
+			// A novel is rated on the light grid: its third rung is called Explicit there, and
+			// only Sexual Content reaches Adult and the not-published line.
+			expect(optionLabels(cell)).toEqual([
+				"Choose a cell…",
+				"General",
+				"Explicit",
+				"Adult",
+				"Not Published",
+			]);
+			expect(pageText()).toContain(
+				"Not Published removes the Work: it leaves every listing and nobody can reach it, and its creator can appeal the removal.",
+			);
+
+			choose(cell, "not-published");
+			// The submit names the consequence rather than a generic save.
+			expect(button("Remove Work")).toBeDefined();
+			click("Remove Work");
+
+			const posted = transport.reads[1];
+			expect(posted.path).toBe("/api/admin/works/rating");
+			expect(posted.method).toBe("POST");
+			expect(posted.body).toEqual({
+				workId: 77,
+				row: "sexual-themes",
+				cell: "not-published",
+			});
+
+			posted.respond({
+				status: 200,
+				body: { workId: 77, maturity: "general", notes: [], removed: true },
+			});
+			await settle();
+
+			// The `removed` flag the answer carried is what the status line states, and the
+			// queue is re-read behind it.
+			expect(pageText()).toContain(
+				"“The Long Winter” is removed at the not-published line. It is no longer listed and nobody can reach it, and its creator can appeal the removal.",
+			);
+			expect(transport.reads[2].path).toBe("/api/admin/moderation?filter=reported");
+			expect(document.querySelector('[role="dialog"]')).toBeNull();
+		} finally {
+			mounted.unmount();
+		}
+	});
+
+	test("a rung correction sends its cell, offers only the cells that row reaches, and says the creator can appeal it", async () => {
+		const mounted = renderPage(<ModerationQueue />);
+		try {
+			transport.reads[0].respond({ status: 200, body: queueBody({ items: [WORK], total: 1 }) });
+			await settle();
+
+			click("Correct Rating");
+			choose(dialogSelect("correct-row"), "violence");
+			// Violence stops at Explicit on the light grid: no Adult cell and no not-published
+			// line, so the cell that removes the Work is not offered on this row at all.
+			expect(optionLabels(dialogSelect("correct-cell"))).toEqual([
+				"Choose a cell…",
+				"General",
+				"Explicit",
+			]);
+			expect(pageText()).not.toContain("Not Published removes the Work");
+
+			choose(dialogSelect("correct-cell"), "mature");
+			expect(button("Save Correction")).toBeDefined();
+			click("Save Correction");
+			expect(transport.reads[1].body).toEqual({ workId: 77, row: "violence", cell: "mature" });
+
+			transport.reads[1].respond({
+				status: 200,
+				body: { workId: 77, maturity: "mature", notes: ["violence"], removed: false },
+			});
+			await settle();
+
+			expect(pageText()).toContain(
+				"The correction is recorded. The creator is told and can appeal it.",
+			);
+			expect(document.querySelector('[role="dialog"]')).toBeNull();
+		} finally {
+			mounted.unmount();
+		}
+	});
+
+	test("a refused correction keeps the dialog open with the server's own sentence", async () => {
+		const mounted = renderPage(<ModerationQueue />);
+		try {
+			transport.reads[0].respond({ status: 200, body: queueBody({ items: [WORK], total: 1 }) });
+			await settle();
+
+			click("Correct Rating");
+			choose(dialogSelect("correct-row"), "sexual-themes");
+			choose(dialogSelect("correct-cell"), "not-published");
+			click("Remove Work");
+			transport.reads[1].respond({
+				status: 400,
+				body: {
+					error:
+						"That row of the standard doesn't reach that cell on this Work's grid. Name the row and the cell it landed in.",
+				},
+			});
+			await settle();
+
+			const dialog = document.querySelector('[role="dialog"]');
+			expect(dialog).not.toBeNull();
+			expect(dialog?.querySelector('[role="alert"]')?.textContent).toContain(
+				"That row of the standard doesn't reach that cell",
+			);
+			// The operator's picks survive the refusal, so a retry does not start over.
+			expect(dialogSelect("correct-row").value).toBe("sexual-themes");
+			expect(dialogSelect("correct-cell").value).toBe("not-published");
 		} finally {
 			mounted.unmount();
 		}

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * PDQ perceptual hashing — the only place image bytes become a hash.
  *

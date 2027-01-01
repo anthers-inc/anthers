@@ -17,7 +17,7 @@
  *
  * ⭐ **The refusal is the point.** A `/:handle` catch-all still matches every unclaimed root
  * path, and a profile lookup renders a *real page* rather than erroring — which is how the
- * Studio's nav, Connect's `return_url` and four retired `/demo-*` cards each pointed somewhere
+ * the creator side's nav, Connect's `return_url` and four retired `/demo-*` cards each pointed somewhere
  * wrong for weeks without a single failure anywhere. A segment with no `@` is not a person, so
  * it gets a 404 instead of a lookup.
  *

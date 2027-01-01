@@ -4,56 +4,78 @@ import { useAuth } from "@anthers/web-shared/auth";
 import { RecordLinkButton } from "@anthers/web-shared/content/RecordLink";
 import ComboAvatar from "@anthers/web-shared/creator/ComboAvatar";
 import { usePageTitle } from "@anthers/web-shared/page-title";
+import ProseMarkdown from "@anthers/web-shared/post/ProseMarkdown";
 import { postUrl } from "@anthers/web-shared/postUrl";
 import { creatorProjectUrl, profileUrl } from "@anthers/web-shared/profile";
 import { Link, useParams } from "@anthers/web-shared/router";
-import { client } from "@anthers/web-shared/rpc";
-import type { Project } from "@anthers/web-shared/types";
-import LoadingSpinner from "@anthers/web-shared/ui/LoadingSpinner";
+import Skeleton from "@anthers/web-shared/ui/Skeleton";
 import { hasSeveralOwners, ownerNames } from "@anthers/web-shared/work-owners";
-import { useEffect, useState } from "react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { lazy, Suspense } from "react";
 import { useReportVisit } from "@/lib/attention";
 import WorkCard from "../components/cards/WorkCard";
 import { usePreviewQuery } from "../components/creator/preview";
 import SaveButton from "../components/library/SaveButton";
 import AlbumView from "../components/media/AlbumView";
 import BundlePurchaseCard from "../components/project/BundlePurchaseCard";
-import OwnerProjectEditor from "../components/project/OwnerProjectEditor";
 import ProjectBreadcrumb from "../components/project/ProjectBreadcrumb";
 import { useTopBarViewAs } from "../components/work/ViewAs";
 import { isAlbum, tracksFrom } from "../lib/tracks";
+import { useProjectRead } from "./page-reads";
+
+const PROJECT_SKELETON_CARDS = ["a", "b", "c", "d", "e", "f"];
+
+// The owner's editing surface, fetched only when the owner opens their own Project.
+const OwnerProjectEditor = lazy(() => import("../components/project/OwnerProjectEditor"));
+
+function ProjectPageSkeleton() {
+	return (
+		<div role="status" aria-live="polite" className="container mx-auto px-4 py-8 max-w-5xl">
+			<span className="sr-only">Loading…</span>
+			<div aria-hidden="true">
+				<div className="mb-6 flex items-center gap-2">
+					<Skeleton className="h-4 w-16" />
+					<Skeleton className="size-4 rounded-full" />
+					<Skeleton className="h-4 w-32" />
+				</div>
+				<div className="mb-8">
+					<Skeleton className="mb-3 h-9 w-1/2" />
+					<div className="mb-3 flex items-center gap-2">
+						<Skeleton className="size-5 rounded-full" />
+						<Skeleton className="h-4 w-28" />
+					</div>
+					<div className="flex max-w-2xl flex-col gap-2">
+						<Skeleton className="h-3.5 w-full" />
+						<Skeleton className="h-3.5 w-5/6" />
+						<Skeleton className="h-3.5 w-2/3" />
+					</div>
+				</div>
+				<div>
+					<Skeleton className="mb-4 h-6 w-24" />
+					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+						{PROJECT_SKELETON_CARDS.map((key) => (
+							<div key={key} className="card overflow-hidden bg-base-200">
+								<Skeleton className="aspect-video w-full" />
+								<div className="card-body gap-2 p-4">
+									<Skeleton className="h-4 w-4/5" />
+									<Skeleton className="h-3 w-1/2" />
+								</div>
+							</div>
+						))}
+					</div>
+				</div>
+			</div>
+		</div>
+	);
+}
 
 export default function ProjectPage() {
 	const { slug } = useParams<{ slug: string }>();
 	const { user } = useAuth();
 	const preview = usePreviewQuery();
-	const [project, setProject] = useState<Project | null>(null);
-	const [loading, setLoading] = useState(true);
-	usePageTitle(project?.title ?? null);
-	const [error, setError] = useState<string | null>(null);
-
 	/** Stable string, so the effect re-runs on a change of the preview's value not identity. */
 	const previewKey = JSON.stringify(preview);
-
-	// biome-ignore lint/correctness/useExhaustiveDependencies: previewKey is the trigger, never a read — a preview is an ANSWER the server computes, so the row re-reads when it changes
-	useEffect(() => {
-		if (!slug) return;
-		setLoading(true);
-		client.api.content.projects[":slug"]
-			.$get({ param: { slug } })
-			.then(async (res) => {
-				if (!res.ok) {
-					setError("Project not found.");
-					return;
-				}
-				const data = await res.json();
-				setProject(data.project as Project);
-			})
-			.catch(() => setError("Project not found."))
-			.finally(() => setLoading(false));
-	}, [slug, previewKey]);
+	const { project, loading, error, setProject } = useProjectRead(slug, previewKey);
+	usePageTitle(project?.title ?? null);
 
 	// Attention tracking — a Project view is a page_view for the creator.
 	// A Project holds no work of its own, so browsing one records the visit
@@ -73,13 +95,7 @@ export default function ProjectPage() {
 		(project.creatorId === user.id || (project.owners ?? []).some((owner) => owner.id === user.id));
 	useTopBarViewAs("Project", isOwner);
 
-	if (loading) {
-		return (
-			<div className="flex justify-center items-center min-h-[60vh]">
-				<LoadingSpinner size="lg" />
-			</div>
-		);
-	}
+	if (loading) return <ProjectPageSkeleton />;
 
 	if (error || !project) {
 		return (
@@ -102,10 +118,12 @@ export default function ProjectPage() {
 
 	if (ownerEdits) {
 		return (
-			<OwnerProjectEditor
-				project={project}
-				onAdopt={(row) => setProject((prev) => (prev ? { ...prev, ...row } : prev))}
-			/>
+			<Suspense fallback={<ProjectPageSkeleton />}>
+				<OwnerProjectEditor
+					project={project}
+					onAdopt={(row) => setProject((prev) => (prev ? { ...prev, ...row } : prev))}
+				/>
+			</Suspense>
 		);
 	}
 
@@ -168,7 +186,7 @@ export default function ProjectPage() {
 						)}
 						{project.description && (
 							<div className="prose prose-sm max-w-none">
-								<Markdown remarkPlugins={[remarkGfm]}>{project.description}</Markdown>
+								<ProseMarkdown markdown={project.description} />
 							</div>
 						)}
 					</>
@@ -210,7 +228,13 @@ export default function ProjectPage() {
 							>
 								{child.thumbnail ? (
 									<figure className="aspect-video overflow-hidden">
-										<img src={child.thumbnail} alt="" className="h-full w-full object-cover" />
+										<img
+											loading="lazy"
+											decoding="async"
+											src={child.thumbnail}
+											alt=""
+											className="h-full w-full object-cover"
+										/>
 									</figure>
 								) : (
 									<figure className="aspect-video bg-base-300/50" aria-hidden="true" />
@@ -275,7 +299,7 @@ export default function ProjectPage() {
 						{/* The sleeve notes, under the record rather than above it. */}
 						{project.description && (
 							<div className="prose prose-sm max-w-none px-1">
-								<Markdown remarkPlugins={[remarkGfm]}>{project.description}</Markdown>
+								<ProseMarkdown markdown={project.description} />
 							</div>
 						)}
 					</div>

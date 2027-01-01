@@ -23,11 +23,23 @@
  * needing inner content goes through the view's own events, not around the shadow.
  */
 import { mediaFixtureWork } from "@anthers/db/media-fixture";
+import type { Page } from "@playwright/test";
 import { expect, resetReadingPosition, test } from "./fixtures";
 
 const EBOOK = mediaFixtureWork("ebook");
 const SCRIPTED = mediaFixtureWork("ebook-scripted");
 const READER = 'section[aria-label^="Ebook reader:"]';
+
+/** The stage hairline's fill as a 0–1 fraction of its track, from the rendered boxes. */
+function hairlineFraction(page: Page): Promise<number> {
+	return page.evaluate(() => {
+		const track = document.querySelector("[data-reading-progress]");
+		const fill = document.querySelector("[data-reading-progress-fill]");
+		if (!track || !fill) return -1;
+		const width = track.getBoundingClientRect().width;
+		return width > 0 ? fill.getBoundingClientRect().width / width : -1;
+	});
+}
 
 test.describe.configure({ mode: "serial" });
 
@@ -203,6 +215,150 @@ test("the seek bar moves through the book by fraction", async ({ page }) => {
 	const seek = reader.getByRole("slider", { name: "Reading progress" });
 	await seek.fill("1000");
 	await expect(reader).toContainText("Section 3 of 3");
+});
+
+test("the reading hairline at the top of the stage follows the book's progress", async ({
+	page,
+}) => {
+	await resetReadingPosition(page, EBOOK);
+	await page.goto(`/works/${EBOOK.slug}-${EBOOK.publicId}`);
+	const reader = page.locator(READER);
+	await expect(reader).toContainText("Section 1 of 3", { timeout: 20_000 });
+
+	const track = page.locator("[data-reading-progress]");
+	await expect(track).toBeVisible();
+
+	// It rides the top edge of the stage — not a second copy of the reader's footer bar —
+	// takes no layout, ignores the pointer, is hidden from assistive tech, and moves on the
+	// site's own 200 ms settle.
+	const placement = await page.evaluate(() => {
+		const stage = document.querySelector("[data-media-stage]")!.getBoundingClientRect();
+		const trackEl = document.querySelector("[data-reading-progress]")!;
+		const rect = trackEl.getBoundingClientRect();
+		const fillStyle = getComputedStyle(document.querySelector("[data-reading-progress-fill]")!);
+		return {
+			topOffset: Math.abs(rect.top - stage.top),
+			widthDiff: Math.abs(rect.width - stage.width),
+			height: rect.height,
+			pointerEvents: getComputedStyle(trackEl).pointerEvents,
+			ariaHidden: trackEl.getAttribute("aria-hidden"),
+			transitionDuration: fillStyle.transitionDuration,
+			transitionEasing: fillStyle.transitionTimingFunction,
+		};
+	});
+	expect(placement.topOffset).toBeLessThanOrEqual(1);
+	expect(placement.widthDiff).toBeLessThanOrEqual(2);
+	expect(placement.height).toBeLessThanOrEqual(2);
+	expect(placement.pointerEvents).toBe("none");
+	expect(placement.ariaHidden).toBe("true");
+	expect(parseFloat(placement.transitionDuration)).toBeCloseTo(0.2, 2);
+	expect(placement.transitionEasing).toContain("cubic-bezier(0.16, 1, 0.3, 1)");
+
+	// No layout shift: take the hairline out of rendering and the stage and reader stay put.
+	const geometry = () =>
+		page.evaluate((selector) => {
+			const stage = document.querySelector("[data-media-stage]")!.getBoundingClientRect();
+			const readerEl = document.querySelector(selector)!.getBoundingClientRect();
+			return {
+				stageTop: stage.top,
+				stageWidth: stage.width,
+				stageHeight: stage.height,
+				readerTop: readerEl.top,
+				readerHeight: readerEl.height,
+			};
+		}, READER);
+	const withLine = await geometry();
+	const withoutLine = await page.evaluate((selector) => {
+		const trackEl = document.querySelector("[data-reading-progress]") as HTMLElement;
+		trackEl.style.display = "none";
+		const stage = document.querySelector("[data-media-stage]")!.getBoundingClientRect();
+		const readerEl = document.querySelector(selector)!.getBoundingClientRect();
+		const out = {
+			stageTop: stage.top,
+			stageWidth: stage.width,
+			stageHeight: stage.height,
+			readerTop: readerEl.top,
+			readerHeight: readerEl.height,
+		};
+		trackEl.style.display = "";
+		return out;
+	}, READER);
+	for (const key of Object.keys(withLine) as (keyof typeof withLine)[]) {
+		expect(
+			Math.abs(withLine[key] - withoutLine[key]),
+			`${key} moves when the hairline renders`,
+		).toBeLessThanOrEqual(2);
+	}
+
+	// The hairline and the reader's chrome read the same book-wide fraction, at the end
+	// of the book and after turning back a page.
+	const chromeFraction = async () => {
+		const text = (await reader.textContent()) ?? "";
+		const m = /· (\d+)%/.exec(text);
+		expect(m, "the chrome's fraction display").not.toBeNull();
+		return Number(m![1]) / 100;
+	};
+	const seek = reader.getByRole("slider", { name: "Reading progress" });
+	await seek.fill("1000");
+	await expect(reader).toContainText("Section 3 of 3");
+	await expect.poll(chromeFraction, { timeout: 10_000 }).toBeGreaterThan(0.9);
+	await expect.poll(() => hairlineFraction(page), { timeout: 10_000 }).toBeGreaterThan(0.9);
+	// The fill takes its 200ms settle from the turn to the end of the book; poll the gap
+	// until the transition lands rather than comparing mid-flight.
+	await expect
+		.poll(async () => Math.abs((await hairlineFraction(page)) - (await chromeFraction())), {
+			timeout: 10_000,
+		})
+		.toBeLessThanOrEqual(0.02);
+
+	const atEnd = await hairlineFraction(page);
+	await reader.getByRole("button", { name: "Previous page" }).click();
+	await expect.poll(() => hairlineFraction(page), { timeout: 10_000 }).toBeLessThan(atEnd);
+	await expect
+		.poll(async () => Math.abs((await hairlineFraction(page)) - (await chromeFraction())), {
+			timeout: 10_000,
+		})
+		.toBeLessThanOrEqual(0.02);
+});
+
+test("with reduced motion the book hairline is at its fraction at once", async ({ page }) => {
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await resetReadingPosition(page, EBOOK);
+	await page.goto(`/works/${EBOOK.slug}-${EBOOK.publicId}`);
+	const reader = page.locator(READER);
+	await expect(reader).toContainText("Section 1 of 3", { timeout: 20_000 });
+	const fill = page.locator("[data-reading-progress-fill]");
+	await expect(fill).toBeAttached();
+
+	// The blanket reduced-motion contract lands every transition instantly.
+	const duration = await fill.evaluate((el) => getComputedStyle(el).transitionDuration);
+	expect(parseFloat(duration)).toBeLessThan(0.001);
+
+	const seek = reader.getByRole("slider", { name: "Reading progress" });
+	await seek.fill("1000");
+	await expect(reader).toContainText("Section 3 of 3");
+	// Two frames after the chrome holds the new position the line is already there — no
+	// 200 ms draw from the old width to wait out.
+	const state = await page.evaluate(
+		() =>
+			new Promise<{ ratio: number; chrome: number | null }>((resolve) => {
+				requestAnimationFrame(() =>
+					requestAnimationFrame(() => {
+						const trackEl = document.querySelector("[data-reading-progress]")!;
+						const fillEl = document.querySelector("[data-reading-progress-fill]")!;
+						const text =
+							document.querySelector('section[aria-label^="Ebook reader:"]')!.textContent ?? "";
+						const m = /· (\d+)%/.exec(text);
+						resolve({
+							ratio: fillEl.getBoundingClientRect().width / trackEl.getBoundingClientRect().width,
+							chrome: m ? Number(m[1]) / 100 : null,
+						});
+					}),
+				);
+			}),
+	);
+	expect(state.chrome).not.toBeNull();
+	expect(Math.abs(state.ratio - (state.chrome as number))).toBeLessThanOrEqual(0.02);
 });
 
 test("the flow toggle switches to the continuous scroll", async ({ page }) => {
