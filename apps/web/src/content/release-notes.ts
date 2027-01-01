@@ -71,6 +71,14 @@ export interface ReleaseNotesEntry {
  */
 export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 	{
+		version: "2026.12.14",
+		date: "2026-12-31",
+		lede: "This release corrected the proportions of digital Work pages on large monitors.",
+		entries: [
+			"On large monitors, digital Work pages expanded to fill the space available beside the signed-in sidebar, keeping the Title and Record columns at their established widths and giving the additional space to the Work's media, description, and reviews instead of leaving it in empty outer margins.",
+		],
+	},
+	{
 		version: "2026.12.13",
 		date: "2026-12-31",
 		lede: "Digital Work pages were rebuilt on a shared spread layout, brief identity-server hiccups stopped drawing outage banners or dropping network records, and comic, Bookshelf, and feed views were updated.",
