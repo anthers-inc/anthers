@@ -20,9 +20,10 @@
  * network's list would pass every presence assertion here, so each half names what it
  * must not contain.
  */
-import { beforeAll, describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { db } from "@anthers/db/client";
 import { follows, posts, users } from "@anthers/db/schema";
+import { shuffleEntries } from "@anthers/shared/discovery";
 import { eq } from "drizzle-orm";
 import app from "../index";
 import { storage } from "../services/storage/index";
@@ -332,17 +333,25 @@ describe("Discovery's graph and ticker routes", () => {
 	});
 
 	it("returns the same entries in a different order for True Shuffle", async () => {
-		const straight = await feed(viewerCookie, "?scope=network&mix=straight");
-		const shuffled = await feed(viewerCookie, "?scope=network&mix=shuffle");
+		// Four candidates have only 24 permutations, so a real random call lands on the
+		// straight order in 1 run out of 24. Pin Math.random to prove the route's shuffle
+		// without leaving that test asserting a coin flip.
+		const random = spyOn(Math, "random").mockImplementation(() => 0);
+		try {
+			const straight = await feed(viewerCookie, "?scope=network&mix=straight");
+			const expected = shuffleEntries(straight.entries, () => 0);
+			const shuffled = await feed(viewerCookie, "?scope=network&mix=shuffle");
 
-		expect(shuffled.entries.map((entry) => entry.id).sort()).toEqual(
-			straight.entries.map((entry) => entry.id).sort(),
-		);
-		// A route that ignored the mix would return the straight order and pass the set
-		// check above. The chance a real shuffle reproduces it is negligible.
-		expect(shuffled.entries.map((entry) => entry.id)).not.toEqual(
-			straight.entries.map((entry) => entry.id),
-		);
+			expect(shuffled.entries.map((entry) => entry.id).sort()).toEqual(
+				straight.entries.map((entry) => entry.id).sort(),
+			);
+			expect(shuffled.entries.map((entry) => entry.id)).toEqual(expected.map((entry) => entry.id));
+			expect(shuffled.entries.map((entry) => entry.id)).not.toEqual(
+				straight.entries.map((entry) => entry.id),
+			);
+		} finally {
+			random.mockRestore();
+		}
 	});
 
 	it("keeps the network feed's own default order when no recipe names a mix", async () => {
