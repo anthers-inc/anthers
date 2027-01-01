@@ -102,6 +102,7 @@ async function insertPurchase(opts: {
 	state: string | null;
 	amount: string;
 	day: string;
+	at?: Date;
 	status?: string;
 	count?: number;
 }) {
@@ -120,9 +121,18 @@ async function insertPurchase(opts: {
 			buyerCountry: opts.state ? "US" : null,
 			buyerState: opts.state,
 			buyerCity: null,
-			createdAt: new Date(`${opts.day}T12:00:00Z`),
+			createdAt: opts.at ?? new Date(`${opts.day}T12:00:00Z`),
 		});
 	}
+}
+
+/** A point inside the portion of the state's window that has elapsed by `now`. */
+function inWindow(state: string, fraction: number, now = new Date()) {
+	const window = windowFor(state, now);
+	if (!window) throw new Error(`${state} has no threshold window`);
+	const end = Math.min(now.getTime(), window.end.getTime());
+	const at = new Date(window.start.getTime() + (end - window.start.getTime()) * fraction);
+	return { day: at.toISOString().slice(0, 10), at };
 }
 
 async function forecast(): Promise<Forecast> {
@@ -199,19 +209,25 @@ describe("Admin sales-tax forecast", () => {
 	// ── The counts, against each state's own window ─────────────────────────
 	it("counts a state's purchases in its own window only, and refunded charges still count", async () => {
 		// Maryland (OR, $100,000 / 200 tx, current calendar year): five purchases this year.
-		const year = new Date().getUTCFullYear();
-		await insertPurchase({ state: "MD", amount: "20.00", day: `${year}-03-10`, count: 3 });
+		const now = new Date();
+		const mdWindow = windowFor("MD", now)!;
+		await insertPurchase({ state: "MD", amount: "20.00", ...inWindow("MD", 0.25, now), count: 3 });
 		await insertPurchase({
 			state: "MD",
 			amount: "25.00",
-			day: `${year}-04-10`,
+			...inWindow("MD", 0.75, now),
 			status: "refunded",
 		});
-		// A purchase in the previous year: the calendar-year window must not count it. A
-		// Florida purchase in the same year lands inside Florida's own previous-calendar-year
-		// window, so each state's count is its own.
-		await insertPurchase({ state: "MD", amount: "500.00", day: `${year - 1}-06-01` });
-		await insertPurchase({ state: "FL", amount: "500.00", day: `${year - 1}-06-01` });
+		// A purchase before Maryland's window must not count it, while the Florida row
+		// lands inside Florida's own previous-calendar-year window.
+		const beforeWindow = new Date(mdWindow.start.getTime() - 86_400_000);
+		await insertPurchase({
+			state: "MD",
+			amount: "500.00",
+			day: beforeWindow.toISOString().slice(0, 10),
+			at: beforeWindow,
+		});
+		await insertPurchase({ state: "FL", amount: "500.00", ...inWindow("FL", 0.5, now) });
 
 		const body = await forecast();
 		const md = stateOf(body, "MD");
@@ -229,17 +245,12 @@ describe("Admin sales-tax forecast", () => {
 	it("crosses an OR state on the transaction prong alone, and does not cross an AND state on one prong", async () => {
 		// Maryland's 4 purchases above sit far under 200 tx, so give the OR case its own
 		// state: DC (OR, $100,000 / 200 tx, current calendar year) with 200 transactions.
-		const year = new Date().getUTCFullYear();
-		await insertPurchase({ state: "DC", amount: "1.00", day: `${year}-05-01`, count: 200 });
+		await insertPurchase({ state: "DC", amount: "1.00", ...inWindow("DC", 0.5), count: 200 });
 
 		// Connecticut is the AND state: $100,000 AND 200 tx, 12 months ending Sept 30.
-		// 200 transactions alone must leave it uncrossed. The day is placed inside CT's
-		// own window via `windowFor` — the same helper the service reads — because a day
-		// picked by hand lands on the wrong side of the Sept 30 boundary half the year.
-		const ctWindow = windowFor("CT", new Date())!;
-		const mid = new Date((ctWindow.start.getTime() + ctWindow.end.getTime()) / 2);
-		const ctDay = mid.toISOString().slice(0, 10);
-		await insertPurchase({ state: "CT", amount: "1.00", day: ctDay, count: 200 });
+		// 200 transactions alone must leave it uncrossed, inside its elapsed window on
+		// every day of the year rather than at a fixed month that can be in the future.
+		await insertPurchase({ state: "CT", amount: "1.00", ...inWindow("CT", 0.5), count: 200 });
 
 		const body = await forecast();
 		const dc = stateOf(body, "DC");
