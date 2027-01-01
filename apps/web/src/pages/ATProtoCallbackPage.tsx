@@ -12,9 +12,10 @@ import { mergeIntoServerCart } from "../lib/cart";
  * Where an ATProto round trip lands (route: `/auth/atproto/callback`).
  *
  * The API has already done everything that matters by the time this renders — exchanged
- * the code, signed in or parked a signup, set the session cookie — and redirected here with the
- * outcome in the query. So this page is a *translator*: it turns one word into a sentence
- * and sends the person on.
+ * the code, signed in or parked a signup and set the cookie, or (for an account with a
+ * scheduled deletion) redirected straight to `/auth/cancel-deletion` without a session —
+ * and redirected here with the outcome in the query. So this page is a *translator*: it
+ * turns one word into a sentence and sends the person on.
  *
  * 🚨 **Nothing here creates an account, and every signup-shaped outcome goes somewhere that
  * cannot become a second door.** Coming back from the *signup* door is `needs_email`: the
@@ -40,6 +41,8 @@ const ERROR_MESSAGES: Record<string, string> = {
 		"There's no Anthers account for that Bluesky identity yet — signing in can't create one. Sign up with it, and the same handle will work from then on.",
 	not_authenticated: "You have to be signed in to do that.",
 	exchange_failed: "Bluesky didn't complete the sign-in. Please try again.",
+	deletion_confirmation_unavailable:
+		"We couldn't open the confirmation for canceling your scheduled deletion. Nothing was canceled and no session was started. Please try again shortly.",
 	// 🚨 The publishing grant's own refusals. `wrong_identity` is the one with teeth: it means
 	// the account authorized at Bluesky was not the account's own identity, and granting anyway would
 	// have pointed a creator's catalog at somebody else's repository.

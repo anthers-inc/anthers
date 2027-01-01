@@ -53,10 +53,12 @@ const LOOKS_LIKE_HANDLE = /^@?[a-z0-9.-]+\.[a-z0-9-]+$/i;
  * emailed-code design spent its whole shape refusing. A handle is public, so asking where it
  * lives gives nothing away.
  *
- * 🚨 **The emailed code is recovery and signup, not a login.** A person who cannot remember their
- * password resets it at the server that holds the identity, and the sign-in page there is where
- * that happens; `/finish/resume` is the one other thing a code still does, moving an unfinished
- * signup to another browser.
+ * 🚨 **An emailed code is never a login.** A person who cannot remember their password
+ * resets it at the server that holds the identity, and the sign-in page there is where
+ * that happens. Anthers' own six-character code only confirms an address for a pending
+ * signup: `/finish` spends it to create a new account, and `/finish/resume` spends it to
+ * move an unfinished signup to another browser. An address that already has an account
+ * is refused at both doors with no session.
  *
  * ⚠️ **One field, so there is no second button** (2026-10-09). The separate "Log in with Bluesky"
  * button and its modal are gone — a person who thinks of this page as "where I type my handle"

@@ -363,10 +363,14 @@ export type DeletionRequestResult =
  * everywhere, so a shared laptop or a phone left behind stops being a way in during
  * the grace period.
  *
- * It does **not** lock the account — signing back in is exactly how someone cancels,
- * and a deletion you cannot reverse without contacting support is not the "oops"
- * window this was asked for. So sign-in keeps working and the app tells them what is
- * pending.
+ * It does **not** lock the account — signing back in is how someone cancels, and a
+ * deletion you cannot reverse without contacting support is not the "oops" window this
+ * was asked for. Because every session was just revoked, signing back in happens through
+ * OAuth at the identity server. When the callback finds `deletionRequestedAt` set, it
+ * mints no session yet and cancels nothing silently: it hands the browser a warning that
+ * signing in cancels the deletion (`services/deletion-confirmation.ts`). Confirming
+ * calls `cancelDeletion` and creates a session; declining leaves the deletion scheduled
+ * and creates none.
  *
  * 🚨 **A fresh bundle or an explicit bypass, and neither is inferred.** The bundle carries
  * the public repository and every space; a raw delete destroys the actor store and leaves the
@@ -399,12 +403,29 @@ export async function requestDeletion(
 	return { ok: true, scheduledFor: scheduledFor.toISOString() };
 }
 
-/** Change of mind. Clearing the column is the whole of it. */
-export async function cancelDeletion(userId: number): Promise<{ canceled: boolean }> {
+/**
+ * Change of mind. Clearing the column is the whole of it.
+ *
+ * When `expectedScheduledFor` is given (the sign-in confirmation's exact schedule), the
+ * clear also requires `deletionRequestedAt` to still equal that instant. That makes the
+ * conditional update itself the claim on a one-time confirmation token: two confirms
+ * racing on one schedule produce exactly one winner, and a schedule that changed under
+ * the person is never cleared by an older confirmation.
+ */
+export async function cancelDeletion(
+	userId: number,
+	expectedScheduledFor?: Date,
+): Promise<{ canceled: boolean }> {
 	const rows = await db
 		.update(users)
 		.set({ deletionRequestedAt: null })
-		.where(and(eq(users.id, userId), isNotNull(users.deletionRequestedAt)))
+		.where(
+			and(
+				eq(users.id, userId),
+				isNotNull(users.deletionRequestedAt),
+				expectedScheduledFor ? eq(users.deletionRequestedAt, expectedScheduledFor) : undefined,
+			),
+		)
 		.returning({ id: users.id });
 	return { canceled: rows.length > 0 };
 }
