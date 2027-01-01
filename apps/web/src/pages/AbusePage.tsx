@@ -116,8 +116,11 @@ export default function AbusePage() {
 					instead. Nothing on this page can remove content for a copyright claim.
 				</p>
 				<p>
-					If you are signed in, the report control on the item itself is the faster route: it tells
-					us exactly what you are looking at, and it works the same for every kind of report.
+					You can report through this form by pasting a link to a Work, a post, or anything else on
+					Anthers, with no account needed; a Work URL is matched to that Work on the report we
+					receive. If you are signed in, the report controls on comments, reviews, and creator
+					profiles file moderation reports that point directly at the item. A Work or post page has
+					no report control of its own, so send its link through this form or by email.
 				</p>
 			</Section>
 

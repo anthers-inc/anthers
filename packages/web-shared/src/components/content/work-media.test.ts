@@ -71,6 +71,14 @@ describe("fileRules", () => {
 		expect(points).toContain("JPG or PNG page images");
 		expect(points).toContain("PDF or a CBZ isn't taken");
 	});
+
+	it("describes two-page spreads by default and Panel mode where guided view is confirmed", () => {
+		const points = workTypeFacts("comic").points.join(" ");
+		expect(points).toContain("two-page spreads");
+		expect(points).toContain("Panel mode");
+		expect(points).toContain("guided view");
+		expect(points).not.toContain("one at a time");
+	});
 });
 
 /**
