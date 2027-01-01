@@ -71,6 +71,20 @@ export interface ReleaseNotesEntry {
  */
 export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 	{
+		version: "2026.12.13",
+		date: "2026-12-31",
+		lede: "Digital Work pages were rebuilt on a shared spread layout, brief identity-server hiccups stopped drawing outage banners or dropping network records, and comic, Bookshelf, and feed views were updated.",
+		entries: [
+			"Digital Work pages and the creator's inline editor now share a spread layout with a Details, Credits, and Ratings card across three columns on wide windows, two on medium ones, and one on phones. Details leads with Type and Access and now holds Accessibility under Tags. Theater mode scrolls as a page with the media first and its shortcut on every Work kind; physical Work pages are unchanged.",
+			"Comics in page mode now show two-page spreads on every screen size in place of the single-page option, with keyboard turns and touch swipes advancing a spread at a time. A saved or jumped-to page opens on its spread, and panel mode is unchanged.",
+			"The banner saying the server holding a user's identity is not answering now appears only after five unbroken minutes of failed checks rather than two brief timeouts, clears after a successful check, and links to Bluesky's status page when Bluesky runs the server. The publishing-state check behind the banner now answers from memory instead of waiting on live probes of that server.",
+			"Failed writes and removals of records on an identity's server, including Work listings, are now retried with exponential backoff over a longer window when that server stalls or is unreachable rather than dropped, and missing-record reconciliation runs every 15 minutes instead of nightly across identities Anthers hosts and those brought from another server.",
+			"On the Library's Bookshelf lens, an unfinished book now wears a notched bookmark ribbon on its spine in place of the separate continue-reading rail, and spines are wider and taller with larger, top-aligned titles that clear AA contrast in both themes. Finished and unopened books carry no ribbon.",
+			"Feed cards keep their shape on hover, dropping the lift, thumbnail zoom, and dark play overlay for a highlight ring, tint, and soft shadow. The signed-in search bar stays centered without overlapping controls on narrow screens. Cart and notification icons appear in both creator mode and user mode, and creator sidebar rows match the main navigation's styling.",
+			"Software purchases now use Stripe's downloadable-software tax category rather than the video-game one. For Colorado buyers, state sales tax no longer applies before January 1, 2027, and HB26-1223's confirmed software tax applies from midnight at the start of that day, while games keep the video-game category and stay taxable in Colorado throughout.",
+		],
+	},
+	{
 		version: "2026.12.12",
 		date: "2026-12-31",
 		lede: "A Work can now be removed under the content standard's own rules, a suspended account can still get a copy of its data, and several payment paths were corrected where one row had settled a charge that carried more.",
@@ -99,6 +113,7 @@ export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 			"On the Creator side, the Works table leads with each Work's title and thumbnail and moves Delete into a row menu, the ratings matrix fits a 1440-wide window, and scheduled release dates wrap inside their column.",
 			"A creator's pinned post now leads their profile, creators can leave a Project or Work from its Collaborators row, and a Project cover uploaded during creation now appears on Project pages, Library cards and the music player.",
 			"Media uploads show a moving progress bar that settles to a check when the file attaches, and a confirmed release plays a short confirmation beat.",
+			"The Save bookmark now animates between its outline and filled icons only after a save or unsave succeeds, rather than flipping immediately, so a refused save or a refresh revealing an existing save changes the icon without motion.",
 			"Changing a cart line's quantity now re-quotes once the change saves, so the displayed price matches the count shown.",
 			"The packaged Android app loads a signed-in user's content preferences after the session token arrives, so blur and hide settings stay in effect across launches.",
 			"The share sheet says a share link or embed draws on the sharer's existing monthly Public Access allowance, up to its relay ceiling, rather than describing a separate budget.",
