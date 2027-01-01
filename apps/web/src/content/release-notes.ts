@@ -73,9 +73,10 @@ export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 	{
 		version: "2026.12.14",
 		date: "2026-12-31",
-		lede: "This release corrected the proportions of digital Work pages on large monitors.",
+		lede: "This release corrected the proportions of digital Work pages on large monitors and a book-progress delay under reduced motion.",
 		entries: [
 			"On large monitors, digital Work pages expanded to fill the space available beside the signed-in sidebar, keeping the Title and Record columns at their established widths and giving the additional space to the Work's media, description, and reviews instead of leaving it in empty outer margins.",
+			"In reduced motion, a book's progress hairline settled on the current fraction in step with the reader's percentage instead of briefly lagging after a large jump.",
 		],
 	},
 	{
