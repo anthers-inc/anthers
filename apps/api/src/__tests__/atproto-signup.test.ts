@@ -21,7 +21,13 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db";
-import { atprotoSessions, pendingSignups, signupCodes, users } from "@anthers/db/schema";
+import {
+	atprotoSessions,
+	pendingSignups,
+	signupCodes,
+	userSessions,
+	users,
+} from "@anthers/db/schema";
 import { eq, like } from "drizzle-orm";
 import app from "../index.js";
 import { readPdsEmail } from "../services/atproto.js";
@@ -583,29 +589,38 @@ describe("finishing a parked signup through the emailed code", () => {
 		expect(res.headers.get("set-cookie")).toMatch(/signup_pending=;|signup_pending=""/);
 	});
 
-	it("signs a RETURNING account in without attaching the parked identity", async () => {
-		// 🚨 The collision case. A code we sent and they read proves the mailbox, so they are
-		// signed in to the account it belongs to — but that account already holds its one
-		// identity, and attaching a second would silently swap who it is on the network.
-		const { did: ownDid } = await createAccount(`${RUN}retacct`, {
+	it("refuses a RETURNING account's email code with no session and never attaches the parked identity", async () => {
+		// 🚨 The collision case. Even a code read out of the mailbox never signs an existing
+		// account in, and never attaches the parked identity to it — that account already
+		// holds its one identity, and an emailed code is never an OAuth grant for it.
+		const acct = await createAccount(`${RUN}retacct`, {
 			email: addr("returning"),
 			emailVerified: true,
 			identity: "brought",
 		});
+		const ownDid = acct.did;
+		const sessionsBefore = await db
+			.select()
+			.from(userSessions)
+			.where(eq(userSessions.userId, acct.userId));
 		pds.body = { email: addr("returning"), emailConfirmed: true };
 		const { cookies } = await runCallback({ did: did("returning") });
 		const token = pendingCookie(cookies);
 
 		const res = await verify(addr("returning"), `signup_pending=${token}`);
-		expect(res.status).toBe(200);
-		expect(((await res.json()) as { created: boolean }).created).toBe(false);
+		expect(res.status).toBe(409);
+		expect(((await res.json()) as { reason: string }).reason).toBe("account_exists");
+		expect(res.headers.get("set-cookie") ?? "").not.toContain("session=");
 
 		const [user] = await db
 			.select()
 			.from(users)
 			.where(eq(users.email, addr("returning")));
+		expect(user.id).toBe(acct.userId);
 		expect(user.atprotoDid).toBe(ownDid);
-		expect(await readPendingSignup(token), "the parked signup is spent").toBeUndefined();
+		expect(
+			await db.select().from(userSessions).where(eq(userSessions.userId, acct.userId)),
+		).toHaveLength(sessionsBefore.length);
 	});
 
 	it("creates nothing for an address with no signup in progress", async () => {

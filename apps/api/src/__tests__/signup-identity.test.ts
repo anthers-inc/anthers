@@ -19,6 +19,7 @@ import {
 	hostedAccounts,
 	pendingSignups,
 	signupCodes,
+	userSessions,
 	users,
 } from "@anthers/db/schema";
 import { eq, like, or } from "drizzle-orm";
@@ -287,27 +288,40 @@ describe("an account is created only with its identity", () => {
 		expect(await rowsHolding(name("made"))).toHaveLength(0);
 	});
 
-	it("signs an existing account in without giving it the identity the signup asked for", async () => {
+	it("refuses an existing account's email code with no session and never creates a second identity", async () => {
 		expect((await signUp(addr("exists"))).status).toBe(201);
 		const [before] = await usersWithEmail(addr("exists"));
+		const sessionsBefore = await db
+			.select()
+			.from(userSessions)
+			.where(eq(userSessions.userId, before.id));
 
 		const { token } = await begin({ hostedHandle: name("exists"), email: addr("exists") });
 		net.create = { kind: "ok", did: did("exists"), handle: full("exists") };
 
 		const res = await spendCode("/api/auth/signup/verify", addr("exists"), token);
-		expect(res.status).toBe(200);
-		expect(((await res.json()) as { created: boolean }).created).toBe(false);
+		expect(res.status).toBe(409);
+		expect(((await res.json()) as { reason: string }).reason).toBe("account_exists");
+		expect(res.headers.get("set-cookie") ?? "").not.toContain("session=");
 
 		const [after] = await usersWithEmail(addr("exists"));
+		expect(after.id).toBe(before.id);
 		expect(after.atprotoDid, "an account holds the one identity it was created with").toBe(
 			before.atprotoDid,
 		);
+		// Refused before identity settlement: nothing is created on the node for the
+		// unbuilt signup, and no new session row is written for the existing account.
+		expect(net.existing.has(full("exists"))).toBe(false);
 		const credentials = await db
 			.select()
 			.from(hostedAccounts)
 			.where(eq(hostedAccounts.did, did("exists")));
 		expect(credentials).toHaveLength(0);
-		// Released rather than left held for a signup that became a sign-in.
-		expect(await rowsHolding(name("exists"))).toHaveLength(0);
+		expect(
+			await db.select().from(userSessions).where(eq(userSessions.userId, before.id)),
+		).toHaveLength(sessionsBefore.length);
+		// Still held as a pending row (released below so the shared handle name is clean).
+		expect(await rowsHolding(name("exists"))).toHaveLength(1);
+		await db.delete(pendingSignups).where(eq(pendingSignups.token, token as string));
 	});
 });
