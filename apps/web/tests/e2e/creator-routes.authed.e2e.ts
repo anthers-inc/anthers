@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 /**
  * The creator side is a SECTION of this app, not a separate origin.
  *

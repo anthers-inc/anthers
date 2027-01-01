@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The emailed-code ceremony: prove the address, then build the account with the identity its
-// pending signup carries — or sign into the one that is already there.
+// pending signup carries. An emailed code NEVER signs an existing account in.
 //
-// Two doors onto one code table, and the difference between them is the property this file
-// exists to pin. `/auth/signup/*` (from `/signup`) may CREATE an account; `/auth/signin/*`
-// (from `/login`) never can. A login page that minted accounts as a side effect of a mistyped
-// address would be the second signup door the 2026-08-17 consolidation removed, and nothing
-// about it would look wrong from either page.
+// `/auth/signup/*` (from `/signup`) may CREATE a new account once its address is proved; it
+// never signs into one that already exists. An address with a `users` row is refused with 409
+// `account_exists` and no session at both `/signup/verify` and `/signup/complete`, so sign-in
+// stays OAuth-only at `/login` and the signup ceremony cannot double as a session mint.
 //
 // Tested against a real database because the interesting rules are all stateful — the
 // resend throttle, the attempt cap and the single-live-code invariant are each about what a
@@ -20,13 +19,18 @@
 // that absence needs a test).
 import { afterAll, describe, expect, test } from "bun:test";
 import { db } from "@anthers/db/client";
-import { hostedAccounts, pendingSignups, signupCodes, users } from "@anthers/db/schema";
+import {
+	hostedAccounts,
+	pendingSignups,
+	signupCodes,
+	userSessions,
+	users,
+} from "@anthers/db/schema";
 import { eq, like } from "drizzle-orm";
 import app from "../index.js";
 import {
 	clearPendingSignup,
 	handleReservedElsewhere,
-	issueCodeForPending,
 	startPendingSignup,
 } from "../services/pending-signups.js";
 import {
@@ -318,30 +322,42 @@ describe("POST /auth/signup/verify", () => {
 		expect(res.headers.get("Set-Cookie") ?? "").toContain("session=");
 	});
 
-	test("signs an existing account in rather than creating a second one", async () => {
+	test("refuses an existing account's correct code with 409, no session cookie and no new session row", async () => {
 		const email = addr("return");
 		const created = await signUp(email);
 		const createdBody = (await created.json()) as { user: { id: number } };
+		const userId = createdBody.user.id;
+		const sessionsBefore = await db
+			.select()
+			.from(userSessions)
+			.where(eq(userSessions.userId, userId));
 
+		// Bare code with no pending signup cookie: must still not be a login.
 		const second = await issueSignupCode(email, new Date(Date.now() + SIGNUP_CODE_RESEND_MS + 1));
 		const res = await post("/api/auth/signup/verify", { email, code: second.code });
-		expect(res.status).toBe(200);
+		expect(res.status).toBe(409);
 
-		const body = (await res.json()) as { user: { id: number }; created: boolean };
-		expect(body.created).toBe(false);
-		expect(body.user.id).toBe(createdBody.user.id);
-		expect(res.headers.get("Set-Cookie") ?? "").toContain("session=");
+		const body = (await res.json()) as { error: string; reason: string };
+		expect(body.reason).toBe("account_exists");
+		expect(body.error).toContain("/login");
+		expect(res.headers.get("Set-Cookie") ?? "").not.toContain("session=");
+
+		const sessionsAfter = await db
+			.select()
+			.from(userSessions)
+			.where(eq(userSessions.userId, userId));
+		expect(sessionsAfter).toHaveLength(sessionsBefore.length);
 
 		const rows = await db.select().from(users).where(eq(users.email, email));
 		expect(rows).toHaveLength(1);
 	});
 
-	test("an existing account proving its address cancels the signup in progress, handle included", async () => {
-		// Somebody — possibly a stranger, possibly the owner who forgot — pressed
-		// *Create My Account* against an address that already has an account, and the
-		// handle they asked for is reserved against that pending row. The owner signing
-		// in by code must release both, and silently: the only sign they were ever here
-		// is the sign-in code email's own wording.
+	test("an existing account proving its address with a pending signup gets no session and changes nothing", async () => {
+		// Somebody (possibly a stranger, possibly the owner who forgot) pressed
+		// *Create My Account* against an address that already has an account. Entering
+		// the code mailed to that address proves the mailbox and is STILL refused: the
+		// account keeps its identity and session count, and the pending row is left
+		// unspent rather than turned into a login or silently consumed.
 		const email = addr("cancel-reservation");
 		await signUp(email);
 		const handle = `${RUN}held`.slice(0, 30);
@@ -349,24 +365,24 @@ describe("POST /auth/signup/verify", () => {
 		const token = await startPendingSignup({ email, hostedHandle: handle });
 		expect(await handleReservedElsewhere(handle, undefined)).toBe(true);
 
-		// The owner spends the code the stranger's button press sent them (delivered as
-		// a sign-in code, since the address has an account).
-		await issueCodeForPending(token);
 		const res = await spendCode("/api/auth/signup/verify", email, token);
+		expect(res.status).toBe(409);
+		const body = (await res.json()) as {
+			reason: string;
+			error: string;
+			pending?: unknown;
+		};
+		expect(body.reason).toBe("account_exists");
+		expect(body.error).toContain("/login");
+		// Plain `{ error, reason }` shape so the finishing page's code form unlocks and shows it.
+		expect(body.pending).toBeUndefined();
+		expect(res.headers.get("Set-Cookie") ?? "").not.toContain("session=");
 
-		expect(res.status).toBe(200);
-		const body = (await res.json()) as { created: boolean };
-		expect(body.created).toBe(false);
-
-		// The row is gone, so the reservation is — and a name freed this way is
-		// reservable by the next person to ask, not only by nobody.
+		// Still held and still an unfinished signup, cleaned up explicitly here.
+		expect(await handleReservedElsewhere(handle, undefined)).toBe(true);
+		expect(await db.select().from(users).where(eq(users.email, email))).toHaveLength(1);
+		await clearPendingSignup(token);
 		expect(await handleReservedElsewhere(handle, undefined)).toBe(false);
-		const reclaim = await startPendingSignup({
-			email: addr("cancel-reservation-next"),
-			hostedHandle: handle,
-		});
-		expect(reclaim).toBeTruthy();
-		await clearPendingSignup(reclaim);
 	});
 
 	test("a wrong code is refused with one message, whoever the address belongs to", async () => {

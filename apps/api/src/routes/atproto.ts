@@ -5,7 +5,7 @@
  * Endpoints:
  *   GET  /client-metadata.json — OAuth client metadata document
  *   POST /auth                 — Initiate OAuth flow (returns authorization URL)
- *   GET  /callback             — OAuth callback (exchanges code, creates session, redirects)
+ *   GET  /callback             — OAuth callback (exchanges code, finishes or stages sign-in/signup, redirects)
  *   GET  /handle-available     — Is a name Anthers could issue still free?
  *   POST /handle/domain        — Point an issued identity at a domain the holder owns
  *   GET  /recovery-key         — Has this account taken one, and which key
@@ -76,6 +76,10 @@ import {
 	getPendingDesktopAuth,
 	validateSession,
 } from "../services/auth.js";
+import {
+	mintDeletionConfirmation,
+	setDeletionConfirmationCookie,
+} from "../services/deletion-confirmation.js";
 import {
 	checkHandleAvailability,
 	hostedHandleFor,
@@ -634,6 +638,29 @@ const atprotoRoutes = new Hono()
 			}
 
 			await attachSessionToUser(identity.did, user.id);
+
+			// 🚨 **A scheduled deletion makes sign-in a question, not a session.** `requestDeletion`
+			// revoked every session, so this OAuth round trip is how somebody comes back — and the
+			// person has not yet agreed to cancel the deletion they asked for. Mint no session
+			// (web or desktop) and leave `deletionRequestedAt` untouched here. The browser goes
+			// to the warning page holding a single-use HttpOnly token bound to this account and
+			// this exact schedule; only its confirmed POST cancels and signs in. This covers
+			// every row whose deletion has not yet been erased, both inside the grace window and
+			// past it while awaiting the sweep. Accounts with `deletionRequestedAt` null never
+			// enter here and sign in exactly as before.
+			if (user.deletionRequestedAt) {
+				const confirmationToken = mintDeletionConfirmation({
+					userId: user.id,
+					deletionRequestedAt: user.deletionRequestedAt,
+					next,
+					deviceChallenge: appState.deviceChallenge,
+				});
+				if (!confirmationToken) {
+					return fail("deletion_confirmation_unavailable");
+				}
+				setDeletionConfirmationCookie(c, confirmationToken);
+				return c.redirect(`${getFrontendUrl(c)}/auth/cancel-deletion`);
+			}
 
 			const sessionToken = await createSession(
 				user.id,
