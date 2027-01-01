@@ -21,6 +21,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db/client";
 import { attentionEvents } from "@anthers/db/schema";
 import { MAX_RANGE_SECONDS, RANGE_LOOKBACK_SECONDS } from "@anthers/shared/attention";
+import { cycleEnd, cycleKeyFor, cycleStart } from "@anthers/shared/billing-cycle";
 import { eq, sql } from "drizzle-orm";
 import app from "../index";
 import { creatorAnalyticsRanges, creditedSecondsByCreator } from "../services/attention-ranges.js";
@@ -223,7 +224,8 @@ describe("attention range intake", () => {
 		// thirty. Each tab sends its own ranges — overlapping exactly — and the meter,
 		// splitting on read, must see half of what was reported.
 		const { cookie, id } = await signUp(`rangetwo${Date.now().toString(36)}`);
-		const now = Date.now();
+		// Whole seconds so the split below lands on exact integer seconds with no float dust.
+		const now = Math.floor(Date.now() / 1_000) * 1_000;
 		// A range may run at most MAX_RANGE_SECONDS and must start inside the flush
 		// lookback — so each tab's honest half hour arrives as three 500s consecutive
 		// chunks, the shape a real client's periodic flushes produce.
@@ -249,7 +251,15 @@ describe("attention range intake", () => {
 		const budget = await (
 			await req("/api/subscriptions/public-access", { headers: { Cookie: cookie } })
 		).json();
-		expect(budget.usedSeconds).toBe(1500);
+		// The meter counts overlap with the current calendar month: in the first 25 minutes
+		// after midnight UTC on the 1st, only the portion after month start counts.
+		const key = cycleKeyFor(new Date());
+		const overlapSeconds =
+			(Math.min(now - 1_000, cycleEnd(key).getTime()) -
+				Math.max(now - 1_501_000, cycleStart(key).getTime())) /
+			1_000;
+		expect(overlapSeconds).toBeGreaterThan(0);
+		expect(budget.usedSeconds).toBe(overlapSeconds);
 	});
 
 	it("requires authentication", async () => {
