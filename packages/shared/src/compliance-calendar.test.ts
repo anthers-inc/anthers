@@ -66,7 +66,7 @@ describe("COMPLIANCE_OBLIGATIONS — the Calendar's dated and annual tables", ()
 	it("resolves the first instances to the Calendar's absolutes", () => {
 		expect(obligationInstanceIn(byId("form-990"), 2027).dueAt).toEqual(at("2027-05-15T00:00:00Z"));
 		expect(obligationInstanceIn(byId("charity-registration-renewal"), 2027).dueAt).toEqual(
-			at("2027-05-15T00:00:00Z"),
+			at("2027-08-15T00:00:00Z"),
 		);
 		expect(obligationInstanceIn(byId("form-990-t"), 2027).dueAt).toEqual(
 			at("2027-05-15T00:00:00Z"),
@@ -80,6 +80,20 @@ describe("COMPLIANCE_OBLIGATIONS — the Calendar's dated and annual tables", ()
 		expect(obligationInstanceIn(byId("ncmec-contact-review"), 2027).dueAt).toEqual(
 			at("2027-08-27T00:00:00Z"),
 		);
+	});
+
+	it("places the charity registration renewal on August 15 with no filing condition left", () => {
+		const charity = byId("charity-registration-renewal");
+		expect(charity.recurrence).toEqual({
+			kind: "annual",
+			first: "2027-08-15",
+			month: 8,
+			day: 15,
+		});
+		// Registration 20263038385 was approved on 2026-12-16, so the renewal is unconditional.
+		expect(charity.condition).toBeUndefined();
+		expect(charity.note).toContain("2027-08-15");
+		expect(charity.note).toContain("2026 actuals");
 	});
 
 	it("recurs on the calendar day, computed rather than stored", () => {
@@ -138,6 +152,7 @@ describe("calendarDeadlines — resolution around a moment", () => {
 		expect(rows.find((r) => r.id === "hb26-1223")?.dueAt).toEqual(at("2027-01-01T00:00:00Z"));
 		// The recurring rows have not started: their first instances are 2027's.
 		expect(rows.find((r) => r.id === "form-990")?.dueAt).toEqual(at("2027-05-15T00:00:00Z"));
+		expect(rows.find((r) => r.id === "charity-registration-renewal")?.instance).toBe("2027-08-15");
 		expect(rows.find((r) => r.id === "ncmec-contact-review")?.dueAt).toEqual(
 			at("2027-08-27T00:00:00Z"),
 		);
