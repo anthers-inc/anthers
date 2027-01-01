@@ -13,12 +13,23 @@
  * because nothing has a fulfillment mechanism behind it: `purchaseTaxCode` returns `null`
  * for both, and the generic checkout paths read that as a refusal.
  *
- * `game` and `software` share `txcd_10201000` (downloaded software). The posture table also
- * names `txcd_10202000` for an embedded game, and the Work model does not carry the
- * distinction: a `game` is either downloaded or played in the page with no column that says
- * which, so the code cannot follow it. One code for both is the posture's stated fallback
- * ("use `txcd_10201000` for both unless the code distinguishes them cleanly") and the
- * distinction is noted here so a future column that does carry it lands in one place.
+ * `software` carries `txcd_10202000` (Downloadable Software — personal use). Colorado's
+ * state exemption for downloaded non-game software applies before 2027; HB26-1223 makes
+ * computer software taxable from January 1, 2027 (including remote access), and Stripe Tax
+ * applies that rule by `tax_date` with the Colorado switch at `2027-01-01T07:00:00Z`
+ * (midnight MST).
+ *
+ * `game` stays on `txcd_10201000` (Video Games — downloaded): Stripe Tax already rates
+ * that category taxable in Colorado on both sides of January 1, 2027, and the Work model
+ * has no column separating embedded play from a downloaded build — a `game` is either with
+ * no field saying which. Both delivery modes are taxed in Colorado from January 1, 2027.
+ *
+ * Subscription boundary: Badges and perks ride `txcd_10402200`, `txcd_20030000` and
+ * `txcd_90000001` (and `txcd_99999999`), none of which changes state taxability between
+ * December 31, 2026 and January 1, 2027, so monthly renewal `automatic_tax` needs no date
+ * split. If a future perk or gate moves a subscription line onto a software tax code,
+ * account for DOR's recurring-payment sale-date rule and Stripe's Colorado-midnight switch
+ * (`2027-01-01T07:00:00Z` is after early-UTC renewal charges on the 1st).
  */
 
 import type { WorkType } from "./content.js";
@@ -52,9 +63,11 @@ export function purchaseTaxCode(type: WorkType): string | null {
 			// Image — permanent access to a single image.
 			return "txcd_10501000";
 		case "game":
-		case "software":
-			// Game or software — downloaded builds and embedded play alike (see the header).
+			// Video game — downloaded builds and embedded play alike; already taxed in CO.
 			return "txcd_10201000";
+		case "software":
+			// Downloadable software — CO-exempt before 2027, taxable from 2027-01-01T07:00Z.
+			return "txcd_10202000";
 		case "physical":
 		case "service":
 			// Refused on the generic path — the merch path carries its own code constant
