@@ -385,7 +385,7 @@ test("a piece of writing is written on its page and reads as an article", async 
 	await page.locator(".tiptap").focus();
 	await page.keyboard.type("The first hard frost came early this year.");
 	await page.getByRole("button", { name: "Save Body" }).click();
-	await page.getByRole("button", { name: "Done" }).click();
+	await page.getByRole("button", { name: "Done", exact: true }).click();
 
 	// The release walk returns to the Details tab, where the release field lives.
 	await page.getByRole("tab", { name: "Details" }).click();

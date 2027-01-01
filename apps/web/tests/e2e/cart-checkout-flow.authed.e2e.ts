@@ -260,7 +260,9 @@ test.describe("the cart purchase flow", () => {
 
 		// Landed on the cart, with the item in it and the badge moved.
 		await expect(page).toHaveURL(/\/cart$/);
-		await expect(page.getByText(TITLE)).toBeVisible();
+		const cartItems = page.getByTestId("cart-items");
+		await expect(cartItems).toBeVisible();
+		await expect(cartItems.getByText(TITLE, { exact: true })).toBeVisible();
 		await expect(header.getByRole("link", { name: /Cart 1 item/ })).toBeVisible();
 
 		// The receipt renders real numbers from the quote — subtotal and at-cost fee, with

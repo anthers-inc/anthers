@@ -133,9 +133,9 @@ interface VideoPlayerProps {
 	/**
 	 * The Work's chapters, parsed from its description by the shared parser — the rows
 	 * the seek bar segments over and the list this player mounts beneath the picture.
-	 * Inside the page's fixed stage the list stands from `sm` up; a phone's 16:9 stage
-	 * holds only the picture and its transport. Absent or empty leaves both out; the
-	 * transport reads unchanged.
+	 * Inside the page's fixed stage the list stands when the player's own container is
+	 * at least 30rem wide; narrower players give the stage to the picture and transport.
+	 * Absent or empty leaves both out; the transport reads unchanged.
 	 */
 	chapters?: WorkChapter[];
 	/**

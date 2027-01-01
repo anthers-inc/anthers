@@ -63,6 +63,8 @@ import {
 	pageHoldsTheMeter,
 	WORK_DETAILS_HEADING_CLASS,
 	WorkAccessChip,
+	WorkByline,
+	WorkColumn,
 	WorkCredits,
 	WorkDeliverable,
 	WorkDescription,
@@ -473,6 +475,241 @@ export default function WorkPage() {
 		shareToken && !user ? (
 			<SharedWorkNotice sharedBy={work.sharedBy ?? null} mode="page" />
 		) : undefined;
+
+	// Physical and service goods keep their one-column storefront page; digital kinds
+	// take the Catalog spread below.
+	if (isGoods(work.type)) {
+		return (
+			<WorkColumn type={work.type} wide tight>
+				{work.visibility === "private" && isOwner && (
+					<div className="alert alert-warning">
+						<span>
+							This Work is still private — only you can see it. Release it from your Works page when
+							it's ready.
+						</span>
+					</div>
+				)}
+
+				{/* ── The deliverable, or the gate in front of it ── */}
+				<section ref={deliverableRef}>
+					{/*
+					 * The page's one media card (`WorkMediaFrame` — the media-frame task,
+					 * 2026-10-16, Parker): the video layout is canonical, and locked, processing,
+					 * purchased-unavailable and open branches all hold it, so the page's shape
+					 * never moves between kinds or between a gate and its opening. A piece of
+					 * writing's standfirst rides inside the card above its branches' content,
+					 * and the article renders inside it through `WorkDeliverable`'s lead slot.
+					 */}
+					{isGoods(work.type) ? (
+						/* 🚨 A goods Work's deliverable is the goods themselves (Parker,
+						    2026-10-09): the store panel stands exactly where a player would,
+						    for owner, revisiting buyer, and signed-out visitor alike — the
+						    resolver's goods rule carries the verdicts this reads
+						    (`requiresPurchase` for every qualifying viewer, the gate
+						    verdicts for a hard-gated one, no `isFree` posture at all). The
+						    unlock card renders only under a badge or age gate, in which case
+						    the store is nobody's to read. */
+						access && !access.canAccess && !access.requiresPurchase ? (
+							<WorkMediaFrame>
+								<div className="w-full">
+									<InlineUnlock work={work} access={access} />
+								</div>
+							</WorkMediaFrame>
+						) : (
+							// `h-full` as the panel's own: the store's columns fill the media
+							// frame's whole profile — the picture column takes the height the
+							// composition gives it (the store-panel task, 2026-10-17), rather
+							// than a strip beside empty space.
+							<WorkMediaFrame>
+								<div className="h-full w-full">
+									<ProjectPricing
+										workId={work.id}
+										slug={work.slug ?? ""}
+										access={access ?? undefined}
+										title={work.title ?? "Untitled"}
+										creatorHandle={work.creator?.handle ?? ""}
+										creatorHasStripe={work.creatorHasStripe ?? false}
+										thumbnail={work.thumbnail}
+										workType={work.type}
+									/>
+								</div>
+							</WorkMediaFrame>
+						)
+					) : access?.reason === "pre_release" ? (
+						// The page is public while the Work is not: the coming-soon composition takes the
+						// locked page's place, the preview media stays behind it, and no purchase,
+						// download or play door exists. It fills the stage like every other stand-in.
+						supportsPreviewMedia(work.type) && (work.previewMedia?.length ?? 0) > 0 ? (
+							<PreviewCarousel
+								workTitle={work.title}
+								thumbnail={work.thumbnail}
+								previews={work.previewMedia ?? []}
+								slideZeroLabel="Coming soon"
+								slideZero={
+									<PreReleaseComposition work={work} access={access} creatorName={creatorName} />
+								}
+							/>
+						) : (
+							<WorkMediaFrame fill overlay={shareNotice}>
+								<PreReleaseComposition work={work} access={access} creatorName={creatorName} />
+							</WorkMediaFrame>
+						)
+					) : !canAccess ? (
+						// A locked Work keeps the one 16:9 stage like every other state, and every
+						// kind wears the video gate's treatment: the cover fills the stage and the
+						// card is centered over it. `CoverCardStage` owns that shape. The carousel
+						// mounts only when the kind supports previews and the Work has any; with
+						// none, this is the same composition the carousel's first slide draws.
+						supportsPreviewMedia(work.type) && (work.previewMedia?.length ?? 0) > 0 ? (
+							<PreviewCarousel
+								workTitle={work.title}
+								thumbnail={work.thumbnail}
+								previews={work.previewMedia ?? []}
+								slideZero={
+									<LockedWorkComposition work={work} access={access} creatorName={creatorName} />
+								}
+							/>
+						) : (
+							<WorkMediaFrame fill>
+								<LockedWorkComposition work={work} access={access} creatorName={creatorName} />
+							</WorkMediaFrame>
+						)
+					) : spentOnThis ? (
+						<WorkMediaFrame overlay={shareNotice}>
+							{isWriting(work.type) && (
+								<div className="mx-auto w-full max-w-2xl">
+									<WorkDescription work={work} />
+								</div>
+							)}
+							{/* The server withheld the deliverable because the allowance is gone, so
+							    there is nothing to render in its place but the reason. `w-full` as
+							    everywhere in the frame: the wall's card has no width of its own. */}
+							<div className="w-full">
+								<PublicAccessWall budget={meterBudget} />
+							</div>
+						</WorkMediaFrame>
+					) : encoding && !playsOriginal ? (
+						// The processing block, held inside the media frame rather than replacing
+						// it (the placeholder task, 2026-10-16): the page's proportions do not move
+						// while the Work's processed deliverable is being made.
+						<WorkMediaFrame overlay={shareNotice}>
+							<WorkPlaceholder
+								type={work.type}
+								note=""
+								// A pending or processing file is still being prepared; a canceled job
+								// is stopped, so the read view may not claim progress is happening.
+								viewerState={
+									jobStatus === "pending" || jobStatus === "processing" ? "preparing" : "canceled"
+								}
+								status={
+									<TranscodingStatus
+										status={work.transcoding?.status ?? "pending"}
+										progress={work.transcoding?.progress ?? 0}
+										etaSeconds={work.transcoding?.etaSeconds ?? undefined}
+										errorMessage={work.transcoding?.errorMessage ?? undefined}
+									/>
+								}
+							/>
+						</WorkMediaFrame>
+					) : downloadsInMedia ? (
+						// A download-only Work has no browser deliverable, but it is not an empty
+						// Work: its media area carries the files, with the preview media behind
+						// them, exactly where a playable Work carries its player. The download
+						// card sits centered over the cover, the purchase card's own place.
+						supportsPreviewMedia(work.type) && (work.previewMedia?.length ?? 0) > 0 ? (
+							<PreviewCarousel
+								workTitle={work.title}
+								thumbnail={work.thumbnail}
+								previews={work.previewMedia ?? []}
+								slideZeroLabel="Downloads"
+								slideZero={
+									<DownloadCard work={work} creatorName={creatorName} canAccess={canAccess} />
+								}
+							/>
+						) : (
+							<WorkMediaFrame fill overlay={shareNotice}>
+								<DownloadCard work={work} creatorName={creatorName} canAccess={canAccess} />
+							</WorkMediaFrame>
+						)
+					) : deliverableIsEmpty(work) ? (
+						// A draft the owner is previewing: the record renders the same silhouette
+						// the editor's deliverable draws — the page keeps its proportions and the
+						// box names what will fill it — rather than showing nothing at all
+						// (Parker, 2026-10-17, after a previewed unreleased video's media area
+						// was gone entirely). The read view draws no pencil or intake, and one
+						// muted line says what is true of the box without an editor's note.
+						<WorkMediaFrame overlay={shareNotice}>
+							{isWriting(work.type) && <WorkDescription work={work} />}
+							<WorkPlaceholder type={work.type} note="" viewerState="empty" />
+						</WorkMediaFrame>
+					) : (
+						<WorkDeliverable
+							work={work}
+							shareToken={shareToken}
+							onFrameActivity={reportExternalActivity}
+							startSeconds={startSeconds}
+							// The account's Use Persistent Miniplayer — an account-level
+							// setting, so null (never answered) reads as on. Signed-out, there
+							// is no bar preference at all and the page plays inline.
+							persistentMiniPlayer={isAuthenticated ? (user?.persistentMiniplayer ?? true) : false}
+							// A piece of writing's description is its standfirst, above the
+							// article where a user expects one; every other kind reads its
+							// description as prose under the byline (Parker, 2026-12-28).
+							lead={isWriting(work.type) ? <WorkDescription work={work} /> : undefined}
+							// A share link announces itself on arrival and then gets out of the way;
+							// see `shareNotice` above.
+							overlay={shareNotice}
+						/>
+					)}
+				</section>
+
+				{/* The byline strip, under the deliverable — every kind now (the kinds pass,
+				    2026-10-14): the title and the maker between the thing and its record, with
+				    Share and Save to the right, and the Access chip that names who may open it.
+				    ⚠️ Signed out there are no buttons to stand on the right, so the chip takes
+				    their side (Parker, 2026-10-19): the strip fans out symmetrically in both
+				    states rather than leaving the maker and the kind with nothing answering
+				    them. The signed-in strip is unchanged. */}
+				<WorkByline
+					work={work}
+					actions={
+						isAuthenticated ? (
+							<div className="flex shrink-0 items-center gap-1">
+								{!shareToken && <ShareLinkButton workId={work.id} slug={work.slug ?? ""} />}
+								<SaveButton workId={work.id} className="shrink-0" />
+							</div>
+						) : (
+							<WorkAccessChip access={access} />
+						)
+					}
+					chips={isAuthenticated ? <WorkAccessChip access={access} /> : undefined}
+				/>
+
+				{/* The description reads as prose under the byline, before any tab (Parker,
+				    2026-12-28) — the thing a visitor most wants, so it is not behind one. A piece
+				    of writing keeps its standfirst in the media stage above instead, where its
+				    article carries it; the gate's own branches render that standfirst too. */}
+				{!isWriting(work.type) && work.description && (
+					<div className="mx-auto w-full max-w-2xl">
+						<WorkDescription work={work} />
+					</div>
+				)}
+
+				{/* The record's hairline and tab row, with Reviews beneath it full width
+				    just as the one-column page drew them (Parker, 2026-12-28). */}
+				<div aria-hidden className="h-0.5 bg-base-content/20" />
+				<VisitorRecord
+					work={work}
+					refetch={refetch}
+					access={access}
+					canAccess={canAccess}
+					downloadsInMedia={downloadsInMedia}
+					versions={versionHistory}
+				/>
+				<WorkReviewsSection work={work} />
+			</WorkColumn>
+		);
+	}
 
 	return (
 		<WorkCatalogSpread

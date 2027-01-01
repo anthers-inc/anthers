@@ -19,7 +19,10 @@
  *   **`min-h-[23rem]` floor**, so narrow center tracks and phones get a readable
  *   stage height instead of 16:9's short strip, and its `data-media-scroll` wrapper
  *   carries a small `p-3` inset. `tallOnPhone` lifts a creator editing composition to
- *   `min-h-[70dvh]` below `md` and applies the same `23rem` floor from `md` up.
+ *   `min-h-[70dvh]` below `md` and applies the same `23rem` floor from `md` up, wrapping
+ *   its content in a single-column `minmax(0,1fr)` grid with a `min-h-full` floor: `h-full`
+ *   and `min-h-full` children still fill a short stage, and grow with taller content from
+ *   the scroll origin rather than overflowing above `scrollTop = 0`.
  *
  * **Theater mode replaces the ordinary profile with the measured content column box.**
  * The card reads `useWorkTheater` directly: once `useContentStage` measures `main`,
@@ -133,8 +136,17 @@ export default function WorkMediaFrame({
 								: "absolute inset-0 overflow-y-auto p-3"
 						}
 					>
-						{children}
-						{footer}
+						{grown || !tallOnPhone ? (
+							<>
+								{children}
+								{footer}
+							</>
+						) : (
+							<div className="grid min-h-full grid-cols-[minmax(0,1fr)]">
+								{children}
+								{footer}
+							</div>
+						)}
 					</div>
 				)}
 				{overlay}
