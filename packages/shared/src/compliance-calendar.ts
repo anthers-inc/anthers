@@ -18,8 +18,10 @@
  *
  * **What is transcribed, and what deliberately is not:**
  *
- * - § Dated — every row, including HB26-1223's ⚠️ unconfirmed enrolled text, transcribed with the
- *   same flag rather than softened: a warning is only worth carrying if it survives transcription.
+ * - § Dated — every row, transcribed with its flags rather than softened or invented: HB26-1223's
+ *   text is confirmed statute (Session Laws of Colorado 2026, ch. 379, § 9, applying Sections 2 and
+ *   3 to sales, storage, use and consumption on or after 2027-01-01), so it carries no unconfirmed
+ *   flag. A flag on the Calendar is only worth carrying if it survives transcription.
  * - § Then annually — the recurring cadences as recurrence rules computed at read time, so the
  *   module never holds a stale year.
  * - § Behavioral — NOT transcribed. Those are gates on an action, checked at the act; a reminder
@@ -63,7 +65,7 @@ export interface ComplianceObligation {
 	consequence: string;
 	/** The Calendar's two-reminder rule applies to exactly the three terminal misses. */
 	terminal: boolean;
-	/** The Calendar marks HB26-1223's enrolled text unconfirmed; the flag survives transcription. */
+	/** Whether the Calendar marks the obligation's underlying statutory text unconfirmed. */
 	unconfirmed?: boolean;
 	/** The Calendar marks the NCMEC contact review self-imposed rather than statutory. */
 	selfImposed?: boolean;
@@ -94,14 +96,13 @@ function utc(year: number, month: number, day: number): Date {
 export const COMPLIANCE_OBLIGATIONS: readonly ComplianceObligation[] = [
 	{
 		id: "hb26-1223",
-		title: "HB26-1223 ends Colorado's downloadable-software sales-tax exemption",
+		title:
+			"HB26-1223 ends Colorado's computer-software sales-tax exemption for downloads and remote access",
 		consequence:
-			"Collecting the wrong tax on every digital sale from that day, in the one area where the audit shield protects nothing.",
+			"Collecting too little tax on software sales from that day is owed from Anthers' own funds, in the one area where the audit shield protects nothing.",
 		terminal: false,
-		// ⚠️ The Calendar marks this row's enrolled text unconfirmed, and this transcription does not
-		// soften it: the date is real enough to watch and the uncertainty is real enough to carry.
-		unconfirmed: true,
-		note: "A taxability change aimed at a game-download marketplace, not a filing.",
+		// Session Laws of Colorado 2026, ch. 379, §§ 2, 6, 9: § 39-26-102(15)(c) and § 39-26-713(3).
+		note: "A taxability change, not a filing: prewritten software delivered by download or remote access is taxable state and state-administered local tax unless custom-developed for a particular user or under an individually negotiated license signed in writing by both parties, neither of which Anthers' checkout meets. Digital goods were already taxable. State-collected local taxes apply per Department of Revenue guidance; self-collected home-rule cities follow their own codes.",
 		recurrence: { kind: "fixed", date: "2027-01-01" },
 	},
 	{

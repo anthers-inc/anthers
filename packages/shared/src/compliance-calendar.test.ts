@@ -8,9 +8,9 @@
  * 🚨 **The terminal flags are the load-bearing rows.** The Calendar's two-reminder rule names
  * exactly three obligations — the Periodic Report, the DMCA designation, the Form 990 — and a
  * fourth flag appearing here would silently grant or deny reminders to something whose miss does
- * or does not end the organization. The unconfirmed flag on HB26-1223 is the same kind of fact:
- * the Calendar marks its enrolled text unconfirmed, and a transcription that softened it would be
- * a different document from the one it cites.
+ * or does not end the organization. The same holds for an unconfirmed flag: a transcription that
+ * invented one the Calendar does not carry, or kept one the Calendar removed, would be a different
+ * document from the one it cites.
  *
  * ⚠️ § Behavioral and § Running-not-yet-dated are deliberately absent from the assertion list:
  * a behavioral gate has no date until somebody acts, and a running clock's date does not exist
@@ -101,11 +101,22 @@ describe("COMPLIANCE_OBLIGATIONS — the Calendar's dated and annual tables", ()
 		expect(terminal).toEqual(["form-990", "periodic-report", "dmca-designated-agent"]);
 	});
 
-	it("carries the Calendar's own uncertainty marks", () => {
-		expect(byId("hb26-1223").unconfirmed).toBe(true);
-		expect(COMPLIANCE_OBLIGATIONS.filter((o) => o.unconfirmed).map((o) => o.id)).toEqual([
-			"hb26-1223",
-		]);
+	it("transcribes HB26-1223 as confirmed law without an unconfirmed flag", () => {
+		const hb = byId("hb26-1223");
+		expect(hb.title).toBe(
+			"HB26-1223 ends Colorado's computer-software sales-tax exemption for downloads and remote access",
+		);
+		expect(hb.unconfirmed).toBeUndefined();
+		expect(hb.consequence).toBe(
+			"Collecting too little tax on software sales from that day is owed from Anthers' own funds, in the one area where the audit shield protects nothing.",
+		);
+		expect(hb.note).toBe(
+			"A taxability change, not a filing: prewritten software delivered by download or remote access is taxable state and state-administered local tax unless custom-developed for a particular user or under an individually negotiated license signed in writing by both parties, neither of which Anthers' checkout meets. Digital goods were already taxable. State-collected local taxes apply per Department of Revenue guidance; self-collected home-rule cities follow their own codes.",
+		);
+	});
+
+	it("carries the Calendar's own uncertainty marks and marks nothing unconfirmed", () => {
+		expect(COMPLIANCE_OBLIGATIONS.filter((o) => o.unconfirmed).map((o) => o.id)).toEqual([]);
 		expect(byId("ncmec-contact-review").selfImposed).toBe(true);
 		expect(byId("form-990-t").condition).toBeTruthy();
 	});
