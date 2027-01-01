@@ -2,16 +2,17 @@
 /**
  * Moving an unfinished signup to this browser (route: `/finish/resume`).
  *
- * 🚨 **This is the only thing an emailed code still does, and it is not a sign-in.** Somebody who
+ * 🚨 **Moving an unfinished signup is one of two things an emailed code does, and neither is a
+ * sign-in.** (The other is confirming the address of a new signup on `/finish`.) Somebody who
  * presses *Create My Account* in one browser and opens the mail in another has no cookie on the
  * second one, so the pending signup cannot be found by the page that finishes it. Proving the
- * address on the row is the one piece of evidence the ceremony already accepts, and it hands the
- * row to this browser without creating or signing in to anything. The account is still made on
- * `/finish`, by `/signup/complete`, where it always was.
+ * address on the row hands the row to this browser without creating or signing in to anything.
+ * The account is still made on `/finish`, by `/signup/complete`, where it always was.
  *
- * ⚠️ **It must stay impossible to reach an existing account from here.** The route behind it
- * resumes a pending signup and answers `no_signup` for anything else, so a code for an address
- * that already has an account leads the person back to `/login` rather than into it.
+ * ⚠️ **It must stay impossible to sign an existing account in from here.** The route behind it
+ * resumes a pending signup and answers `no_signup` when none exists. If a pending row and an
+ * existing account share an address, the resumed row still holds no session and `/signup/complete`
+ * refuses it with `account_exists`, sending the person to OAuth at `/login`.
  */
 import { usePageTitle } from "@anthers/web-shared/page-title";
 import { client } from "@anthers/web-shared/rpc";

@@ -26,7 +26,13 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { db } from "@anthers/db";
-import { atprotoSessions, pendingSignups, signupCodes, users } from "@anthers/db/schema";
+import {
+	atprotoSessions,
+	pendingSignups,
+	signupCodes,
+	userSessions,
+	users,
+} from "@anthers/db/schema";
 import { eq, like } from "drizzle-orm";
 import app from "../index.js";
 import { setAtprotoClient } from "../services/atproto-client.js";
@@ -343,6 +349,54 @@ describe("resuming it in another browser", () => {
 			headers: { ...JSON_HEADERS, Cookie: `signup_pending=${token}` },
 		});
 		expect(again.status).toBe(404);
+	});
+
+	it("never finishes a resumed signup into an existing account or a code-minted session", async () => {
+		// A pending row and a finished account come to share one address (for example a
+		// signup left open in one browser while an account with that email exists). The
+		// address proof drops the DID on resume as always, and `/signup/complete` still
+		// refuses because the address belongs to an existing account.
+		const acct = await createAccount(`${RUN}hasacct`, {
+			email: addr("hasacct"),
+			identity: "brought",
+		});
+		const sessionsBefore = await db
+			.select()
+			.from(userSessions)
+			.where(eq(userSessions.userId, acct.userId));
+
+		await startPendingSignup({
+			email: addr("hasacct"),
+			identity: identity("straydid"),
+		});
+		const resumed = await spendCode("/api/auth/signup/resume/verify", addr("hasacct"), "");
+		expect(resumed.status).toBe(200);
+		expect(resumed.headers.get("Set-Cookie") ?? "").not.toContain("session=");
+		const rebound = (resumed.headers.get("set-cookie") ?? "").match(
+			/signup_pending=([^;]+)/,
+		)?.[1] as string;
+		expect(rebound).toBeTruthy();
+		expect(
+			(await readPendingSignup(rebound))?.atprotoDid,
+			"DID still dropped on resume",
+		).toBeNull();
+
+		const completed = await app.request("/api/auth/signup/complete", {
+			method: "POST",
+			headers: { ...JSON_HEADERS, Cookie: `signup_pending=${rebound}` },
+			body: JSON.stringify({}),
+		});
+		expect(completed.status).toBe(409);
+		expect(((await completed.json()) as { reason: string }).reason).toBe("account_exists");
+		expect(completed.headers.get("Set-Cookie") ?? "").not.toContain("session=");
+		expect(
+			await db.select().from(userSessions).where(eq(userSessions.userId, acct.userId)),
+		).toHaveLength(sessionsBefore.length);
+		const [row] = await db
+			.select()
+			.from(users)
+			.where(eq(users.email, addr("hasacct")));
+		expect(row.atprotoDid).toBe(acct.did);
 	});
 
 	it("refuses to finish a signup whose address nobody has proved", async () => {

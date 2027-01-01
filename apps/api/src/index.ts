@@ -17,6 +17,7 @@ import { atprotoRoutes } from "./routes/atproto.js";
 import { authRoutes } from "./routes/auth.js";
 import { createBuildDeliveryRoutes, isBuildDeliveryRequest } from "./routes/build-delivery.js";
 import { contentRoutes } from "./routes/content.js";
+import { deletionConfirmationRoutes } from "./routes/deletion-confirmation.js";
 import { createDevBuildRoutes } from "./routes/dev-build.js";
 import { discordRoutes } from "./routes/discord.js";
 import { dmcaRoutes } from "./routes/dmca.js";
@@ -127,6 +128,7 @@ const app = new Hono()
 		return c.json(report, report.state === "down" ? 503 : 200);
 	})
 	.route("/api/auth", authRoutes)
+	.route("/api/auth/deletion-confirmation", deletionConfirmationRoutes)
 	.route("/api/atproto", atprotoRoutes)
 	// The managing-app identity and the space gate: `/.well-known/did.json` at the host
 	// root (where `did:web` looks) and `/xrpc/…` (where an atproto service answers). Their

@@ -38,7 +38,7 @@ import {
 import { addCartItem } from "../services/cart.js";
 import { isCreator } from "../services/creator-standing.js";
 import { discordConfigured } from "../services/discord.js";
-import { sendSignInCodeEmail, sendSignupCodeEmail } from "../services/email.js";
+import { sendSignupCodeEmail } from "../services/email.js";
 import {
 	checkHandleAvailability,
 	hostedHandleFor,
@@ -57,7 +57,6 @@ import {
 	readPendingSignup,
 	resumeByProvedAddress,
 	setPendingEmail,
-	spendPendingSignup,
 	startPendingSignup,
 	sweepExpiredPendingSignups,
 } from "../services/pending-signups.js";
@@ -69,11 +68,9 @@ import { checkSignupCode, issueSignupCode } from "../services/signup-codes.js";
 // ─── Schemas ─────────────────────────────────────────────────────────────────
 
 /**
- * The emailed-code shape `/signup/*` takes — an address, because signup's business is
- * creating the account an address proves. The sign-in pair takes a hosted handle as well, and
- * that difference is the point: a handle resolved through the signup pair would mail a
- * *create* code to an existing account's mailbox, the second signup door this file exists to
- * keep closed.
+ * The resend shape `/signup/start` takes: an address, because the code proves control of
+ * that mailbox for a signup. It never takes a handle, and spending the code never signs
+ * an existing account in.
  */
 const emailCodeStartSchema = z.object({
 	email: z.string().email().max(254),
@@ -181,17 +178,7 @@ const signupIdentitySchema = z.object({
  * a stricter regex here would leak it into the 400s, telling an attacker which
  * symbols are worth trying. This only rejects a shape that cannot be a code at all.
  *
- * Every spender of an emailed code validates with this one const, so a shape change
- * lands on all of the ceremony's doors together.
- */
-/**
- * Six characters from the code alphabet, case-insensitively.
- *
- * Loose on purpose — the exact alphabet is `services/signup-codes.ts`'s business and
- * a stricter regex here would leak it into the 400s, telling an attacker which
- * symbols are worth trying. This only rejects a shape that cannot be a code at all.
- *
- * Every spender of an emailed code validates with this one const, so a shape change
+ * Every spender of a signup emailed code validates with this one const, so a shape change
  * lands on all of the ceremony's doors together.
  */
 const sixCharacterCode = z.string().trim().length(6);
@@ -223,7 +210,7 @@ const emailCodeVerifySchema = z.object({
  *
  * ⚠️ **Address only, no handle.** Resumption is about handing a pending row to this browser,
  * and the row holds the address already; resolving a handle would be a second way to name the
- * same mailbox, which the sign-in pair used to need and this does not.
+ * same mailbox.
  */
 const resumeVerifySchema = z.object({
 	email: z.string().email().max(254),
@@ -447,8 +434,7 @@ async function handleRefusal(
 }
 
 /**
- * Turn a proved address into a signed-in account, spending whatever pending signup this
- * browser is carrying.
+ * Turn a proved address and its pending signup into a new account, signed in.
  *
  * Both routes that can create an account call this rather than repeating it. The two of them
  * differ only in what proved the address — a code spent here, or a code that resumed the signup
@@ -457,10 +443,12 @@ async function handleRefusal(
  * `createAccountFromSignup`, which settles its identity before writing the row; this adds what
  * only a browser has, the session cookie.
  *
- * No pending signup means nothing to create. An address that already has an account signs that
- * account in, and the pending signup is spent without attaching anything, because that account
- * already holds its identity. A created account gets no verification mail, because the code just
- * typed IS the verification.
+ * 🚨 **An emailed code is never a way into an account that already exists.** An address with a
+ * `users` row is refused with 409 `account_exists` and no session cookie, whether or not a
+ * pending signup also names that address. Signing in is OAuth at the identity's own server at
+ * `/login`. The pending row is left alone on that refusal so nobody loses their picks or
+ * handle reservation over a code they typed in good faith. Reached only after a code has
+ * been spent (or `emailProvedAt` checked), so it never answers a stranger's guess.
  */
 async function mintFromProvedAddress(
 	c: Context,
@@ -477,19 +465,21 @@ async function mintFromProvedAddress(
 		setSessionCookie(c, token);
 	};
 
-	const [existing] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+	const [existing] = await db
+		.select({ id: users.id })
+		.from(users)
+		.where(eq(users.email, email))
+		.limit(1);
 	if (existing) {
-		await signIn(existing.id);
-		const spent = pendingToken ? await spendPendingSignup(pendingToken) : null;
-		if (pendingToken) clearPendingSignupCookie(c);
+		// No `pending` field on this refusal on purpose: `FinishSignupPage`'s code step
+		// treats a `pending`-carrying refusal as an identity retry and keeps its boxes
+		// locked, whereas a plain `{ error, reason }` refusal surfaces `error` right under
+		// the code field and unlocks the form so the person can go sign in.
 		return {
-			status: 200 as const,
+			status: 409 as const,
 			body: {
-				user: await serializeUser(existing),
-				created: false,
-				picks: spent?.picks ?? null,
-				next: spent?.next || null,
-				needsOnboarding: existing.termsAcceptedAt === null,
+				error: "An account already uses this email address. Sign in at /login with your handle.",
+				reason: "account_exists",
 			},
 		};
 	}
@@ -681,14 +671,13 @@ const authRoutes = new Hono()
 
 			// Failures are swallowed on purpose, exactly as at `/signup/start`. A mail outage, a
 			// throttled repeat and an address that already has an account must all look identical
-			// from out here.
+			// from out here. The code is always mailed as a signup verification code: it proves
+			// an address for a pending signup and never signs an existing account in.
 			if (email) {
 				try {
 					const issued = await issueSignupCode(email);
 					if (issued.code) {
-						await (issued.existingAccount
-							? sendSignInCodeEmail(email, issued.code)
-							: sendSignupCodeEmail(email, issued.code));
+						await sendSignupCodeEmail(email, issued.code);
 					}
 					// Stamped whether or not a code was minted: a throttled repeat means one went
 					// out a moment ago, which is exactly the state the finishing page should show.
@@ -781,9 +770,7 @@ const authRoutes = new Hono()
 		try {
 			const issued = await issueSignupCode(email);
 			if (issued.code) {
-				await (issued.existingAccount
-					? sendSignInCodeEmail(email, issued.code)
-					: sendSignupCodeEmail(email, issued.code));
+				await sendSignupCodeEmail(email, issued.code);
 			}
 			// The address on the row is now one we have actually posted to, which is what
 			// lets the finishing page show a code box rather than an address field.
@@ -796,10 +783,11 @@ const authRoutes = new Hono()
 		return c.json({ success: true });
 	})
 
-	// Step 2 — spend the code. Creates the account, or signs the existing one in, and
-	// issues the session cookie either way.
+	// Step 2 — spend the code. Creates the new account from its pending signup and signs
+	// that new account in. An address that already has an account is refused with no
+	// session: sign-in is OAuth at `/login`, never an emailed code.
 	//
-	// 🚨 **Issuing the session here is the shortcut the whole ceremony rests on.** Once
+	// 🚨 **Issuing the session on creation is the shortcut the whole ceremony rests on.** Once
 	// the browser holds a session, the payment step is an ordinary authenticated call
 	// and reuses the existing preview + modal machinery unchanged — no second identity,
 	// no half-built account waiting on a charge to become real, and nothing to reconcile
@@ -829,11 +817,12 @@ const authRoutes = new Hono()
 	//
 	// 🚨 **This exists because of resumption in a DIFFERENT browser, and it creates nothing
 	// that `/signup/verify` would not have created.** Somebody who starts a signup on a
-	// laptop and opens the mail on a phone has no cookie on the phone; they sign in at
-	// `/login` with their address, and the code they complete there proves the mailbox and
-	// hands the pending signup to that browser. The code is spent by then, so asking for a
-	// second one would be asking them to prove the same fact twice — this spends the
-	// `emailProvedAt` stamp instead.
+	// laptop and opens the mail on a phone has no cookie on the phone; they use
+	// `/finish/resume` (`/signup/resume/verify`) with their address and the code, which
+	// proves the mailbox and hands the pending signup to that browser. The code is spent
+	// by then, so asking for a second one would be asking them to prove the same fact
+	// twice — this spends the `emailProvedAt` stamp instead. Like `/signup/verify`, it
+	// refuses an address that already has an account, with no session.
 	//
 	// ⚠️ **The two things it insists on are what keep it from being a second signup door.**
 	// It needs a pending signup bound to this browser by cookie, and that row must already
@@ -878,15 +867,6 @@ const authRoutes = new Hono()
 		},
 	)
 
-	// ── Resuming a signup in another browser ─────────────────────────────────
-	//
-	// 🚨 **The emailed code is not a way to sign in any more.** Sign-in is OAuth at the
-	// identity's own server for every identity, whether Anthers hosts it or not. What
-	// survives here is the one job the code still does on this side: proving
-	// the address on an unfinished signup so its row can be handed to this browser, where
-	// `/signup/complete` finishes it. This route never signs an existing account in, and it
-	// never creates one.
-
 	// Whether a handle is hosted here, so the form can pick its door from the answer rather
 	// than from the handle's shape. A domain handle does not end in the suffix the node
 	// issues, so the shape test sent a moved account down the OAuth path and told the person
@@ -900,6 +880,13 @@ const authRoutes = new Hono()
 		return c.json({ hosted: address !== null });
 	})
 
+	// ── Resuming a signup in another browser ─────────────────────────────────
+	//
+	// 🚨 **An emailed code proves an address for a signup, never a sign-in.** Sign-in is
+	// OAuth at the identity's own server for every identity, whether Anthers hosts it or
+	// not. What a code does here is prove the address on an unfinished signup so its row
+	// can be handed to this browser, where `/signup/complete` finishes it. Neither step
+	// ever signs an existing account in, and this route never creates one.
 	.post("/signup/resume/verify", zValidator("json", resumeVerifySchema, invalidBody), async (c) => {
 		const { email, code } = c.req.valid("json");
 
@@ -968,9 +955,9 @@ const authRoutes = new Hono()
 	 * Fold the anonymous scratch cart this browser has been keeping into the account's
 	 * own server-side cart, and clear the scratchpad.
 	 *
-	 * 🚨 **Called after every authentication that lands a session in a browser** — the email
-	 * code's verify and the ATProto callback both call it once `refreshUser` is about to
-	 * succeed (the client, below, makes the call ordering explicit). Not on session
+	 * 🚨 **Called after every authentication that lands a session in a browser** — finishing
+	 * a signup, the ATProto callback and the deletion-cancel confirmation all land one, and
+	 * the client merges once `refreshUser` is about to succeed. Not on session
 	 * *restore* (`/auth/me`), on purpose: a returning session is not a new intent, and a
 	 * merge that fired on every page load would be a write path keyed to a read.
 	 *

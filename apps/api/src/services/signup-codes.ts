@@ -3,24 +3,24 @@
  * The emailed six-character code — issuing it, and spending it.
  *
  * 🚨 **What this proves is control of an address, not identity of a person**, and that
- * distinction is the whole design. Everything else in `services/auth.ts` starts from a
- * `user_id` and asks "is this really them?"; this starts from an address nobody has
- * claimed yet and asks "can you read mail sent here?". The account is built *after* the
- * answer, which is why `signup_codes` is keyed on the address rather than on a user.
+ * distinction is the whole design. These rules ask one question — "can you read mail
+ * sent to this address right now?" — and `signup_codes` is therefore keyed on the
+ * address rather than on a user.
  *
- * **The same proof serves two outcomes**, and the caller is never told which one it got:
+ * **What that proof may do is scoped to signup.** On an address with no `users` row, the
+ * signup ceremony creates the account (`emailVerified: true`) holding its settled
+ * identity and signs that new account in, and the same proof lets an unfinished signup
+ * move to another browser (`resumeByProvedAddress`, which strips any OAuth credential
+ * the row was carrying before handing it over). Sending a "please verify" link after a
+ * code has already been typed would be asking twice for the same thing.
  *
- *   • The address has no account → one is **created**, `emailVerified: true`, and signed
- *     in. Verification has already happened; sending a "please verify" link afterwards
- *     would be asking twice for the same thing.
- *   • The address has an account → it is **signed in**.
- *
- * That second outcome is not a convenience bolted on. It is the door an unfinished signup
- * comes back through, and the proof a recovery rests on; signing in is the identity's own
- * password (`/login`) or its server's OAuth, so nothing here grants a session on its own.
- * It is also not a new grant of power: whoever reads an account's mailbox can
- * already take it over through any emailed recovery, and this is that authority with a
- * short fuse and an attempt cap.
+ * 🚨 **A code never signs an existing account in.** Sign-in is OAuth at the identity's
+ * own server (`/login`), for Anthers-hosted handles and external ones alike. When the
+ * address already has a `users` row, `/signup/verify` and `/signup/complete` refuse with
+ * 409 `account_exists` and mint no session and set no session cookie. Nothing in this
+ * module creates a session: it only answers whether a code for an address was right,
+ * and the route layer decides that an existing account's proved address creates no
+ * session.
  *
  * The hardening is all here rather than at the route, so that the rules are testable
  * without a browser and cannot be half-applied by a second caller:
@@ -107,7 +107,7 @@ export interface IssuedCode {
 	code: string | null;
 	/** True when an existing row was still inside the resend window. */
 	throttled: boolean;
-	/** Whether this address already has an account — decides which email to send. */
+	/** Whether this address already has an account. Callers may pick copy from it; a code never signs that account in. */
 	existingAccount: boolean;
 }
 
@@ -187,38 +187,26 @@ export async function mintEmailedCode(
 }
 
 /**
- * Mint a code **only for an address somebody has already asked us for** — the `/login` door.
+ * Mint a code **only for an address somebody has already given us in a relationship** —
+ * an address with an account or an unexpired pending signup, and never a stranger's.
  *
- * 🚨 **The difference from `issueSignupCode` is the whole reason this exists: it can never
- * lead to an account being created out of nothing.** `/signup` is the one signup door,
- * and a login page that mailed a code to a stranger's address would be a second one — the
- * code would be spendable, and whatever spent it would have to decide what to do with an
- * address nobody has an account for. Refusing to issue at all is what keeps that decision
- * from arising.
+ * 🚨 **It can never mint a code that leads to an account being created out of nothing.**
+ * With no `users` row and no unexpired `pending_signups` row, no code row is written at
+ * all: a mistyped address mints nothing, not even a live unmailed code that would also
+ * start the resend throttle. When an address does have an account, a code from here
+ * still never signs that account in — the signup verify routes refuse `account_exists`
+ * and sign-in is OAuth. Live callers today are the suites that exercise the issuer's
+ * narrowing and the admin sign-in table's shared timing rules (the admin door has its
+ * own `issueAdminSignInCode` against `admin_sign_in_codes`).
  *
- * ⭐ **"Already asked us for" is two things rather than one**, and the second is what makes a
- * signup resumable in a different browser: an address with an account, and an address with
- * an **unfinished signup** somebody started at `/signup`. Both are addresses Anthers is
- * already in a relationship with, so mailing a code to either tells an outsider nothing they
- * did not already have to know. What the second one may lead to is `POST /signup/complete`,
- * on the signup pair, where minting belongs — never a `users` row written from here.
+ * Two consequences that are easy to get wrong, so they live here rather than at a route:
  *
- * ⚠️ **A mistyped address at `/login` still cannot mint anything**, which is the property
- * this function exists to hold. There is no pending signup for an address nobody has typed
- * into `/signup`, so the miss branch below is exactly as unreachable as it ever was.
- *
- * Two consequences that are easy to get wrong, so they live here rather than at the route:
- *
- *   • **No row is written for an unknown address.** Issuing one and declining to send it
- *     would leave a live code in `signup_codes` that nobody received — and, worse, would
- *     start the resend throttle, so the same person walking on to `/signup` seconds
- *     later would be told to check an inbox nothing was ever sent to.
- *   • **The miss branch does the same argon2 work as the hit branch**, so the two cannot be
- *     told apart by how long the response takes. The body is identical by construction (the
- *     route answers `{success:true}` either way); without this the timing would answer the
- *     question the body refuses to. ⚠️ It is a *close* match, not a constant-time one —
- *     argon2id dominates both sides and the mail send is deliberately off the response path,
- *     but this is a mitigation rather than a proof.
+ *   • **No row is written for an unknown address**, so nothing sits unmailed in
+ *     `signup_codes` and no resend throttle starts for a person walking on to `/signup`
+ *     seconds later.
+ *   • **The miss branch does the same argon2 work as the hit branch**, so a caller that
+ *     mails the code off the response path cannot give the miss away by response time
+ *     alone. ⚠️ It is a *close* match, not a constant-time one.
  */
 export async function issueSignInCode(rawEmail: string, now = new Date()): Promise<IssuedCode> {
 	const email = normalizeEmail(rawEmail);
@@ -231,7 +219,8 @@ export async function issueSignInCode(rawEmail: string, now = new Date()): Promi
 
 	// An unfinished signup counts, and only an unexpired one does. Read here rather than
 	// through `services/pending-signups.ts` to keep this module free of a cycle; it is a
-	// membership test, not a write.
+	// membership test, not a write, and spending a code for either kind of address never
+	// grants a session on an existing account.
 	const [unfinished] = existing
 		? []
 		: await db
@@ -250,14 +239,12 @@ export async function issueSignInCode(rawEmail: string, now = new Date()): Promi
 }
 
 /**
- * The work of answering "no code" with no answer of its own.
+ * One argon2 hash's worth of work for a door that refused before reaching an issuer.
  *
- * `issueSignInCode` burns one argon2 hash on its miss branch so the response's cost cannot
- * measure whether the address is known, and `signinAddressForHostedHandle` gives the
- * `/signin` route a second way to reach the same miss: a typed handle that resolves to no
- * account. A caller that refuses before ever reaching the issuer does its burning here
- * instead, so all three paths — known address, unknown address, unknown handle — spend the
- * same work and the uniform `{success:true}` body is the only thing anybody can learn.
+ * `issueSignInCode` burns one hash on its own miss branch so response cost cannot
+ * measure whether an address is known. A caller that refuses even earlier (before
+ * calling an issuer at all) burns the same work here rather than returning faster than
+ * the miss branch does.
  */
 export async function burnCodeWork(): Promise<void> {
 	await hashPassword(generateSignupCode());

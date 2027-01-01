@@ -167,20 +167,111 @@ describe("published legal documents", () => {
 		expect(text).toContain("session never reaches `anthers.run`");
 	});
 
-	it("🚨 keeps the permanent facts of the anthers.run boundary beside the temporary one", () => {
+	it("🚨 states the anthers.run boundary as planned design beside truthful save behavior", () => {
 		/*
 		 * The disclosure above must never be the only thing the policy says about
-		 * `anthers.run`, for the reason the test above it under-claims too: a user
-		 * deciding whether to play a build needs the limitation AND the facts that hold
-		 * regardless of it. Session isolation, per-Work saves and per-request access
-		 * checks are properties of the design rather than of a PSL entry, so they hold
-		 * today and hold after it propagates. If the serving design ever changes such
-		 * that one of these stops being true, the change fails here before it ships.
+		 * `anthers.run`, and it must never claim `anthers.run` is serving in production
+		 * before `BUILD_ORIGIN_SUFFIX` and the domain exist. Session isolation and
+		 * per-request access checks belong to the design whenever it opens; saves do NOT
+		 * unconditionally stay on the device, because `work_saves` syncs cloud saves for
+		 * accounts holding a paid Anthers Badge (`workMedia.ts` and `HostedEmbed.tsx`).
+		 * If the serving or save design changes again, these assertions fail before it
+		 * ships rather than letting the policy drift quietly.
 		 */
 		const text = LEGAL_DOCUMENTS.privacy.blocks.join("\n");
+		expect(text).toContain("When hosted browser builds open on a separate origin");
+		expect(text).toContain("not enabled in production yet");
 		expect(text).toContain("never sent to a different site");
-		expect(text).toContain("its own subdomain and therefore its own storage");
 		expect(text).toContain("signed, per-request check");
+		expect(text).toContain("paid Anthers Badge");
+		expect(text).toContain("stores a copy of your save data on Anthers' servers");
+		expect(text).not.toContain("three facts about it are permanent");
+		expect(text).not.toContain("A game's saves stay on your device");
+		expect(text).not.toContain("there is nothing we hold about you for any build to read");
+		expect(text).not.toContain("its files are served from a subdomain of `anthers.run`");
+	});
+
+	it("🚨 describes confirmed sign-in cancellation of deletion, not sign-in as cancel", () => {
+		/*
+		 * `requestDeletion` revokes every session, and the OAuth callback now refuses to
+		 * mint one for a row with `deletionRequestedAt` set until the person confirms at
+		 * `/auth/cancel-deletion` (`routes/deletion-confirmation.ts`). "Signing back in is
+		 * all it takes" would tell somebody that merely authenticating at their identity
+		 * server wipes their scheduled deletion.
+		 */
+		const text = LEGAL_DOCUMENTS.privacy.blocks.join("\n");
+		expect(text).toContain(
+			"shows a warning that signing in cancels the scheduled deletion and asks you to confirm",
+		);
+		expect(text).toContain(
+			"Confirming cancels the deletion and signs you in, while declining leaves the deletion scheduled and does not sign you in",
+		);
+		expect(text.toLowerCase()).not.toContain("signing back in is all it takes");
+	});
+
+	it("🚨 never describes an emailed code as a way to sign in to an existing account", () => {
+		const text = LEGAL_DOCUMENTS.privacy.blocks.join("\n");
+		expect(text).not.toContain("sign in by email");
+		expect(text).not.toContain("A sign-in code, briefly");
+		expect(text).not.toContain("**Sign-in codes:**");
+		expect(text).toContain("never signs an existing account in");
+	});
+
+	it("🚨 points viewing ranges to /support's Time & Activity and tells the truth about traffic rows", () => {
+		/*
+		 * `Time & Activity` and `Activity Details` live on `SupportPage.tsx` at `/support`;
+		 * `/settings?tab=time` redirects there. And traffic is real rows: `traffic_events`
+		 * stores `session_id` until `pruneTraffic` rolls whole days older than
+		 * `TRAFFIC_RAW_RETENTION_DAYS` into `traffic_daily` (`day, path, referrer_source,
+		 * device, views, sessions`) and deletes the raw rows.
+		 */
+		const text = LEGAL_DOCUMENTS.privacy.blocks.join("\n");
+		expect(text).toContain("[your support page](/support)");
+		expect(text).toContain("Time & Activity");
+		expect(text).not.toContain("is in [your settings](/settings)");
+		expect(text).not.toContain("your own activity in settings");
+		expect(text).not.toContain("nothing was ever recorded");
+		expect(text).not.toContain("leaving only page-level totals behind");
+		expect(text).not.toContain("Those things never leave your device");
+		expect(text).toContain("sent with page-view beacons to Anthers");
+	});
+
+	it("🚨 names both live adult-access paths without claiming Anthers checks an ID", () => {
+		/*
+		 * `enableAdultAccess` accepts completed Stripe payout standing
+		 * (`payout_standing`: Connect onboarding complete and payouts enabled) OR a
+		 * credit-funded card. Neither is an ID check by Anthers.
+		 */
+		const text = LEGAL_DOCUMENTS.privacy.blocks.join("\n");
+		expect(text).not.toContain("the only way we check");
+		expect(text).toContain("Stripe Connect account with completed onboarding and payouts enabled");
+		expect(text).toContain("**credit**-funded");
+		expect(text).toContain("Anthers never checks an identity document or a date of birth");
+	});
+
+	it("keeps the revised Privacy paragraphs free of em dashes and en dashes", () => {
+		const markers = [
+			"**A verification code for signup, briefly.**",
+			"**What you view, and for how long.**",
+			"**If you turn on Adult work, how we check.**",
+			"**No analytics service, and nothing about your browsing",
+			"**When you browse Anthers, we keep no profile of you.**",
+			"**A creator's browser build is not one of our service providers",
+			"We also store a few things in your browser rather than on our servers",
+			"**When hosted browser builds open on a separate origin",
+			"- **Your Anthers session never reaches `anthers.run`.**",
+			"**The separate origin has one planned limitation",
+			"**Signup verification codes:**",
+			"Deleting is **scheduled, not instant**:",
+			"Signing in happens at your identity server:",
+		];
+		const privacy = LEGAL_DOCUMENTS.privacy.blocks;
+		for (const marker of markers) {
+			const block = privacy.find((b) => b.includes(marker));
+			expect(block, `missing Privacy block starting with ${marker}`).toBeDefined();
+			expect(block).not.toContain("—");
+			expect(block).not.toContain("–");
+		}
 	});
 
 	it("🚨 tells users and creators that child sexual abuse material is reported", () => {
