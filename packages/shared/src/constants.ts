@@ -237,6 +237,18 @@ export const ATTENTION_RAW_RETENTION_DAYS = 180;
 
 // ── Badge helpers ────────────────────────────────────────────────────────────
 /**
+ * Whether `amount` sits at one of `ANTHERS_BADGES`' published thresholds, compared in
+ * whole cents so a binary float naming a rung is not refused on representation alone.
+ * `0` is not a Badge threshold: Free is the absence of a Badge, and callers accepting
+ * Free as a support choice check zero alongside this.
+ */
+export function isAnthersBadgeThreshold(amount: number): boolean {
+	if (!Number.isFinite(amount)) return false;
+	const value = cents(amount);
+	return ANTHERS_BADGES.some((b) => cents(b.threshold) === value);
+}
+
+/**
  * The Badge a holder of `amount` currently holds in `badges`, and whether it renders
  * with a "+".
  *
