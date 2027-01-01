@@ -64,8 +64,10 @@ interface RailGeometry {
 	height: number;
 }
 
+// Once the capped rails reach their target widths, a large monitor's extra room belongs
+// to the Work's center track rather than to empty margins outside the spread.
 const SPREAD_BASE_CLASS =
-	"mx-auto w-full max-w-[1700px] px-4 text-left sm:px-6 [&_h1]:font-sans [&_h2]:font-sans [&_h3]:font-sans";
+	"mx-auto w-full px-4 text-left sm:px-6 [&_h1]:font-sans [&_h2]:font-sans [&_h3]:font-sans";
 
 const ROOT_CLASS: Record<WorkCatalogLayoutMode, string> = {
 	wide: `${SPREAD_BASE_CLASS} pb-0 pt-8`,

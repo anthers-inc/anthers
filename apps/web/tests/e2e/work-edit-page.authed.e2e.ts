@@ -15,6 +15,7 @@
  * Runs on `media_fixture`, whose Works nothing else resets, and whose seeded video is a real
  * processed file. Works made here are titled with this spec's prefix and swept in `afterAll`.
  */
+import { fileURLToPath } from "node:url";
 import { rowsRatedAs } from "@anthers/shared/content-rating-fixtures";
 import {
 	API_URL,
@@ -188,6 +189,73 @@ test("a video's editing surface is its own page, and the two lead to each other"
 	await expect(page).toHaveURL(/\/works\/[^/?]+$/);
 	await expect(page.getByRole("group", { name: "View this Work as" })).toBeVisible();
 	await expect(ownerInfoTabs.getByRole("tab")).toHaveText(["Details", "Credits", "Ratings"]);
+});
+
+test("a large monitor expands the center instead of adding outer margins", async ({
+	page,
+	context,
+}) => {
+	session = await signInAsMediaFixture(context);
+	const [video] = (await ownWorks()).filter((w) => w.title === FIXTURE_VIDEO);
+	expect(video, "the media fixture's video is missing").toBeTruthy();
+
+	await page.setViewportSize({ width: 2560, height: 1440 });
+	await page.goto(`/creator/works/${video.publicId}/edit`);
+	await expect(page).toHaveURL(/\/works\/[^/?]+$/);
+	await expect(page.locator("[data-layout-mode]")).toHaveAttribute("data-layout-mode", "wide");
+	await expect(page.locator("video")).toBeVisible();
+	await page.evaluate(() => document.fonts.ready);
+	await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+
+	if (process.env.WORK_REVIEW_CAPTURE === "1") {
+		// Let theme subscribers and palette transitions settle before the review capture.
+		await page.evaluate(
+			() =>
+				new Promise<void>((resolve) => {
+					requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+				}),
+		);
+		await page.waitForTimeout(180);
+		await page.screenshot({
+			path: fileURLToPath(
+				new URL("../../../../.tmp/work-final-review/owner-video-2560-dark.png", import.meta.url),
+			),
+		});
+	}
+
+	const geometry = await page.evaluate(() => {
+		const rect = (selector: string) => {
+			const el = document.querySelector<HTMLElement>(selector);
+			if (!el) throw new Error(`Missing layout element: ${selector}`);
+			return el.getBoundingClientRect();
+		};
+		const main = document.querySelector<HTMLElement>("main");
+		if (!main) throw new Error("Missing signed-in main");
+		const mainRect = main.getBoundingClientRect();
+		const spread = rect("[data-layout-mode]");
+		return {
+			mainWidth: main.clientWidth,
+			spreadWidth: spread.width,
+			leftMargin: spread.left - mainRect.left,
+			rightMargin: mainRect.left + main.clientWidth - spread.right,
+			identityWidth: rect('[data-work-section="identity"]').width,
+			mediaWidth: rect('[data-work-section="media"]').width,
+			recordWidth: rect('[data-work-section="record"]').width,
+			descriptionWidth: rect('[data-work-section="description"]').width,
+			reviewsWidth: rect('[data-work-section="reviews"]').width,
+		};
+	});
+
+	// At 2xl the approved rail tracks have reached their caps. Everything beyond those
+	// tracks, the gaps and the page padding belongs to the Work itself, not outer margins.
+	expect(geometry.spreadWidth).toBe(geometry.mainWidth);
+	expect(geometry.leftMargin).toBe(0);
+	expect(geometry.rightMargin).toBe(0);
+	expect(geometry.identityWidth).toBe(480);
+	expect(geometry.recordWidth).toBe(576);
+	expect(geometry.mediaWidth).toBeGreaterThan(1000);
+	expect(geometry.descriptionWidth).toBe(geometry.mediaWidth);
+	expect(geometry.reviewsWidth).toBe(geometry.mediaWidth);
 });
 
 test("a field saves itself alone, and Cancel puts back what is saved", async ({
