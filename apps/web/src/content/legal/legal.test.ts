@@ -236,6 +236,23 @@ describe("published legal documents", () => {
 		expect(text).toContain("sent with page-view beacons to Anthers");
 	});
 
+	it("🚨 states only traffic_daily's own rollup columns and promises no Discover card counts", () => {
+		/*
+		 * `traffic_daily` has only `views` and `sessions` (over `day, path, referrer_source,
+		 * device`) — there are no card columns in it (`packages/db/src/schema/analytics.ts`).
+		 * And Discover card shown/clicked analytics are not a live creator surface
+		 * (`trackCardDisplay` has no mounted caller today), so neither the retention
+		 * paragraph nor *What creators can see* may promise them.
+		 */
+		const text = LEGAL_DOCUMENTS.privacy.blocks.join("\n");
+		expect(text).toContain(
+			"daily totals by page path, referrer source category, and device class, counting views and distinct sessions within that day",
+		);
+		expect(text).not.toContain("shown and clicked");
+		expect(text).not.toContain("shown or clicked");
+		expect(text).not.toContain("cards on Discover");
+	});
+
 	it("🚨 names both live adult-access paths without claiming Anthers checks an ID", () => {
 		/*
 		 * `enableAdultAccess` accepts completed Stripe payout standing
@@ -256,6 +273,7 @@ describe("published legal documents", () => {
 			"**If you turn on Adult work, how we check.**",
 			"**No analytics service, and nothing about your browsing",
 			"**When you browse Anthers, we keep no profile of you.**",
+			"Creators receive analytics about their own work:",
 			"**A creator's browser build is not one of our service providers",
 			"We also store a few things in your browser rather than on our servers",
 			"**When hosted browser builds open on a separate origin",

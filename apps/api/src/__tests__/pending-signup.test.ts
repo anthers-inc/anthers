@@ -24,7 +24,7 @@
  * a real Bluesky account and reading a real mailbox, and no spec may do either — so the
  * emailed code is spent by minting it through the service, exactly as the ceremony spec does.
  */
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, mock } from "bun:test";
 import { db } from "@anthers/db";
 import {
 	atprotoSessions,
@@ -484,6 +484,56 @@ describe("holding an address is not the same as having mailed it", () => {
 		const row = await readPendingSignup(token);
 		expect(row?.email).toBe(addr("posts"));
 		expect(row?.codeSentAt, "a code the person can actually be waiting for").not.toBeNull();
+	});
+
+	it("mails the signup verification template even when the address already has an account", async () => {
+		const address = addr("existing-code-template");
+		const acct = await createAccount(`${RUN}codeacct`, {
+			email: address,
+			identity: "brought",
+		});
+		// Precondition of the old branch: `issueSignupCode` reports `existingAccount: true`
+		// for this address because a `users` row already carries it.
+		expect(
+			await db.select({ id: users.id }).from(users).where(eq(users.email, address)),
+		).toHaveLength(1);
+
+		// Plain-object snapshot of the original function values, taken BEFORE `mock.module`:
+		// Bun rewrites module namespace live bindings in place, so a namespace reference
+		// would point at the mocks and recurse on restore.
+		const originalExports = { ...(await import("../services/email.js")) };
+		const originalSendSignup = originalExports.sendSignupCodeEmail;
+		const originalSendSignIn = originalExports.sendSignInCodeEmail;
+		const signupCalls: Array<{ to: string; code: string }> = [];
+		const signInCalls: Array<{ to: string; code: string }> = [];
+		mock.module("../services/email.js", () => ({
+			...originalExports,
+			sendSignupCodeEmail: async (to: string, code: string) => {
+				signupCalls.push({ to, code });
+				return originalSendSignup(to, code);
+			},
+			sendSignInCodeEmail: async (to: string, code: string) => {
+				signInCalls.push({ to, code });
+				return originalSendSignIn(to, code);
+			},
+		}));
+
+		try {
+			const token = await startPendingSignup({ email: address });
+			await issueCodeForPending(token);
+
+			expect(signupCalls).toHaveLength(1);
+			expect(signupCalls[0]?.to).toBe(address);
+			expect(signupCalls[0]?.code).toMatch(/^[A-Z2-9]{6}$/);
+			expect(signInCalls, "never sends the sign-in code template").toHaveLength(0);
+			expect((await readPendingSignup(token))?.codeSentAt).not.toBeNull();
+		} finally {
+			mock.module("../services/email.js", () => originalExports);
+		}
+		const restored = await import("../services/email.js");
+		expect(restored.sendSignupCodeEmail).toBe(originalSendSignup);
+		expect(restored.sendSignInCodeEmail).toBe(originalSendSignIn);
+		expect(acct.userId).toBeGreaterThan(0);
 	});
 
 	it("sends nothing when the PDS gave us no address to send to", async () => {
