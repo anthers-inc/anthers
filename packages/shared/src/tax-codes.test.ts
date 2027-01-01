@@ -6,6 +6,12 @@
  * 🚨 **The `null` rows are the refusal, not a gap.** A `physical` or `service` Work is not
  * sold, and a checkout path that maps one to a code would charge a buyer for something
  * nothing delivers — so those two rows are the assertions that keep the refusal honest.
+ *
+ * `game` and `software` carry distinct codes matching their Stripe categories and
+ * Colorado's HB26-1223 software rule: `game` is `txcd_10201000` (Video Games — downloaded,
+ * taxed in Colorado throughout) and `software` is `txcd_10202000` (Downloadable Software —
+ * personal use, exempt in Colorado before 2027 and taxable from `2027-01-01T07:00:00Z` by
+ * Stripe Tax's `tax_date` rule).
  */
 import { describe, expect, it } from "bun:test";
 import { WORK_TYPES } from "./content.js";
@@ -34,9 +40,14 @@ describe("purchaseTaxCode — the What Gets Taxed table", () => {
 		expect(purchaseTaxCode("ebook")).toBe("txcd_10302000");
 		expect(purchaseTaxCode("comic")).toBe("txcd_10503000");
 		expect(purchaseTaxCode("image")).toBe("txcd_10501000");
-		// Downloaded and embedded share one code — see the tax-codes header for why.
 		expect(purchaseTaxCode("game")).toBe("txcd_10201000");
-		expect(purchaseTaxCode("software")).toBe("txcd_10201000");
+		expect(purchaseTaxCode("software")).toBe("txcd_10202000");
+	});
+
+	it("gives game and software distinct Stripe category codes", () => {
+		expect(purchaseTaxCode("game")).toBe("txcd_10201000");
+		expect(purchaseTaxCode("software")).toBe("txcd_10202000");
+		expect(purchaseTaxCode("software")).not.toBe(purchaseTaxCode("game"));
 	});
 
 	it("refuses a physical or service Work — nothing fulfills them yet", () => {
