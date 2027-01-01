@@ -123,8 +123,10 @@ function EbookReader({
 	const [section, setSection] = useState<{ current: number; total: number } | null>(null);
 
 	// The stage's page-level hairline draws this same book-wide fraction — the one the
-	// relocate handler updates and `writeReflow` stores — so the two never diverge.
-	useEffect(() => {
+	// relocate handler updates and `writeReflow` stores — so the two never diverge. A
+	// layout effect lands the parent update before paint rather than a passive-effect
+	// pass after the footer has already shown the new fraction.
+	useLayoutEffect(() => {
 		onProgress?.(fraction);
 	}, [fraction, onProgress]);
 
