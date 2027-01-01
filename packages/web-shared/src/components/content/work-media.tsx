@@ -231,7 +231,7 @@ const WORK_TYPE_FACTS: Record<ContentType, (platform: string | undefined) => Wor
 		heading: "What Anthers accepts for a comic",
 		points: [
 			"Format — JPG or PNG page images; a set of them is one Work.",
-			"What happens — pages are rendered from the set in its order, and read one at a time.",
+			"What happens — pages are rendered from the set in its order and read in two-page spreads by default; on a comic where you have turned on guided view and confirmed panels, users can also switch to Panel mode to go panel by panel.",
 			"A PDF or a CBZ isn't taken — export its pages as JPG or PNG images and add them in order.",
 			`Size — up to ${fileSizeSentence(fileRules("comic").maxSize)} per file.`,
 		],

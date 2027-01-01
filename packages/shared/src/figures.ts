@@ -5,13 +5,17 @@
 // These are plain numbers on purpose: the app must not import fees.ts, which would pull
 // decimal.js into the SPA bundle. They are maintained by hand beside the dials in
 // constants.ts and the formulas in fees.ts, and a change to the model lands in this file
-// in the same commit rather than being regenerated. Periodic drift passes reconcile the
-// two; nothing fails the build when they disagree.
+// in the same commit rather than being regenerated. Two test suites pin part of the file
+// against the model: `packages/shared/src/economics.test.ts` pins every `BADGE_TABLE`
+// field, and `apps/web/src/lib/creator-financials.test.ts` pins fields of `SALE_TABLE`,
+// `SAMPLE_RECEIPT` and `DIRECTED_SUPPORT_WORST_CASE`. `MONEY_FLOWS` and the remaining
+// fields carry no model pin, so drift in them is caught by periodic drift passes rather
+// than by failing the build.
 //
-// ⚠️ **One section is the exception, and it says so where it lives**: `MONEY_FLOWS`'s
-// Anthers-subscription lines are computed from the ladder's own helpers, because the page
-// that reads them draws a five-line column a user is expected to add up. The rest of the
-// file keeps the contract above.
+// ⚠️ **`MONEY_FLOWS`'s Anthers-subscription lines are computed where they live**: they
+// come from the ladder's own helpers, because the page that reads them draws a five-line
+// column a user is expected to add up. Those lines follow the helpers by construction;
+// the rest of `MONEY_FLOWS` is hand-maintained like the other unpinned exports.
 
 import {
 	ANTHERS_BADGES,

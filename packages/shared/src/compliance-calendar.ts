@@ -11,10 +11,10 @@
  *
  * **Recompute, don't edit — the Calendar's own rule, restated where the code lives.** Every date
  * below is downstream of a source fact the Calendar names (formation 2026-08-07, fiscal year end
- * December 31, DMCA registration 2026-08-15, NCMEC registration 2026-08-27). A date that looks wrong
- * means a source fact changed: fix it in the Calendar and this transcription together, never either
- * alone — editing the transcription without the Calendar is how two documents end up disagreeing
- * about when a filing is due.
+ * December 31, DMCA registration 2026-08-15, NCMEC registration 2026-08-27, charity registration
+ * approval 2026-12-16). A date that looks wrong means a source fact changed: fix it in the Calendar
+ * and this transcription together, never either alone — editing the transcription without the
+ * Calendar is how two documents end up disagreeing about when a filing is due.
  *
  * **What is transcribed, and what deliberately is not:**
  *
@@ -121,9 +121,11 @@ export const COMPLIANCE_OBLIGATIONS: readonly ComplianceObligation[] = [
 		title: "Colorado Charity Registration Renewal",
 		consequence: "A $60 fine, and suspension of solicitation authority.",
 		terminal: false,
-		note: "An automatic 3-month extension is available, and a second on request. Same day as the 990 — the single-date coincidence is the reason December 31 was chosen.",
-		condition: "Only if the charity registration has been filed by then.",
-		recurrence: { kind: "annual", first: "2027-05-15", month: 5, day: 15 },
+		// Approved 2026-12-16 as permanent registration 20263038385; the state sets August 15
+		// rather than the fiscal year. The approval's condition puts the 2026-actuals amendment
+		// on the same date as the first renewal.
+		note: "Permanent registration 20263038385, approved 2026-12-16. The state assigns August 15 rather than the fiscal year. An automatic 3-month extension applies with an IRS extension, and a second 3 months is available online. The first renewal on 2027-08-15 also carries the amendment replacing the initial registration's estimated financials with the 2026 actuals, a condition of the approval.",
+		recurrence: { kind: "annual", first: "2027-08-15", month: 8, day: 15 },
 	},
 	{
 		id: "periodic-report",
