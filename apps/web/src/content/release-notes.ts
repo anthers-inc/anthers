@@ -71,6 +71,16 @@ export interface ReleaseNotesEntry {
  */
 export const RELEASE_NOTES: ReleaseNotesEntry[] = [
 	{
+		version: "2027.1.1",
+		date: "2027-01-01",
+		lede: "This release fixed physical checkout and Time Pool funding for Anthers Badges in a cart, and put Anthers' own monthly support on its published Badge rungs.",
+		entries: [
+			"Physical goods in a cart could be checked out again with sales tax calculated from each listing's tax category, instead of cart checkout refusing every physical line with a tax-code error. Shipping was charged per listing as before.",
+			"An Anthers Badge paid in a cart charge now counted toward the buyer's paid Time Pool share at monthly settlement instead of being routed to Anthers as directed money and drawing Anthers' free pool contribution. Card fees on a charge mixing Anthers and creator Badges were split between them so the shares summed to the fee actually charged.",
+			"Monthly support for Anthers was held to Anthers' published Badge rungs on the account and preview routes, plus giving Anthers nothing. Custom amounts were refused with the list of rung amounts. Support to creators kept each creator's own Badge amounts, and renewal billing for existing holdings was unchanged.",
+		],
+	},
+	{
 		version: "2027.1.0",
 		date: "2027-01-01",
 		lede: "This release tightened account access rules and brought public copy closer to what the site actually does.",
